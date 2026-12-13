@@ -276,7 +276,10 @@ def test_f1_34_step_8_help_and_an_unknown_verb_are_the_tools_own(lab: Lab) -> No
 
 def on_a_terminal(journey: Journey, command: list[str], *, barred: bool = False) -> tuple[int, str]:
     """Run a command with a terminal on all three standard streams, press Ctrl-C once it has
-    printed something, and give its exit code and what it printed."""
+    printed a line and then nothing for a second (its screen is drawn; at most ten seconds after
+    it first printed), and give its exit code and what it printed. Pressed at its first line, an
+    app still drawing its screen ends after a varying number of frames, so two runs of the same
+    screen would differ."""
     if barred:
         journey.bar(True)
         try:
@@ -289,6 +292,7 @@ def on_a_terminal(journey: Journey, command: list[str], *, barred: bool = False)
     os.close(slave)
     read = b""
     pressed = False
+    first = last = 0.0
     until = time.monotonic() + 60
     try:
         while time.monotonic() < until:
@@ -300,12 +304,15 @@ def on_a_terminal(journey: Journey, command: list[str], *, barred: bool = False)
                     break
                 if not data:
                     break
+                last = time.monotonic()
+                first = first or last
                 read += data
-                if not pressed and b"\n" in read:
-                    os.write(master, b"\x03")  # Ctrl-C, typed
-                    pressed = True
             elif child.poll() is not None:
                 break
+            now = time.monotonic()
+            if not pressed and b"\n" in read and (now - last >= 1.0 or now - first >= 10.0):
+                os.write(master, b"\x03")  # Ctrl-C, typed
+                pressed = True
         code = child.wait(timeout=30)
     finally:
         if child.poll() is None:
