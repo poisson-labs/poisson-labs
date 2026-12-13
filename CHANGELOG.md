@@ -14,8 +14,8 @@ conversations before and after the change to say whether the agent got better or
 Commands, output and file layouts may still change before 0.1.0. Install it with
 `pip install poisson-labs==0.1.0a1`, or `pip install --pre poisson-labs`.
 
-Tested with: poisson-graph 0.1.2, poisson-prove 0.6.0, poisson-trace 0.4.0, poisson-tasks
-0.4.6, poisson-break 0.3.2, poisson-labs-demo 0.1.0, mcp 2.3.0, Python 3.11 to 3.13.
+Tested with: poisson-graph 0.1.2, poisson-prove 0.7.1, poisson-trace 0.5.0, poisson-tasks
+0.4.6, poisson-break 0.3.4, poisson-labs-demo 0.1.0, mcp 2.3.0, Python 3.11 to 3.13.
 
 ### Added
 
