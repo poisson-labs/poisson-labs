@@ -164,6 +164,10 @@ class JourneyA(Run):
                 break
             self.t.read(0.3)
         assert self.folder is not None, f"`1` laid no demo down in {self.m.acted}\n{self.screens()}"
+        # `1` goes on to plan the first conversation, and the plan's dry run makes a temporary
+        # folder of Prove's and removes it when it ends. The files are read once the plan has
+        # answered, so that run has ended: what it leaves behind is still read.
+        self.t.until(RUN_IT, 120, after=at)
         self.t.quiet(2.0, 30.0)
         lab = self.m.lab()
         systems = lab.listed("/systems")

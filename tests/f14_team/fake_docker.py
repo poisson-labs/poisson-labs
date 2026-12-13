@@ -10,7 +10,10 @@ every command line in `$FAKE_DOCKER_STATE/commands.jsonl` and answers what deplo
                                      entrypoint is `poisson-team` (the line ends `IMAGE deploy`),
                                      so ARGS go to `python -m poisson_team`, or to the program
                                      `--entrypoint` names. Mounts are this machine's own paths,
-                                     the same on both sides, so nothing is mapped
+                                     the same on both sides, so nothing is mapped. With
+                                     `settings.json`'s `ports_as_root`, the image's `_port N`
+                                     answers as it would as root in its container: a port the
+                                     system refuses this user is free unless something listens
     docker compose ... up|ps|stop|start|down|restart|config
                                      the two containers of compose.yaml, kept in `containers.json`
     docker inspect NAME              a container's state and health (`settings.json`'s `health`)
@@ -152,6 +155,8 @@ def _run(state: Path, args: list[str]) -> int:
     if _image(state, image) is None:
         print(f"Unable to find image '{image}' locally", file=sys.stderr)
         return 125
+    if entrypoint in (None, "poisson-team") and rest[:1] == ["_port"] and _settings(state).get("ports_as_root"):
+        return _port_as_root(rest[1:])
     if entrypoint in (None, "poisson-team"):
         argv = [sys.executable, "-m", "poisson_team", *rest]
     elif entrypoint in ("python", "python3", "/usr/local/bin/python", "/usr/local/bin/python3"):
@@ -161,6 +166,29 @@ def _run(state: Path, args: list[str]) -> int:
     environ = {**os.environ, **env}
     done = subprocess.run(argv, env=environ, cwd=workdir or None)
     return done.returncode
+
+
+def _port_as_root(rest: list[str]) -> int:
+    """The image's `_port N` as root in its container answers it: 0 when the port is free, 1 when
+    it is held. Here, as a user the system refuses a low port, a refused bind is read as free
+    unless a listener answers on the port."""
+    try:
+        port = int(rest[0])
+    except (ValueError, IndexError):
+        return 1
+    try:
+        with socket.socket() as one:
+            one.bind(("0.0.0.0", port))
+        return 0
+    except PermissionError:
+        pass
+    except OSError:
+        return 1
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+        return 1
+    except OSError:
+        return 0
 
 
 def _compose(state: Path, args: list[str]) -> int:
