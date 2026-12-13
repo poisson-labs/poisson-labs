@@ -118,6 +118,7 @@ def test_tc70_journey_t_from_deploy_to_remove(world: Any) -> None:
     passphrase = made[0]
     assert il.fingerprint_in(lane, term.transcript) and re.search(rf"(?m)^{s.SYSTEM}\b.*registered", term.transcript)
     world.after_deploy()
+    il.measured_on_record()
 
     # 3. A with no session
     a, b = il.Outside(lane, "a"), il.Outside(lane, "b")
@@ -170,8 +171,11 @@ def test_tc70_journey_t_from_deploy_to_remove(world: Any) -> None:
     wording = a.calls({"method": "POST", "path": "/api/v1/wording", "json": {"record": result["name"], "part": "verdict"}})[0]
     assert wording["status"] != 200 or json.loads(wording["body"]).get("sentence") is None, "no model-worded sentence (TC-Y6)"
 
-    # 8. a plan over what is left of $5.00
-    big = plan(a, "smoke", "5.00")
+    # 8. a plan over what is left of $5.00: the two ended jobs count at their spend, or at their
+    # cap where that is null (the stand-in tools may spend nothing), and the plan asks a cent more
+    spent = sum((Decimal(j["progress"]["spent_usd"] if j["progress"]["spent_usd"] is not None else j["progress"]["cap_usd"])
+                 for j in (job, got)), Decimal(0))
+    big = plan(a, "smoke", f"{Decimal('5.00') - spent + Decimal('0.01'):.2f}")
     over = start(a, big["name"])
     assert over["status"] == 409 and json.loads(over["body"])["reason"] == "over_month_cap"
     assert json.loads(over["body"])["sentence"] == s.month_sentence("5.00")
@@ -284,6 +288,7 @@ def test_tc37_two_clients_from_two_addresses_get_byte_for_byte_equal_answers(wor
     lane = world.lane
     il.deployed(lane, hosts=world.fake)
     world.after_deploy()
+    il.measured_on_record()
     a, b = il.Outside(lane, "a"), il.Outside(lane, "b")
     a.sign_in()
     b.sign_in()

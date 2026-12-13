@@ -341,6 +341,48 @@ r = c.getresponse(); print(json.dumps({"status": r.status, "body": r.read().deco
         return got["status"], got["body"]
 
 
+#: The lab's own rules for a finished conversation's line, shared with the contract tests' worlds.
+MEASURED = Path(__file__).resolve().parents[1] / "contract" / "measured.py"
+MEASURE_JOB = f"{s.SYSTEM}-measured-1"
+ON_RECORD = r"""
+import json, os, sys, types
+from datetime import datetime, timezone
+from pathlib import Path
+measured = types.ModuleType("measured"); exec(compile(sys.stdin.read(), "measured.py", "exec"), measured.__dict__)
+home, folder, system, name = Path(os.environ.get("POISSON_LAB_HOME", "/data/lab")), Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+install = (home / "install").read_text().strip()
+at = datetime.now(timezone.utc).replace(microsecond=0)
+assert measured.file_job(home=home, store=home / "jobs" / name / "store", folder=folder, install=install, system=system,
+                         name=name, at=at, plan=False, laid=False), "the setup file cannot be read"
+record = home / "jobs" / name / "job.json"
+held = json.loads(record.read_text()); held["runs"] = []
+record.write_text(json.dumps(held, indent=2) + "\n")
+laid = measured.lines(folder, at=at)
+assert laid, "no scenario to measure"
+measured.write(home / "jobs" / name, laid)
+print(len(laid))
+"""
+
+
+def measured_on_record(timeout: float = 180) -> int:
+    """Put one finished conversation of each scenario on record in the deployed lab, so a live
+    plan is priced: a plan is ready only when its scenarios are measured, and the image's Prove
+    is a stand-in that runs no conversation. The lines are laid in a filed smoke job with no
+    run recorded, which the lab reads by its lines alone, by the contract tests' own rules
+    (`tests/contract/measured.py`); the lab's container is then started again to read the job.
+    Answers the number of lines laid."""
+    done = lab_exec("python", "-c", ON_RECORD, CHECKOUT, s.SYSTEM, MEASURE_JOB, input=MEASURED.read_text(encoding="utf-8"))
+    assert done.returncode == 0, done.stderr.decode(errors="replace")[-2000:]
+    docker("restart", "poisson-team-lab", check=True, timeout=timeout)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = out(docker("inspect", "-f", "{{.State.Health.Status}}", "poisson-team-lab")).strip()
+        if state == "healthy":
+            return int(out(done).strip())
+        time.sleep(1)
+    raise AssertionError(f"the lab's container was not healthy again in {timeout} s")
+
+
 def wait_job(name: str, timeout: float = 600) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

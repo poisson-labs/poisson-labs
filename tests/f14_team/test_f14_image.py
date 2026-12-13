@@ -154,7 +154,13 @@ def test_tc19_tested_with_is_in_f1s_form_and_agrees_with_pins_toml() -> None:
     printed = {("poisson-labs" if k == "poisson labs" else k): v for k, v in printed.items()}
     assert printed, f"poisson doctor inside printed no version: {shown}"
     for name, version in printed.items():
-        assert versions.get(name) == version, f"poisson doctor prints {name} {version}; pins.toml says {versions.get(name)}"
+        if "+" in (versions.get(name) or ""):
+            # A stand-in's version carries a local label (`+standin`), which the doctor reads as no
+            # version (F2.24): its line says so, in place of a version.
+            assert re.search(rf"(?m)^{re.escape(name)}\s+a version that could not be read$", shown), \
+                f"poisson doctor prints {name} {version}; pins.toml says {versions.get(name)}, a version the doctor does not read"
+        else:
+            assert versions.get(name) == version, f"poisson doctor prints {name} {version}; pins.toml says {versions.get(name)}"
 
 
 def test_tc19_tc23_the_bill_of_materials_names_every_pin() -> None:

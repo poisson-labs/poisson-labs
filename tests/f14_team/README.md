@@ -88,6 +88,11 @@ There are three lanes.
   named by its tag with no digest. The image carries the `docker` CLI and Compose plugin, pinned.
   TC.1, TC.6, TC.7, `test_compose_…`.
 - **The image lane** runs on a Linux Docker Engine only (`image_lane.Lane`).
+- **A baseline on the image lane** is priced, as every live plan is, from measured conversations.
+  The image's Prove is a stand-in that runs none, so a test that plans one calls
+  `image_lane.measured_on_record()` after deploy: one finished conversation of each scenario in a
+  filed smoke job with no run, by `tests/contract/measured.py`'s rules, read when the lab's
+  container starts again.
 - **TC.15** restarts only a daemon the run owns, and refuses one holding containers outside
   `poisson-team`. The restart is a power cut: the daemon and its containers killed at once, then
   started; the running job must end `failed` with the local server's line. (A graceful restart

@@ -9,9 +9,9 @@
 #
 # Each tool's pin is the lab's own floor for that tool, and each is a final release on PyPI.
 # Trace 0.4.0 is the floor because the lab passes `--scenario` to `where` and `compare`, and
-# counts a conversation's steps among the agent's own spans as that release does. Prove and
-# Graph go in the lab's environment; Trace, Break and Tasks each keep an environment of their
-# own. A build with `--stand-ins` installs stand-ins for Prove, Trace, Break and Tasks under
+# counts a conversation's steps among the agent's own spans as that release does. All five
+# go in the lab's environment: poisson-labs requires each of them, so one environment holds
+# them once. A build with `--stand-ins` installs stand-ins for Prove, Trace, Break and Tasks under
 # their own names, and takes poisson-graph's real wheel from `--wheels`.
 
 schema = "poisson.team.pins/1"
@@ -40,20 +40,20 @@ mark = "final"
 [[pin]]
 name = "poisson-trace"
 version = "0.4.0"
-env = "/opt/poisson/tools/poisson-trace"
+env = "/opt/poisson/lab"
 tool = true
 mark = "final"
 
 [[pin]]
 name = "poisson-break"
 version = "0.3.1"
-env = "/opt/poisson/tools/poisson-break"
+env = "/opt/poisson/lab"
 tool = true
 mark = "final"
 
 [[pin]]
 name = "poisson-tasks"
 version = "0.4.5"
-env = "/opt/poisson/tools/poisson-tasks"
+env = "/opt/poisson/lab"
 tool = true
 mark = "final"

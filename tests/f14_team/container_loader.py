@@ -18,7 +18,8 @@ It is driven over the container's standard input and output, one JSON line a cal
 reaches F0's loopback port through a relay: a listener on this machine's loopback on the same
 port number, each connection carried by `docker exec -i` into the container's loopback, so F0's
 Host check holds. The members beyond the contract's five (`root`, `files_touched`, `outbound`,
-`reach`, `tool_commands`, `pages`, `written`, `tokens`) come over the same channel.
+`reach`, `tool_commands`, `pages`, `written`, `tokens`, `wording_calls`) come over the same channel;
+`wording_calls` gives each call of the stand-in wording model as its text, one item a call.
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ for line in sys.stdin:
         elif what == "files_touched": reply([str(p) for p in b.files_touched()])
         elif what == "tool_commands": reply([list(c) for c in b.tool_commands()])
         elif what == "pages": reply(list(b.pages))
+        elif what == "wording_calls": reply([repr(one) for one in b.wording_calls()])
         elif what == "close": b.close(); reply(None); break
     except Exception as e:
         reply({"error": repr(e)})
@@ -231,6 +233,9 @@ class ContainerBackend:
     @property
     def pages(self) -> Sequence[str]:
         return self._ask("pages")
+
+    def wording_calls(self) -> list[Any]:
+        return self._ask("wording_calls")
 
     def close(self) -> None:
         try:

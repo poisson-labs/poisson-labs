@@ -55,7 +55,7 @@ client = "openai"
 requested = "gpt-4.1"                 # agent/app.py:12
 
 [capture]
-instrument = ["openai"]               # agent/app.py:12
+instrument = []                       # agent/app.py calls its model with urllib, no client library
 
 [[hosts]]
 name = "openai"

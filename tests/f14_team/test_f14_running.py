@@ -101,6 +101,7 @@ def test_tc5_no_secret_in_output_files_inspect_logs_or_any_process_of_the_lab_co
 def test_tc9_stop_with_a_job_running_ends_it_stopped_by_a_person_and_keeps_what_finished(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     job = start(plan("baseline", "1.00")["name"])
     running = s.poll(lambda: il.f0(f"/jobs/{job['name']}")[1]["status"] in ("running", "done", "stopped", "failed"), 120, 0.2)
     assert il.f0(f"/jobs/{job['name']}")[1]["status"] == "running", "the sandbox's baseline ended before it could be stopped"
@@ -136,6 +137,7 @@ def test_tc10_after_stop_and_start_the_same_address_certificate_sessions_and_ans
 def test_tc11_upgrade_refuses_while_a_job_runs_shows_every_pin_and_keeps_every_file(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     done = start(plan("baseline", "1.00")["name"])
     il.wait_job(done["name"])
     c = il.Outside(fresh, "a")
@@ -222,6 +224,7 @@ def test_tc13_remove_removes_both_containers_and_networks_and_keeps_the_folder_a
 def test_tc14_remove_delete_data_deletes_the_team_folder_only_on_the_name_typed_whole(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     job = start(plan("baseline", "1.00")["name"])
     il.wait_job(job["name"])
     checkout = fresh.tree(il.CHECKOUT)
@@ -241,6 +244,7 @@ def test_tc15_after_the_daemon_restarts_both_containers_come_back_and_a_running_
     if not command:
         pytest.fail("TC.15 cuts the Docker daemon's power: set POISSON_TEAM_RESTART_DAEMON to a command that kills a daemon this run owns, with its containers, and starts it again")
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     others = [n for n in il.out(il.docker("ps", "-a", "--format", "{{.Names}}")).split() if not n.startswith("poisson-team-")]
     if others:
         pytest.fail(f"the daemon holds containers outside poisson-team, so it is not restarted: {others}")
@@ -260,6 +264,7 @@ def test_tc15_after_the_daemon_restarts_both_containers_come_back_and_a_running_
 def test_tc16_status_prints_states_tag_digest_pins_systems_and_the_months_spend_and_writes_nothing(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     job = start(plan("baseline", "1.00")["name"])
     il.wait_job(job["name"])
     before = fresh.tree(il.TEAM_FOLDER, skip=("data/lab",))
@@ -325,6 +330,7 @@ def test_tc46_the_server_terminal_opens_the_chat_and_approve_starts_with_no_name
     fresh = fresh()
     """The server's terminal runs `poisson approve`, and the chat sends no name."""
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     p = plan("baseline", "1.00", client="cli")
     term = s.Term(["docker", "exec", "-it", "-w", il.CHECKOUT, "poisson-team-lab", "poisson", "approve", p["name"]], env=dict(os.environ))
     try:
@@ -350,6 +356,7 @@ def test_tc46_the_server_terminal_opens_the_chat_and_approve_starts_with_no_name
 def test_tc48_tc49_the_month_cap_holds_through_the_gate_and_survives_stop_start_and_upgrade(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host(), cap="5.00")
+    il.measured_on_record()
     job = start(plan("baseline", "1.00")["name"])
     ended = il.wait_job(job["name"])
     from decimal import Decimal
@@ -410,6 +417,7 @@ print(json.dumps({e: json.loads(subprocess.run([e + "/bin/python", "-c", code], 
 def test_tc20_the_root_is_read_only_and_nothing_changes_outside_data_the_checkouts_and_tmp(fresh: Any) -> None:
     fresh = fresh()
     il.deployed(fresh, hosts=fresh.fake_host())
+    il.measured_on_record()
     job = start(plan("baseline", "1.00")["name"])
     il.wait_job(job["name"])
     for path in ("/opt/poisson/x", "/usr/local/x", "/etc/x", "/home/x"):
