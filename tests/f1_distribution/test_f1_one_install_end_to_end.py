@@ -440,8 +440,10 @@ def test_f1_36_step_13_doctor_shows_the_two_as_needing_3_11_to_3_13_and_exits_1(
     assert ran.code == 1, str(ran)
     assert line_of(ran.out, s5.TRACE) == f"not installed · Trace needs Python 3.11 to 3.13, and this is {python}"
     assert line_of(ran.out, s5.TASKS) == f"not installed · Tasks needs Python 3.11 to 3.13, and this is {python}"
+    # `--pre` is in the command while the lab's own version is a pre-release.
+    pre = "" if s.is_final(lab.wheel.version) else " --pre"
     assert last(ran.out) == (f"{NOT_READY}  poisson-trace and poisson-tasks need Python 3.11 to 3.13. run: python3.13 -m venv "
-                             ".venv-poisson && .venv-poisson/bin/pip install --pre poisson-labs")  # fmt: skip
+                             f".venv-poisson && .venv-poisson/bin/pip install{pre} poisson-labs")  # fmt: skip
     held = journey.env.versions()
     assert line_of(ran.out, s5.PROVE) == held[s5.PROVE] and line_of(ran.out, s5.BREAK) == held[s5.BREAK]
 
@@ -449,11 +451,12 @@ def test_f1_36_step_13_doctor_shows_the_two_as_needing_3_11_to_3_13_and_exits_1(
 def test_f1_36_step_13_poisson_trace_gives_section_5_3s_line(lab: Lab) -> None:
     journey = step_13(lab)
     python = journey.env.py("-c", "import platform; print(platform.python_version())").out.strip()
+    pre = "" if s.is_final(lab.wheel.version) else " --pre"
     for key, word in (("13c", "trace"), ("13d", "tasks")):
         ran = journey.kept[key]
         assert (ran.code, ran.out) == (1, ""), str(ran)
         assert ran.err == (f"poisson: {word} needs Python 3.11 to 3.13, and this is {python}. run: python3.13 -m venv "
-                           ".venv-poisson && .venv-poisson/bin/pip install --pre poisson-labs\n")  # fmt: skip
+                           f".venv-poisson && .venv-poisson/bin/pip install{pre} poisson-labs\n")  # fmt: skip
     assert journey.kept["13e"].code == 0, "Prove does not run on 3.14"
 
 
@@ -515,8 +518,9 @@ def test_f1_37_step_15_a_removed_script_is_said_and_the_fix_is_in_uv_tools_form(
     assert ran.code == 1, str(ran)
     version = s5.tested(lab.wheel)[s5.TASKS]
     assert line_of(ran.out, s5.TASKS) == f"{version} · its command did not start"
+    pre = "" if s.is_final(lab.wheel.version) else " --prerelease allow"
     assert last(ran.out) == (f"{NOT_READY}  poisson-tasks {version} does not start. "
-                             "run: uv tool install --force --reinstall --prerelease allow poisson-labs")  # fmt: skip
+                             f"run: uv tool install --force --reinstall{pre} poisson-labs")  # fmt: skip
 
 
 def test_f1_37_step_15_running_the_fix_puts_it_back(lab: Lab) -> None:
