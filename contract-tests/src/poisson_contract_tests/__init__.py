@@ -111,9 +111,13 @@ has no cap.
 1.2.16 is the same contract with no test changed: the catalogue names the parts of the contract
 each row checks, and the part that lists each test, in plain words instead of section numbers,
 one name per part, listed in `catalogue.PARTS`. Four harness checks compare the new names.
+1.2.17 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.5.0 prints, with poisson-prove 0.7.0, for the same rows. Each document's
+`prove.version` reads 0.7.0, and the comparison's `failure_taxonomy_diff.taxonomy_sha256` is the
+one Trace 0.5.0 computes; no other value moved.
 """
 
-__version__ = "1.2.16"
+__version__ = "1.2.17"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.2"
