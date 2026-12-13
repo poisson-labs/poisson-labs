@@ -59,13 +59,27 @@ def env_of(service: dict[str, Any]) -> dict[str, str]:
     return {k: "" if v is None else str(v) for k, v in env.items()}
 
 
-def port_free(port: int) -> bool:
+def port_state(port: int) -> str:
+    """Whether this user can bind `port` here: "free"; "held", when another socket has it; or
+    "refused", when the system refuses this user a port that low (Linux, below 1024, for a user
+    that is not root) and no listener answers on it."""
     try:
         with socket.socket() as one:
             one.bind(("0.0.0.0", port))
-        return True
+        return "free"
+    except PermissionError:
+        pass
     except OSError:
-        return False
+        return "held"
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+        return "held"
+    except OSError:
+        return "refused"
+
+
+def port_free(port: int) -> bool:
+    return port_state(port) == "free"
 
 
 def held_port() -> socket.socket:
@@ -645,8 +659,11 @@ def test_r1_deploy_again_makes_a_new_certificate_once_fewer_than_30_days_are_lef
 
 # ---------------------------------------------------------------- compose.yaml, read as a file
 
-def written(tmp: Path, fakes: Any, *, https: str = "1", port: str = "8443") -> tuple[Path, Path, dict[str, Any]]:
+def written(tmp: Path, fakes: Any, *, https: str = "1", port: str = "8443",
+            fake_settings: dict[str, Any] | None = None) -> tuple[Path, Path, dict[str, Any]]:
     fake, repo, folder = setup(tmp, fakes)
+    if fake_settings:
+        fake.set(**fake_settings)
     if https == "2":
         imp = folder / "import"
         imp.mkdir(parents=True)
@@ -735,7 +752,12 @@ def test_r3_r15_r16_the_lab_container_environment(tmp_path: Path, fakes: Any) ->
 
 
 def test_r15_at_port_443_the_public_address_has_no_port(tmp_path: Path, fakes: Any) -> None:
-    if not port_free(443):
+    state = port_state(443)
+    if state == "held":
         pytest.fail("port 443 is held on this machine, so question 3 refuses it; free it to run this test")
-    folder, repo, doc = written(tmp_path, fakes, port="443")
+    # Deploy asks whether the port is free by running the image's own check in a container, as
+    # root, where a port below 1024 is not refused. The fake docker runs that check here, as this
+    # user: where the system refuses this user port 443, the fake answers as the container would.
+    settings = {"ports_as_root": True} if state == "refused" else None
+    folder, repo, doc = written(tmp_path, fakes, port="443", fake_settings=settings)
     assert env_of(doc["services"]["lab"]).get("POISSON_LAB_PUBLIC_ADDRESS") == f"https://{s.ADDRESS}"
