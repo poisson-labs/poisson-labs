@@ -5,6 +5,11 @@
 three lines: the address, a link for the browser, and how to stop. It opens no browser. `down`
 asks the server to stop through its loopback stop route, with the token, and removes the address
 file. Neither keeps a pid file.
+
+A server that takes the call and does not answer in time is still running, busy with a job or on
+a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
+or `down` still finds it, and the command says it did not answer in time. Only a port where
+nothing listens means the server is gone.
 """
 
 from __future__ import annotations
@@ -29,6 +34,11 @@ DEFAULT_PORT = 7878
 TEST_PORT_VARIABLE = "POISSON_LAB_TEST_PORT"
 START_SECONDS = 20.0
 STOP_SECONDS = 60.0
+#: How long `up` and `down` wait for the server their address file names to answer `GET /health`.
+#: A port where nothing listens refuses at once, so only a server that is there and busy is waited
+#: on. It is longer than `doctor`'s one second, which writes nothing: here the answer decides
+#: whether the address file is removed and a server is called gone.
+ANSWER_SECONDS = 5.0
 NOT_CLEAN = "the last server did not stop cleanly."
 
 
@@ -40,6 +50,11 @@ def _say(line: str) -> None:
 def _fail(line: str) -> int:
     sys.stderr.write(line + "\n")
     return 1
+
+
+def _slow(command: str, port: int, what: str) -> int:
+    return _fail(f"poisson {command}: the local server at localhost:{port} did not answer in time, {what}. "
+                 f"it may be busy: run poisson {command} again in a moment, or poisson doctor to see its state.")
 
 
 def _clock() -> datetime:
@@ -135,8 +150,11 @@ def up(port: int | None, foreground: bool) -> int:
     held = probe.read_address(home)
     notes: tuple[str, ...] = ()
     if held is not None:
-        running = held[1] is not None and isinstance(probe.health(held[1]), dict)
-        if running:
+        found = None if held[1] is None else probe.reach_health(held[1], timeout=ANSWER_SECONDS)
+        if found is probe.SLOW:
+            assert held[1] is not None
+            return _slow("up", held[1], "and no second server was started")
+        if isinstance(found, dict):
             assert held[1] is not None
             return _report(home, held[1], folder, ())           # already running: nothing is started
         files.remove_address(home)
@@ -224,20 +242,28 @@ def down() -> int:
         return 0
     _, port = held
     token = files.read_token(home)
-    answered = None
-    if port is not None and token is not None and isinstance(probe.health(port), dict):
-        answered = probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST")
+    answered: Any = None
+    if port is not None:
+        found = probe.reach_health(port, timeout=ANSWER_SECONDS)
+        if found is not probe.SLOW and token is not None and isinstance(found, dict):
+            answered = probe.reach(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST")
+        if found is probe.SLOW or answered is probe.SLOW:
+            return _slow("down", port, "and was not stopped")
     if answered is None or answered[0] != 200 or answered[1] is None:
-        if port is not None and probe.ask(port, "/api/v1/health") is not None:
-            return _fail("poisson down: something answers at the server's address, and it did not stop. "
-                         "run poisson doctor to see what it is.")
+        if port is not None:
+            again = probe.reach(port, "/api/v1/health", timeout=ANSWER_SECONDS)
+            if again is probe.SLOW:
+                return _slow("down", port, "and was not stopped")
+            if again is not None:
+                return _fail("poisson down: something answers at the server's address, and it did not stop. "
+                             "run poisson doctor to see what it is.")
         files.remove_address(home)
         _say("poisson: the local server is not running. its address file was left from a server that did not stop cleanly, and is removed.")
         return 0
     assert port is not None
     deadline = time.monotonic() + 15
-    while probe.ask(port, "/api/v1/health", timeout=0.5) is not None and time.monotonic() < deadline:
-        time.sleep(0.05)
+    while probe.reach(port, "/api/v1/health", timeout=0.5) is not None and time.monotonic() < deadline:
+        time.sleep(0.05)        # a server still stopping may be slow to answer: it is waited for, as one that answers
     files.remove_address(home)
     stopped = answered[1].get("jobs_stopped")
     if isinstance(stopped, int) and stopped > 0:
