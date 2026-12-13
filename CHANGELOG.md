@@ -4,7 +4,22 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.0 — 2026-12-13
+
+The first final release of the lab. Poisson Labs measures a change to an AI agent before it
+ships: it maps the agent's system, says which scenarios a change can reach, and runs the same
+conversations before and after the change to say whether the agent got better or worse.
+`poisson-labs` is the lab you run on your own machine: one install, one command, `poisson`,
+and the five Poisson tools behind it.
+
+0.1.0 holds everything 0.1.0a1 held, listed under that heading below, with one fix. It is a
+final release, so a plain `pip install poisson-labs` installs it and no install line needs
+`--pre`; every install command the lab prints drops `--pre` with it. Until 1.0 a new minor
+version may change commands, output and file layouts. Upgrading from 0.1.0a1 keeps the
+coding-agent configs and the record of a checkout it wrote.
+
+Tested with: poisson-graph 0.1.2, poisson-prove 0.7.1, poisson-trace 0.5.0, poisson-tasks
+0.4.6, poisson-break 0.3.4, poisson-labs-demo 0.1.0, mcp 2.3.0, Python 3.11 to 3.13.
 
 ### Fixed
 
