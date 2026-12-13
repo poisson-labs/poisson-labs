@@ -41,7 +41,7 @@ SCENARIO = "refund-simple"
 SEED = 101
 
 LIMIT_SENTENCE = re.compile(r"This run could not have seen a change smaller than \d+(\.\d)? points\.")
-OPENS_FROM_TERMINAL = "This page opens from your terminal. Run poisson up, or /open in the chat, and it opens here."
+OPENS_FROM_TERMINAL = "This page opens from your terminal. Run poisson up and it opens here."
 STOPPED_TITLE = "The local server is stopped. Run poisson up."
 NOT_RECORDED_TITLE = "This run was not started through the lab, so the lab has no record of who started it."
 FOOTER_SENTENCE = "this page reads local files and makes no calls to Poisson"
