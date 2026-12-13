@@ -18,7 +18,7 @@ Use the repo I named, or else the git checkout of the folder you are in, and tel
 
     ( T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT INT TERM
       UV_CACHE_DIR="$T/uv" UV_PYTHON_INSTALL_DIR="$T/python" \
-      uvx --isolated --no-config --from "poisson-labs==0.1.0a1" \
+      uvx --isolated --no-config --from "poisson-labs==0.1.0" \
       poisson look --work "$T/work" . )
 
 It reads my repo through a throwaway copy in a temporary folder, runs nothing, spends nothing, and removes the folder when it ends. Show me its three parts as printed:
@@ -32,7 +32,7 @@ Do not run this yourself. Give me this command to paste into my own terminal:
 
     ( T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT INT TERM
       UV_CACHE_DIR="$T/uv" UV_PYTHON_INSTALL_DIR="$T/python" \
-      uvx --isolated --no-config --from "poisson-labs==0.1.0a1" \
+      uvx --isolated --no-config --from "poisson-labs==0.1.0" \
       poisson look --demo --work "$T/work" )
 
 Tell me what it does: it lays down an airline support agent in a temporary folder and replays its recorded model replies, so it uses no key and costs $0. It asks me to type y twice, once for the baseline and once for the comparison of a planted change. Then it prints Prove's verdict with the smallest change the run could have caught, and removes the folder.
