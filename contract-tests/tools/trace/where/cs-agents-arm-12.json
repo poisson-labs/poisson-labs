@@ -3,7 +3,7 @@
   "verdict": "ok",
   "sentence": "9 of 12 tries failed; their last steps: 2 at find_order, 2 at greet, 2 at policy_check and 3 at refund (not necessarily the cause)",
   "prove": {
-    "version": "0.5.0",
+    "version": "0.7.1",
     "store": "store"
   },
   "run": {

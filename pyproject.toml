@@ -25,7 +25,8 @@ classifiers = [
 # lab reads from that tool, and it is written here and nowhere else: the lab reads it back from
 # its own installed metadata. poisson-trace and poisson-tasks do not support Python 3.14, so each
 # carries that marker and is left out there. mcp carries the one cap. Five are the open
-# harness's, each a floor at the minor of the release the tests froze on, and no cap.
+# harness's, each a floor at the minor of the release the tests froze on, and no cap; requests'
+# floor is that release itself, 2.34.2, because the ragas extra's instructor requires it.
 # poisson-labs-demo is the keyless demo's recorded run, required at one exact version so the lab
 # and its demo are one pair. tests/f1_distribution holds this list as it is.
 dependencies = [
@@ -34,7 +35,7 @@ dependencies = [
     "opentelemetry-api>=1.45",
     "opentelemetry-sdk>=1.45",
     "httpx>=0.29",
-    "requests>=2.34",
+    "requests>=2.34.2",
     "openai>=3.60",
     "poisson-prove>=0.6.0",
     'poisson-trace>=0.4.0; python_version < "3.14"',

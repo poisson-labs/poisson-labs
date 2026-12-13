@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "poisson-contract-tests"
-version = "1.2.16"
+version = "1.2.17"
 description = "The shared tests of the Poisson lab's API contract, frozen from contract 1.2."
 readme = "README.md"
 license = "MIT"

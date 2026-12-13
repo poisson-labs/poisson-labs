@@ -12,7 +12,8 @@ What these tests hold:
   exactly four.
 
 Each floor is the minor of the release these tests were written against, the way `mcp`'s is
-set.
+set, except `requests`': it is that release itself, 2.34.2, the lowest `requests` the `ragas`
+extra installs beside (its `instructor` requires `requests>=2.34.2`).
 
 Lane I needs these requirements in the folder of wheels: see this folder's README.
 """
@@ -31,9 +32,11 @@ ADDED = {
     "opentelemetry-api": (">=1.45", "1.45.2"),
     "opentelemetry-sdk": (">=1.45", "1.45.2"),
     "httpx": (">=0.29", "0.29.0"),
-    "requests": (">=2.34", "2.34.2"),
+    "requests": (">=2.34.2", "2.34.2"),
     "openai": (">=3.60", "3.60.0"),
 }
+#: The floors that are the release itself, not its minor, and why.
+AT_THE_RELEASE = {"requests": "the ragas extra's instructor requires requests>=2.34.2"}
 #: The demo's wheel: required at one exact version, so the lab and its recorded demo are one pair.
 DEMO = ("poisson-labs-demo", "0.1.0")
 #: The four other tools one install brings (test_f1_one_install_built.py holds each one's line).
@@ -47,8 +50,10 @@ EXTRAS = {"anthropic": "anthropic", "openai": "openai", "deepeval": "deepeval", 
 
 
 def _below(floor: str) -> str:
-    """The last version under a floor `>=X.Y`."""
-    major, minor = floor.removeprefix(">=").split(".")
+    """The last version under a floor `>=X.Y` or `>=X.Y.Z`."""
+    major, minor, *patch = floor.removeprefix(">=").split(".")
+    if patch and int(patch[0]):
+        return f"{major}.{minor}.{int(patch[0]) - 1}"
     return f"{major}.{int(minor) - 1}.99" if int(minor) else f"{int(major) - 1}.99.99"
 
 
@@ -112,7 +117,10 @@ def test_f1_g1_each_new_requirement_has_no_condition_no_extra_and_no_address(lab
 
 def test_f1_g1_each_floor_is_the_minor_of_the_release_it_was_frozen_on() -> None:
     for name, (floor, frozen_on) in {**ADDED, **NEW_EXTRAS}.items():
-        assert floor == ">=" + ".".join(frozen_on.split(".")[:2]), name
+        if name in AT_THE_RELEASE:
+            assert floor == ">=" + frozen_on, name
+        else:
+            assert floor == ">=" + ".".join(frozen_on.split(".")[:2]), name
 
 
 def test_f1_g1_mcp_is_still_capped_below_3(lab: Lab) -> None:
@@ -197,7 +205,7 @@ def test_f1_g1_a_plain_install_brings_the_eight_and_neither_new_extras_package(l
 def test_f1_g1_the_readings_see_a_wrong_line() -> None:
     capped = Requirement("httpx>=0.29,<1")
     assert s.has_upper_bound(capped) and not s.same_bound(capped, ">=0.29")
-    assert not s.same_bound(Requirement("requests>=2.33"), ">=2.34")
+    assert not s.same_bound(Requirement("requests>=2.34"), ">=2.34.2")
     assert not s.same_bound(Requirement("openai"), ">=3.60")
     assert s.has_upper_bound(Requirement("opentelemetry-sdk==1.45.2"))
     wrong = [Requirement('deepeval>=4.3; extra == "ragas"'), Requirement('ragas>=0.4; extra == "ragas"')]

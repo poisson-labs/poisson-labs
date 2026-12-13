@@ -3,7 +3,7 @@
   "verdict": "too small to tell",
   "sentence": "too few failures to see a 1.5-fold change",
   "prove": {
-    "version": "0.5.0",
+    "version": "0.7.1",
     "store": "store"
   },
   "runs": {
@@ -375,8 +375,8 @@
   ],
   "failure_taxonomy_diff": {
     "taxonomy_sha256": {
-      "a": "0c4fdf47aa7f7f88f5f1c3712bd2f662d8aafac08e6dfa50a84107c2c75706ba",
-      "b": "0c4fdf47aa7f7f88f5f1c3712bd2f662d8aafac08e6dfa50a84107c2c75706ba"
+      "a": "c1f646ea96e6bd445445dcd04af5b69e0c6dbebd8845e69fd6325f910f70491d",
+      "b": "c1f646ea96e6bd445445dcd04af5b69e0c6dbebd8845e69fd6325f910f70491d"
     },
     "same_rules": true,
     "tries": {

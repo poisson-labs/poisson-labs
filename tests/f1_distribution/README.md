@@ -38,7 +38,7 @@ installer is run with `--no-index`.
 | `poisson-graph` in the index | 0.1.0, the floor (`poisson-graph>=0.1.0`) |
 | `opentelemetry-api`, `opentelemetry-sdk` in the index | 1.45.2 (`>=1.45`); the SDK pins `opentelemetry-semantic-conventions==0.66b2` |
 | `httpx` in the index | 0.29.0 (`>=0.29`), with `httpcore` 1.x and `certifi` |
-| `requests` in the index | 2.34.2 (`>=2.34`), with `urllib3`, `charset-normalizer` and `certifi` |
+| `requests` in the index | 2.34.2 (`>=2.34.2`), with `urllib3`, `charset-normalizer` and `certifi` |
 | `openai` in the index (also the `openai` extra) | 3.60.0 (`>=3.60`) |
 | `anthropic` in the index (the `anthropic` extra) | the extra's floor |
 

@@ -373,7 +373,7 @@ def test_f0_75_the_wheels_requirements_gain_nothing(lab: Lab) -> None:
     # floor. Twelve in all, and still none for the server.
     assert project["dependencies"] == [
         "poisson-graph>=0.1.0", "mcp>=2.3,<3", "opentelemetry-api>=1.45", "opentelemetry-sdk>=1.45",
-        "httpx>=0.29", "requests>=2.34", "openai>=3.60", "poisson-prove>=0.6.0",
+        "httpx>=0.29", "requests>=2.34.2", "openai>=3.60", "poisson-prove>=0.6.0",
         'poisson-trace>=0.4.0; python_version < "3.14"',
         'poisson-tasks>=0.4.5; python_version < "3.14"',
         "poisson-break>=0.3.1", "poisson-labs-demo==0.1.0",

@@ -49,7 +49,7 @@ UPSTREAM, SDK, PROVE, TRACE, TASKS, BREAK, DEMO = (
     "poisson-graph", "mcp", "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-labs-demo",
 )  # fmt: skip
 #: The open harness's five requirements, each a floor and no cap.
-HARNESS = {"opentelemetry-api": ">=1.45", "opentelemetry-sdk": ">=1.45", "httpx": ">=0.29", "requests": ">=2.34",
+HARNESS = {"opentelemetry-api": ">=1.45", "opentelemetry-sdk": ">=1.45", "httpx": ">=0.29", "requests": ">=2.34.2",
            "openai": ">=3.60"}  # fmt: skip
 #: The plain install's twelve requirements, in the order the project file writes them.
 TWELVE = (UPSTREAM, SDK, *HARNESS, PROVE, TRACE, TASKS, BREAK, DEMO)

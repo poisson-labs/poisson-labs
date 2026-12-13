@@ -128,13 +128,13 @@ This release's tests ran against exactly these versions.
 | opentelemetry-sdk | 1.46.1 |
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
-| openai | 3.66.0 |
-| poisson-prove | 0.6.0 |
-| poisson-trace | 0.4.0 |
+| openai | 3.68.0 |
+| poisson-prove | 0.7.1 |
+| poisson-trace | 0.5.0 |
 | poisson-tasks | 0.4.6 |
-| poisson-break | 0.3.2 |
+| poisson-break | 0.3.4 |
 | poisson-labs-demo | 0.1.0 |
-| anthropic | 2.19.0 |
+| anthropic | 2.20.0 |
 | Python | 3.11, 3.12, 3.13 |
 
 ## Not built yet
