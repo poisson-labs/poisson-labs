@@ -10,7 +10,10 @@
 #     (.github/lanes/tested_with.py --floors), so a floor that is too low shows before a release;
 #   - newest, on Python 3.13: each requirement at its newest release, the five tools among
 #     them, so the lab is seen beside the newest of the other tools before a release.
-#   Those jobs' names end ", floors" and ", newest". A folder runs in its own pytest
+#   Those jobs' names end ", floors" and ", newest". They are read, not waited on: a failure in
+#   one does not fail the run. Some tests hold the install to the tested-with table itself
+#   (tests/f1_distribution), and fail by design wherever the versions differ from it, so each of
+#   those jobs' failures is read by name before a release. A folder runs in its own pytest
 #   process, from the top of the checkout, as the folders are written to run: they have no
 #   __init__.py, and each puts its own support modules on sys.path. Two jobs of the same kind
 #   run the shared contract tests: `shared-contract`, the tests against the lab's local server,
@@ -96,6 +99,7 @@ jobs:
     name: ${{ matrix.folder }} (Python ${{ matrix.python }})${{ matrix.deps != 'tested' && format(', {0}', matrix.deps) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    continue-on-error: ${{ matrix.deps != 'tested' }}
     strategy:
       fail-fast: false
       matrix:

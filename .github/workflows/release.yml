@@ -9,8 +9,8 @@
 # hand start: a run started with "Run workflow" on the tag, the version typed in.
 #
 # The tests run in CI (.github/workflows/ci.yml), which runs on the same tag push: every test
-# folder on Python 3.11, 3.12 and 3.13, the floors and newest lanes, and the team image lane.
-# PyPI waits until that run has passed.
+# folder on Python 3.11, 3.12 and 3.13, and the team image lane, and PyPI waits until that run
+# has passed. The same run's floors and newest jobs are read before PyPI, not waited on.
 #
 # On the tag (push):
 # - check: the ref is a tag GitHub verified as signed; the tag, __version__ and the CHANGELOG
