@@ -4,33 +4,60 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.1.0a1 — unreleased
+## 0.1.0a1 — pre-release
 
-The first pre-release of the lab. Install it with `pip install --pre poisson-labs`.
+The first pre-release of the lab. Poisson Labs measures a change to an AI agent before it ships:
+it maps the agent's system, says which scenarios a change can reach, and runs the same
+conversations before and after the change to say whether the agent got better or worse.
+`poisson-labs` is the lab you run on your own machine: one install, one command, `poisson`.
+
+Commands, output and file layouts may still change before 0.1.0. Install it with
+`pip install poisson-labs==0.1.0a1`, or `pip install --pre poisson-labs`.
+
+Tested with: poisson-graph 0.1.2, poisson-prove 0.6.0, poisson-trace 0.4.0, poisson-tasks
+0.4.6, poisson-break 0.3.2, poisson-labs-demo 0.1.0, mcp 2.3.0, Python 3.11 to 3.13.
 
 ### Added
 
-- One install, one command: `poisson`. It brings Prove, Trace, Tasks, Break and Graph, each at
-  a floor, and the demo's recorded run at one exact version, and reaches each tool as
-  `poisson prove …`, `poisson trace …` and so on. `poisson doctor` says what is installed and
-  prints the command that mends what is missing.
-- The `downstream` tool for coding agents over MCP (`poisson mcp`, and `poisson mcp install
-  --for claude-code | codex | cursor | generic`): what a change can reach in the agent's system
-  map, the scenarios that pass through it, and what is not known.
-- `poisson look`, which reads a repo through a throwaway copy and prints its system map, what
-  is downstream of the last change and a dry-run plan, and `poisson look --demo`, the keyless
-  airline demo on recorded replies.
-- `poisson init`, which proposes a `poisson.toml` and writes it once accepted, and `poisson setup`,
-  which shows the one behind a repo and writes what you accept.
-- The lab's local server (`poisson up`, `poisson down`), its API and its dashboard; the
-  terminal chat (`poisson` alone); plans started only on a typed `y` (`poisson approve`).
-- `poisson github setup` and `poisson github run`, a pull request check on your own runner, and
-  `poisson open` for its result file.
-- The open harness (`poisson_labs.harness`), which runs one conversation of your own agent on a
+- **One install brings the tools.** `pip install poisson-labs` brings the five Poisson tools,
+  each at a lowest version with no upper bound, and the keyless demo's recorded run at one exact
+  version: Prove (whether a change made the agent better or worse, with the statistics), Trace
+  (where two recorded runs first differ), Tasks (the scenarios an agent is measured on), Break
+  (what breaks an agent, and how badly) and Graph (the system map). `poisson prove …`,
+  `poisson trace …` and the rest reach each tool with its own output and exit code.
+- **`poisson doctor`** says what is installed and whether the folder is ready, with a line for
+  each tool and the demo, and prints the one command that mends what is missing. On Python 3.14
+  the install leaves Trace and Tasks out, and the doctor says so.
+- **A first run with no key.** `poisson look --demo` lays a small made-up airline support agent,
+  with its model replies recorded, in a folder of its own, and runs a baseline and a comparison
+  with a planted change, each only after you type `y`. It costs $0 and prints Prove's verdict
+  with the smallest change the run could have caught.
+- **`poisson look`** reads one of your own repos through a throwaway copy and prints its system
+  map, what is downstream of your last change, and a dry-run plan. It writes nothing in the repo.
+- **`poisson init` and `poisson setup`.** `init` proposes a `poisson.toml`, the setup file that
+  describes your agent's system, and writes it once you accept it; `setup` shows the one behind
+  a repo and writes what you accept.
+- **The `downstream` tool for coding agents.** `poisson mcp` serves it over MCP, and
+  `poisson mcp install --for claude-code | codex | cursor | generic` adds it to a coding agent
+  for the repo. Asked what a change can reach, the coding agent answers from the system map:
+  the parts a change can reach, the scenarios that pass through them, and what is not known.
+  It runs nothing, spends nothing and opens no connection.
+- **The local server and its dashboard.** `poisson up` starts the lab's server on this machine
+  and prints a link to its dashboard; `poisson down` stops it. `poisson` alone opens
+  the chat in your terminal.
+- **Runs start only on a typed `y`.** Every run is a plan first, with its estimated cost, and
+  starts only when you type `y` at it in your own terminal (`poisson approve NAME`); nothing in
+  the lab starts one on a flag. A run of your own agent calls the model API you set up, with
+  your key.
+- **A pull request check on your own runner.** `poisson github setup` writes the repo's
+  workflow file once you have read it and typed `y`; `poisson github run` is its one step; and
+  `poisson open` opens a check's result file on this machine.
+- **The open harness** (`poisson_labs.harness`) runs one conversation of your own agent on a
   scenario, with a simulated customer, through the lab's gateway, and decides its outcome by the
-  setup's rules; metric adapters for DeepEval and Ragas come with the `deepeval` and `ragas`
+  setup's rules. Metric adapters for DeepEval and Ragas come with the `deepeval` and `ragas`
   extras.
-- Wording answers with Anthropic's API, behind the `anthropic` extra.
+- **Answers worded by a model** of your choice, with OpenAI's API in the plain install and
+  Anthropic's API behind the `anthropic` extra.
 
 ## 0.0.1 — 2026-09-21
 
