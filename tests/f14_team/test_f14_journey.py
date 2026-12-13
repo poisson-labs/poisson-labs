@@ -171,8 +171,11 @@ def test_tc70_journey_t_from_deploy_to_remove(world: Any) -> None:
     wording = a.calls({"method": "POST", "path": "/api/v1/wording", "json": {"record": result["name"], "part": "verdict"}})[0]
     assert wording["status"] != 200 or json.loads(wording["body"]).get("sentence") is None, "no model-worded sentence (TC-Y6)"
 
-    # 8. a plan over what is left of $5.00
-    big = plan(a, "smoke", "5.00")
+    # 8. a plan over what is left of $5.00: the two ended jobs count at their spend, or at their
+    # cap where that is null (the stand-in tools may spend nothing), and the plan asks a cent more
+    spent = sum((Decimal(j["progress"]["spent_usd"] if j["progress"]["spent_usd"] is not None else j["progress"]["cap_usd"])
+                 for j in (job, got)), Decimal(0))
+    big = plan(a, "smoke", f"{Decimal('5.00') - spent + Decimal('0.01'):.2f}")
     over = start(a, big["name"])
     assert over["status"] == 409 and json.loads(over["body"])["reason"] == "over_month_cap"
     assert json.loads(over["body"])["sentence"] == s.month_sentence("5.00")
