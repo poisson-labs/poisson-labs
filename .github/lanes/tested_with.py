@@ -2,6 +2,7 @@
 
     python .github/lanes/tested_with.py > tested-with.txt          the table, as constraints
     python .github/lanes/tested_with.py --team > team-wheels.txt   the team image's folder of wheels
+    python .github/lanes/tested_with.py --floors > floors.txt      each requirement at its floor
 
 CI installs the lab's requirements at these versions, so a pull request is tested against the
 versions the lab was last tested with, and a tool's new release does not turn every open pull
@@ -11,6 +12,10 @@ With --team, a tool whose wheel team/image/make_image.py copies into the image f
 wheels (poisson-graph, in a build with the tools stood in) is given at team/pins.toml's version
 instead: make_image.py holds the lab's requirements to the versions it finds in that folder, and
 the image installs that tool at its pin.
+
+With --floors, each of the lab's requirements is given at the lowest version pyproject.toml
+allows instead, with its environment marker: the floors lane installs the lab that way, so a
+floor that is too low shows before a release. A requirement with no lower bound is left out.
 """
 
 from __future__ import annotations
@@ -35,7 +40,22 @@ def tested_with() -> dict[str, str]:
     return found
 
 
+def floors() -> list[str]:
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    out = []
+    for line in project["dependencies"]:
+        spec, _, marker = line.partition(";")
+        name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec.strip()).group(0)
+        lowest = re.search(r"(?:>=|==)\s*([0-9][^,\s]*)", spec)
+        if lowest:
+            out.append(f"{name}=={lowest.group(1)}" + (f";{marker}" if marker else ""))
+    return out
+
+
 def main(argv: list[str]) -> int:
+    if argv == ["--floors"]:
+        print("\n".join(floors()))
+        return 0
     versions = tested_with()
     if argv == ["--team"]:
         pins = tomllib.loads((REPO / "team" / "pins.toml").read_text(encoding="utf-8"))
@@ -43,7 +63,7 @@ def main(argv: list[str]) -> int:
             if pin.get("tool") and pin["name"] == "poisson-graph":
                 versions[pin["name"]] = pin["version"]
     elif argv:
-        sys.exit("usage: tested_with.py [--team]")
+        sys.exit("usage: tested_with.py [--team | --floors]")
     for name, version in versions.items():
         print(f"{name}=={version}")
     return 0
