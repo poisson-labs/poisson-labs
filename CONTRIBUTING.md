@@ -76,8 +76,12 @@ yet, a recorded paid run, or a fresh machine. `-m "not waits"` leaves them out.
 ## Running the tests as CI does
 
 `.github/workflows/ci.yml` runs each test folder, and the two contract lanes, as a job of its own
-on Linux: on Python 3.11 for a pull request, and on 3.11, 3.12 and 3.13 for a push to main or a
-release tag. To run a folder as its job does:
+on Linux: on Python 3.11 for a pull request, and on 3.11, 3.12 and 3.13 for a push to main, a
+release tag or a release pull request (a branch named `release-*`). A release tag and a release
+pull request also run every folder with the lab's requirements at their floors (Python 3.11) and
+at their newest releases (Python 3.13). Those two lanes are read rather than waited on: some
+tests hold the install to the README's tested-with table, and fail by design when the versions
+differ from it. To run a folder as its job does:
 
 ```bash
 python3 -m venv ../venv

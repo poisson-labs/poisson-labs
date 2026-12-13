@@ -2,8 +2,18 @@
 # tag, and the team container's image lane on every push to main and on every release tag.
 #
 # - tests: one job for each test folder, on Linux. A pull request runs each folder on Python
-#   3.11, the oldest the package declares; a push to main or a release tag runs each on 3.11,
-#   3.12 and 3.13, so every release has passed on all three. A folder runs in its own pytest
+#   3.11, the oldest the package declares; a push to main, a release tag and a release pull
+#   request (its branch named release-*) run each on 3.11, 3.12 and 3.13, so every release has
+#   passed on all three. A release tag and a release pull request also run every folder twice
+#   more, with the lab's requirements held to other versions than the tested-with table's:
+#   - floors, on Python 3.11: each requirement at the lowest version pyproject.toml allows
+#     (.github/lanes/tested_with.py --floors), so a floor that is too low shows before a release;
+#   - newest, on Python 3.13: each requirement at its newest release, the five tools among
+#     them, so the lab is seen beside the newest of the other tools before a release.
+#   Those jobs' names end ", floors" and ", newest". They are read, not waited on: a failure in
+#   one does not fail the run. Some tests hold the install to the tested-with table itself
+#   (tests/f1_distribution), and fail by design wherever the versions differ from it, so each of
+#   those jobs' failures is read by name before a release. A folder runs in its own pytest
 #   process, from the top of the checkout, as the folders are written to run: they have no
 #   __init__.py, and each puts its own support modules on sys.path. Two jobs of the same kind
 #   run the shared contract tests: `shared-contract`, the tests against the lab's local server,
@@ -12,7 +22,8 @@
 #   Every job is given:
 #   - the lab and ./contract-tests, installed editable with the `test` dependency group, in an
 #     environment outside the checkout, with the lab's requirements held to the README's
-#     tested-with table (.github/lanes/tested_with.py): a pull request is tested against the
+#     tested-with table (.github/lanes/tested_with.py), or to their floors or to nothing in the
+#     floors and newest jobs: a pull request is tested against the
 #     versions the lab was last tested with, and a tool's new release does not turn every open
 #     pull request red. Its python is called by its full path and its bin folder
 #     is not put on PATH, so the tests that take a tool's command away (F0.38) see it gone. The
@@ -85,13 +96,15 @@ env:
 
 jobs:
   tests:
-    name: ${{ matrix.folder }} (Python ${{ matrix.python }})
+    name: ${{ matrix.folder }} (Python ${{ matrix.python }})${{ matrix.deps != 'tested' && format(', {0}', matrix.deps) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    continue-on-error: ${{ matrix.deps != 'tested' }}
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
+        python: ${{ fromJSON((github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')) && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
+        deps: ${{ fromJSON((github.ref_type == 'tag' || startsWith(github.head_ref, 'release-')) && '["tested", "floors", "newest"]' || '["tested"]') }}
         folder:
           - demo_recording
           - f0_dashboard
@@ -120,6 +133,15 @@ jobs:
           - repo_text
           - shared-contract
           - contract-harness
+        exclude:
+          - deps: floors
+            python: "3.12"
+          - deps: floors
+            python: "3.13"
+          - deps: newest
+            python: "3.11"
+          - deps: newest
+            python: "3.12"
         include:
           - folder: demo_recording
             tools-on-path: true
@@ -148,6 +170,7 @@ jobs:
     env:
       FOLDER: ${{ matrix.folder }}
       PYTHON: ${{ matrix.python }}
+      DEPS: ${{ matrix.deps }}
       VENV: ${{ github.workspace }}/../venv
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,6 +187,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python }}
+      - name: The versions the lab's requirements are held to
+        run: |
+          case "$DEPS" in
+            tested) python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt" ;;
+            floors) python .github/lanes/tested_with.py --floors > "$RUNNER_TEMP/tested-with.txt" ;;
+            newest) : > "$RUNNER_TEMP/tested-with.txt" ;;
+            *) echo "::error::no such set of versions: $DEPS"; exit 1 ;;
+          esac
+          echo "$DEPS:"; cat "$RUNNER_TEMP/tested-with.txt"
       - name: The wheel and the sdist, built from the checkout
         if: matrix.build
         run: |
@@ -179,7 +211,6 @@ jobs:
           wheels="$RUNNER_TEMP/wheels"
           pythons="python$PYTHON"
           if [ "$ALSO_3_14" = "true" ]; then pythons="$pythons python3.14"; fi
-          python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
           wheel=$(ls "$RUNNER_TEMP"/dist/*.whl)
           for py in $pythons; do
             # The job's own Python also takes the deepeval and ragas extras: the scorer-extra
@@ -198,7 +229,6 @@ jobs:
         run: |
           python -m pip install --quiet "uv==$UV_VERSION"
           python -m venv "$VENV"
-          python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
           uv pip install --quiet --python "$VENV/bin/python" -c "$RUNNER_TEMP/tested-with.txt" -e . -e ./contract-tests --group test
           if [ "$KEEP_DEMO" != "true" ]; then uv pip uninstall --quiet --python "$VENV/bin/python" poisson-labs-demo; fi
           "$VENV/bin/python" --version
@@ -228,7 +258,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-${{ matrix.folder }}-${{ matrix.python }}
+          name: junit-${{ matrix.folder }}-${{ matrix.python }}-${{ matrix.deps }}
           path: ${{ runner.temp }}/junit/*.xml
           retention-days: 7
           if-no-files-found: warn

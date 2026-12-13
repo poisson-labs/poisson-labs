@@ -11,10 +11,11 @@ Site: https://poissonlabs.ai. Docs for coding agents: https://poissonlabs.ai/llm
 
 ## This is a pre-release
 
-0.1.0a1 is a pre-release, so an installer takes it only when asked. A plain
-`pip install poisson-labs` gives the 0.0.1 placeholder, which has no `poisson` command. That
-is expected until the first final release. Ask for the pre-release with `--pre`, or name the
-version:
+0.1.0a1 is a pre-release. An installer takes a pre-release when you ask for one, or when no
+final release is there to take: the one earlier upload of `poisson-labs`, a 0.0.1 placeholder
+with no `poisson` command, is yanked from PyPI, so a plain `pip install poisson-labs` installs
+the newest pre-release. To be sure of the version, name it, or ask for pre-releases with
+`--pre`:
 
     pip install --pre poisson-labs
     pip install poisson-labs==0.1.0a1
