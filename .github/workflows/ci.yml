@@ -233,9 +233,11 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # The two image jobs run on Ubuntu 24.04, named rather than ubuntu-latest: they install QEMU
+  # from the runner's packages, and Ubuntu 26.04 has no qemu-user-static package.
   team-images:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -275,7 +277,7 @@ jobs:
   team-image-lane:
     needs: [team-images]
     name: team image lane (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
