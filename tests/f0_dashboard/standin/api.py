@@ -42,8 +42,8 @@ CONTRACT = "1.1"
 CSP = "default-src 'self'; form-action 'none'; frame-ancestors 'none'"
 
 #: The server's two fixed pages, as the server's own tests hold them.
-OPENS_FROM_TERMINAL = "This page opens from your terminal. Run <code>poisson up</code>, or <code>/open</code> in the chat, and it opens here."
-USED_OR_OLD = "This link has been used or is more than a minute old. Run <code>poisson up</code>, or <code>/open</code> in the chat, and it opens here."
+OPENS_FROM_TERMINAL = "This page opens from your terminal. Run <code>poisson up</code> and it opens here."
+USED_OR_OLD = "This link has been used or is more than a minute old. Run <code>poisson up</code> for a new one."
 
 #: Every open call of contract 1.1: its id, method and path.
 CALLS: list[tuple[str, str, str]] = [

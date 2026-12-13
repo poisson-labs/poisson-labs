@@ -249,7 +249,8 @@ def test_f0_19_a_used_or_old_code_gets_the_other_words(lab: Lab) -> None:
         reply = lab.open_page(page, code)
         assert reply.header("set-cookie") is None
         words = words_of(reply.text)
-        assert USED_OR_OLD in words and "poisson up" in words and "/open" in words, words[:300]
+        assert USED_OR_OLD in words and "Run poisson up for a new one." in words, words[:300]
+        assert "/open" not in words, words[:300]
         assert OPENS_FROM_TERMINAL not in words
 
 

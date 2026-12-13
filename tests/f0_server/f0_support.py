@@ -38,7 +38,7 @@ names_of = shared_support.names
 SERVER_MODULE = "poisson_labs.server"
 LOADER = "tests.contract.local_server:loader"
 #: The server's two fixed pages, as words: tags, backticks and runs of spaces are not held.
-OPENS_FROM_TERMINAL = "This page opens from your terminal. Run poisson up, or /open in the chat, and it opens here."
+OPENS_FROM_TERMINAL = "This page opens from your terminal. Run poisson up and it opens here."
 USED_OR_OLD = "This link has been used or is more than a minute old."
 NOT_HERE_SENTENCE = "This kind of comparison runs from a later version of the lab."
 PROPOSER_LINE = "The setup proposer is not in this version."
