@@ -219,7 +219,7 @@ Copyright 2019 Kenneth Reitz
 --------------------------------------------------------------------------------
 OpenAI Python library (the `openai` package)
 https://github.com/openai/openai-python
-Distributed on PyPI as the openai distribution; licence read from openai 3.66.0
+Distributed on PyPI as the openai distribution; licence read from openai 3.68.0
 Licence: Apache License, Version 2.0
 
 The lab words its answers through it when a person chooses an OpenAI-compatible model API, and
@@ -256,7 +256,7 @@ sections 2 and 3, are quoted from the distribution's LICENSE.
 --------------------------------------------------------------------------------
 Anthropic Python library (the `anthropic` package; the `anthropic` extra)
 https://github.com/anthropics/anthropic-sdk-python
-Distributed on PyPI as the anthropic distribution; licence read from anthropic 2.19.0
+Distributed on PyPI as the anthropic distribution; licence read from anthropic 2.20.0
 Licence: Apache License, Version 2.0
 
 Installed only with the `anthropic` extra; the lab words its answers through it when a person

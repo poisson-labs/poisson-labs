@@ -14,7 +14,7 @@ The context holds:
   poisson-graph's too), taken from `--wheels`;
 - `requirements.txt` and `tools.json`: the lab's environment and the tools' own, from
   `team/pins.toml`; `constraints.txt`: the lab's requirements at the tested-with versions, the
-  versions in `--wheels`; `marks.json`;
+  versions in `--wheels`, and each distribution `team/pins.toml` pins at its pin; `marks.json`;
 - `team/` (the package and `compose.template.yaml`), `record.py`, `uv-requirements.txt`.
 
 With `--stand-ins` four tools are stand-ins under their own names, built here (poisson-graph is
@@ -168,8 +168,12 @@ def tool_standin(out: Path, tool: str, version: str) -> Path:
 # ---------------------------------------------------------------- the context
 
 
-def constraints(wheels: Path) -> list[str]:
-    """The tested-with versions: one exact version a distribution, the newest in `wheels`."""
+def constraints(wheels: Path, pinned: dict[str, str]) -> list[str]:
+    """The tested-with versions: one exact version a distribution, the newest in `wheels`.
+
+    A distribution team/pins.toml pins is held at its pin instead (in a build with the tools
+    stood in, its `+standin` version): poisson-labs requires the tools, so they are installed in
+    the lab's environment too, and every environment holds them at the image's pins."""
     found: dict[str, tuple[tuple[int, ...], str]] = {}
     for f in wheels.glob("*.whl"):
         name, version = f.name.split("-")[:2]
@@ -177,7 +181,9 @@ def constraints(wheels: Path) -> list[str]:
         if norm(name) not in found or key > found[norm(name)][0]:
             found[norm(name)] = (key, version)
     skip = {"hatchling", "pathspec", "pluggy", "trove-classifiers", "editables", "trustme"}
-    return [f"{n}=={v}" for n, (_, v) in sorted(found.items()) if n not in skip]
+    held = {n: v for n, (_, v) in found.items() if n not in skip}
+    held.update({norm(n): v for n, v in pinned.items()})
+    return [f"{n}=={v}" for n, v in sorted(held.items())]
 
 
 def context(folder: Path, wheels_in: Path, stand_ins: bool) -> dict[str, str]:
@@ -190,6 +196,7 @@ def context(folder: Path, wheels_in: Path, stand_ins: bool) -> dict[str, str]:
     marks: dict[str, str] = {}
     lab: list[str] = []
     tools: dict[str, dict] = {}
+    pinned: dict[str, str] = {}
     for pin in pins["pin"]:
         name, ver, env, mark = pin["name"], pin["version"], pin["env"], pin.get("mark", "final")
         if stand_ins and pin.get("tool") and name != "poisson-graph":
@@ -204,6 +211,7 @@ def context(folder: Path, wheels_in: Path, stand_ins: bool) -> dict[str, str]:
                 raise SystemExit(f"make_image: {wheels_in} holds no {name} {ver}")
             shutil.copy(found[0], wheels / found[0].name)
         marks[name] = mark
+        pinned[name] = ver
         line = f"{name}=={ver}"
         if env == "/opt/poisson/lab":
             lab.append(line)
@@ -211,7 +219,7 @@ def context(folder: Path, wheels_in: Path, stand_ins: bool) -> dict[str, str]:
             tool = env.rsplit("/", 1)[-1]
             tools.setdefault(tool, {"requirements": [], "commands": [name] if pin.get("tool") else []})["requirements"].append(line)
     (folder / "requirements.txt").write_text("\n".join(lab) + "\n", encoding="utf-8")
-    (folder / "constraints.txt").write_text("\n".join(constraints(wheels_in)) + "\n", encoding="utf-8")
+    (folder / "constraints.txt").write_text("\n".join(constraints(wheels_in, pinned)) + "\n", encoding="utf-8")
     (folder / "tools.json").write_text(json.dumps(tools, indent=2) + "\n", encoding="utf-8")
     (folder / "marks.json").write_text(json.dumps(marks, indent=2) + "\n", encoding="utf-8")
     shutil.copytree(TEAM / "src", folder / "team" / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

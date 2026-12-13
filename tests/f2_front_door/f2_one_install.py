@@ -67,7 +67,7 @@ PRODUCT = {"poisson-prove": "Prove", "poisson-trace": "Trace", "poisson-tasks": 
 MARKED = ("poisson-trace", "poisson-tasks")
 MARKER = 'python_version < "3.14"'
 #: The open harness's five requirements, each a floor and no cap, with the floor the lab writes.
-HARNESS = {"opentelemetry-api": "1.45", "opentelemetry-sdk": "1.45", "httpx": "0.29", "requests": "2.34", "openai": "3.60"}
+HARNESS = {"opentelemetry-api": "1.45", "opentelemetry-sdk": "1.45", "httpx": "0.29", "requests": "2.34.2", "openai": "3.60"}
 #: The lab's twelve requirements, in the order its metadata writes them.
 TWELVE = (UPSTREAM, SDK, *HARNESS, "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", DEMO)
 #: The four extras' lines, after the twelve.
