@@ -118,6 +118,7 @@ def test_tc70_journey_t_from_deploy_to_remove(world: Any) -> None:
     passphrase = made[0]
     assert il.fingerprint_in(lane, term.transcript) and re.search(rf"(?m)^{s.SYSTEM}\b.*registered", term.transcript)
     world.after_deploy()
+    il.measured_on_record()
 
     # 3. A with no session
     a, b = il.Outside(lane, "a"), il.Outside(lane, "b")
@@ -284,6 +285,7 @@ def test_tc37_two_clients_from_two_addresses_get_byte_for_byte_equal_answers(wor
     lane = world.lane
     il.deployed(lane, hosts=world.fake)
     world.after_deploy()
+    il.measured_on_record()
     a, b = il.Outside(lane, "a"), il.Outside(lane, "b")
     a.sign_in()
     b.sign_in()
