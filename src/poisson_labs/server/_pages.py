@@ -24,14 +24,14 @@ def _page(title: str, body: str) -> bytes:
 #: A dashboard page asked with no session and no code.
 OPENS_FROM_TERMINAL = _page(
     "Poisson Labs",
-    "<h1>Poisson Labs</h1>\n<p>This page opens from your terminal. Run <code>poisson up</code>, or <code>/open</code> "
-    "in the chat, and it opens here.</p>")
+    "<h1>Poisson Labs</h1>\n<p>This page opens from your terminal. Run <code>poisson up</code> "
+    "and it opens here.</p>")
 
 #: A dashboard page asked with a code that was used, is more than a minute old, or was never given.
 USED_OR_OLD = _page(
     "Poisson Labs",
     "<h1>Poisson Labs</h1>\n<p>This link has been used or is more than a minute old.</p>\n"
-    "<p>Run <code>poisson up</code>, or <code>/open</code> in the chat, for a new one.</p>")
+    "<p>Run <code>poisson up</code> for a new one.</p>")
 
 #: What a browser with a session gets on every route if the dashboard's own document is missing.
 DOCUMENT = _page(
