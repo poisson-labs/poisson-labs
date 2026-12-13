@@ -57,9 +57,8 @@ RECORDS = HERE / "records"
 NAME = "poisson-labs"
 FILE_NAME = "poisson_labs"
 PACKAGE = "poisson_labs"
-#: F1.1. The next fix release is 0.1.0a2: it changes this line and adds a row to
-#: `f1_releases.json`.
-VERSION = "0.1.0a1"
+#: F1.1. Each release changes this line and adds its row to `f1_releases.json`.
+VERSION = "0.1.0"
 # Once the letter L of `f1_versions.json` is filled in, it is the version.
 try:
     _RULED = json.loads(

@@ -148,11 +148,13 @@ def test_f1_11_the_three_installs_are_of_the_same_wheel(lab: Lab) -> None:
 # --- the pre-release rule: F1.1's "a pre-release" -------------------------------------------------
 #
 # Every resolve here is asked of a local folder holding two files, a stand-in for the 0.0.1
-# placeholder and the built wheel. Nothing asks PyPI.
+# placeholder and the built wheel. Nothing asks PyPI. A pre-release is installed only when it is
+# asked for; a final release is what a plain install takes.
 
 
 def test_f1_1_a_plain_install_does_not_choose_the_pre_release_over_a_final_release(lab: Lab) -> None:
-    assert lab.would_install(s.NAME) == s.PLACEHOLDER_VERSION
+    plain = s.VERSION if s.is_final(lab.wheel.version) else s.PLACEHOLDER_VERSION
+    assert lab.would_install(s.NAME) == plain
 
 
 def test_f1_1_an_install_with_pre_chooses_the_pre_release(lab: Lab) -> None:
@@ -165,8 +167,16 @@ def test_f1_1_an_install_of_the_exact_version_chooses_the_pre_release(lab: Lab) 
 
 def test_f1_1_a_plain_install_gives_the_placeholder_with_no_poisson_command(lab: Lab) -> None:
     env = s.venv(lab.folder("plain-install"))
-    ran = env.pip("install", "--no-index", "--find-links", lab.two_versions(), s.NAME)
+    final = s.is_final(lab.wheel.version)
+    # The folder holds the two files alone, so a final release's own requirements are not in it:
+    # what is asked is which version the plain install takes, and whether `poisson` comes with it.
+    ran = env.pip("install", "--no-index", "--find-links", lab.two_versions(), *(["--no-deps"] if final else []), s.NAME)
     assert ran.code == 0, str(ran)
+    if final:
+        # A final release: the plain install takes it, with its `poisson` command.
+        assert _version_of(env) == s.VERSION
+        assert env.script.exists()
+        return
     assert _version_of(env) == s.PLACEHOLDER_VERSION
     assert not env.script.exists()
 
@@ -177,9 +187,14 @@ def test_f1_1_a_plain_uv_install_does_not_choose_the_pre_release_either(lab: Lab
     env = Env(folder / "env", s.new_home(folder))
     made = s.run([tool, "venv", "--python", sys.executable, env.folder], env=env.environ(path_first=False))
     assert made.code == 0, str(made)
-    ran = s.run([tool, "pip", "install", "--python", env.python, "--no-index", "--find-links", links, s.NAME],
-                env=env.environ(path_first=False))  # fmt: skip
+    final = s.is_final(lab.wheel.version)
+    ran = s.run([tool, "pip", "install", "--python", env.python, "--no-index", "--find-links", links,
+                 *(["--no-deps"] if final else []), s.NAME], env=env.environ(path_first=False))  # fmt: skip
     assert ran.code == 0, str(ran)
+    if final:
+        assert _version_of(env) == s.VERSION
+        assert env.script.exists()
+        return
     assert _version_of(env) == s.PLACEHOLDER_VERSION
     assert not env.script.exists()
 
