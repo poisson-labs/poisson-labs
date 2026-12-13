@@ -1,0 +1,11 @@
+# The caps of the one tenant, in US dollars, as text. A cap left out is not set.
+
+[tenant]
+cap_usd = "500.00"
+
+[setup]
+sweep_cap_usd = "200.00"
+
+[triggers.change]
+cap_usd = "23.00"
+lease_hours = 12

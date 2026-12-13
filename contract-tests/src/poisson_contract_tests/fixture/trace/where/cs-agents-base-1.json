@@ -1,0 +1,270 @@
+{
+  "schema": "poisson-trace.where/1",
+  "verdict": "ok",
+  "sentence": "10 of 12 tries failed; their last steps: 3 at find_order, 2 at greet, 3 at policy_check and 2 at refund (not necessarily the cause)",
+  "prove": {
+    "version": "0.5.0",
+    "store": "store"
+  },
+  "run": {
+    "run_id": "prove-run-base-1",
+    "run_name": "cs-agents-base-1",
+    "target_id": "agent.app:answer",
+    "t_unit": "tool_calls",
+    "status": "complete",
+    "cap": null,
+    "tally": {
+      "rows": 12,
+      "with_outcome": 12,
+      "no_outcome": 0,
+      "timed_out": 0,
+      "infra": 0,
+      "other": 0
+    },
+    "placement": {
+      "placed": 12,
+      "died": 10,
+      "ended": 2,
+      "timed out": 0,
+      "capped": 0,
+      "excluded": {
+        "no trace": 0,
+        "unreadable trace": 0,
+        "no leaf span": 0,
+        "no outcome, not a timeout": 0
+      }
+    }
+  },
+  "events": [
+    "escalated",
+    "wrong_refund"
+  ],
+  "clock": {
+    "unit": "leaf span index",
+    "by": "step"
+  },
+  "curve": [
+    {
+      "step": 1,
+      "at_risk": 12,
+      "died": 2,
+      "survival": 0.8333333333333334,
+      "var": null,
+      "lo": 0.6666666666666667,
+      "hi": 1.0
+    },
+    {
+      "step": 2,
+      "at_risk": 10,
+      "died": 3,
+      "survival": 0.5833333333333334,
+      "var": null,
+      "lo": 0.33333333333333326,
+      "hi": 0.9166666666666666
+    },
+    {
+      "step": 3,
+      "at_risk": 7,
+      "died": 3,
+      "survival": 0.33333333333333337,
+      "var": null,
+      "lo": 0.08333333333333337,
+      "hi": 0.5833333333333334
+    },
+    {
+      "step": 4,
+      "at_risk": 4,
+      "died": 2,
+      "survival": 0.16666666666666674,
+      "var": null,
+      "lo": 0.0,
+      "hi": 0.33333333333333337
+    }
+  ],
+  "median_step": 2,
+  "at": [],
+  "causes": [
+    {
+      "cause": "find_order",
+      "deaths": 3,
+      "f": 0.25,
+      "lo": 0.08333333333333333,
+      "hi": 0.33333333333333337
+    },
+    {
+      "cause": "greet",
+      "deaths": 2,
+      "f": 0.16666666666666666,
+      "lo": 0.0,
+      "hi": 0.3333333333333333
+    },
+    {
+      "cause": "policy_check",
+      "deaths": 3,
+      "f": 0.25,
+      "lo": 0.08333333333333334,
+      "hi": 0.33333333333333337
+    },
+    {
+      "cause": "refund",
+      "deaths": 2,
+      "f": 0.16666666666666666,
+      "lo": 0.0,
+      "hi": 0.3333333333333333
+    }
+  ],
+  "bootstrap": {
+    "b": 1000,
+    "seed": 0
+  },
+  "declared": {
+    "declared_steps": [
+      "confirm",
+      "find_order",
+      "greet",
+      "policy_check",
+      "refund"
+    ],
+    "never_reached": [],
+    "undeclared_steps": [],
+    "declared_outcomes": [
+      "escalated",
+      "resolved",
+      "wrong_refund"
+    ],
+    "undeclared_outcomes": [],
+    "declared_gates": [],
+    "gates_never_reached": [],
+    "emitted_gates_not_declared": []
+  },
+  "steps": [
+    {
+      "step": 1,
+      "reached": 12,
+      "ended_here": 2,
+      "ends": {
+        "died": 2,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "greet",
+          "count": 2
+        }
+      ],
+      "labels": [
+        {
+          "label": "greet",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "reached": 10,
+      "ended_here": 3,
+      "ends": {
+        "died": 3,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "find_order",
+          "count": 3
+        }
+      ],
+      "labels": [
+        {
+          "label": "find_order",
+          "count": 10
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "reached": 7,
+      "ended_here": 3,
+      "ends": {
+        "died": 3,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "policy_check",
+          "count": 3
+        }
+      ],
+      "labels": [
+        {
+          "label": "policy_check",
+          "count": 7
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "reached": 4,
+      "ended_here": 2,
+      "ends": {
+        "died": 2,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "refund",
+          "count": 2
+        }
+      ],
+      "labels": [
+        {
+          "label": "refund",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "reached": 2,
+      "ended_here": 2,
+      "ends": {
+        "died": 0,
+        "ended": 2,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [],
+      "labels": [
+        {
+          "label": "confirm",
+          "count": 2
+        }
+      ]
+    }
+  ],
+  "cannot_say": [
+    "The step index is where the run stopped, not why. A run that died at a tool step may have gone wrong three steps earlier.",
+    "Capped runs are censored at their last recorded step. If they would have died soon after, the curve is optimistic by that much. A run that timed out ends where it stopped, counted beside the kinds and not as a death; the header counts both.",
+    "Excluded rows are not on the curve; the header counts them by reason.",
+    "On one run, this is a description. Only a comparison of two stored runs on the same cells says whether anything moved, and only within what it could not have detected."
+  ],
+  "next": "poisson-trace fix-check --help",
+  "_timed_out": 1,
+  "_half_step": 2.5,
+  "_last_step": 4,
+  "_reached": [
+    12,
+    10,
+    7,
+    4,
+    2
+  ],
+  "_how": "kaplan-meier"
+}

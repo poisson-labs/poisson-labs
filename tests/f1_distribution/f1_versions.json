@@ -1,0 +1,5 @@
+{
+  "about": "The one install's versions: the floor of each tool, the demo's one version, and this release's own version, each under its letter. Each is null until that release is final on PyPI; a test that needs a letter fails and says which one it waits on. `at_least` holds the floors already fixed for U and P.",
+  "letters": {"U": null, "P": null, "T": "0.4.0", "K": null, "B": null, "D": null, "L": null},
+  "at_least": {"U": "0.1.0", "P": "0.5.0"}
+}

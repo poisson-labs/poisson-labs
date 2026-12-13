@@ -1,0 +1,820 @@
+"""What the server knows, read from files each time it is asked.
+
+Plans and jobs are the lab's own records, kept one file each under the home folder and held in
+memory while the server runs. Everything else is read from the user's files and the tools'
+documents when a call asks: systems from their pointers and setup files, runs from Prove's
+`runs/1`, comparisons from the lab's own finished compare jobs. Nothing here is a database, and
+nothing is written by a read.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import importlib
+import json
+import os
+import re
+import secrets
+import shutil
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from . import _files as files
+from . import _map as maps
+from . import _setup as setups
+from . import _tools as tools
+from . import _wire as wire
+from . import engines
+
+SESSION_LABEL = b"poisson.lab.session/1"
+CURSOR_LABEL = b"poisson.lab.cursor/1"
+COOKIE_NAME = "poisson_session"
+SESSION_SECONDS = 7 * 24 * 3600
+CODE_SECONDS = 60
+KEY_SECONDS = 24 * 3600
+LISTED = 10
+#: The name's word for each kind of plan and job.
+KIND_WORD = {"smoke": "smoke", "baseline": "base", "compare": "compare", "propose": "propose", "import": "import",
+             "experiment": "experiment", "fix": "fix", "demo_recording": "demo",
+             "pin": "pinjob"}     # a pin job's name, apart from its pins' names
+#: The blocks a job's file keeps beside the job, each under its kind's own key: what a kind's job
+#: says of itself that the contract's job record has no key for.
+JOB_BLOCKS = ("demo_recording",)
+#: A job of two sides runs them in this order and holds each side's run as `<job>-<side>`, with
+#: the side as its role (`poisson_labs.fix`, `poisson_labs.experiment`).
+TWO_SIDES = {"fix": ("old", "new"), "experiment": ("a", "b")}
+STOPPED_UNDER = "The server stopped under this job."
+LOCAL_BY_ID = "local"
+ACTION = "action"
+
+
+class Lab:
+    """One home folder, served."""
+
+    def __init__(self, home: Path, port: int, clock: Callable[[], datetime]) -> None:
+        self.home, self.port, self.clock = Path(home), port, clock
+        files.make_home(self.home)
+        self.token = files.ensure_token(self.home)
+        self.install = files.ensure_install(self.home)
+        self.session_key = hmac.new(self.token.encode("utf-8"), SESSION_LABEL, hashlib.sha256).digest()
+        self.cursor_key = hmac.new(self.session_key, CURSOR_LABEL, hashlib.sha256).digest()
+        self.started_at = wire.utc(self.now())
+        self.lock = threading.RLock()
+        self.plans: dict[str, dict[str, Any]] = {}
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.logs: dict[str, list[dict[str, Any]]] = {}
+        self.codes: dict[str, datetime] = {}
+        self.keys: dict[str, dict[str, Any]] = {}
+        self.answers: dict[str, dict[str, Any]] = {}
+        self._created: dict[str, str | None] = {}
+        self._captured: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        #: The pairs of a comparison that `GET /comparisons/{comparison}/rows` pages through, by
+        #: (comparison, scenario), with the state of its two runs' folders they were read from:
+        #: kept between pages while neither folder changes.
+        self._pairs: dict[tuple[str, str | None], tuple[Any, list[dict[str, Any]]]] = {}
+        self.worker: Any = None
+        self._load()
+        from . import _runner
+
+        _runner.load(self)
+
+    # ---- the clock, and who made a record
+
+    def now(self) -> datetime:
+        return self.clock().replace(microsecond=0)
+
+    def stamp(self) -> str:
+        return wire.utc(self.now())
+
+    def by(self, name: Any = None, client: str | None = None) -> dict[str, Any]:
+        """Who made a record. The `action` client is the Poisson workflow on a team's runner, and
+        no person: `{id: "action", name: null}`."""
+        if client == ACTION:
+            return {"id": ACTION, "name": None}
+        return {"id": LOCAL_BY_ID, "name": name if isinstance(name, str) and name else None}
+
+    def origin(self, host: str = "localhost") -> str:
+        """Where every link the server builds starts: the public address when one is given
+        (`POISSON_LAB_PUBLIC_ADDRESS`, a team container's), else this machine's, as it always
+        was."""
+        try:
+            public = files.public_address()
+        except ValueError:
+            public = None
+        return public if public is not None else f"http://{host}:{self.port}"
+
+    def record(self, schema: str, id: str, name: str | None, created_at: str | None, by: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The keys every record carries, after `schema`."""
+        return {"schema": schema, "id": id, "name": name, "tenant": wire.TENANT, "install": self.install,
+                "by": by if by is not None else self.by(), "created_at": created_at}
+
+    # ---- plans and jobs, as files
+
+    def _load(self) -> None:
+        """Read every plan and job file, and close each job a server left open: one found
+        `running` or `queued` with no process behind it is `failed`, with one line saying why."""
+        for file in sorted((self.home / "plans").glob("*.json")):
+            try:
+                held = files.read_json(file)
+            except (OSError, ValueError):
+                continue
+            if isinstance(held, dict) and isinstance(held.get("plan"), dict) and isinstance(held["plan"].get("name"), str):
+                self.plans[held["plan"]["name"]] = held
+        for file in sorted((self.home / "jobs").glob("*/job.json")):
+            try:
+                held = files.read_json(file)
+            except (OSError, ValueError):
+                continue
+            if not (isinstance(held, dict) and isinstance(held.get("job"), dict) and isinstance(held["job"].get("name"), str)):
+                continue
+            name = held["job"]["name"]
+            held.setdefault("runs", [])
+            held.setdefault("comparison", None)
+            held.setdefault("failed", None)
+            self.jobs[name] = held
+            if held["job"].get("status") in ("running", "queued"):
+                held["job"].update(status="failed", ended_at=self.stamp(), stop_reason=None, result=None)
+                progress = held["job"].get("progress")
+                if held.get("plan") is not None and isinstance(progress, dict):
+                    # What it spent before the server went from under it is in its ledger.
+                    from . import _jobs as jobs
+
+                    held["job"]["progress"] = {**progress, "spent_usd": jobs.ledger_spent(self.job_folder(name))}
+                if held["job"].get("kind") == "fix":
+                    # The old commit a fix job exported is removed whatever the job's end, the server
+                    # stopping under it among them: found here, at the next start.
+                    shutil.rmtree(self.job_folder(name) / "old", ignore_errors=True)
+                if held["job"].get("kind") == "experiment":
+                    # A commit an experiment's side exported is removed on every end, this one among them.
+                    for export in ("export-a", "export-b"):
+                        shutil.rmtree(self.job_folder(name) / export, ignore_errors=True)
+                if held["job"].get("kind") == "demo_recording":
+                    # The two trees a demo recording runs on are removed on every end, this one among
+                    # them.
+                    shutil.rmtree(self.job_folder(name) / "trees", ignore_errors=True)
+                self.save_job(name)
+                self.log(name, STOPPED_UNDER)
+        for kind, held_by_name in (("plan", self.plans), ("job", self.jobs)):
+            for name, held in held_by_name.items():
+                key, made = held.get("idempotency_key"), wire.parse_utc(held[kind].get("created_at"))
+                if isinstance(key, str) and made is not None:
+                    self.keys[key] = {"digest": held.get("body_sha256"), "kind": kind, "name": name, "made": made}
+
+    def save_plan(self, name: str) -> None:
+        held = self.plans[name]
+        folder = self.home / "plans"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        files.write_json(folder / f"{name}.json", {"schema": files.PLAN_FILE_SCHEMA, "plan": held["plan"],
+                                                   "idempotency_key": held.get("idempotency_key"),
+                                                   "body_sha256": held.get("body_sha256"),
+                                                   **{key: held[key] for key in ("setup_sha256", "cap_from", "replicates") if key in held}})
+
+    def job_folder(self, name: str) -> Path:
+        return self.home / "jobs" / name
+
+    def save_job(self, name: str, job: dict[str, Any] | None = None) -> None:
+        """Write a job's file. `job` is the job as it is to be written, when that is not yet the
+        job as it is served: an ending job is written first and served as ended after, so nobody
+        who sees it ended finds its file half written."""
+        held = self.jobs[name]
+        folder = self.job_folder(name)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        document = {"schema": files.JOB_FILE_SCHEMA, "job": held["job"] if job is None else job, "plan": held.get("plan"),
+                    "runs": held.get("runs") or [], "comparison": held.get("comparison"),
+                    # Why a job ended `failed`, `{reason, count}`; `null` for any other end.
+                    "failed": held.get("failed")}
+        for key in JOB_BLOCKS:
+            if isinstance(held.get(key), dict):
+                document[key] = held[key]
+        if isinstance(held.get("commit"), str):
+            document["commit"] = held["commit"]      # the commit a pull request check's job was started on
+        if "idempotency_key" in held:
+            document["idempotency_key"] = held.get("idempotency_key")
+            document["body_sha256"] = held.get("body_sha256")
+        files.write_json(folder / "job.json", document)
+
+    def read_log(self, name: str) -> list[dict[str, Any]]:
+        """A job's log lines. The first read of a log is from its file, under the lab's lock: a
+        read that took none could put what it had read over a line a job wrote meanwhile."""
+        held_lines = self.logs.get(name)
+        if held_lines is not None:
+            return held_lines
+        with self.lock:
+            if name not in self.logs:
+                lines = []
+                text = files.read_text(self.job_folder(name) / "log.jsonl") or ""
+                for line in text.splitlines():
+                    try:
+                        held = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(held, dict) and {"n", "at", "line"} <= set(held):
+                        lines.append({"n": held["n"], "at": held["at"], "line": held["line"]})
+                self.logs[name] = lines
+            return self.logs[name]
+
+    def log(self, name: str, line: str) -> None:
+        """One more line of a job's log. A line is the server's own fixed words: it never holds a
+        key, a prompt or an output."""
+        with self.lock:
+            lines = self.read_log(name)
+            lines.append({"n": (lines[-1]["n"] + 1) if lines else 1, "at": self.stamp(), "line": line})
+            folder = self.job_folder(name)
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            files.write_atomic(folder / "log.jsonl", "".join(json.dumps(one) + "\n" for one in lines).encode("utf-8"))
+
+    def next_name(self, system: str | None, kind: str) -> str:
+        """`<system>-<word>-<n>`, `n` one more than the highest used for that system and word,
+        so a name is never used twice while its file is there."""
+        stem = f"{system}-{KIND_WORD[kind]}-" if system is not None else f"{KIND_WORD[kind]}-"
+        pattern = re.compile(re.escape(stem) + r"([0-9]+)")
+        used = [0]
+        names = set(self.plans) | set(self.jobs)
+        for folder, glob in ((self.home / "plans", "*.json"), (self.home / "jobs", "*")):
+            names |= {p.stem if p.suffix == ".json" else p.name for p in folder.glob(glob)}
+        for name in names:
+            found = pattern.fullmatch(name)
+            if found:
+                used.append(int(found.group(1)))
+        return f"{stem}{max(used) + 1}"
+
+    # ---- sessions, codes, cursors
+
+    def _mac(self, key: bytes, text: str) -> str:
+        return hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def new_cookie(self) -> str:
+        """A session: a random id, its expiry seven days on, and an HMAC over both under a key
+        made from the token file. It never holds the token, and no session is written anywhere."""
+        held = f"{secrets.token_hex(16)}.{int(self.clock().timestamp()) + SESSION_SECONDS}"
+        return f"{held}.{self._mac(self.session_key, held)}"
+
+    def good_cookie(self, value: str | None) -> bool:
+        if not value or value.count(".") != 2:
+            return False
+        held, _, mac = value.rpartition(".")
+        if not hmac.compare_digest(mac.encode("utf-8"), self._mac(self.session_key, held).encode("utf-8")):
+            return False
+        expiry = held.partition(".")[2]
+        return expiry.isascii() and expiry.isdigit() and int(expiry) > self.clock().timestamp()
+
+    def new_code(self) -> tuple[str, datetime]:
+        """A one-time code for the dashboard's link, kept in memory only: 60 seconds, one use."""
+        with self.lock:
+            now = self.clock()
+            self.codes = {c: at for c, at in self.codes.items() if (now - at).total_seconds() <= CODE_SECONDS}
+            code = secrets.token_urlsafe(24)
+            self.codes[code] = now
+            return code, now
+
+    def use_code(self, code: str) -> bool:
+        with self.lock:
+            made = self.codes.pop(code, None)
+            return made is not None and (self.clock() - made).total_seconds() <= CODE_SECONDS
+
+    def new_cursor(self, path: str, place: list[Any]) -> str:
+        held = base64.urlsafe_b64encode(json.dumps(place).encode("utf-8")).decode("ascii").rstrip("=")
+        return f"{held}.{self._mac(self.cursor_key, path + chr(10) + held)[:40]}"
+
+    def read_cursor(self, path: str, text: str) -> list[Any]:
+        """The place a cursor names. One this server did not give for this list is refused."""
+        held, dot, mac = text.partition(".")
+        if not dot or not hmac.compare_digest(mac.encode("utf-8"), self._mac(self.cursor_key, path + chr(10) + held)[:40].encode("utf-8")):
+            raise wire.Refuse("bad_request", "cursor")
+        try:
+            place = json.loads(base64.urlsafe_b64decode(held + "=" * (-len(held) % 4)))
+        except ValueError as error:
+            raise wire.Refuse("bad_request", "cursor") from error
+        if not isinstance(place, list) or len(place) != 2:
+            raise wire.Refuse("bad_request", "cursor")
+        return place
+
+    # ---- idempotency keys
+
+    def key_made(self, key: str) -> dict[str, Any] | None:
+        """What an `Idempotency-Key` made, while it is still honoured: 24 hours from the record's
+        `created_at`, and 60 seconds for a one-time code, which is no record."""
+        held = self.keys.get(key)
+        if held is None:
+            return None
+        if (self.clock() - held["made"]).total_seconds() >= held.get("seconds", KEY_SECONDS):
+            del self.keys[key]
+            return None
+        return held
+
+    # ---- systems
+
+    def folders(self) -> dict[str, Path]:
+        return files.pointers(self.home)
+
+    def system(self, key: str) -> tuple[str, Path]:
+        """A system by its name or its id."""
+        held = self.folders()
+        if key in held:
+            return key, held[key]
+        for slug, folder in held.items():
+            if wire.derived_id(self.install, "sys", slug) == key:
+                return slug, folder
+        raise wire.Refuse("not_found")
+
+    def setup_of(self, folder: Path) -> setups.Setup:
+        setup = setups.read(folder)
+        if setup is None:
+            raise wire.Refuse("not_found", "no_setup")
+        return setup
+
+    def created_at(self, slug: str, folder: Path) -> str | None:
+        """When a system was made: the commit that added its setup file, and outside a git
+        checkout the time it was registered, which the pointer file carries."""
+        if slug not in self._created:
+            added = tools.git(folder, "log", "--diff-filter=A", "--format=%cI", "--", files.SETUP_NAME) if tools.is_checkout(folder) else None
+            lines = (added or "").split()
+            if lines:
+                self._created[slug] = wire.utc_text(lines[-1])
+            else:
+                try:
+                    stamp = os.stat(self.home / "systems" / f"{slug}.json").st_mtime
+                    return wire.utc(datetime.fromtimestamp(int(stamp), tz=UTC))
+                except OSError:
+                    return None
+        return self._created[slug]
+
+    def system_record(self, slug: str, folder: Path) -> dict[str, Any]:
+        record = self.record("poisson.api.system/1", wire.derived_id(self.install, "sys", slug), slug, self.created_at(slug, folder))
+        # A folder that is gone, or holds no poisson.toml (one registered before its first file
+        # among them), is `folder_missing`.
+        # `branch`: the git branch of the folder, read now; `null`
+        # when the folder is no git checkout, or stands on no branch. Never the folder itself.
+        fields: dict[str, Any] = {"state": None, "problem": "folder_missing", "baseline": None, "latest": None,
+                                  "changed_parts": None, "setup_behind": None, "project": None,
+                                  "branch": tools.branch(folder)}
+        if setups.read(folder) is not None:
+            baseline = self.baseline_job(slug)
+            listed = self.listed(slug)
+            fields.update(state="measured" if listed else ("baseline" if baseline else "set_up"), problem=None)
+            if baseline is not None and baseline["runs"]:
+                fields["baseline"] = {"name": baseline["runs"][0]["name"]}
+            # A demo system says what its record holds of the demo's one edit.
+            shown = importlib.import_module("poisson_labs.demo").shown(folder, baseline_done=baseline is not None, measured=bool(listed))
+            if shown is not None:
+                fields["demo"] = shown
+            if listed:
+                newest = listed[0]
+                fields["latest"] = {"name": newest["job"]["name"], "verdict": self.verdict_of(newest)["verdict"],
+                                    "created_at": newest["job"]["created_at"]}
+            try:
+                fields["changed_parts"] = maps.changed_parts(self, slug, folder)
+                fields["setup_behind"] = self.behind(slug, folder)
+            except wire.Refuse as refused:
+                if refused.reason in ("record_damaged", "newer_format"):
+                    fields["problem"] = refused.reason
+                else:
+                    raise
+        return {**record, **fields}
+
+    # ---- the drift check (the setup engine), skipped changes, citations
+
+    def drift(self, slug: str, folder: Path, *, write: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+        """The pending setup changes and those applied without asking, or `None` when there is
+        no drift check: not known, never "none pending".
+
+        The engine is asked each time. A change is left out while `skipped.json` holds its id
+        and the digest of its hunk as proposed now. With `write` (the setup changes list alone,
+        `GET /systems/{system}/setup/changes`): a citation that only moved is applied to
+        `poisson.toml` at once, the registration's digest follows it when the file was as accepted
+        before the write, and a skipped entry whose hunk has changed is dropped."""
+        engine = engines.pending
+        if engine is None:
+            return None
+        setup = self.setup_of(folder)
+        record = setups.read_registration(folder)
+        try:
+            found = list(engine(str(folder), None if record is None else record.get("setup_sha256")))
+        except Exception as error:  # noqa: BLE001 - whatever stops the engine, the answer is not known
+            raise wire.Refuse("unavailable", "tool_failed") from error
+        skipped = {e.get("change"): e for e in setups.read_skipped(folder)}
+        made_at = setups.accepted_at(record)
+        text = setup.text
+        pending, citations, stale = [], [], []
+        for change in found:
+            if not isinstance(change, dict) or not isinstance(change.get("key"), str):
+                continue
+            hunk = change.get("hunk")
+            if hunk is not None and not isinstance(hunk, dict):
+                continue
+            change_id = wire.derived_id(self.install, "chg", change["key"])
+            held = {**self.record("poisson.api.setup_change/1", change_id, change_id, made_at), "hunk": hunk,
+                    "evidence": change.get("evidence"), "alters": change.get("alters"), "key": change["key"]}
+            # A change that could not be placed is pending: it can be skipped, never accepted.
+            if change.get("citation_only") and hunk is not None:
+                citations.append(held)
+                continue
+            entry = skipped.get(change_id)
+            if entry is not None and entry.get("hunk_sha256") == setups.hunk_digest(change["hunk"]):
+                held["skipped"] = True
+            elif entry is not None:
+                stale.append(change_id)
+            pending.append(held)
+        applied: list[dict[str, Any]] = []
+        # The file's bytes now must be the bytes the look was made against.
+        # When the person changed it meanwhile, nothing is written, and the next look places the
+        # change against the file as it then stands.
+        on_disk = setups.read(folder) if write and citations else None
+        if write and text is not None and (not citations or (on_disk is not None and on_disk.sha256 == setup.sha256)):
+            after = text
+            for held in citations:
+                moved = setups.apply_hunk(after, held["hunk"])
+                if moved is not None and (record is None or files.lab_folder_is_own(folder)):
+                    applied.append({**held, "text": setups.hunk_text(after, held["hunk"])})
+                    after = moved
+            if after != text:
+                data = after.encode("utf-8")
+                files.write_atomic(folder / files.SETUP_NAME, data)
+                # The digest follows this write only for a file that was as accepted before it,
+                # as `PUT /systems/{system}/send`'s does: an edit nobody accepted is never taken in.
+                # The accepted text and the basis of the keys written move with it, after the
+                # rename.
+                if record is not None and record.get("setup_sha256") == setup.sha256:
+                    setups.write_registration(folder, record, setup_sha256=wire.sha256_hex(data))
+                    setups.write_accepted(folder, data, only_if_kept=True)
+                self.move_basis(folder, [held["key"] for held in applied], only_if_kept=True)
+                text = after
+            if stale and files.lab_folder_is_own(folder):
+                setups.write_skipped(folder, [e for e in setups.read_skipped(folder) if e.get("change") not in stale])
+        for held in pending:
+            held["text"] = setups.hunk_text(text, held["hunk"])
+        return pending, applied
+
+    def move_basis(self, folder: Path, keys: list[str] | None, *, only_if_kept: bool = False) -> None:
+        """Write the basis of these decision keys (every key, for `None`) from the repo's
+        evidence as read now, through the setup reader. A key that is not the reader's is passed
+        over, and a reader that fails moves nothing: the basis is never what blocks a write."""
+        try:
+            reader = importlib.import_module("poisson_labs.setup")
+            wanted = None if keys is None else [k for k in keys if reader.is_decision_key(k)]
+            if wanted == []:
+                return
+            digests = reader.digests(str(folder))
+        except Exception:  # noqa: BLE001 - see above
+            return
+        setups.write_basis(folder, digests, self.stamp(), keys=wanted, only_if_kept=only_if_kept)
+
+    def behind(self, slug: str, folder: Path) -> int | None:
+        """How many changes the setup file is behind: the pending ones that wait for a decision.
+        `None` when there is no drift check, which is "not known" and never 0."""
+        found = self.drift(slug, folder, write=False)
+        return None if found is None else len([c for c in found[0] if not c.get("skipped")])
+
+    def change_record(self, held: dict[str, Any], **more: Any) -> dict[str, Any]:
+        """A setup change as a call answers it: the record keys, its hunk as diff text, its
+        evidence, and whether it alters the graph or what the results mean."""
+        out = {key: held[key] for key in ("schema", "id", "name", "tenant", "install", "by", "created_at")}
+        text = held.get("text")
+        out.update(hunk=text if isinstance(text, str) else setups.hunk_text(None, held.get("hunk")),
+                   evidence=held["evidence"], alters=held["alters"], **more)
+        return out
+
+    # ---- when the agent's own code last changed
+
+    def core_changed_at(self, folder: Path, setup: setups.Setup) -> datetime | None:
+        """When the agent's own code last changed: the last commit that
+        touched the file the setup's entry names, or now when that file has changes not yet
+        committed. `None` outside a git checkout, where it is not known."""
+        file = setup.entry_file
+        if file is not None and file.endswith(".py") and not (folder / file).is_file() and (folder / file[:-3] / "__init__.py").is_file():
+            file = file[:-3] + "/__init__.py"       # the symbol's module is a package
+        if file is None or not tools.is_checkout(folder):
+            return None
+        status = tools.git(folder, "status", "--porcelain", "--", file)
+        if status is None or status.strip():
+            return self.now()
+        last = tools.git(folder, "log", "-1", "--format=%cI", "--", file)
+        return wire.parse_utc((last or "").strip()) if last and last.strip() else None
+
+    # ---- jobs of a system, the baseline, the comparisons
+
+    def jobs_of(self, slug: str) -> list[dict[str, Any]]:
+        return [held for held in list(self.jobs.values()) if held["job"].get("system") == slug]
+
+    @staticmethod
+    def _newest_first(held: dict[str, Any]) -> tuple[str, str]:
+        return (held["job"].get("created_at") or "", held["job"].get("id") or "")
+
+    def baseline_job(self, slug: str) -> dict[str, Any] | None:
+        """The newest `done` baseline job. Its run is the baseline."""
+        done = [h for h in self.jobs_of(slug) if h["job"].get("kind") == "baseline" and h["job"].get("status") == "done" and h.get("runs")]
+        return max(done, key=self._newest_first) if done else None
+
+    def comparisons(self, slug: str) -> list[dict[str, Any]]:
+        """Every comparison the lab made: each `done` compare job, and each the cap stopped; and
+        the comparison a fix job made of its new side against the baseline, which is
+        made also when Trace refused and the job ended `failed`."""
+        made = [h for h in self.jobs_of(slug) if h["job"].get("kind") in ("compare", "fix") and isinstance(h.get("comparison"), dict)
+                and (h["job"].get("status") == "done" or (h["job"].get("status") == "stopped" and h["job"].get("stop_reason") == "cap")
+                     or (h["job"].get("kind") == "fix" and h["job"].get("status") == "failed"))]
+        return sorted(made, key=self._newest_first, reverse=True)
+
+    def listed(self, slug: str) -> list[dict[str, Any]]:
+        """The 10 newest comparisons: the ones the local server lists, fetches and counts."""
+        return self.comparisons(slug)[:LISTED]
+
+    def run_names(self, slug: str) -> dict[str, dict[str, Any]]:
+        """Each run the lab made, by Prove's own id for it: its name, role, commit and job."""
+        found: dict[str, dict[str, Any]] = {}
+        for held in self.jobs_of(slug):
+            for run in held.get("runs") or []:
+                if isinstance(run, dict) and isinstance(run.get("prove_run"), str):
+                    found[run["prove_run"]] = {**run, "held": held}
+        return found
+
+    def comparison_id(self, slug: str, held: dict[str, Any]) -> str:
+        names = {run["name"]: prove_run for prove_run, run in self.run_names(slug).items()}
+        comparison = held["comparison"]
+        own = f"{names.get(comparison['before'], comparison['before'])}..{names.get(comparison['after'], comparison['after'])}"
+        return wire.derived_id(self.install, "cmp", own)
+
+    def comparison(self, key: str) -> tuple[str, dict[str, Any]]:
+        """A listed comparison by its name or its id. One past the 10 newest is not found."""
+        for slug in self.folders():
+            for held in self.listed(slug):
+                if held["job"]["name"] == key or self.comparison_id(slug, held) == key:
+                    return slug, held
+        raise wire.Refuse("not_found")
+
+    def kept(self, held: dict[str, Any], name: str) -> tuple[str, Any] | None:
+        """One of Prove's documents a job kept, as printed when the job ended."""
+        text = files.read_text(self.job_folder(held["job"]["name"]) / name)
+        if text is None:
+            return None
+        try:
+            return text, wire.loads_exact(text)
+        except ValueError:
+            return None
+
+    def verdict_of(self, held: dict[str, Any]) -> dict[str, Any]:
+        """A comparison's `verdict`, `sentence`, `prove` and `not_read`, read from the kept
+        `diff` document: its schema is checked first, and a verdict word outside the eight is
+        not read out."""
+        kept = self.kept(held, "diff.json")
+        out: dict[str, Any] = {"verdict": None, "sentence": None, "prove": None, "not_read": None}
+        if kept is None:
+            return out
+        doc = kept[1]
+        schema = doc.get("schema") if isinstance(doc, dict) else None
+        if schema != "poisson-prove.diff/1":
+            out["not_read"] = tools.not_read(schema, "poisson-prove.diff/1")
+            return out
+        out["prove"] = doc
+        word = doc.get("verdict")
+        if word not in wire.VERDICT_WORDS:
+            out["not_read"] = {"reason": "verdict_word", "found": word if isinstance(word, str) else None}
+            return out
+        sentence = doc.get("sentence")
+        out.update(verdict=str(word), sentence=str(sentence) if isinstance(sentence, str) else None)
+        return out
+
+    # ---- runs
+
+    def in_flight(self, slug: str) -> tuple[str | None, str] | None:
+        """The run a running job of this system is writing now, as `(name, Prove's id for it)`:
+        the folder its sweep made in the store, and the name the job will hold it under when the
+        sweep ends. A job of two sides (a fix check, an experiment) runs them in order and holds
+        each as `<job>-<side>`, so its run in flight is the first side it does not hold yet. A
+        demo recording keeps no run under its job, so its run in flight has no name (`None`).
+        `None` when no job of the system is running, when its sweep has made no folder yet, and
+        once the job holds the run."""
+        worker = self.worker
+        now = getattr(worker, "now", None)
+        held = self.jobs.get(now) if isinstance(now, str) else None
+        # The job the worker has in hand reads `queued` for the instant between its sweep's start
+        # and the job being marked `running`.
+        if held is None or held["job"].get("system") != slug or held["job"].get("status") not in ("queued", "running"):
+            return None
+        made = worker.run_folder()
+        if made is None or any(isinstance(run, dict) and run.get("prove_run") == made.name for run in held.get("runs") or []):
+            return None
+        kind = held["job"].get("kind")
+        if kind in TWO_SIDES:
+            done = {run.get("role") for run in held.get("runs") or [] if isinstance(run, dict)}
+            side = next((one for one in TWO_SIDES[kind] if one not in done), None)
+            return (f"{now}-{side}" if side is not None else None), made.name
+        name = now if kind in ("baseline", "smoke") else f"{slug}-arm-{now.rsplit('-', 1)[1]}" if kind == "compare" else None
+        return name, made.name
+
+    def run_in_flight(self, key: str) -> tuple[Path, dict[str, Any]] | None:
+        """The run a running job is writing, by the name the job will hold it under: its folder
+        and what reads its rows. Nothing else of it is settled until the sweep ends."""
+        for slug, folder in self.folders().items():
+            flying = self.in_flight(slug)
+            if flying is not None and flying[0] == key:
+                return folder, {"name": key, "prove": {"run_id": flying[1]}}
+        return None
+
+    def runs(self, slug: str, folder: Path) -> list[dict[str, Any]]:
+        """Every run Prove lists for the system's store, each with what the lab knows of it: its
+        name, its role, who started it and the commit it ran on, all from the job that made it. A
+        run the lab did not make has none of these, and is named from Prove's own number."""
+        from . import _versions as versions     # here, not above: the families read this module
+
+        doc = tools.runs_document(folder)
+        made = self.run_names(slug)
+        tags = versions.read_tags(self, slug)
+        out = []
+        flying = self.in_flight(slug)
+        for index, entry in enumerate(doc["runs"]):
+            if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), str):
+                continue
+            known = made.get(entry["run_id"])
+            if known is None and flying is not None and entry["run_id"] == flying[1]:
+                continue                       # a running job's own run: listed once the job holds it
+            number = entry.get("number")
+            name = known["name"] if known else f"{slug}-run-{number if isinstance(number, str) and number.isdigit() else index + 1}"
+            job = known["held"]["job"] if known else None
+            record = self.record("poisson.api.run/1", wire.derived_id(self.install, "run", entry["run_id"]), name,
+                                 wire.utc_text(entry.get("created_at")), job["by"] if job else None)
+            # Prove's entry says how many rows the run holds, and nothing of what they captured or
+            # what the run cost: those are read from the rows and from the job's own kept document.
+            read = self.rows_read(folder, entry)
+            episodes = entry.get("rows")
+            episodes = int(episodes) if isinstance(episodes, wire.Num) and episodes.isdigit() else read["rows"]
+            record.update(system=slug, role=known["role"] if known else None,
+                          episodes=episodes, cost_usd=self.run_cost(known, entry),
+                          captured={"steps": read["steps"], "text": read["text"]},
+                          started=job.get("started") if job else None, commit=known.get("commit") if known else None,
+                          prove=entry)
+            # The agent version the run recorded, `{id, short, tags}`,
+            # or `null` with the reason word in `not_versioned`.
+            record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)
+            out.append(record)
+        return out
+
+    def rows_read(self, folder: Path, entry: dict[str, Any]) -> dict[str, Any]:
+        """What a run's stored rows say that Prove's `runs/1` does not, read through Prove's own
+        reader: `steps` when a conversation holds a step of the agent's among its stored spans, `text` when a span holds a prompt
+        or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
+        finished run's rows do not change, so its answer is kept for as long as Prove lists the
+        run the same way; a run still being written is read again each time."""
+        key = (tools.store_of(folder), entry["run_id"])
+        listed_as = wire.dumps(entry)
+        kept = self._captured.get(key)
+        if kept is not None and kept[0] == listed_as:
+            return dict(kept[1])
+        try:
+            rows = tools.rows(folder, entry["run_id"])
+        except wire.Refuse:
+            return {"steps": False, "text": False, "rows": None}
+        steps = text = False
+        for row in rows:
+            spans = tools.spans_of(row)
+            if spans is None:
+                continue
+            # A step is the agent's: a conversation that holds only a simulated customer's turns
+            # (a run with nothing instrumented) captured none.
+            steps = steps or bool(tools.steps_of(spans))
+            text = text or any(tools.holds_text(span) for span in spans)
+            if steps and text:
+                break
+        found = {"steps": steps, "text": text, "rows": len(rows)}
+        if entry.get("status") == "complete":
+            self._captured[key] = (listed_as, found)
+        return dict(found)
+
+    def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
+        """What a run cost. A run a job of this lab made cost what that job spent: its
+        `progress.spent_usd`, the tally of the job's own gateway, which its cap was held against;
+        never the total Prove printed or lists for it, which is Prove's estimate. Only a run no
+        job of this lab made reads the `cost.total_usd` Prove lists it with; `None` where Prove
+        gives none."""
+        if known is not None:
+            progress = known["held"]["job"].get("progress")
+            return wire.money(progress.get("spent_usd")) if isinstance(progress, dict) else None
+        cost = entry.get("cost") if isinstance(entry, dict) else None
+        return wire.money(cost.get("total_usd")) if isinstance(cost, dict) else None
+
+    def run(self, key: str) -> tuple[str, Path, dict[str, Any]]:
+        """A run by its name or its id, with its system."""
+        held = self.folders()
+        first = [slug for slug in held if key.startswith(slug + "-")] + list(held)
+        for slug in dict.fromkeys(first):
+            folder = held[slug]
+            if setups.read(folder) is None:
+                continue
+            for record in self.runs(slug, folder):
+                if key in (record["name"], record["id"]):
+                    return slug, folder, record
+        raise wire.Refuse("not_found")
+
+    @staticmethod
+    def without_prove(record: dict[str, Any]) -> dict[str, Any]:
+        """A run as it is carried inside a baseline or a comparison: without Prove's own entry,
+        which `GET /systems/{system}/runs` and `GET /runs/{run}` carry."""
+        return {key: value for key, value in record.items() if key != "prove"}
+
+    # ---- rows
+
+    def row_id(self, run_id: str, row: dict[str, Any]) -> str:
+        return wire.derived_id(self.install, "row", f"{run_id}/{row.get('config_hash')}/{row.get('replicate_index')}")
+
+    def row_record(self, run_id: str, row: dict[str, Any]) -> dict[str, Any]:
+        """One conversation's facts: no prompt, no output, no error message, and no statistic."""
+        from poisson_labs.runs import _store as stores
+
+        spans = tools.spans_of(row)
+        steps = tools.steps_of(spans)
+        agents = {s["name"] for s in spans or [] if s.get("kind") == "agent" and isinstance(s.get("name"), str)}
+        return {
+            "id": self.row_id(run_id, row),
+            "config_hash": row.get("config_hash"),
+            "replicate": row.get("replicate_index"),
+            "seed": row.get("seed"),
+            "scenario": tools.scenario_of(row),
+            "outcome": row.get("outcome") if isinstance(row.get("outcome"), str) else None,
+            "ended_at": tools.step_names(spans, steps[-1:])[0] if steps else None,
+            # A handoff between agents is stored as a `tool` span and is no tool call: it is left
+            # out, by the rule the runs file and the result record read tools by.
+            "tools_called": None if spans is None else [str(s.get("name")) for s in spans
+                                                             if s.get("kind") == "tool" and not stores.is_handoff(s, agents)],
+            "rule": None,
+            "error_type": tools.error_type(row.get("error")),
+            "cost_usd": None,
+            # How many steps the conversation took, and the number
+            # of the step it ended at, counted from 1 as Trace counts. `null` when no steps
+            # were captured.
+            "steps": len(steps) if steps else None,
+            "ended_at_step": len(steps) if steps else None,
+        }
+
+    def own_runs(self, slug: str, folder: Path, names: tuple[str, ...]) -> dict[str, dict[str, Any]] | None:
+        """The runs of these names as the lab's own jobs record them, `{name: {"prove": {"run_id"}}}`,
+        when every one is a run the lab made and its folder is in the store; `None` otherwise,
+        when only Prove's list of runs can say which run a name is."""
+        made = {run["name"]: prove_run for prove_run, run in self.run_names(slug).items() if isinstance(run.get("name"), str)}
+        store = Path(tools.store_of(folder))
+        found = {}
+        for name in names:
+            run_id = made.get(name)
+            if run_id is None or not (store / run_id / "manifest.json").is_file():
+                return None
+            found[name] = {"name": name, "prove": {"run_id": run_id}}
+        return found
+
+    def pairs_kept(self, key: tuple[str, str | None], state: Any) -> list[dict[str, Any]] | None:
+        held = self._pairs.get(key)
+        return held[1] if held is not None and held[0] == state else None
+
+    def keep_pairs(self, key: tuple[str, str | None], state: Any, items: list[dict[str, Any]]) -> None:
+        self._pairs[key] = (state, items)
+
+    def rows(self, folder: Path, run: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Every conversation of a run: the stored record, and what a call may say of it."""
+        run_id = run["prove"]["run_id"]
+        return [(row, self.row_record(run_id, row)) for row in tools.rows(folder, run_id)]
+
+
+def step_counts(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Per step, how many of these conversations reached it and how many ended there: counts of
+    the run's rows, made from their stored steps and from nothing of Trace's. The
+    step's name is the most common one at that place, ties broken by name; a model call's step
+    is named by the agent it belongs to, as Trace names it (`tools.step_names`)."""
+    spans = [tools.spans_of(row) for row in rows]
+    lists = [tools.step_names(one, tools.steps_of(one) or []) for one in spans]
+    held = [steps for steps in lists if steps]
+    if not held:
+        return None
+    out = []
+    for index in range(max(len(steps) for steps in held)):
+        names: dict[str, int] = {}
+        for steps in held:
+            if len(steps) > index:
+                name = steps[index]
+                names[name] = names.get(name, 0) + 1
+        out.append({"step": index, "name": sorted(names, key=lambda n: (-names[n], n))[0],
+                    "reached": sum(1 for steps in held if len(steps) > index),
+                    "ended_here": sum(1 for steps in held if len(steps) == index + 1)})
+    return out
+
+
+def expires(created_at: str) -> str:
+    made = wire.parse_utc(created_at)
+    assert made is not None
+    return wire.utc(made + timedelta(hours=24))
+
+
+def folder_state(folder: Path) -> tuple[tuple[str, int, int], ...] | None:
+    """What a run's folder in the store holds as it stands: every file's place, size and time
+    of last change. `None` when it cannot be read."""
+    out = []
+    try:
+        for root, dirs, names in os.walk(folder):
+            dirs.sort()
+            for name in sorted(names):
+                held = os.stat(os.path.join(root, name))
+                out.append((os.path.relpath(os.path.join(root, name), folder), held.st_size, held.st_mtime_ns))
+    except OSError:
+        return None
+    return tuple(out)

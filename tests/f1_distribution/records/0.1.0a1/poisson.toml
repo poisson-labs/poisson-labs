@@ -1,0 +1,27 @@
+# A made-up system, for F1's fixtures. Every name is made up.
+[system]
+name = "helpdesk"
+id = "helpdesk"
+
+[depends.helpdesk]
+kind = "agent"
+repo = "helpdesk"
+version_from = "git"
+deploys = "branch"
+tools = ["lookup_ticket"]
+calls = ["agent-model"]
+cited = ["helpdesk:agent/tools.py:3"]
+
+[depends.agent-model]
+kind = "model"
+names = ["made-up-model-1"]
+version_from = "measurement"
+cited = ["helpdesk:agent/agents.py:2"]
+
+[depends.billing]
+kind = "service"
+repo = "helpdesk-tools"
+tools = ["refund_order"]
+version_from = "git"
+deploys = "branch"
+cited = ["helpdesk-tools:app/routes.py:4"]

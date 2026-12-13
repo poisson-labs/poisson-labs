@@ -1,0 +1,127 @@
+# The setup file of the example system. Every name is made up.
+schema = "poisson.setup/2"
+
+[system]
+id = "cs-returns"
+name = "cs-returns"
+version = "2026.11"
+
+[entry]
+kind = "call"
+target = "agent.app:answer"           # agent/app.py:12
+input_kind = "dict"
+result_kind = "dict"
+
+[model]
+client = "openai"
+requested = "gpt-4.1"                 # agent/app.py:7
+
+[capture]
+instrument = ["openai"]               # agent/app.py:8
+
+[[hosts]]
+name = "openai"
+url = "https://api.openai.com/v1"
+location = "header"
+field = "Authorization"
+format = "Bearer {key}"
+env = "CS_AGENTS_MODEL_KEY"
+
+[outcomes]
+success = "resolved"
+failure = ["wrong_refund", "escalated"]
+default = "escalated"
+
+[[rule]]
+outcome = "wrong_refund"
+when = "tool_not_called"              # agent/tools.py:21
+value = "check_policy"
+scenarios = ["refund-simple", "refund-partial"]
+
+[[rule]]
+outcome = "resolved"
+when = "result_path_equals"           # agent/app.py:30
+path = "closed"
+value = true
+
+[sweep]
+target_id = "cs-returns"
+t_unit = "calls"
+horizon = 12
+replicates = 3
+
+[cap]
+usd = 60.00
+
+[[scenarios]]
+id = "refund-simple"
+input = { order_id = "7", wants_refund = true }
+
+[[scenarios]]
+id = "refund-partial"
+input = { order_id = "9", wants_refund = true }
+
+[[scenarios]]
+id = "order-status"
+input = { order_id = "7" }
+
+[[scenarios]]
+id = "address-change"
+input = { order_id = "7", new_address = "1 Made-up Street" }
+
+[[scenarios]]
+id = "sc-slow"
+input = { order_id = "11" }
+
+[[scenarios]]
+id = "sc-flaky"
+input = { order_id = "12" }
+
+[[scenarios]]
+id = "sc-flaky-2"
+input = { order_id = "13" }
+
+[[scenarios]]
+id = "sc-costly"
+input = { order_id = "14" }
+
+[axes.scenario]
+type = "categorical"
+values = ["refund-simple", "refund-partial", "order-status", "address-change", "sc-slow", "sc-flaky", "sc-flaky-2", "sc-costly"]
+
+[depends.cs-returns]
+kind = "agent"
+repo = "cs-returns"
+paths = ["agent/app.py"]
+version_from = "git"
+deploys = "branch"
+calls = ["orders-api", "policy-store", "notifier"]
+cited = ["cs-returns:agent/app.py:12"]
+
+[depends.orders-api]
+kind = "service"
+repo = "cs-returns"
+paths = ["agent/tools.py"]
+tools = ["lookup_order", "check_policy", "issue_refund"]
+version_from = "git"
+deploys = "branch"
+cited = ["cs-returns:agent/tools.py:4"]
+
+[depends.policy-store]
+kind = "service"
+repo = "cs-returns"
+paths = ["policies/refunds.md"]
+version_from = "git"
+deploys = "branch"
+cited = ["cs-returns:policies/refunds.md:1"]
+
+[depends.notifier]
+kind = "service"
+repo = "cs-policies"
+version_from = "git"
+deploys = "branch"
+cited = ["cs-policies:notify/send.py:1"]
+
+[cloud]
+send = false
+tool_names = "clear"

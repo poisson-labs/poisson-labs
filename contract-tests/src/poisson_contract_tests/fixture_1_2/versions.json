@@ -1,0 +1,88 @@
+{
+  "about": "Two agent versions, each named by a fixture run, with the identity its digest is made from; the folder as it stands is the second; one tag, `v1`, on the first; one board of the two (OT124)",
+  "manifest": {
+    "versions": [
+      {
+        "identity": {
+          "schema": "poisson.lab.agent_version_identity/1",
+          "system": "cs-agents",
+          "git": "sha1",
+          "code": "1111111111111111111111111111111111111111111111111111111111111111",
+          "setup": "7d46f667a25f1c3a9ae932de5f312d95635da9dea3fcb71227c1a075765a7571",
+          "models": {
+            "agent": "gpt-4.1"
+          },
+          "prompt_files": [
+            {
+              "path": "agent/app.py",
+              "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "digest": "e68f60d26acca2d90c4b2696545961b2bbde4f4344b64d964447beab4cf31fb5",
+        "runs": [
+          "cs-agents-base-1"
+        ],
+        "first_run_at": "2026-11-01T09:00:00Z",
+        "commit": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c"
+      },
+      {
+        "identity": {
+          "schema": "poisson.lab.agent_version_identity/1",
+          "system": "cs-agents",
+          "git": "sha1",
+          "code": "2222222222222222222222222222222222222222222222222222222222222222",
+          "setup": "7d46f667a25f1c3a9ae932de5f312d95635da9dea3fcb71227c1a075765a7571",
+          "models": {
+            "agent": "gpt-4.1-mini"
+          },
+          "prompt_files": [
+            {
+              "path": "agent/app.py",
+              "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
+        },
+        "digest": "6b24c719f77a02706a401e14edbd4b169d6780a033c800c73b05f13e3aca42d7",
+        "runs": [
+          "cs-agents-arm-12"
+        ],
+        "first_run_at": "2026-11-15T11:00:00Z",
+        "commit": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c"
+      }
+    ],
+    "here": 1,
+    "tags": [
+      {
+        "tag": "v1",
+        "version": 0,
+        "tagged_at": "2026-11-02T09:00:00Z"
+      }
+    ],
+    "boards": [
+      {
+        "name": "cs-agents-board-1",
+        "created_at": "2026-11-15T12:00:00Z",
+        "question": "Which of the two answers refunds better?",
+        "sides": [
+          0,
+          1
+        ],
+        "level": "0.05",
+        "max_mde": "0.30",
+        "replicates": 3,
+        "scenarios": [
+          "refund-simple"
+        ],
+        "gaps": [
+          {
+            "a": 1,
+            "b": 2,
+            "prove": "prove/comparisons/cs-agents-compare-5/diff.json"
+          }
+        ]
+      }
+    ],
+    "most_tags": 10
+  }
+}

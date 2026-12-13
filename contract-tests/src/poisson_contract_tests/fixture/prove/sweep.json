@@ -1,0 +1,57 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "plan",
+  "sentence": "12 rollouts of cs-agents: 4 cells x 3 replicates on local, $0.48",
+  "run_id": "prove-run-plan",
+  "run_name": "cs-agents plan",
+  "plan": {
+    "rollouts": 12,
+    "cells": 4,
+    "replicates": 3,
+    "backend": "local",
+    "target": "poisson_labs.harness:rollout",
+    "cost": "$0.48 (prove.toml declares $0.04 a rollout; this machine adds nothing)",
+    "lines": [
+      "target  poisson_labs.harness:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: wrong_refund, escalated; successes: resolved",
+      "Sweep: 1 axis \u00b7 4 cells \u00b7 N=3 \u2192 12 rollouts",
+      "Backend: local \u00b7 target: cs-agents \u00b7 t_unit: tool_calls",
+      "Cost: $0.48 (prove.toml declares $0.04 a rollout; this machine adds nothing)"
+    ]
+  },
+  "cost": {
+    "compute_usd": 0.0,
+    "agent_usd_per_rollout": 0.04,
+    "agent_usd": 0.48,
+    "agent_basis": "spec",
+    "total_usd": 0.48,
+    "cap_usd": 5.0
+  },
+  "design_mde": {
+    "mde": 0.5,
+    "base_rate": 0.333333,
+    "direction": "rise",
+    "test": "fisher",
+    "level": 0.004166666666666667,
+    "family": 12,
+    "conditions": 4,
+    "events": 3,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "design_paired": {
+    "mde": 0.5,
+    "base_rate": 0.333333,
+    "direction": "rise",
+    "test": "mcnemar",
+    "level": 0.004166666666666667,
+    "family": 12,
+    "conditions": 4,
+    "events": 3,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "next": []
+}

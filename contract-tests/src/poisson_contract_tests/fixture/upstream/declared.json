@@ -1,0 +1,14 @@
+{
+  "agent:cs-agents": [
+    "cs-agents:agent/app.py:12"
+  ],
+  "service:notifier": [
+    "cs-policies:notify/send.py:1"
+  ],
+  "service:orders-api": [
+    "cs-agents:agent/tools.py:4"
+  ],
+  "service:policy-store": [
+    "cs-agents:policies/refunds.md:1"
+  ]
+}

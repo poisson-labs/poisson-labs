@@ -1,0 +1,82 @@
+# The team container's two services, written by `poisson-team deploy` from
+# team/compose.template.yaml and started as project poisson-team.
+#
+# One image runs as both. `lab` holds the gate, the lab's local server on its own loopback and
+# the tools; it sits on the internal network `inside` alone, so its one way out is the edge's
+# proxy and its one way in the edge's relay. `edge` holds the one published port and the proxy.
+# Neither holds the Docker socket, a key in its environment, or a cloud address in any setting.
+services:
+  lab:
+    image: {{image}}
+    container_name: poisson-team-lab
+    command: ["lab"]
+    user: {{user}}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks:
+      - inside
+    environment:
+      HOME: /tmp
+      POISSON_TEAM: {{name}}
+      POISSON_TEAM_DATA: /data
+      POISSON_TEAM_ADDRESS: {{address}}
+      POISSON_TEAM_PORT: {{port}}
+      POISSON_TEAM_HTTPS: {{https}}
+      POISSON_TEAM_MONTH_CAP_USD: {{cap}}
+      POISSON_TEAM_CHECKOUTS: {{checkouts}}
+      POISSON_LAB_HOME: /data/lab
+      POISSON_LAB_KEYS_DIR: /data/keys
+      POISSON_LAB_PUBLIC_ADDRESS: {{public}}
+      HTTPS_PROXY: {{proxy}}
+      https_proxy: {{proxy}}
+      HTTP_PROXY: {{proxy}}
+      http_proxy: {{proxy}}
+      NO_PROXY: {{no_proxy}}
+      no_proxy: {{no_proxy}}
+    volumes:
+      - type: bind
+        source: {{data}}
+        target: /data
+{{checkout_volumes}}
+    healthcheck:
+      test: ["CMD", "poisson-team", "health"]
+      interval: 5s
+      timeout: 15s
+      retries: 3
+      start_period: 900s
+  edge:
+    image: {{image}}
+    container_name: poisson-team-edge
+    command: ["edge"]
+    user: {{user}}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 10s
+    networks:
+      - inside
+      - outside
+    ports:
+      - {{published}}
+    environment:
+      POISSON_TEAM_EGRESS: /team/egress.txt
+      POISSON_TEAM_GATE_HOST: lab
+    volumes:
+      - type: bind
+        source: {{egress}}
+        target: /team/egress.txt
+        read_only: true
+networks:
+  inside:
+    internal: true
+  outside: {}

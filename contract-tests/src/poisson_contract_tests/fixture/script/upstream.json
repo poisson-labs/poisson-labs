@@ -1,0 +1,64 @@
+{
+  "about": "How the loader's $0 stand-in for the model behaves, per scenario. No key, no model call. A scenario with `through_gateway` sends each conversation's one call through the backend's own gateway, where the backend has one, to the loader's stand-in provider, which answers at the scenario's `cost_usd` and calls no model (1.2.2). Only a sweep whose every scenario is so marked does this: a sweep of the setup's whole list runs as before.",
+  "default": {
+    "outcome": "resolved",
+    "cost_usd": "0.04",
+    "delay_ms": 0,
+    "failure": null
+  },
+  "scenarios": {
+    "sc-slow": {
+      "outcome": "resolved",
+      "cost_usd": "0.04",
+      "delay_ms": 1500,
+      "failure": null,
+      "about": "each conversation takes 1.5 seconds, so a job can be stopped part way (OT32)"
+    },
+    "sc-flaky": {
+      "outcome": "resolved",
+      "cost_usd": "0.04",
+      "delay_ms": 0,
+      "failure": {
+        "every": 3,
+        "kinds": [
+          "rate_limit",
+          "network"
+        ]
+      },
+      "about": "every third conversation fails for a reason that is not the agent's, by turns a rate limit and a network failure, counted over the job's conversations in the order they start; a failed one is not tried again (OT34)"
+    },
+    "sc-flaky-2": {
+      "outcome": "resolved",
+      "cost_usd": "0.04",
+      "delay_ms": 0,
+      "failure": {
+        "every": 3,
+        "kinds": [
+          "rate_limit",
+          "network"
+        ]
+      },
+      "about": "as sc-flaky, so the `flaky` plan runs enough conversations for two failures (OT34)"
+    },
+    "sc-costly": {
+      "outcome": "resolved",
+      "cost_usd": "0.50",
+      "delay_ms": 0,
+      "failure": null,
+      "through_gateway": true,
+      "about": "each conversation costs far more than its estimate, so a run reaches its cap (OT31, OT110); its call passes the backend's gateway, which holds the cap and stops the run (1.2.2)"
+    }
+  },
+  "per_scenario_outcomes": {
+    "refund-partial": [
+      "resolved",
+      "wrong_refund",
+      "resolved"
+    ],
+    "order-status": [
+      "resolved",
+      "resolved",
+      "escalated"
+    ]
+  }
+}

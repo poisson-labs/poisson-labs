@@ -1,0 +1,1840 @@
+/* The lab's local dashboard: the pages (the system map is map.js).
+ *
+ * The page works out no number: every count, cost, limit and verdict word is a field of a call's
+ * answer, a count of the records an answer lists, or a difference of two shown counts.
+ */
+(function () {
+  "use strict";
+
+  const PL = window.PL;
+  const { h, chip, badge, toneOf, money, when, plural, copyButton, ranRow, startedBy, plannedBy, head, band, paidLine, empty,
+          primaryLink, planButton, changeChip, runChip, scenarioChip, partChip, conversationChip, enc, routes, show, error,
+          numberOf, armOf, compareOf, runsOfPlan, CallError } = Object.assign({}, PL, { routes: PL.routes, CallError: PL.CallError });
+
+  const EIGHT = ["safer", "worse", "trade", "no significant change", "too small to tell", "higher", "lower", "mixed"];
+  const NOT_HERE_CHANGE = ["The lab keeps the 10 most recent changes measured here. This one is older, or was measured on another machine."];
+
+  function crumbs(s, ...rest) { return [h("a", { href: routes.changes(s) }, s), ...rest]; }
+
+  function notFound(e) { return e instanceof CallError && e.status === 404; }
+
+  function successOf(setup) { return (((setup || {}).parsed || {}).outcomes || {}).success || "resolved"; }
+
+  function setupIds(setup) { return ((((setup || {}).parsed || {}).scenarios || {}).ids) || []; }
+
+  /** Prove's own word for one scenario of a comparison: the word a cell of it carries, as the
+   * words layer reads it. */
+  function cellWord(comparison, scenario) {
+    const prove = comparison && !comparison.not_read ? comparison.prove : null;
+    if (!prove || !prove.by_event) return null;
+    for (const event of Object.values(prove.by_event)) {
+      for (const cell of (event && event.cells) || []) {
+        // Prove gives every cell a word; `unchanged` is its word for a cell it flagged no change in.
+        if (cell && cell.config && cell.config.scenario === scenario && typeof cell.verdict === "string" && cell.verdict && cell.verdict !== "unchanged") return cell.verdict;
+      }
+    }
+    return null;
+  }
+
+  function ranScenario(comparison, scenario) {
+    const prove = comparison && !comparison.not_read ? comparison.prove : null;
+    if (!prove || !prove.by_event) return false;
+    return Object.values(prove.by_event).some((e) => ((e && e.cells) || []).some((c) => c.config && c.config.scenario === scenario));
+  }
+
+  function readable(comparison) { return comparison && !comparison.not_read && comparison.prove && comparison.verdict !== null; }
+
+  function points(rate) {
+    if (typeof rate !== "number") return null;
+    return `${+(rate * 100).toFixed(4)} points`;
+  }
+
+  /** The smallest change Prove could catch, from a `diff/1` document: the first event's `max_mde`. */
+  function maxMde(comparison) {
+    const prove = comparison && comparison.prove;
+    if (!prove || !prove.by_event) return null;
+    const first = (prove.events && prove.events[0]) || Object.keys(prove.by_event)[0];
+    const event = prove.by_event[first];
+    return event && typeof event.max_mde === "number" ? event.max_mde : null;
+  }
+
+  function nameMap(map) {
+    const byName = new Map();
+    for (const n of ((map || {}).map || {}).nodes || []) {
+      if (n.kind === "scenario") continue;
+      byName.set(n.name, n);
+      for (const other of n.names || []) if (!byName.has(other)) byName.set(other, n);
+    }
+    return byName;
+  }
+
+  function partByName(s, map, name) {
+    const node = nameMap(map).get(name);
+    return node ? partChip(s, node.id, node.name) : h("code", {}, name);
+  }
+
+  // ================================================================== Changes
+
+  PL.page("P1", async (ctx, r) => {
+    const s = r.system;
+    let system;
+    try {
+      system = await ctx.get(`/systems/${enc(s)}`);
+    } catch (e) {
+      if (notFound(e)) return nothingSetUp(ctx, r);
+      throw e;
+    }
+    const [list, setup, brief, plans] = await Promise.all([
+      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.maybe(`/systems/${enc(s)}/setup`),
+      ctx.post(`/systems/${enc(s)}/downstream`, { ask: "working_tree", brief: true }).catch(() => null),
+      ctx.maybe(`/systems/${enc(s)}/plans`, { limit: 200 }, { items: [] }),
+    ]);
+    const madeBy = new Map((((plans || {}).items) || []).map((p) => [p.name, p]));
+    const items = list.items || [];
+    const baselineName = system.baseline && system.baseline.name;
+    const details = await Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`)));
+    const baseline = baselineName ? await ctx.maybe(`/systems/${enc(s)}/baseline`) : null;
+    if (!ctx.alive) return;
+
+    const newest = details.find((c) => readable(c));
+    const smallest = !baselineName ? "known after a baseline"
+      : !items.length ? "known after the first comparison"
+      : newest && maxMde(newest) !== null ? h("span", {}, points(maxMde(newest)), h("small", {}, ` from ${newest.label || "#" + numberOf(newest.name)}`))
+      : "known after a comparison Prove can read";
+    const facts = band([
+      ["baseline", "Baseline", baselineName ? runChip(s, baselineName, true) : h("span", { class: "mut" }, "none yet")],
+      ["working-tree", "Your working tree", workingTree(brief)],
+      ["smallest-change", "Smallest change it could catch", smallest],
+      ["setup", "Setup", setupWords(system.setup_behind)],
+    ]);
+
+    const ids = setupIds(setup);
+    const newBaseline = planButton(ctx, "New baseline", `/systems/${enc(s)}/plans`, { kind: "baseline" });
+    if (!baselineName) {
+      // What the baseline would be, as its plan would give it: a plan previewed, which the server
+      // works out and does not keep. Where it cannot be worked out no figure stands in for it.
+      const would = await ctx.post(`/systems/${enc(s)}/plans`, { kind: "baseline", preview: true }).catch(() => null);
+      if (!ctx.alive) return;
+      const sized = would && would.preview === true && typeof would.episodes === "number";
+      const size = sized ? [plural(would.episodes, "conversation"), would.estimate_usd === null || would.estimate_usd === undefined ? ", " : ", about ", money(would.estimate_usd), ". You see the plan first."]
+        : ids.length ? `${plural(ids.length, "scenario")} of the set. You see the plan first.` : "You see the plan first.";
+      return show(ctx, "P1", "no-baseline", head([], "Changes", [h("span", { class: "sp" }), h("span", { class: "small", "data-piece": "plan-size" }, size),
+          planButton(ctx, "Run baseline", `/systems/${enc(s)}/plans`, { kind: "baseline" }, { primary: true })]),
+        h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict, measured against a baseline on this machine."),
+        h("div", { class: "sheet" }, facts),
+        empty("No baseline yet.", ["A baseline simulates every scenario of the set on your code as it is now. Every later change is measured against it."]));
+    }
+    if (!items.length) {
+      return show(ctx, "P1", "nothing-measured", head([], "Changes", [h("span", { class: "sp" }), newBaseline, planButton(ctx, "Run simulation", `/systems/${enc(s)}/plans`, { kind: "compare" }, { primary: true })]),
+        h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict, measured against the baseline on this machine."),
+        h("div", { class: "sheet" }, facts),
+        h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Change", "Verdict", "What it reaches", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, workingTreeRow(brief, system), baseline && baseline.run ? baseRow(s, baseline, 4) : null)))));
+    }
+
+    const rows = items.map((item, i) => changeRow(s, item, details[i], ids, madeBy.get(item.name)));
+    if (baseline && baseline.run) rows.push(baseRow(s, baseline, 7));
+    return show(ctx, "P1", "measured", head([], "Changes", [h("span", { class: "sp" }), newBaseline, planButton(ctx, "Run simulation", `/systems/${enc(s)}/plans`, { kind: "compare" }, { primary: true })]),
+      h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict. These are the last 10 changes measured on this machine, newest first, each against the baseline under them."),
+      h("div", { class: "sheet" }, facts),
+      h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Change", "Verdict", "Scenarios", "Run", "Started by", "Cost", "Measured"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, rows))),
+        h("p", { class: "legendrow", "data-piece": "kept" }, `${plural(items.length, "change is", "changes are")} here. The lab keeps the last 10 changes measured on this machine.`)));
+  });
+
+  /** The working tree's own row when nothing is measured: not measured, what it reaches. */
+  function workingTreeRow(brief, system) {
+    const counts = brief && brief.downstream && brief.downstream.counts;
+    const sc = (counts && counts.scenarios) || {};
+    return h("tr", { "data-row": "working-tree" },
+      h("td", {}, h("b", {}, "Your working tree"), demoEdit(system)),
+      h("td", {}, badge("not measured", "outline")),
+      h("td", {}, counts ? h("span", {}, typeof counts.changed === "number" ? plural(counts.changed, "part changed", "parts changed") : "",
+        typeof sc.reached === "number" && typeof sc.total === "number" ? ` · reaches ${sc.reached} of ${sc.total}` : "") : h("span", { class: "mut" }, "not known")),
+      h("td", { class: "wrap soft" }, "No simulation has run on this change."));
+  }
+
+  /** On a demo system, while the demo's own edit is in the tree and no comparison has measured
+   *  it: the row says so, with the edit's label and file as the system's record names them. */
+  function demoEdit(system) {
+    const edit = system && system.demo && system.demo.edited;
+    if (!edit) return null;
+    return h("div", { class: "small", "data-piece": "demo-edit" }, badge("edited by the demo", "outline"), " ",
+      h("span", {}, String(edit.label || "")), edit.file ? h("small", {}, ` · ${edit.file}`) : null);
+  }
+
+  function nothingSetUp(ctx, r) {
+    return show(ctx, "P1", "nothing-set-up", head([], "Changes"),
+      empty("Nothing set up in this folder.", ["Poisson reads results from this folder, and there are none.",
+        "Run poisson in your project's folder: it proposes a setup from your code, and nothing runs until you say so."],
+        copyButton("poisson", { primary: true })));
+  }
+
+  function workingTree(brief) {
+    const counts = brief && brief.downstream && brief.downstream.counts;
+    if (!counts) return h("span", { class: "mut" }, "not known");
+    const sc = counts.scenarios || {};
+    return h("span", {}, plural(counts.changed, "part changed", "parts changed"),
+      typeof sc.reached === "number" ? h("small", {}, ` · reaches ${sc.reached} of ${sc.total} scenarios`) : null);
+  }
+
+  function setupWords(behind) {
+    if (behind === null || behind === undefined) return h("span", { class: "notrec", title: "This version of Poisson cannot yet check poisson.toml against this repo." }, "not known");
+    if (behind === 0) return "up to date";
+    return badge(`${behind} behind`, "worse");
+  }
+
+  /** A model's sentence under the verdict, with who worded it. */
+  function wordedPieces(wording) {
+    if (!(wording && typeof wording.sentence === "string" && wording.sentence && wording.worded_by)) return null;
+    return [
+      h("p", { class: "worded", "data-piece": "worded" }, wording.sentence),
+      h("p", { class: "worded-by", "data-piece": "worded-by" }, `worded by ${wording.worded_by.model} ${wording.worded_by.where || "on this machine"}; the numbers in it are Prove's`)];
+  }
+
+  /** The sentence a model worded, or, when the server offers a paid model and holds no sentence
+   * yet, the button that asks it. The page asks a paid model only on a press, once: the answer
+   * is kept by the server, so a reload shows it and asks nothing. */
+  function wordedOf(ctx, c, wording) {
+    const said = wordedPieces(wording);
+    if (said) return said;
+    const offer = wording && wording.offer;
+    if (!offer || typeof offer.model !== "string") return null;
+    const label = offer.about_usd === null || offer.about_usd === undefined
+      ? `Word this with ${offer.model} · price not known` : `Word this with ${offer.model} · about $${offer.about_usd}`;
+    const ask = h("button", { type: "button", class: "btn2", "data-piece": "word-with" }, label);
+    const holder = h("div", { class: "word-with" }, ask);
+    ask.addEventListener("click", async () => {
+      if (ask.disabled) return;
+      ask.disabled = true;
+      let answer = null;
+      try { answer = await ctx.post("/wording", { record: c.id, part: "verdict", ask: true }); } catch (e) { answer = null; }
+      if (!ctx.alive) return;
+      const now = wordedPieces(answer);
+      // With no sentence (the model said nothing that could be shown) the tool's lines stand.
+      holder.replaceChildren(...(now || []));
+    });
+    return holder;
+  }
+
+  function strip(comparison, ids) {
+    const cells = ids.map((id) => {
+      const word = cellWord(comparison, id);
+      const ran = ranScenario(comparison, id);
+      const tone = !ran ? "outline" : word === "safer" ? "safer" : word === "worse" ? "worse" : word ? "moved" : null;
+      return h("i", { "data-tone": tone, title: `${id}: ${!ran ? "not run" : word || "no word from Prove"}` });
+    });
+    return h("span", { class: "strip", "data-piece": "strip", role: "img", "aria-label": "One cell for each scenario of the set" }, cells);
+  }
+
+  function changeRow(s, item, detail, ids, madeBy) {
+    const notRead = detail ? detail.not_read : null;
+    const stopped = detail && detail.stopped;
+    const verdict = notRead ? badge("not read", "outline") : stopped ? badge("stopped by the cap", "outline")
+      : item.verdict ? badge(item.verdict, toneOf(item.verdict)) : badge("no verdict", "outline");
+    const run = detail && detail.runs && detail.runs.after ? detail.runs.after.name : armOf(item.name);
+    const cost = detail ? ((detail.tested || {}).cost_usd ?? (detail.runs && detail.runs.after ? detail.runs.after.cost_usd : null)) : null;
+    const files = (detail && detail.files) || [];
+    return h("tr", { "data-row": item.name },
+      h("td", {}, h("div", { class: "chips" }, changeChip(s, item.name, true), h("span", {}, item.label || "")),
+        files.length ? h("div", { class: "small" }, files.map((f, i) => [i ? ", " : "", h("code", {}, f)])) : null),
+      h("td", {}, verdict),
+      h("td", {}, detail ? strip(detail, ids) : h("span", { class: "mut" }, "not read")),
+      h("td", {}, runChip(s, run, false)),
+      h("td", {}, detail ? startedBy(detail.started, madeBy) : h("span", { class: "mut" }, "not read")),
+      h("td", {}, money(cost)),
+      h("td", {}, when(item.created_at)));
+  }
+
+  function baseRow(s, baseline, width) {
+    const run = baseline.run;
+    if (width === 4) {
+      return h("tr", { "data-row": run.name, "data-kind": "baseline", class: "sep" },
+        h("td", {}, h("b", {}, "Baseline")), h("td", {}, badge("baseline", "outline")),
+        h("td", {}, runChip(s, run.name, true)),
+        h("td", { class: "wrap" }, startedBy(run.started), " · ", money(run.cost_usd), " · ", when(run.created_at)));
+    }
+    return h("tr", { "data-row": run.name, "data-kind": "baseline", class: "sep" },
+      h("td", {}, h("b", {}, "Baseline")),
+      h("td", {}, badge("baseline", "outline")),
+      h("td", {}, h("span", { class: "small" }, "every change above is measured against it")),
+      h("td", {}, runChip(s, run.name, true)),
+      h("td", {}, startedBy(run.started)),
+      h("td", {}, money(run.cost_usd)),
+      h("td", {}, when(run.created_at)));
+  }
+
+  // ================================================================== A change
+
+  PL.page("P2", async (ctx, r) => {
+    const name = changeName(r.system, r.change);
+    return changePage(ctx, r, name, null);
+  });
+
+  function changeName(s, given) {
+    if (/^\d+$/.test(given)) return `${s}-compare-${given}`;
+    return given;
+  }
+
+  async function changePage(ctx, r, name, receipt) {
+    const s = r.system;
+    let c;
+    try {
+      c = await ctx.get(`/comparisons/${enc(name)}`);
+    } catch (e) {
+      if (!notFound(e)) throw e;
+      const [list] = await Promise.all([ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 })]);
+      if (!ctx.alive || list === undefined) return;
+      return show(ctx, "P2", "not-here", head(crumbs(s, h("span", {}, "#" + numberOf(name))), `Change #${numberOf(name)}`),
+        empty("This change is not on this machine.", NOT_HERE_CHANGE, primaryLink("See the changes that are here", routes.changes(s))));
+    }
+    const [list, rows, setup, map] = await Promise.all([
+      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.get(`/comparisons/${enc(c.name)}/rows`, { limit: 200 }),
+      ctx.maybe(`/systems/${enc(s)}/setup`),
+      ctx.maybe(`/systems/${enc(s)}/map`),
+    ]);
+    const [wording, plan, job] = await Promise.all([
+      ctx.post("/wording", { record: c.id, part: "verdict" }).catch(() => null),
+      ctx.maybe(`/plans/${enc(c.name)}`),
+      ctx.maybe(`/jobs/${enc(c.name)}`),
+    ]);
+    if (!ctx.alive) return;
+    const success = successOf(setup);
+    const n = numberOf(c.name);
+    const tab = ["scenarios", "code", "run"].includes(r.q.get("tab")) ? r.q.get("tab") : "scenarios";
+    const pageState = c.not_read ? "not-read" : c.stopped === "cap" ? "capped" : "read";
+    const pairs = rows.items || [];
+    const scenarios = [...new Set(pairs.map((p) => p.scenario))];
+
+    // the band
+    const before = c.runs && c.runs.before ? c.runs.before.name : null;
+    const after = c.runs && c.runs.after ? c.runs.after.name : armOf(c.name);
+    const tested = c.tested || {};
+    const notRun = Array.isArray(tested.not_run) ? tested.not_run : [];
+    const cost = tested.cost_usd ?? (c.runs && c.runs.after ? c.runs.after.cost_usd : null);
+    const commit = c.runs && c.runs.before && c.runs.before.commit;
+    const facts = band([
+      ["code", "Code", h("span", {}, armShort(c), commit && commit.sha ? h("small", {}, " against ", h("code", {}, String(commit.sha).slice(0, 7))) : null)],
+      ["files", "Files", (c.files || []).length ? h("span", { class: "chips" }, c.files.map((f) => h("code", {}, f))) : h("span", { class: "mut" }, "none recorded")],
+      ["run", "Run", runChip(s, after, false)],
+      ["baseline", "Measured against", before ? runChip(s, before, true) : h("span", { class: "mut" }, "not recorded")],
+      ["simulated", "Simulated", h("span", {}, typeof tested.scenarios === "number" ? plural(tested.scenarios, "scenario") : "",
+        tested.conversations !== undefined && tested.conversations !== null ? h("small", {}, ` ${plural(tested.conversations, "conversation")}`) : "",
+        notRun.length ? h("small", {}, ` · ${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run`) : null)],
+      ["duration", "Time", durationOf(job)],
+      ["cost", "Cost", money(cost)],
+      ["started-by", "Started by", startedBy(c.started, plan)],
+      ["time", "Measured", when(c.created_at)],
+    ]);
+
+    // Show the statistics: the last row of the verdict sheet
+    const stats = r.q.get("stats") === "1";
+    const statsRow = pageState === "read" ? [
+      h("div", { class: "statsrow" }, h("a", { class: "lnk", href: statsHref(!stats), "data-piece": "stats-toggle" }, stats ? "Hide the statistics" : "Show the statistics")),
+      stats ? statsTable(c, null, pairs, success) : null] : null;
+
+    // the verdict line
+    let verdictSheet;
+    if (pageState === "not-read") {
+      // A tool newer than the lab reads: the server's own sentence, as given. It names the tool's
+      // version and the version to pin back to, which only the server knows. Anything else, and a
+      // server that sent no sentence: the newer-version line.
+      const given = c.not_read.reason === "tool_too_new" && typeof c.not_read.sentence === "string" ? c.not_read.sentence : "";
+      verdictSheet = h("div", { class: "sheet" }, h("div", { class: "verd" }, badge("not read", "outline"),
+        h("p", { class: "sentence", "data-piece": "not-read-line" }, given.trim() ? given : "This result needs a newer version of the lab."),
+        h("span", { class: "tool" }, "Prove wrote it in a form this lab does not read")));
+    } else if (pageState === "capped") {
+      verdictSheet = h("div", { class: "sheet" }, h("div", { class: "verd" }, badge("stopped by the cap", "outline"),
+        h("p", { class: "sentence" }, "This run stopped when it reached its cost cap, so Prove gave no verdict for it.")));
+    } else {
+      const lines = Array.isArray(wording && wording.lines) ? wording.lines : [];
+      verdictSheet = h("div", { class: "sheet" },
+        h("div", { class: "verd big", "data-piece": "verdict-line" },
+          badge(c.verdict, toneOf(c.verdict)),
+          h("p", { class: "sentence", "data-piece": "sentence" }, c.sentence || ""),
+          h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict"),
+          h("div", { class: "lines", "data-piece": "lines", style: null }, lines.map((line) => h("p", { "data-piece": "line" }, line)))),
+        wordedOf(ctx, c, wording),
+        notRun.length ? h("p", { class: "leftout soft" }, `${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run.`) : null,
+        c.prove && Array.isArray(c.prove.left_out) && c.prove.left_out.length
+          ? h("p", { class: "leftout", "data-piece": "left-out" }, "Prove left these out of the comparison: ", c.prove.left_out.join(", ")) : null,
+        statsRow);
+    }
+
+    // Where it lands in the system: the path from the changed file through the parts it touched
+    // or reached to the scenarios, with the conversations that ended at a part.
+    const facts18 = (map && map.nodes) || {};
+    const ids = [];
+    const changed = new Set();
+    for (const [id, fact] of Object.entries(facts18)) {
+      const how = (fact.changes || []).find((x) => x.name === c.name);
+      if (!how) continue;
+      ids.push(id);
+      if (how.how === "touched") changed.add(id);
+    }
+    for (const id of scenarios) ids.push(`scenario:${id}`);
+    const ended = new Map();
+    for (const p of pairs) {
+      if (!p.after || p.after.outcome === success || !p.after.ended_at) continue;
+      const id = PL.nodeIdOf(map, p.after.ended_at);
+      if (id) ended.set(id, (ended.get(id) || 0) + 1);
+    }
+    const lands = h("div", { class: "sheet" }, h("div", { class: "sh" }, "Where it lands in the system"),
+      PL.pathDrawing(s, map, { ids, changed, ended, files: c.files || [], order: ["file", "agent", "tool", "service", "scenario"],
+        unknown: "Unknown: the map names no part this change touched or reached." }));
+
+    // the scenario that moved: the one the primary action opens
+    const moved = scenarios.find((id) => cellWord(c, id) === "worse") || scenarios.find((id) => cellWord(c, id))
+      || (pairs.find((p) => p.after && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
+
+    // the actions for the state: one primary, the rest quiet
+    let primary = null;
+    if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
+    else if (pageState === "read" && c.verdict === "too small to tell") primary = planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
+    else if (pageState === "read" && c.verdict !== "no significant change" && moved) {
+      primary = primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`);
+    }
+    const rerun = plan ? planButton(ctx, "Re-run", `/plans/${enc(plan.name)}/revise`, {}) : planButton(ctx, "Re-run", `/systems/${enc(s)}/plans`, planBody(c, null));
+    const onMap = h("a", { class: "btn2", href: `${routes.map(s)}?view=changes` }, "Open on the system map");
+
+    const tablist = h("div", { class: "subtabs", role: "tablist", "aria-label": "What to see of this change" },
+      [["scenarios", "Scenarios"], ["code", "Code"], ["run", "Run"]].map(([id, words]) => {
+        const b = h("button", { type: "button", role: "tab", "aria-selected": tab === id ? "true" : "false", "data-tabpanel": id }, words);
+        b.addEventListener("click", () => {
+          PL.setQuery({ tab: id });
+          for (const t of tablist.querySelectorAll('[role="tab"]')) t.setAttribute("aria-selected", t === b ? "true" : "false");
+          drawPanel(id);
+        });
+        return b;
+      }));
+    const panel = h("div", { role: "tabpanel" });
+    const panelSheet = h("div", { class: "sheet" }, tablist, panel);
+
+    function drawPanel(id) {
+      panel.replaceChildren();
+      if (id === "code") return codePanel(ctx, s, c, map, panel, changed);
+      if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel);
+      panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success));
+      PL.applyStopped();
+    }
+    drawPanel(tab);
+
+    return show(ctx, "P2", pageState,
+      head(crumbs(s, h("a", { href: routes.changes(s) }, "Changes")), `Change #${n}`,
+        [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
+          c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, primary]),
+      receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
+        job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
+        h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
+      h("p", { class: "lead", "data-lead": true }, armWords(c)),
+      verdictSheet,
+      h("div", { class: "sheet" }, facts),
+      lands,
+      panelSheet,
+      pageState === "read" ? paidLine("A printable memo for this change.") : null);
+  }
+  PL.changePage = changePage;
+
+  function armShort(c) {
+    const arm = c.arm || {};
+    if (arm.kind === "model") return `the model as ${arm.model}`;
+    if (arm.kind === "ref") return `the code at ${arm.ref}`;
+    if (arm.kind === "working_tree") return "your working tree";
+    return "not recorded";
+  }
+
+  /** How long a job took, from its own start and end, in a `time` element; `bare` gives `null`
+   * where it is not known rather than saying so. */
+  function durationOf(job, bare) {
+    const a = job && job.started_at ? new Date(job.started_at) : null;
+    const b = job && job.ended_at ? new Date(job.ended_at) : null;
+    if (!a || !b || isNaN(a) || isNaN(b) || b < a) return bare ? null : h("span", { class: "mut" }, "not recorded");
+    return PL.duration(Math.round((b - a) / 1000));
+  }
+
+  /** A change's Run tab: the four stages, the log, the command it ran. */
+  async function runPanel(ctx, s, c, plan, job, after, before, panel) {
+    const log = job ? await ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : null;
+    if (!ctx.alive) return;
+    const stage = (name, done, ...words) => h("div", { "data-stage": name, "data-done": done ? "true" : "false" }, h("b", {}, name), h("span", { class: "small" }, words));
+    const started = job && job.started;
+    panel.replaceChildren(
+      h("div", { class: "stages", "data-piece": "stages" },
+        stage("Plan", !!plan, plan ? ["made ", when(plan.created_at), " · ", plannedBy(plan)] : "no plan is recorded for it"),
+        stage("Approve", !!(job && job.started_at), job && job.started_at ? ["approved ", when((started && started.at) || job.started_at), " · ", startedBy(c.started, plan)] : "not recorded"),
+        stage("Simulate", !!(job && job.ended_at), job && job.started_at ? [runChip(s, after, false), " · ", durationOf(job)] : [runChip(s, after, false)]),
+        stage("Compare", true, ["measured ", when(c.created_at), " against ", before ? runChip(s, before, true) : "a baseline not recorded"])),
+      h("dl", { class: "rows" },
+        h("dt", {}, "What changed"), h("dd", {}, armWords(c)),
+        h("dt", {}, "Files"), h("dd", {}, (c.files || []).length ? (c.files || []).map((f) => h("code", {}, f, " ")) : "none recorded")),
+      h("div", { class: "sh pad" }, "Its log"),
+      log && (log.items || []).length ? h("pre", { class: "log", "data-piece": "log" }, log.items.map((x) => x.line).join("\n"))
+        : h("p", { class: "pad soft" }, "No log is kept for this run on this machine."),
+      c.ran ? ranRow(c.ran, "Prove ran") : null);
+    PL.applyStopped();
+  }
+
+  function armWords(c) {
+    const arm = c.arm || {};
+    if (arm.kind === "model") return `The model swapped for ${arm.model}.`;
+    if (arm.kind === "ref") return `The code at ${arm.ref}.`;
+    if (arm.kind === "working_tree") return `Your working tree${(c.files || []).length ? ", " + c.files.join(", ") : ""}.`;
+    return "A change to the system.";
+  }
+
+  function planBody(c, scenarios) {
+    const body = { kind: "compare" };
+    if (c.arm && (c.arm.kind === "working_tree" || c.arm.kind === "model" || c.arm.kind === "ref")) body.arm = { kind: c.arm.kind, ref: c.arm.ref || null, model: c.arm.model || null };
+    if (scenarios && scenarios.length) body.scenarios = scenarios;
+    return body;
+  }
+
+  function cellsOf(s, pairs, side, success, run) {
+    return h("span", { class: "cells", "data-piece": "cells", "data-side": side },
+      pairs.map((p) => {
+        const one = p[side];
+        if (!one) return h("span", { "data-cell": true, "data-seed": p.seed, "data-outcome": "not-run", title: `seed ${p.seed}: not run` });
+        const outcome = one.outcome === success ? "resolved" : "not-resolved";
+        const title = `seed ${p.seed === null || p.seed === undefined ? "not recorded" : p.seed}: ${one.outcome}`;
+        if (!run) return h("span", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title });
+        return h("a", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title, href: routes.conversation(s, run, p.scenario, p.seed, one.row) });
+      }));
+  }
+
+  function resolvedOf(pairs, side, success) {
+    const ran = pairs.filter((p) => p[side]);
+    return `${ran.filter((p) => p[side].outcome === success).length} of ${ran.length} ${success}`;
+  }
+
+  function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success) {
+    const s = r.system;
+    const open = r.q.get("scenario");
+    const before = c.runs && c.runs.before ? c.runs.before.name : null;
+    const after = c.runs && c.runs.after ? c.runs.after.name : null;
+    const body = h("tbody");
+    for (const id of scenarios) {
+      const mine = pairs.filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
+      const word = cellWord(c, id);
+      const expanded = open === id;
+      const btn = h("button", { type: "button", class: "open-btn", "aria-expanded": expanded ? "true" : "false" }, "Where it fails");
+      const row = h("tr", { "data-row": id },
+        h("td", {}, scenarioChip(s, id)),
+        h("td", {}, h("div", { class: "sides" },
+          h("div", { class: "k" }, "Baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
+          h("div", { class: "k" }, "This change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
+        h("td", {}, movedOf(mine, success)),
+        h("td", { class: "small" }, word ? badge(word, toneOf(word)) : "no word for this scenario"),
+        h("td", {}, btn));
+      const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" })));
+      if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
+      btn.addEventListener("click", () => {
+        const now = btn.getAttribute("aria-expanded") === "true";
+        for (const other of body.querySelectorAll(".open-btn")) other.setAttribute("aria-expanded", "false");
+        for (const other of body.querySelectorAll("tr.drill")) { other.hidden = true; other.querySelector(".in").replaceChildren(); }
+        if (now) { PL.setQuery({ scenario: null }); return; }
+        btn.setAttribute("aria-expanded", "true");
+        drill.hidden = false;
+        PL.setQuery({ scenario: id });
+        PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success }).then((sheet) => {
+          if (sheet && btn.getAttribute("aria-expanded") === "true") drill.querySelector(".in").replaceChildren(sheet);
+          PL.applyStopped();
+        });
+      });
+      body.append(row, drill);
+    }
+    return h("div", {},
+      h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Scenario", "Conversations, by seed", "Moved", "Prove's word", ""].map((t) => h("th", {}, t)))), body)),
+      notRun.length ? h("p", { class: "pad soft" }, `${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run: `, notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)])) : null);
+  }
+
+  /** How far a scenario moved: the difference of the two resolved counts shown beside it. The
+   * page works out no rate of its own. */
+  function movedOf(pairs, success) {
+    const a = pairs.filter((p) => p.before);
+    const b = pairs.filter((p) => p.after);
+    if (!a.length || !b.length) return h("span", { class: "mut" }, "not run");
+    const diff = b.filter((p) => p.after.outcome === success).length - a.filter((p) => p.before.outcome === success).length;
+    return h("span", { "data-piece": "moved" }, diff === 0 ? "the same" : diff > 0 ? `${diff} more ${success}` : `${-diff} fewer ${success}`);
+  }
+
+  function statsHref(on) {
+    const url = new URL(location.href);
+    if (on) url.searchParams.set("stats", "1"); else url.searchParams.delete("stats");
+    return url.pathname + url.search;
+  }
+
+  /** The statistics, held until asked: Prove's own
+   * fields for each cell of its `diff/1`, as given, and under them the test, the level it was
+   * read at, who chose the method, the power, and the runs. */
+  function statsTable(c, scenario, pairs, success) {
+    const prove = c && !c.not_read ? c.prove : null;
+    const rows = [];
+    const has = (v) => v !== null && v !== undefined;
+    const given = (cell, k) => (has(cell[k]) ? String(cell[k]) : (cell[k + "_note"] || "not given"));
+    const paired = !!prove && prove.method === "mcnemar_bh";
+    const powers = new Set();
+    for (const [event, held] of Object.entries((prove && prove.by_event) || {})) {
+      for (const cell of (held && held.cells) || []) {
+        if (has(cell.mde_power)) powers.add(String(cell.mde_power));
+        const id = (cell.config || {}).scenario || "";
+        if (scenario && id !== scenario) continue;
+        const mine = (pairs || []).filter((p) => p.scenario === id);
+        // Under the paired test Prove counts the pairs; otherwise each side's conversations.
+        const counted = paired && has(cell.pairs) ? String(cell.pairs) : `${given(cell, "n_a")} and ${given(cell, "n_b")}`;
+        // Prove's word for the cell, and whether its stricter count (`holm`) holds it in the verdict.
+        const word = has(cell.verdict) ? String(cell.verdict) : "not given";
+        const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof cell.holm === "boolean"
+          ? (cell.holm ? ", counted in the verdict" : ", not counted in the verdict") : "";
+        rows.push(h("tr", {},
+          h("td", {}, h("code", {}, id)), h("td", {}, h("code", {}, event)),
+          h("td", {}, counted),
+          h("td", {}, mine.length ? `${resolvedOf(mine, "before", success)} → ${resolvedOf(mine, "after", success)}` : "not listed"),
+          h("td", {}, given(cell, "rate_a"), " → ", given(cell, "rate_b")),
+          h("td", {}, has(cell.ci_lo) && has(cell.ci_hi) ? `${cell.ci_lo} to ${cell.ci_hi}` : "not given"),
+          h("td", {}, given(cell, "p")),
+          h("td", {}, given(cell, "q")),
+          h("td", {}, given(cell, "mde_fall")),
+          h("td", {}, word + counts)));
+      }
+    }
+    const runs = (prove && prove.runs) || {};
+    const chosen = prove && prove.method_chosen;
+    return h("div", { "data-piece": "stats" },
+      h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Scenario", "Event", paired ? "Pairs" : "Conversations, before and after", "Resolved before and after", "Rate before and after", `${prove && prove.interval_level ? Math.round(prove.interval_level * 100) + "%" : "The"} interval`, "p", "q", "Smallest fall it could catch", "Prove"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: "10" }, "Prove gave no cells for this."))))),
+      h("p", { class: "legendrow" },
+        h("span", { "data-stat": "test" }, "test: ", h("code", {}, (prove && prove.method) || "not given"), prove && prove.n_tests ? `, over ${plural(prove.n_tests, "test")}` : ""),
+        h("span", { "data-stat": "level" }, "level: ", prove && has(prove.q) ? `q ${prove.q}` : "not given"),
+        h("span", { "data-stat": "method" }, "method: ", chosen === "default" ? "Prove's default" : chosen === "named" ? "named on the command line" : chosen ? String(chosen) : "not given"),
+        h("span", { "data-stat": "power" }, "power: ", powers.size ? [...powers].join(", ") : "not given"),
+        h("span", { "data-stat": "runs" }, "runs: ", h("code", {}, runs.a || "not given"), " and ", h("code", {}, runs.b || "not given")),
+        h("span", {}, "Prove")));
+  }
+
+  async function codePanel(ctx, s, c, map, panel, changed) {
+    let diff = null;
+    try { diff = await ctx.get(`/comparisons/${enc(c.name)}/diff`); } catch (e) { diff = null; }
+    if (!ctx.alive) return;
+    const files = (diff && diff.files) || (c.files || []).map((path) => ({ path, text: null }));
+    const nodes = new Map((((map || {}).map || {}).nodes || []).map((x) => [x.id, x]));
+    const parts = [...(changed || [])].filter((id) => nodes.has(id));
+    panel.replaceChildren(
+      h("div", { class: "pad", "data-piece": "its-part" }, h("span", { class: "k" }, "Its part on the map"), " ",
+        parts.length ? h("span", { class: "chips" }, parts.map((id) => partChip(s, id, nodes.get(id).name))) : h("span", { class: "mut" }, "The map names no part these files belong to.")),
+      ...files.map((f) => {
+        const path = typeof f === "string" ? f : f.path;
+        const text = typeof f === "string" ? null : f.text;
+        return h("div", {},
+          h("div", { class: "sh pad" }, h("code", {}, path)),
+          text ? h("pre", { class: "diff" }, numbered(String(text).split("\n")))
+            : h("p", { class: "pad soft" }, "No diff text is recorded for this file."));
+      }));
+    if (!files.length) panel.append(h("p", { class: "pad soft" }, "No file is recorded for this change."));
+    PL.applyStopped();
+  }
+
+  /** A unified diff's lines with their old and new line numbers, read from each `@@` header. */
+  function numbered(lines) {
+    let a = null;
+    let b = null;
+    return lines.map((line) => {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (hunk) { a = +hunk[1]; b = +hunk[2]; return h("span", { class: "mut" }, line); }
+      if (line.startsWith("---") || line.startsWith("+++") || a === null) return h("span", { class: line.startsWith("+") ? "add" : line.startsWith("-") ? "rm" : null }, line || " ");
+      let left = "";
+      let right = "";
+      if (line.startsWith("+")) { right = b++; }
+      else if (line.startsWith("-")) { left = a++; }
+      else { left = a++; right = b++; }
+      return h("span", { class: line.startsWith("+") ? "add" : line.startsWith("-") ? "rm" : null },
+        h("i", { class: "lineno", "aria-hidden": "true" }, String(left)), h("i", { class: "lineno", "aria-hidden": "true" }, String(right)), line || " ");
+    });
+  }
+
+  // ================================================================== Runs
+
+  PL.page("P3", async (ctx, r) => {
+    const s = r.system;
+    const [runs, plans, jobs, list, system] = await Promise.all([
+      ctx.get(`/systems/${enc(s)}/runs`, { limit: 200 }),
+      ctx.get(`/systems/${enc(s)}/plans`, { limit: 200 }),
+      ctx.get("/jobs", { system: s, limit: 200 }),
+      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.maybe(`/systems/${enc(s)}`),
+    ]);
+    if (!ctx.alive) return;
+    const listed = new Set((list.items || []).map((x) => x.name));
+    const verdicts = new Map((list.items || []).map((x) => [x.name, x.verdict]));
+    const rows = PL.runRows(runs.items, plans.items, (jobs.items || []).filter((j) => j.system === undefined || j.system === s));
+    const hasBaseline = !!(system && system.baseline);
+    const action = planButton(ctx, hasBaseline ? "Run simulation" : "Run baseline", `/systems/${enc(s)}/plans`, { kind: hasBaseline ? "compare" : "baseline" }, { primary: true });
+    if (!rows.length) {
+      return show(ctx, "P3", "no-runs", head([], "Runs", action),
+        h("p", { class: "lead", "data-lead": true }, "A run is one batch of simulated conversations."),
+        empty("No runs yet.", ["A run appears here once one is planned. Planning shows its size and cost first."]));
+    }
+    const baselineName = system && system.baseline ? system.baseline.name : null;
+    return show(ctx, "P3", "runs", head([], "Runs", [h("span", { class: "sp" }), action]),
+      h("p", { class: "lead", "data-lead": true }, "A run is one batch of simulated conversations. A baseline run measures your code as it is; a comparison run measures a change against the baseline. Nothing runs until a person presses Start or types y."),
+      h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Status", "Run", "Kind", "Result", "Conversations", "Time", "Cost", "Started by", "When"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, rows.map((row) => runRow(s, row, listed, baselineName, verdicts)))))));
+  });
+
+  function kindWords(role) {
+    if (role === "arm" || role === "compare") return "comparison";
+    if (role === "baseline") return "baseline";
+    if (role === "smoke") return "one conversation";
+    if (role === null || role === undefined) return h("span", { class: "notrec", title: "The lab has no record of what kind of run this was." }, "not recorded");
+    return "unknown";
+  }
+
+  function jobState(job, plan, now) {
+    if (job) {
+      if (job.status === "stopped" && job.stop_reason === "cap") return ["stopped by the cap", "outline"];
+      return [job.status, job.status === "failed" ? "worse" : job.status === "running" || job.status === "queued" ? "safer" : "neutral"];
+    }
+    if (plan) {
+      if (plan.expires_at && new Date(plan.expires_at) <= now) return ["expired", "outline"];
+      if (plan.ready === false) return ["not ready", "outline"];
+      return ["planned", "outline"];
+    }
+    return ["done", "neutral"];
+  }
+
+  function runRow(s, row, listed, baselineName, verdicts) {
+    const run = row.run;
+    const plan = row.plan;
+    const job = row.job;
+    const role = run ? run.role : plan ? plan.kind : job ? job.kind : null;
+    const isCompare = run ? /-arm-\d+$/.test(run.name) || role === "arm" : role === "compare";
+    const changeName = isCompare ? compareOf(run ? run.name : row.name) : null;
+    const isBase = role === "baseline" || (run && run.name === baselineName);
+    const nameChip = run ? runChip(s, run.name, isBase && run.name === baselineName) : chip("run", row.name, routes.run(s, row.name), `A plan: ${row.name}`);
+    const [word, tone] = run && (!job || job.status === "done") ? ["done", "neutral"] : jobState(job, plan, new Date());
+    const started = run && run.started !== undefined ? run.started : job ? job.started : null;
+    const by = run || job ? startedBy(started, plan) : plannedBy(plan);
+    // A run a job made cost what the job spent, the figure its cap was held against; the cost
+    // listed with the run is read only where no job is known.
+    const spent = job && job.progress && job.progress.spent_usd !== null && job.progress.spent_usd !== undefined ? job.progress.spent_usd : null;
+    const cost = spent !== null ? spent : run ? run.cost_usd : plan ? plan.estimate_usd : null;
+    const verdict = changeName && verdicts ? verdicts.get(changeName) : null;
+    let result;
+    if (!run && !job && plan) result = h("span", { class: "soft" }, word === "planned" ? "waiting for you to press Start" : word);
+    else if (job && (job.status === "running" || job.status === "queued") && job.progress) result = h("span", {}, `${job.progress.episodes_done} of ${job.progress.episodes_total} done`);
+    else if (changeName) result = h("span", { class: "chips" }, changeChip(s, changeName, listed.has(changeName)), verdict ? badge(verdict, toneOf(verdict)) : null);
+    else if (isBase) result = h("a", { class: "lnk", href: routes.baseline(s, run ? run.name : row.name) }, "the baseline");
+    else result = h("span", { class: "mut" }, "no change");
+    const conversations = run ? run.episodes : job && job.progress ? job.progress.episodes_total : plan ? plan.episodes : null;
+    return h("tr", { "data-row": row.name },
+      h("td", {}, badge(word, tone)),
+      h("td", {}, nameChip),
+      h("td", {}, run ? kindWords(run.role) : kindWords(role)),
+      h("td", {}, result),
+      h("td", {}, conversations === null || conversations === undefined ? h("span", { class: "mut" }, "not known") : String(conversations)),
+      h("td", {}, job ? durationOf(job) : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
+      h("td", {}, run || job ? money(cost) : h("span", {}, "estimate ", money(cost))),
+      h("td", {}, by),
+      h("td", {}, when((run && run.created_at) || (job && job.created_at) || (plan && plan.created_at))));
+  }
+
+  // ================================================================== A run
+
+  PL.page("P4", async (ctx, r) => {
+    const s = r.system;
+    const name = r.run;
+    let run = null;
+    try { run = await ctx.get(`/runs/${enc(name)}`); } catch (e) { if (!notFound(e)) throw e; }
+    if (!ctx.alive) return;
+    if (run) return finishedRun(ctx, r, run);
+    let plan = null;
+    try { plan = await ctx.get(`/plans/${enc(name)}`); } catch (e) { if (!notFound(e)) throw e; }
+    if (!ctx.alive) return;
+    if (!plan) {
+      return show(ctx, "P4", "not-here", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r)),
+        empty("No plan with this name on this machine.", ["A plan that is never approved expires after 24 hours. A plan made on another machine is not here."],
+          primaryLink("See the runs that are here", routes.runs(s))));
+    }
+    let job = null;
+    if (plan.job) {
+      try { job = await ctx.get(`/jobs/${enc(plan.job)}`); } catch (e) { if (!notFound(e)) throw e; }
+    }
+    if (!ctx.alive) return;
+    if (job && job.status === "done" && job.result) {
+      if (job.result.kind === "comparison") {
+        try { await ctx.get(`/comparisons/${enc(job.result.name)}`); return changePage(ctx, r, job.result.name, true); } catch (e) { if (!notFound(e)) throw e; }
+      } else if (job.result.kind === "baseline") {
+        return baselinePage(ctx, r, job.result.name, true);
+      }
+    }
+    return planPage(ctx, r, plan, job);
+  });
+
+  async function finishedRun(ctx, r, run) {
+    const s = r.system;
+    if (run.role === "arm" || /-arm-\d+$/.test(run.name)) {
+      const name = compareOf(run.name);
+      let c = null;
+      try { c = await ctx.get(`/comparisons/${enc(name)}`); } catch (e) { if (!notFound(e)) throw e; }
+      if (c && (!c.runs || !c.runs.after || c.runs.after.name === run.name)) return changePage(ctx, r, name, true);
+    }
+    if (run.role === "baseline") {
+      const system = await ctx.maybe(`/systems/${enc(s)}`);
+      if (system && system.baseline && system.baseline.name === run.name) return baselinePage(ctx, r, run.name, true);
+    }
+    if (!ctx.alive) return;
+    const listed = new Set(((await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] })) || { items: [] }).items.map((x) => x.name));
+    const isCompare = /-arm-\d+$/.test(run.name);
+    return show(ctx, "P4", "done", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r), badge("done", "neutral")),
+      h("p", { class: "lead", "data-lead": true }, isCompare ? "This run finished. Its change is not among the 10 kept on this machine." : "This run finished."),
+      h("div", { class: "sheet" }, band([
+        ["conversations", "Conversations", plural(run.episodes, "conversation")],
+        ["started-by", "Started by", startedBy(run.started)],
+        ["cost", "Cost", money(run.cost_usd)],
+      ])),
+      h("div", { class: "sheet" }, h("dl", { class: "rows" },
+        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
+        h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : "no change"),
+        h("dt", {}, "Ran"), h("dd", {}, when(run.created_at)))),
+      h("p", {}, h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")));
+  }
+
+  async function planPage(ctx, r, plan, job) {
+    const s = r.system;
+    const now = new Date();
+    let pageState;
+    if (job) {
+      pageState = job.status === "stopped" ? (job.stop_reason === "cap" ? "capped" : "stopped") : job.status === "done" ? "done" : job.status;
+    } else if (plan.ready === false) {
+      pageState = "not-ready";
+    } else if (plan.expires_at && new Date(plan.expires_at) <= now) {
+      pageState = "expired";
+    } else {
+      pageState = "planned";
+    }
+    const running = pageState === "running" || pageState === "queued";
+    const runNames = runsOfPlan(plan);
+    const [map, touched, log, setup, sofar] = await Promise.all([
+      ctx.maybe(`/systems/${enc(s)}/map`),
+      plan.kind === "compare" && !plan.from_node && (!plan.arm || plan.arm.kind === "working_tree")
+        ? ctx.post(`/systems/${enc(s)}/downstream`, { ask: "working_tree" }).catch(() => null) : Promise.resolve(null),
+      job && job.status === "failed" ? ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : Promise.resolve(null),
+      ctx.maybe(`/systems/${enc(s)}/setup`),
+      // Each of its runs' conversations finished so far: a side not started yet has none.
+      running ? Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))) : Promise.resolve(null),
+    ]);
+    if (!ctx.alive) return;
+    const title = PL.titleOf(r);
+    const every = setupIds(setup);
+    const success = successOf(setup);
+    const covers = plan.covers || plan.scenarios || every;
+    // `leaves_out` is pairs of a scenario and the change library's word for its
+    // reach, `null` where no reach was worked out. A list of ids, from a server before 1.2, is
+    // read as pairs with no outcome.
+    const leaves = (plan.leaves_out || []).map((x) => (x && typeof x === "object" ? x : { scenario: x, outcome: null }));
+    const walk = touched && touched.downstream && touched.downstream.walk;
+
+    // What it will touch, or touches: the path drawing
+    const ids = [];
+    const changed = new Set();
+    if (plan.kind === "baseline") {
+      for (const n of ((map || {}).map || {}).nodes || []) if (n.kind !== "scenario" || every.includes(n.name)) ids.push(n.id);
+    } else {
+      if (plan.from_node) { const id = PL.nodeIdOf(map, plan.from_node); if (id) { ids.push(id); changed.add(id); } }
+      for (const x of (walk && walk.changed) || []) { ids.push(x.node); changed.add(x.node); }
+      for (const x of (walk && walk.downstream) || []) ids.push(x.node);
+      for (const id of covers) ids.push(`scenario:${id}`);
+    }
+    const touchSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, running ? "What it touches" : "What it will touch"),
+      PL.pathDrawing(s, map, { ids, changed, order: ["agent", "tool", "service", "scenario"],
+        unknown: plan.kind === "compare" ? "Unknown: the map names no part this plan's change touches." : "Unknown: the map names no part yet." }));
+
+    // Each left-out scenario's reach: the pair's own outcome, else the walk's.
+    const reachOf = (p) => (p.outcome !== null && p.outcome !== undefined ? p.outcome
+      : (((walk && walk.scenarios) || []).find((x) => x.scenario === p.scenario) || {}).outcome || null);
+    const reachKnown = !!walk || leaves.some((p) => p.outcome !== null && p.outcome !== undefined);
+    const unknownLeft = leaves.filter((p) => reachOf(p) === "unknown").length;
+    const progress = job && job.progress ? job.progress : null;
+    // The plan's size as Prove's dry run gives it: conversations for each scenario, and for a
+    // comparison a side. What it could catch is Prove's design figure for the whole run.
+    const design = plan.sweep && plan.sweep.design_mde;
+    const each = plan.sweep && plan.sweep.plan && typeof plan.sweep.plan.replicates === "number" ? plan.sweep.plan.replicates : null;
+    const doneOf = h("span", { "data-piece": "done-of" }, progress ? `${progress.episodes_done} of ${progress.episodes_total}` : "");
+    const spentNow = h("span", { "data-piece": "spent" }, spendOf(progress));
+    const leftNow = h("span", { "data-piece": "time-left" }, leftOf(progress));
+    const facts = band([
+      ["conversations", "Conversations", progress && job.status !== "done" ? doneOf
+        : plan.episodes === null || plan.episodes === undefined ? h("span", { class: "mut" }, "not known")
+        : h("span", {}, plural(plan.episodes, "conversation"), plan.kind === "compare" ? " per side" : "",
+          covers.length ? h("small", {}, each !== null ? ` · ${each} for each of ${plural(covers.length, "scenario")}` : ` over ${plural(covers.length, "scenario")}`) : null,
+          plan.kind === "compare" && plan.same_conversations === true ? h("small", {}, " · the baseline's same conversations") : null)],
+      ["estimate", "Estimate", h("span", {}, money(plan.estimate_usd),
+        // A plan with no cap is not ready, `no_cap`: its own sentence, and no figure for the cap.
+        plan.cap_usd === null || plan.cap_usd === undefined
+          ? h("small", {}, " · ", plan.not_ready && plan.not_ready.reason === "no_cap" && plan.not_ready.sentence ? plan.not_ready.sentence : "no cap is set")
+          : [h("small", {}, " · cap "), money(plan.cap_usd)])],
+      // Where the estimate came from, for a plan of two sides: every side's basis, in the plan's order.
+      Array.isArray(plan.estimate_sources) && plan.estimate_sources.length ? ["priced-from", "Priced from",
+        h("ul", { class: "wrap plain", "data-piece": "basis" }, plan.estimate_sources.map((basis, i) => {
+          const side = Object.keys(plan.sides || {})[i] || `side ${i + 1}`;
+          return h("li", {}, `${side}: `, typeof basis === "string" && basis ? basis : h("span", { class: "mut" }, "not known"));
+        }))] : null,
+      job && progress ? ["cost", "Spent", h("span", {}, running ? spentNow : money(progress.spent_usd), h("small", {}, " of a "), money(progress.cap_usd ?? plan.cap_usd), h("small", {}, " cap"))] : null,
+      running && progress ? ["left", "Time left", leftNow] : null,
+      ["catch", "What it can catch", design && typeof design.mde === "number" ? h("span", { class: "wrap" }, `a change of about ${points(design.mde)}`)
+        : h("span", { class: "mut" }, "not known before it runs")],
+      ["where", "Where it runs", plan.where === "own_cloud" ? "your own cloud" : plan.where === "this_machine" || !plan.where ? "this machine" : String(plan.where)],
+      ["planned-by", "Planned by", plannedBy(plan)],
+      job ? ["started-by", "Started by", startedBy(job.started, plan)] : null,
+    ]);
+
+    let primary = null;
+    let action = null;
+    const words = [];
+    let badgeWord = null;
+    // The lead says what the plan is and its size. A plan of two sides (a fix check, an
+    // experiment, a recording of a change) runs its conversations on both; any other plan of
+    // more than one conversation says how many, and only a plan of one says "One conversation."
+    const twoSides = plan.kind === "fix" || plan.kind === "experiment" || /_recording$/.test(plan.kind || "");
+    const size = typeof plan.episodes === "number" ? plural(plan.episodes, "conversation") : null;
+    const kindWord = plan.kind === "compare" ? "Comparison run." : plan.kind === "baseline" ? "Baseline run."
+      : twoSides ? `${size ? size[0].toUpperCase() + size.slice(1) : "Conversations"} on two sides.`
+      : size && plan.episodes !== 1 ? `${size[0].toUpperCase() + size.slice(1)}.` : "One conversation.";
+    const compares = plan.kind === "compare"
+      ? [" Compare ", plan.arm && plan.arm.kind === "model" ? `the model ${plan.arm.model}` : plan.arm && plan.arm.kind === "ref" ? `the code at ${plan.arm.ref}` : "your working tree",
+         plan.does && plan.does.against ? [" against ", runChip(s, plan.does.against, true)] : "", plan.from_node ? [", from ", h("code", {}, plan.from_node)] : "", "."]
+      : plan.kind === "baseline" ? " Simulate every scenario of the set on your code as it is now." : "";
+    if (pageState === "planned" || pageState === "not-ready") {
+      const start = h("button", { type: "button", class: "btn", "data-primary": true, disabled: pageState === "not-ready", title: pageState === "not-ready" ? ((plan.not_ready || {}).sentence || "This plan is not ready.") : null }, "Start");
+      start.addEventListener("click", async () => {
+        if (start.disabled) return;
+        start.disabled = true;
+        try {
+          // The start's `by`: the dashboard holds no person's name, so it is `by` with no name, as the
+          // lab's client sends it behind a team container's gate.
+          await ctx.post(`/plans/${enc(plan.name)}/start`, { by: null }, { lean: true });
+          PL.render();
+        } catch (e) {
+          start.disabled = false;
+          if (e instanceof CallError && e.status) start.after(h("p", { class: "callout", role: "status" }, e.sentence || "The run could not start."));
+        }
+      });
+      primary = start;
+      badgeWord = badge(pageState === "planned" ? "planned" : "not ready", "outline");
+      action = changeThePlan(ctx, s, plan, every);
+      if (pageState === "planned") words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " Nothing has run and nothing has been spent."));
+      else {
+        const missing = (plan.keys || []).filter((k) => k.found === false);
+        words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " Nothing has run and nothing has been spent."),
+          h("div", { class: "callout" }, h("b", {}, "Not ready"), h("span", {}, (plan.not_ready || {}).sentence || "This plan is not ready."),
+            missing.length ? h("span", {}, missing.map((k) => [h("code", {}, k.name), " is not set where poisson up was started. "])) : null));
+      }
+    } else if (pageState === "expired") {
+      badgeWord = badge("expired", "outline");
+      words.push(h("p", { class: "lead", "data-lead": true }, "This plan expired: it is a day old and the repo may have changed. A plan that is never started expires after 24 hours. Nothing ran."));
+      action = planButton(ctx, "Plan it again", `/plans/${enc(plan.name)}/revise`, {}, { primary: true });
+    } else if (running) {
+      badgeWord = badge(pageState, "safer");
+      const stop = h("button", { type: "button", class: "btn2" }, "Stop");
+      stop.addEventListener("click", async () => {
+        if (stop.disabled) return;
+        const yes = await PL.ask("Stop this run? What has finished is kept, and nothing more is spent.", "Stop the run", "Keep it going");
+        if (!yes) return;
+        try { await ctx.post(`/jobs/${enc(job.name)}/stop`, undefined, { lean: true }); } catch (e) { /* the page reads the job again below */ }
+        PL.render();
+      });
+      action = stop;
+      // The conversations finished so far, one row a scenario and a column for each of the plan's
+      // runs, named as its job holds them, drawn again each time the job is asked for. A run that
+      // could not be read keeps what was drawn of it last.
+      const filling = h("tbody", { "data-piece": "filling" });
+      const held = runNames.map(() => []);
+      const fill = (done) => {
+        done.forEach((items, i) => { if (items) held[i] = items; });
+        filling.replaceChildren(...covers.map((id) => {
+          const mine = held.map((items) => items.filter((x) => x.scenario === id));
+          const count = mine.reduce((n, x) => n + x.length, 0);
+          return h("tr", { "data-row": id }, h("td", {}, scenarioChip(s, id)),
+            ...runNames.map((name, i) => h("td", { "data-run": name },
+              mine[i].length ? PL.runCells(s, mine[i], success, null, "after") : h("span", { class: "mut" }, "none finished yet"))),
+            h("td", { class: "small" }, count ? `${count} finished` : ""));
+        }));
+      };
+      fill((sofar || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : null)));
+      const runsHead = runNames.length > 1
+        ? h("thead", {}, h("tr", {}, h("th", {}, "Scenario"), ...runNames.map((name) => h("th", {}, h("code", {}, name))), h("th", {})))
+        : null;
+      const count = h("span", {}, `${progress ? progress.episodes_done : 0} of ${progress ? progress.episodes_total : plan.episodes} conversations`);
+      const bar = progressBar(progress);
+      const spent = h("span", {}, spendOf(progress));
+      words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " It is running on this machine; the cap stops it."),
+        h("div", { class: "sheet" }, h("div", { class: "pad", "data-piece": "progress" },
+          h("div", { class: "acts" }, count,
+            h("span", { class: "prog", role: "img", "aria-label": "How much of the run is done" }, bar),
+            h("span", {}, spent, " of ", money((progress && progress.cap_usd) ?? plan.cap_usd))),
+          pageState === "queued" ? h("p", { class: "soft" }, job.queued_behind ? `Queued behind ${job.queued_behind}.` : "Queued: it starts when the run before it ends.") : null),
+          h("div", { class: "scroll" }, h("table", {}, runsHead, filling))));
+      poll(ctx, job, runNames, (p, done) => {
+        if (p) {
+          count.textContent = `${p.episodes_done} of ${p.episodes_total} conversations`;
+          if (p.episodes_total) bar.style.width = `${Math.min(100, (100 * p.episodes_done) / p.episodes_total)}%`;
+          doneOf.textContent = `${p.episodes_done} of ${p.episodes_total}`;
+          for (const [el, value] of [[spent, spendOf(p)], [spentNow, spendOf(p)], [leftNow, leftOf(p)]]) el.replaceChildren(value);
+        }
+        if (done) fill(done);
+        PL.applyStopped();
+      });
+    } else if (pageState === "capped") {
+      badgeWord = badge("stopped by the cap", "outline");
+      words.push(h("p", { class: "lead", "data-lead": true }, "This run stopped when it reached its cap. What finished is kept."));
+    } else if (pageState === "stopped") {
+      badgeWord = badge("stopped", "neutral");
+      words.push(h("p", { class: "lead", "data-lead": true }, "This run was stopped by a person. What finished is kept."));
+    } else if (pageState === "failed") {
+      badgeWord = badge("failed", "worse");
+      const lines = ((log && log.items) || []).map((x) => x.line);
+      words.push(h("p", { class: "lead", "data-lead": true }, "This run failed. The last 20 lines of its log are below; poisson doctor says what is wrong."),
+        h("div", { class: "sheet" }, h("div", { class: "sh" }, "Its log, the last lines"), h("pre", { class: "log" }, lines.slice(-20).join("\n"))));
+      action = copyButton("poisson doctor", {});
+    } else {
+      badgeWord = badge(pageState, "neutral");
+    }
+
+    // Run all N instead (`all=1` shows the "Run all" plan beside this one)
+    const showAll = r.q.get("all") === "1";
+    const canAll = plan.kind === "compare" && leaves.length > 0 && (pageState === "planned" || pageState === "not-ready");
+    const allLink = canAll && !showAll ? h("a", { class: "lnk", href: `${routes.run(s, plan.name)}?all=1` }, `Run all ${every.length || covers.length + leaves.length} instead`) : null;
+    const allSheet = canAll && showAll ? h("div", { class: "sheet", "data-piece": "run-all" },
+      h("div", { class: "sh" }, `Run all ${every.length || covers.length + leaves.length}`),
+      h("p", { class: "pad soft" }, "The same comparison over every scenario of the set, so none is left out. Planning it writes a plan beside this one and starts nothing."),
+      h("div", { class: "pad acts" }, planButton(ctx, `Plan all ${every.length || covers.length + leaves.length}`, `/systems/${enc(s)}/plans`,
+        Object.assign({ kind: "compare", scenarios: null }, plan.arm ? { arm: plan.arm } : {}, plan.where ? { where: plan.where } : {})),
+        h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
+
+    const calls = plan.calls ? [plan.calls.client, plan.calls.model].filter(Boolean).join(" · ") : null;
+    return show(ctx, "P4", pageState,
+      head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), title, [badgeWord, h("span", { class: "sp" }), action, primary]),
+      words,
+      h("div", { class: "sheet" }, facts),
+      touchSheet,
+      allSheet,
+      h("div", { class: "sheet" }, h("dl", { class: "rows" },
+        h("dt", {}, "What it compares"), h("dd", {}, plan.kind === "compare" ? [armShort({ arm: plan.arm || { kind: "working_tree" } }), plan.does && plan.does.against ? [" against ", runChip(s, plan.does.against, true)] : ""] : plan.kind === "baseline" ? "nothing: a baseline is what later changes are compared with" : "one conversation"),
+        h("dt", {}, "What it covers"), h("dd", {}, covers.length ? h("span", { class: "chips" }, covers.map((id) => scenarioChip(s, id))) : "every scenario of the set"),
+        leaves.length ? [h("dt", {}, "What it leaves out"), h("dd", { "data-piece": "leaves-out" },
+          h("span", {}, `${leaves.length} ${leaves.length === 1 ? "is" : "are"} left out`, reachKnown ? (unknownLeft ? `, and ${unknownLeft} of those ${unknownLeft === 1 ? "is" : "are"} unknown, not clear` : ", each clear of this change") : ""), " ",
+          h("span", { class: "chips" }, leaves.map((p) => [scenarioChip(s, p.scenario), REACH_WORDS[reachOf(p)] ? h("small", {}, REACH_WORDS[reachOf(p)]) : null])),
+          allLink ? [" ", allLink] : null)] : null,
+        h("dt", {}, "What it calls"), h("dd", {}, calls ? h("code", {}, calls) : h("span", { class: "mut" }, "not known")),
+        h("dt", {}, "Expires"), h("dd", {}, when(plan.expires_at))),
+        plan.ran ? ranRow(plan.ran, "The command behind it") : null,
+        plan.approve_with && plan.approve_with.command ? h("div", { class: "cmd" }, h("span", { class: "label" }, "Or in a terminal"), h("code", {}, plan.approve_with.command), copyButton(plan.approve_with.command, { quiet: true })) : null));
+  }
+
+  /** Change the plan: its scenarios and its cap, planned again (`/plans/{plan}/revise`). It starts nothing. */
+  function changeThePlan(ctx, s, plan, every) {
+    const b = h("button", { type: "button", class: "btn2", "aria-expanded": "false" }, "Change the plan");
+    b.addEventListener("click", () => {
+      const open = document.querySelector('[data-piece="change-plan"]');
+      if (open) { open.remove(); b.setAttribute("aria-expanded", "false"); return; }
+      b.setAttribute("aria-expanded", "true");
+      const chosen = new Set(plan.covers || plan.scenarios || every);
+      const boxes = every.map((id) => {
+        const box = h("input", { type: "checkbox", value: id, checked: chosen.has(id) });
+        return h("label", { class: "chip" }, box, " ", id);
+      });
+      const cap = h("input", { type: "text", inputmode: "decimal", value: plan.cap_usd || "", "aria-label": "The cap, in dollars", size: "8" });
+      const sheet = h("div", { class: "sheet", "data-piece": "change-plan" },
+        h("div", { class: "sh" }, "Change the plan"),
+        h("div", { class: "pad" }, h("div", { class: "k" }, "Scenarios"), h("div", { class: "chips" }, boxes)),
+        h("div", { class: "pad" }, h("div", { class: "k" }, "The cap"), "$", cap),
+        h("div", { class: "pad acts" }, h("span", { class: "soft" }, "Planning it again writes a new plan and starts nothing.")));
+      const go = planButton(ctx, "Plan it with these", `/plans/${enc(plan.name)}/revise`, () => {
+        const picked = boxes.map((l) => l.querySelector("input")).filter((x) => x.checked).map((x) => x.value);
+        const body = { scenarios: picked.length === every.length ? null : picked };
+        if (cap.value && cap.value !== plan.cap_usd) body.cap_usd = cap.value;
+        return body;
+      });
+      sheet.lastChild.prepend(go);
+      const main = document.querySelector("main");
+      const anchor = main.querySelector(".sheet");
+      main.insertBefore(sheet, anchor);
+      PL.applyStopped();
+    });
+    return b;
+  }
+
+  function progressBar(progress) {
+    const i = h("i");
+    if (progress && progress.episodes_total) i.style.width = `${Math.min(100, (100 * progress.episodes_done) / progress.episodes_total)}%`;
+    return i;
+  }
+
+  /** While a job runs, ask for the job (`/jobs/{job}`) every 2 seconds and no faster; when its state changes, read the
+   * page again. Otherwise the conversations each of its runs has finished so far are read with it,
+   * and `draw` is given the job's progress and those conversations, one list a run (`null` for a
+   * run that could not be read). */
+  function poll(ctx, job, runNames, draw) {
+    PL.after(async function again() {
+      if (!ctx.alive || PL.state.stopped || PL.state.expired) return;
+      let now;
+      try { now = await PL.call(null, "GET", `/jobs/${enc(job.name)}`); } catch (e) { return; }
+      if (!ctx.alive) return;
+      if (now.status !== job.status) { PL.render(); return; }
+      const rows = await Promise.all(runNames.map(async (name) => {
+        try {
+          const page = await PL.call(null, "GET", `/runs/${enc(name)}/rows`, { query: { limit: 200 } });
+          return page && Array.isArray(page.items) ? page.items : null;
+        } catch (e) { return null; }
+      }));
+      if (!ctx.alive) return;
+      draw(now.progress || null, rows);
+      PL.after(again, 2000);
+    }, 2000);
+  }
+
+  /** A running job's spend, as the job gives it. Before it has a figure nothing is counted yet,
+   * which is not a run that could not be priced. */
+  function spendOf(progress) {
+    const spent = progress ? progress.spent_usd : null;
+    return spent === null || spent === undefined || spent === "" ? h("span", { class: "soft" }, "no spend counted yet") : money(spent);
+  }
+
+  function leftOf(progress) {
+    return progress && typeof progress.eta_s === "number" ? PL.duration(progress.eta_s) : h("span", { class: "mut" }, "not known yet");
+  }
+
+  //: The change library's word for how a change reaches a scenario a plan leaves out, as words.
+  const REACH_WORDS = { not_seen: "not seen in recorded runs", unknown: "not known" };
+
+  // ================================================================== The baseline run
+
+  PL.page("P5", async (ctx, r) => baselinePage(ctx, r, r.run, false));
+
+  async function baselinePage(ctx, r, name, receipt) {
+    const s = r.system;
+    let base;
+    try { base = await ctx.get(`/systems/${enc(s)}/baseline`); } catch (e) { if (!notFound(e)) throw e; base = null; }
+    if (!ctx.alive) return;
+    if (!base || !base.run || base.run.name !== name) {
+      return show(ctx, "P5", "not-here", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r)),
+        empty("This is not the baseline on this machine.", ["The baseline is the run every change is measured against. An older baseline is not kept here."],
+          primaryLink("See the runs that are here", routes.runs(s))));
+    }
+    const [list, rows, setup, map] = await Promise.all([
+      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.get(`/runs/${enc(name)}/rows`, { limit: 200 }),
+      ctx.maybe(`/systems/${enc(s)}/setup`),
+      ctx.maybe(`/systems/${enc(s)}/map`),
+    ]);
+    const listed = new Set((list.items || []).map((x) => x.name));
+    const newestName = (list.items || [])[0] && list.items[0].name;
+    const newest = newestName ? await ctx.maybe(`/comparisons/${enc(newestName)}`) : null;
+    if (!ctx.alive) return;
+    const success = successOf(setup);
+    const after = !!(list.items || []).length;
+    const run = base.run;
+    const prove = base.prove || {};
+    // Prove's finished sweep holds the run's own cells under `baseline.by_event.<event>.cells` (0.6.0 on).
+    const held = Object.values((prove.baseline || {}).by_event || {});
+    const ran = [...new Set(held.flatMap((e) => ((e && e.cells) || []).map((c) => (c.config || {}).scenario)).filter(Boolean))];
+    const byScenario = new Map();
+    for (const row of rows.items || []) {
+      if (!byScenario.has(row.scenario)) byScenario.set(row.scenario, []);
+      byScenario.get(row.scenario).push(row);
+    }
+    // In the order the conversations are listed, then any scenario Prove holds a cell for and no conversation is listed of.
+    const scenarios = [...byScenario.keys(), ...ran.filter((id) => !byScenario.has(id))];
+    const figureCells = after && newest && readable(newest) ? (newest.prove.by_event[(newest.prove.events || [])[0]] || Object.values(newest.prove.by_event)[0] || {}).cells || [] : [];
+    const all = rows.items || [];
+    const resolved = all.filter((x) => x.outcome === success).length;
+    const fig = (cell, k) => typeof cell[k] === "number" ? points(cell[k]) : cell[k + "_note"] || "none detectable";
+    const tbody = h("tbody", {}, scenarios.map((id) => {
+      const mine = byScenario.get(id) || [];
+      const one = figureCells.find((c) => c.config && c.config.scenario === id);
+      return h("tr", { "data-row": id },
+        h("td", {}, scenarioChip(s, id)),
+        h("td", {}, mine.length ? PL.runCells(s, mine, success, run.name, "before") : h("span", { class: "mut" }, "none listed")),
+        h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length} ${success}` : h("span", { class: "mut" }, "not run")),
+        after ? h("td", { class: "wrap" }, one ? fig(one, "mde_fall") : h("span", { class: "mut" }, "not in that comparison")) : null,
+        after ? h("td", { class: "wrap" }, one ? fig(one, "mde_rise") : h("span", { class: "mut" }, "not in that comparison")) : null);
+    }));
+    const commit = run.commit || {};
+    const whole = (((map || {}).map || {}).nodes || []).filter((n) => n.kind !== "scenario" || scenarios.includes(n.name)).map((n) => n.id);
+    return show(ctx, "P5", after ? "after-comparison" : "before-comparison",
+      head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r), [badge("baseline", "outline"), h("span", { class: "sp" }),
+        planButton(ctx, "Plan a tighter baseline", `/systems/${enc(s)}/plans`, { kind: "baseline" }), primaryLink("Back to changes", routes.changes(s))]),
+      receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, "This run is done and is the baseline, for ", money(run.cost_usd), ". This is the same address the plan had; its own page is ",
+        h("a", { class: "lnk", href: routes.baseline(s, run.name) }, routes.baseline(s, run.name))) : null,
+      h("p", { class: "lead", "data-lead": true }, all.length ? `${resolved} of ${plural(all.length, "conversation")} ${success}. ` : "", "This is what every change is measured against. ", prove.sentence || ""),
+      h("div", { class: "sheet" }, band([
+        ["commit", "Commit", commit.sha ? h("span", {}, h("code", {}, String(commit.sha).slice(0, 7)), commit.branch ? h("small", {}, " on ", h("code", {}, commit.branch)) : null, commit.dirty ? h("small", {}, " with changes not committed") : null) : h("span", { class: "mut" }, "not recorded")],
+        ["simulated", "Simulated", `${plural(run.episodes, "conversation")}, ${plural(scenarios.length, "scenario")}`],
+        ["time", "Ran", when(run.created_at)],
+        ["cost", "Cost", money(run.cost_usd)],
+        ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
+        ["started-by", "Started by", startedBy(run.started)],
+      ]), typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
+      h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
+        PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),
+      h("div", { class: "sheet" }, h("div", { class: "sh" }, "Each scenario",
+        after && newest ? h("small", {}, "the figures are from ", changeChip(s, newest.name, listed.has(newest.name))) : null),
+        h("div", { class: "scroll" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Scenario", "Conversations, by seed", "Resolved",
+            after ? "The smallest fall Prove could catch here" : null, after ? "The smallest rise Prove could catch here" : null].filter(Boolean).map((t) => h("th", {}, t)))),
+          tbody)),
+        after ? h("p", { class: "legendrow" }, "Each is the smallest change Prove could catch here, from that comparison's own figures.") : null),
+      h("div", { class: "sheet" }, h("div", { class: "sh" }, "Changes measured against it"),
+        h("div", { class: "pad chips" }, (base.comparisons || []).length ? base.comparisons.map((n) => changeChip(s, n, listed.has(n))) : h("span", { class: "mut" }, "None yet."))));
+  }
+  PL.baselinePage = baselinePage;
+
+  // ================================================================== Scenarios
+
+  PL.page("P6", async (ctx, r) => {
+    const s = r.system;
+    const [setup, list, base, map] = await Promise.all([
+      ctx.get(`/systems/${enc(s)}/setup`),
+      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.maybe(`/systems/${enc(s)}/baseline`),
+      ctx.maybe(`/systems/${enc(s)}/map`),
+    ]);
+    const items = list.items || [];
+    const [details, pairsOf, rows] = await Promise.all([
+      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
+      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { limit: 200 }))),
+      base && base.run ? ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { limit: 200 }) : Promise.resolve(null),
+    ]);
+    if (!ctx.alive) return;
+    const success = successOf(setup);
+    const latestAt = details.findIndex((c) => readable(c));
+    const latest = latestAt >= 0 ? details[latestAt] : null;
+    const latestPairs = latestAt >= 0 && pairsOf[latestAt] ? pairsOf[latestAt].items || [] : [];
+    const ids = setupIds(setup);
+    const captured = base && base.run && base.run.captured ? base.run.captured.steps : null;
+    const nodes = new Map((((map || {}).map || {}).nodes || []).map((n) => [n.id, n]));
+    const reachOf = new Map((((map || {}).map || {}).scenarios || []).map((x) => [x.scenario, [...new Set((x.reaches || []).flatMap((y) => y.nodes || []))]]));
+    const cite = ((setup.parsed || {}).scenarios || {}).cite;
+    return show(ctx, "P6", "scenarios", head([], "Scenarios", [h("span", { class: "sp" }), h("a", { class: "btn2", href: routes.setup(s) }, "Edit in poisson.toml")]),
+      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request. Each run simulates it several times with a simulated customer, and a conversation counts as ", success, " when the request is met or correctly refused."),
+      h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Scenario", "The baseline", "The latest change", "Resolved", "Across changes", "What it goes through", "Steps"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, ids.map((id) => {
+          const mine = ((rows && rows.items) || []).filter((x) => x.scenario === id);
+          const latestMine = latestPairs.filter((p) => p.scenario === id);
+          const ranLatest = latest && ranScenario(latest, id);
+          const word = latest ? cellWord(latest, id) : null;
+          const bars = [{ label: "the baseline", resolved: mine.filter((x) => x.outcome === success).length, of: mine.length, moved: null }];
+          for (let i = items.length - 1; i >= 0; i -= 1) {
+            const p = ((pairsOf[i] && pairsOf[i].items) || []).filter((x) => x.scenario === id && x.after);
+            const w = cellWord(details[i], id);
+            bars.push({ label: `#${numberOf(items[i].name)}`, resolved: p.filter((x) => x.after.outcome === success).length, of: p.length, moved: w ? `${w} in this change` : null });
+          }
+          const through = (reachOf.get(id) || []).filter((nid) => nodes.has(nid));
+          return h("tr", { "data-row": id },
+            h("td", {}, scenarioChip(s, id)),
+            h("td", {}, mine.length ? PL.runCells(s, mine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
+            h("td", {}, !latest ? h("span", { class: "mut" }, "no change measured") : !ranLatest ? h("span", { class: "mut" }, "not run")
+              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? badge(word, toneOf(word)) : h("span", { class: "small" }, "steady"))),
+            h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length}` : "", ranLatest && latestMine.length ? ` → ${resolvedOf(latestMine, "after", success)}` : ""),
+            h("td", {}, PL.acrossBars(bars)),
+            h("td", { class: "wrap" }, captured === false ? h("span", { class: "mut", title: "Its runs captured no steps. [capture] instrument in poisson.toml turns capture on." }, "unknown")
+              : through.length ? h("span", { class: "chips" }, through.map((nid) => partChip(s, nid, nodes.get(nid).name))) : h("span", { class: "mut" }, "unknown")),
+            h("td", {}, captured === true ? "captured" : captured === false ? h("span", { class: "mut" }, "not captured") : h("span", { class: "mut" }, "not known")));
+        })))),
+        h("p", { class: "legendrow" }, "The scenarios are set in ", cite ? h("code", {}, cite) : "poisson.toml", ". Across changes: one bar for the baseline and each change, oldest first, orange where that change moved it.")));
+  });
+
+  // ================================================================== A scenario
+
+  PL.page("P7", async (ctx, r) => {
+    const s = r.system;
+    const id = r.scenario;
+    const [setup, list] = await Promise.all([ctx.get(`/systems/${enc(s)}/setup`), ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 })]);
+    if (!ctx.alive) return;
+    if (!setupIds(setup).includes(id)) {
+      return show(ctx, "P7", "not-here", head(crumbs(s, h("a", { href: routes.scenarios(s) }, "Scenarios")), id),
+        empty("This scenario is not in the scenario set.", ["The scenario set is the [[scenarios]] tables in poisson.toml" + (((setup.parsed || {}).scenarios || {}).cite ? `, at ${setup.parsed.scenarios.cite}` : "") + ". A scenario taken out of it, or named on another machine, has no page here."],
+          primaryLink("Open Scenarios", routes.scenarios(s))));
+    }
+    const items = list.items || [];
+    const [details, pairsOf, map, base] = await Promise.all([
+      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
+      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { scenario: id, limit: 200 }))),
+      ctx.maybe(`/systems/${enc(s)}/map`),
+      ctx.maybe(`/systems/${enc(s)}/baseline`),
+    ]);
+    if (!ctx.alive) return;
+    const baseRows = base && base.run ? await ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { scenario: id, limit: 200 }) : null;
+    const asked = r.q.get("change");
+    const chosen = (asked ? items.find((c) => numberOf(c.name) === asked || c.name === asked) : items[0]) || null;
+    const chosenAt = chosen ? items.indexOf(chosen) : -1;
+    const chosenDetail = chosenAt >= 0 ? details[chosenAt] : null;
+    const success = successOf(setup);
+    const pairsFor = (i) => (((pairsOf[i] && pairsOf[i].items) || []).filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0)));
+    const pairs = chosenAt >= 0 ? pairsFor(chosenAt) : [];
+    const after = chosenDetail && chosenDetail.runs && chosenDetail.runs.after ? chosenDetail.runs.after.name : null;
+    const afterRows = after ? await ctx.maybe(`/runs/${enc(after)}/rows`, { scenario: id, limit: 200 }) : null;
+    if (!ctx.alive) return;
+
+    // the badge: the newest change that moved this scenario, by its cell's own word
+    const mover = details.find((c) => cellWord(c, id));
+    const word = mover ? cellWord(mover, id) : null;
+    const scenarioBadge = mover ? badge(`${word} in #${numberOf(mover.name)}`, toneOf(word)) : badge("steady", "neutral");
+    // The badge names a change's verdict word, so that change's own fixed lines are shown with
+    // it, as the server words them, its limit among them. The page words none of its own.
+    const moverWording = mover ? await ctx.post("/wording", { record: mover.id, part: "verdict" }).catch(() => null) : null;
+    if (!ctx.alive) return;
+    const moverLines = Array.isArray(moverWording && moverWording.lines) ? moverWording.lines : [];
+    const moverSheet = mover && moverLines.length ? h("div", { class: "sheet" }, h("div", { class: "verd", "data-piece": "verdict-line" },
+      badge(`${word} in #${numberOf(mover.name)}`, toneOf(word)),
+      h("div", { class: "lines", "data-piece": "lines" }, moverLines.map((line) => h("p", { "data-piece": "line" }, line))),
+      h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict for ", changeChip(s, mover.name, true)))) : null;
+
+    const failingPairs = pairs.filter((p) => p.after && p.after.outcome !== success);
+    const failing = failingPairs[0];
+    const primary = failing && after ? primaryLink("Open a failing conversation", routes.conversation(s, after, id, p7seed(failing), failing.after.row)) : null;
+    const ownCaptured = chosenDetail && chosenDetail.runs && chosenDetail.runs.after && chosenDetail.runs.after.captured ? chosenDetail.runs.after.captured.steps : null;
+    // The path is read from the scenario's runs. With no change asked for, a run newer than the
+    // latest change's and the baseline's that simulated this scenario and captured no steps makes
+    // the path unknown: what earlier runs captured says nothing of how it goes now.
+    let lone = null;
+    if (!asked) {
+      const listed = await ctx.maybe(`/systems/${enc(s)}/runs`, { limit: 200 }, { items: [] });
+      const newestFirst = [...((listed && listed.items) || [])].sort((a, b) => (String(a.created_at || "") < String(b.created_at || "") ? 1 : -1));
+      for (const run of newestFirst.slice(0, 6)) {
+        if (run.name === after || (base && base.run && run.name === base.run.name)) break;
+        const held = await ctx.maybe(`/runs/${enc(run.name)}/rows`, { scenario: id, limit: 1 });
+        if (held && (held.items || []).length) { lone = run.captured && run.captured.steps === false ? run : null; break; }
+      }
+      if (!ctx.alive) return;
+    }
+    const captured = lone ? false : ownCaptured;
+    const uncaptured = captured === false ? (lone ? lone.name : after) : null;
+    const whereOf = uncaptured ? await ctx.maybe(`/runs/${enc(uncaptured)}/where`) : null;
+    if (!ctx.alive) return;
+    const setting = (whereOf && typeof whereOf.setting === "string" && whereOf.setting) || "[capture] instrument";
+    const cite = ((setup.parsed || {}).scenarios || {}).cite;
+    const file = cite ? String(cite).replace(/:\d+$/, "") : null;
+
+    // the band
+    const cell = chosenDetail ? cellOf(chosenDetail, id) : null;
+    const facts = band([
+      ["resolved", "Resolved now", pairs.length ? h("span", {}, resolvedOf(pairs, "after", success), h("small", {}, " · the baseline ", resolvedOf(pairs, "before", success))) : h("span", { class: "mut" }, "not run in this change")],
+      ["latest", "The change", chosen ? changeChip(s, chosen.name, true) : h("span", { class: "mut" }, "no change measured")],
+      ["fall", "The smallest fall it could catch", cell && typeof cell.mde_fall === "number" ? points(cell.mde_fall) : cell && cell.mde_fall_note ? cell.mde_fall_note : h("span", { class: "mut" }, "known after a comparison")],
+      ["not-resolved", "Did not resolve", pairs.length ? `${failingPairs.length} of ${pairs.filter((p) => p.after).length}` : h("span", { class: "mut" }, "not run")],
+      ["steps", "Steps", captured === true ? "captured" : captured === false ? h("span", { class: "mut" }, "not captured") : h("span", { class: "mut" }, "not known")],
+    ]);
+
+    // 1. the path it takes
+    const reachRow = ((((map || {}).map || {}).scenarios) || []).find((x) => x.scenario === id);
+    const reach = [...new Set((reachRow ? reachRow.reaches : []).flatMap((x) => x.nodes || []))];
+    const ended = new Map();
+    const unplaced = new Map();
+    for (const p of failingPairs) {
+      const nid = p.after.ended_at ? PL.nodeIdOf(map, p.after.ended_at) : null;
+      if (nid) ended.set(nid, (ended.get(nid) || 0) + 1);
+      else if (p.after.ended_at) unplaced.set(p.after.ended_at, (unplaced.get(p.after.ended_at) || 0) + 1);
+    }
+    const runsOf = new Map();
+    for (const x of (reachRow ? reachRow.reaches : [])) for (const nid of x.nodes || []) runsOf.set(nid, `${plural(x.runs, "conversation")} reached it`);
+    const pathSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it takes"),
+      captured === false
+        ? h("div", { class: "path", "data-piece": "path", "data-state": "unknown" }, h("p", { class: "soft" },
+          lone ? ["Unknown: the newest run of this scenario, ", runChip(s, lone.name, false), ", captured no steps. "] : "Unknown: steps were not captured for this run. ",
+          h("code", {}, setting), " in poisson.toml turns capture on."))
+        : PL.pathDrawing(s, map, { ids: [`scenario:${id}`, ...reach], ended, unplaced, runs: runsOf, order: ["scenario", "agent", "tool", "service"],
+          unknown: "Unknown: no recorded run gives its path yet." }));
+
+    // 2. across changes: the baseline and each change, each with its cells on the same seeds
+    const stats = r.q.get("stats") === "1";
+    const statsUrl = new URL(location.href);
+    if (stats) statsUrl.searchParams.delete("stats"); else statsUrl.searchParams.set("stats", "1");
+    const baseMine = (baseRows && baseRows.items) || [];
+    const acrossRows = [h("tr", { "data-row": base && base.run ? base.run.name : "baseline", "data-kind": "baseline", class: "sep" },
+      h("td", {}, base && base.run ? runChip(s, base.run.name, true) : h("b", {}, "The baseline")),
+      h("td", {}, baseMine.length ? PL.runCells(s, baseMine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
+      h("td", {}, baseMine.length ? `${baseMine.filter((x) => x.outcome === success).length} of ${baseMine.length}` : ""),
+      h("td", {}, ""), h("td", {}, badge("baseline", "outline")), h("td", {}, base && base.run ? when(base.run.created_at) : ""), h("td", {}, ""))];
+    items.forEach((c, i) => {
+      const d = details[i];
+      const w = cellWord(d, id);
+      const mine = pairsFor(i);
+      const run = d && d.runs && d.runs.after ? d.runs.after.name : null;
+      acrossRows.push(h("tr", { "data-row": c.name, "aria-current": chosen && c.name === chosen.name ? "true" : null },
+        h("td", {}, changeChip(s, c.name, true), " ", h("span", { class: "mut" }, c.label || "")),
+        h("td", {}, mine.length ? cellsOf(s, mine, "after", success, run) : h("span", { class: "mut" }, "not run")),
+        h("td", {}, mine.length ? resolvedOf(mine, "after", success) : ""),
+        h("td", {}, mine.length ? movedOf(mine, success) : ""),
+        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? badge(`moved it: ${w}`, toneOf(w)) : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "steady in it"),
+        h("td", {}, when(c.created_at)),
+        h("td", {}, chosen && c.name === chosen.name ? h("span", { class: "mut" }, "its funnel is below") : h("a", { class: "lnk", href: `${routes.scenario(s, id)}?change=${numberOf(c.name)}` }, "Read its funnel"))));
+    });
+    const acrossSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "Across changes"),
+      h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["", "Conversations, by seed", "Resolved", "Moved", "Verdict", "When", ""].map((t) => h("th", {}, t)))),
+        h("tbody", {}, acrossRows))),
+      chosenDetail ? [h("div", { class: "statsrow" }, h("a", { class: "lnk", href: statsUrl.pathname + statsUrl.search, "data-piece": "stats-toggle" }, stats ? "Hide the statistics" : "Show the statistics")),
+        stats ? statsTable(chosenDetail, id, pairs, success) : null] : null);
+
+    // 3. where its conversations ended: the funnel
+    const funnel = chosenDetail ? await PL.funnelSheet(ctx, { s, comparison: chosenDetail, scenario: id, pairs, success }) : null;
+    if (!ctx.alive) return;
+
+    // 4. the conversations that did not resolve
+    const rowOf = new Map((((afterRows && afterRows.items) || [])).map((x) => [x.id, x]));
+    const notResolved = chosenDetail ? h("div", { class: "sheet" }, h("div", { class: "sh" }, "The conversations that did not resolve", chosen ? h("small", {}, "in ", chosen.label || chosen.name) : null),
+      failingPairs.length ? h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Conversation", "Ended at", "What happened", "Tool calls", "Cost"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, failingPairs.map((p) => {
+          const full = rowOf.get(p.after.row) || {};
+          return h("tr", { "data-row": p.after.row },
+            h("td", {}, after ? conversationChip(s, after, id, p.seed, p.after.row, p.after.replicate) : `seed ${p.seed}`),
+            h("td", {}, p.after.ended_at ? h("code", {}, p.after.ended_at) : h("span", { class: "mut" }, "no step recorded")),
+            h("td", {}, p.after.outcome || h("span", { class: "mut" }, "not recorded")),
+            h("td", {}, Array.isArray(full.tools_called) ? String(full.tools_called.length) : h("span", { class: "mut" }, "not listed")),
+            h("td", {}, full.id ? money(full.cost_usd) : h("span", { class: "mut" }, "not listed")));
+        })))) : h("p", { class: "pad soft" }, "Every conversation of this scenario resolved in this change.")) : null;
+
+    return show(ctx, "P7", "shown",
+      head(crumbs(s, h("a", { href: routes.scenarios(s) }, "Scenarios")), id, [scenarioBadge, h("span", { class: "sp" }),
+        h("a", { class: "btn2", href: `${routes.map(s)}?scenario=${enc(id)}` }, "Open on the system map"),
+        file ? copyButton(file, { label: "Copy the file's path", quiet: false }) : null, primary]),
+      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request, simulated several times in every run."),
+      moverSheet,
+      h("div", { class: "sheet" }, facts),
+      pathSheet,
+      acrossSheet,
+      funnel ? h("div", { class: "sheet" }, h("div", { class: "sh" }, "Where its conversations ended", chosen ? h("small", {}, "in ", chosen.label || chosen.name) : null), h("div", { class: "pad" }, funnel)) : null,
+      notResolved);
+  });
+
+  /** Prove's cell for one scenario of a comparison, in its first event. */
+  function cellOf(comparison, scenario) {
+    const prove = comparison && !comparison.not_read ? comparison.prove : null;
+    if (!prove || !prove.by_event) return null;
+    const first = (prove.events && prove.events[0]) || Object.keys(prove.by_event)[0];
+    const held = prove.by_event[first];
+    return ((held && held.cells) || []).find((c) => c.config && c.config.scenario === scenario) || null;
+  }
+
+  function p7seed(p) { return p.seed; }
+
+  // ================================================================== A conversation
+
+  PL.page("P8", async (ctx, r) => {
+    const s = r.system;
+    const runName = r.run;
+    const [rows, run, setup, map] = await Promise.all([
+      ctx.get(`/runs/${enc(runName)}/rows`, { limit: 200 }),
+      ctx.maybe(`/runs/${enc(runName)}`),
+      ctx.maybe(`/systems/${enc(s)}/setup`),
+      ctx.maybe(`/systems/${enc(s)}/map`),
+    ]);
+    if (!ctx.alive) return;
+    const items = rows.items || [];
+    const m = /^(.*):(\d+)$/.exec(r.row);
+    const row = items.find((x) => x.id === r.row) || (m ? items.find((x) => x.scenario === m[1] && String(x.seed) === m[2]) : null);
+    if (!row) {
+      return show(ctx, "P8", "not-here", head(crumbs(s, h("a", { href: routes.run(s, runName) }, runName)), PL.titleOf(r)),
+        empty("This run has no conversation with that seed on this machine.", ["A conversation is named by its scenario and its seed. Its run lists the ones it has."],
+          [primaryLink("Open its run", routes.run(s, runName)), h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")]));
+    }
+    const doc = await ctx.get(`/runs/${enc(runName)}/rows/${enc(row.id)}`);
+    let comparison = null;
+    if (/-arm-\d+$/.test(runName)) comparison = await ctx.maybe(`/comparisons/${enc(compareOf(runName))}`);
+    if (comparison && comparison.runs && comparison.runs.after && comparison.runs.after.name !== runName) comparison = null;
+    const pairDoc = doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
+    const list = await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] });
+    if (!ctx.alive) return;
+    const success = successOf(setup);
+    const listed = new Set(((list && list.items) || []).map((x) => x.name));
+    const seedKnown = doc.seed !== null && doc.seed !== undefined;
+    const title = seedKnown ? `${doc.scenario} seed ${doc.seed}` : `${doc.scenario} try ${doc.replicate}`;
+    const failing = items.filter((x) => x.outcome !== success);
+    const at = items.indexOf(row);
+    const next = items.slice(at + 1).concat(items.slice(0, at)).find((x) => x.outcome !== success && x.id !== row.id);
+    const place = failing.findIndex((x) => x.id === row.id);
+    const primary = next ? primaryLink("Next failing conversation", routes.conversation(s, runName, next.scenario, next.seed, next.id)) : null;
+    const tab = r.q.get("tab") === "timeline" ? "timeline" : "transcript";
+    const captured = !run || !run.captured || run.captured.text !== false;
+    const isBase = run && run.role === "baseline";
+    const resolved = doc.outcome === success;
+    const steps = doc.steps || [];
+    // The step it ended at is the last one bearing that name: an agent's model calls all bear the
+    // agent's name, so the first such step is not where the conversation ended.
+    const stepAt = doc.ended_at ? steps.map((x) => x.name).lastIndexOf(doc.ended_at) : -1;
+
+    const view = { ctx, s, runName, doc, pairDoc, comparison, captured, messages: null, textRead: null, timings: null, title, success };
+    const tablist = h("div", { class: "subtabs", role: "tablist", "aria-label": "How to read this conversation" });
+    const panel = h("div", { role: "tabpanel" });
+    const tabsOf = [["transcript", "Transcript"], ["timeline", "Timeline"]].map(([id, words]) => {
+      const b = h("button", { type: "button", role: "tab", "aria-selected": id === tab ? "true" : "false" }, words);
+      b.addEventListener("click", () => {
+        for (const t of tabsOf) t.setAttribute("aria-selected", t === b ? "true" : "false");
+        PL.setQuery({ tab: id });
+        drawTab(id);
+      });
+      return b;
+    });
+    tablist.append(...tabsOf);
+
+    function drawTab(id) {
+      panel.replaceChildren();
+      if (id === "timeline") PL.drawTimeline(view, panel);
+      else drawTranscript(view, panel);
+    }
+
+    // the path it took: the scenario, the agent, the tools it called, ending where it ended
+    const ids = [`scenario:${doc.scenario}`];
+    for (const n of ((map || {}).map || {}).nodes || []) if (n.kind === "agent") ids.push(n.id);
+    for (const t of doc.tools_called || []) { const id = PL.nodeIdOf(map, t); if (id) ids.push(id); }
+    const endId = doc.ended_at ? PL.nodeIdOf(map, doc.ended_at) : null;
+    const ended = new Map(endId && !resolved ? [[endId, 1]] : []);
+
+    // the tool's own line about where it ended: the step and its name, from the row's answer as given
+    const toolLine = resolved ? null : h("div", { class: "verd", "data-piece": "ended-line" },
+      h("p", { class: "sentence" }, doc.ended_at ? `Ended at step ${stepAt >= 0 ? stepAt + 1 : "not known"}: ${doc.ended_at}` : "No step is recorded for where it ended",
+        doc.error_type ? `, with ${doc.error_type}` : "", `. The outcome was ${doc.outcome || "not recorded"}.`),
+      h("span", { class: "tool" }, "Trace's steps and Prove's outcome"));
+
+    const copyAsText = h("button", { type: "button", class: "btn2", "data-copy": "conversation" }, "Copy as text");
+    copyAsText.addEventListener("click", () => {
+      const lines = [title, toolLine ? toolLine.querySelector(".sentence").textContent : `${doc.outcome}`];
+      const byStep = new Map();
+      for (const item of (view.content && view.content.items) || []) {
+        const k = item.step === null || item.step === undefined ? "none" : item.step;
+        if (!byStep.has(k)) byStep.set(k, []);
+        byStep.get(k).push(item);
+      }
+      steps.forEach((step, i) => {
+        lines.push(`Step ${i + 1}: ${step.name} (${step.kind})`);
+        for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
+      });
+      lines.push(`Tools called: ${(doc.tools_called || []).join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
+      if (!view.content) lines.push("Text was not captured or not read, so this copies steps, tool names and the outcome.");
+      PL.copyText(lines.join("\n"));
+      const said = h("p", { class: "toast", role: "status" }, view.content ? "Copied this conversation as text." : "Copied its steps, tool names and outcome: its text was not read.");
+      const old = document.querySelector("main .toast");
+      if (old) old.remove();
+      document.querySelector("main .ph").after(said);
+    });
+
+    const shown = show(ctx, "P8", "shown",
+      head(crumbs(s, h("a", { href: routes.run(s, runName) }, runName)), title,
+        [badge(resolved ? success : "not resolved", resolved ? "neutral" : "worse"), h("span", { class: "sp" }),
+          place >= 0 && failing.length ? h("span", { class: "small", "data-piece": "place" }, `${place + 1} of ${failing.length} that did not resolve`) : null,
+          copyAsText, primary]),
+      toolLine ? h("div", { class: "sheet" }, toolLine) : null,
+      h("div", { class: "sheet" }, band([
+        ["ended-at", "The step it ended at", doc.ended_at ? h("span", {}, h("code", {}, doc.ended_at), stepAt >= 0 ? h("small", {}, ` step ${stepAt + 1}`) : null) : h("span", { class: "mut" }, "no step recorded")],
+        ["steps", "Steps", h("span", {}, String(steps.length), pairDoc ? h("small", {}, ` · the baseline's ${(pairDoc.steps || []).length}`) : null)],
+        ["cost", "Cost", money(doc.cost_usd)],
+        ["change", "Change", comparison ? changeChip(s, comparison.name, listed.has(comparison.name)) : isBase ? h("span", {}, "the baseline") : h("span", { class: "mut" }, "no change")],
+        ["run", "Run", runChip(s, runName, isBase)],
+        ["scenario", "Scenario", scenarioChip(s, doc.scenario)],
+        ["seed", "Seed", seedKnown ? String(doc.seed) : h("span", { class: "notrec" }, "seed not recorded")],
+        ["started-by", "Started by", run ? startedBy(run.started) : h("span", { class: "mut" }, "not read")],
+      ])),
+      h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it took"),
+        PL.pathDrawing(s, map, { ids, ended, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part on its path." })),
+      h("div", { class: "sheet" }, tablist, panel));
+    if (shown) drawTab(tab);
+    return shown;
+  });
+
+  /** The Transcript: step, this change, the baseline, aligned by step, with where they part
+   * marked. Its text is read through the row's `content` call, with the content header on that call alone, only once
+   * this tab is opened; the baseline's side shows its steps and tools. */
+  function drawTranscript(view, panel) {
+    const { ctx, doc } = view;
+    const box = h("div", { "data-piece": "transcript", "data-state": "no-text" });
+    panel.append(box);
+    if (!view.captured) return fillTranscript(view, box, null);
+    box.append(h("p", { class: "pad mut" }, "Reading the text from this machine…"));
+    if (!view.textRead) {
+      view.textRead = PL.call(ctx, "GET", `/runs/${enc(view.runName)}/rows/${enc(doc.id)}/content`, { content: true }).then(
+        (content) => {
+          // Text that was not captured is a 200 with `captured: false`, no
+          // items, and the setup key that turns capture on.
+          if (content && content.captured === false) { view.setting = content.setting || null; return null; }
+          view.messages = errorMessages(content); view.content = content; return content;
+        },
+        () => null);
+    }
+    view.textRead.then((content) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content); });
+  }
+
+  function errorMessages(content) {
+    const out = new Map();
+    for (const item of (content && content.items) || []) {
+      if (item.role !== "error" || !item.span_id) continue;
+      const text = textOf(item);
+      if (text !== null) out.set(item.span_id, text);
+    }
+    return out;
+  }
+
+  function textOf(item) {
+    const c = item.content !== undefined ? item.content : item;
+    if (c === null || c === undefined) return null;
+    if (typeof c === "string") return c;
+    return typeof c.text === "string" ? c.text : null;
+  }
+
+  function fillTranscript(view, box, content) {
+    const { doc, pairDoc } = view;
+    box.replaceChildren();
+    const steps = doc.steps || [];
+    const other = (pairDoc && pairDoc.steps) || [];
+    const first = doc.pair ? doc.pair.first_difference : null;
+    const byStep = new Map();
+    for (const item of (content && content.items) || []) {
+      const k = item.step === null || item.step === undefined ? "none" : item.step;
+      if (!byStep.has(k)) byStep.set(k, []);
+      byStep.get(k).push(item);
+    }
+    const turn = (item) => {
+      const text = textOf(item);
+      const c = item.content !== undefined ? item.content : item;
+      return h("div", { class: "turn" }, h("span", { class: "who" }, item.role),
+        h("div", { class: "content", "data-piece": "content" }, text === null ? "" : text),
+        c && c.truncated ? h("div", { class: "cut", "data-piece": "truncated" }, typeof c.truncated === "string" ? `cut: ${c.truncated}` : "cut: the local server sends at most a set size of each text, and this one was longer") : null);
+    };
+    box.dataset.state = content ? "text" : "no-text";
+    if (content) box.append(h("p", { class: "pad soft" }, "this text is read from your own disk and does not leave this machine"));
+    else box.append(h("p", { class: "pad soft" }, "Text was not captured for this run, so only its steps, tools and outcome are shown. ",
+      `${view.setting || "[capture] content"} = true in poisson.toml turns text on.`));
+    const grid = h("div", { class: "three" },
+      h("div", { class: "hd" }, "Step"), h("div", { class: "hd" }, "This conversation"),
+      h("div", { class: "hd" }, pairDoc ? ["The baseline's, ", pairDoc.seed === null || pairDoc.seed === undefined ? "the same try" : `seed ${pairDoc.seed}`] : "The baseline's"));
+    if (byStep.has("none")) grid.append(h("div", { class: "whole" }, byStep.get("none").map(turn)));
+    const n = Math.max(steps.length, other.length);
+    for (let i = 0; i < n; i += 1) {
+      const step = steps[i];
+      const theirs = other[i];
+      grid.append(h("div", { class: "st" }, `Step ${i + 1}`),
+        h("div", { "data-step": i, "data-part": i === first ? "true" : null },
+          i === first ? h("p", { class: "partmark", "data-piece": "they-part" }, "They part here: from this step the baseline's conversation goes another way.") : null,
+          step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step")),
+        h("div", { "data-baseline-step": i, "data-part": i === first ? "true" : null },
+          theirs ? h("div", {}, h("code", {}, theirs.name), " ", h("span", { class: "mut" }, theirs.kind)) : h("span", { class: "mut" }, pairDoc ? "no step" : "no baseline conversation is paired with this one")));
+    }
+    box.append(grid, h("p", { class: "pad soft" }, "Tools called: ", (doc.tools_called || []).length ? doc.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none",
+      " · outcome ", h("code", {}, doc.outcome || "not recorded"),
+      pairDoc ? [" · the baseline's: ", h("code", {}, pairDoc.outcome || "not recorded")] : null));
+    PL.applyStopped();
+  }
+
+  // ================================================================== Setup
+
+  PL.page("P10", async (ctx, r) => {
+    const s = r.system;
+    let setup;
+    try {
+      setup = await ctx.get(`/systems/${enc(s)}/setup`);
+    } catch (e) {
+      if (notFound(e)) {
+        return show(ctx, "P10", "no-file", head([], "Setup"),
+          empty("No poisson.toml in this folder.", ["poisson.toml is the setup file: how Poisson calls your system, its scenarios, what counts as an outcome, and the cap. poisson setup proposes one from your code."],
+            copyButton("poisson setup", {})));
+      }
+      if (e instanceof CallError && e.status >= 500) return error(ctx, "P10", "Setup", { state: "unreadable", heading: "poisson.toml could not be read.", sentence: "Each call the page tried is below. poisson doctor says what is wrong." });
+      throw e;
+    }
+    const changes = await ctx.maybe(`/systems/${enc(s)}/setup/changes`, { limit: 200 }, { items: [] });
+    if (!ctx.alive) return;
+    const pending = (changes && changes.items) || [];
+    const problems = setup.problems || [];
+    const behind = setup.behind;
+    const pageState = problems.length ? "invalid" : behind === null || behind === undefined ? "not-known" : behind > 0 || pending.length ? "behind" : "up-to-date";
+    const parts = [];
+    if (pageState === "invalid") {
+      // Does not validate: the line, the key, one sentence, and nothing else until it does.
+      return show(ctx, "P10", pageState, head([], "Setup", [badge("does not validate", "worse"), h("span", { class: "sp" }), copyButton("poisson setup", {})]),
+        h("div", { class: "callout" }, h("b", {}, "poisson.toml does not validate"),
+          h("ul", {}, problems.map((p) => h("li", {}, `line ${p.line} · `, h("code", {}, p.key), ` · ${p.sentence}`)))));
+    }
+    let badgeWord = null;
+    if (pageState === "behind") {
+      badgeWord = badge(`${behind || pending.length} behind`, "worse");
+      parts.push(h("p", { class: "lead", "data-lead": true }, "poisson.toml tells Poisson how to call your system and what to measure. Poisson checks it against the repo when the chat opens, before any plan, and in the pull request run. These are the changes it proposes; being behind never blocks a run."));
+      pending.forEach((change, i) => parts.push(setupChange(ctx, s, change, i === 0)));
+    } else if (pageState === "up-to-date") {
+      badgeWord = badge("up to date", "neutral");
+      parts.push(h("p", { class: "lead", "data-lead": true }, "poisson.toml is up to date with this repo. ", setup.checked_at ? h("span", { class: "soft" }, "Checked ", when(setup.checked_at), ".") : null));
+    } else if (pageState === "not-known") {
+      badgeWord = badge("not known", "outline");
+      parts.push(h("p", { class: "lead", "data-lead": true }, "Whether poisson.toml is behind this repo is not known. Poisson cannot yet check poisson.toml against this repo in this version."));
+    }
+    parts.unshift(h("div", { class: "sheet" }, band([
+      ["accepted", "Accepted", setup.accepted_at ? when(setup.accepted_at) : h("span", { class: "mut" }, "not recorded")],
+      ["checked", "Last checked against this repo", setup.checked_at ? when(setup.checked_at) : h("span", { class: "mut" }, "not checked")],
+      ["behind", "Behind this repo", behind === null || behind === undefined ? h("span", { class: "notrec" }, "not known") : behind === 0 ? "up to date" : `${behind} behind`],
+    ])));
+    parts.push(decisions(setup));
+    if (typeof setup.text === "string") {
+      const file = h("details", { class: "sheet", "data-piece": "file" }, h("summary", { class: "sh" }, "Open the file: poisson.toml as it is"),
+        h("pre", { class: "diff" }, numberedFile(setup.text)));
+      parts.push(file);
+    }
+    parts.push(paidLine("One setup the team shares."));
+    return show(ctx, "P10", pageState, head([], "Setup", [badgeWord, h("span", { class: "sp" }), copyButton("poisson setup", {})]), parts);
+  });
+
+  function numberedFile(text) {
+    return String(text).split("\n").map((line, i) => h("span", {}, h("i", { class: "lineno", "aria-hidden": "true" }, String(i + 1)), line || " "));
+  }
+
+  function cite(value) {
+    return value ? h("code", {}, value) : h("span", { class: "mut" }, "no file and line given");
+  }
+
+  /** An outcome word, or a list of them as the setup file gives `failure`, each in its own code. */
+  function outcomeWords(value) {
+    const words = Array.isArray(value) ? value : value ? [value] : [];
+    if (!words.length) return h("code", {}, "");
+    return words.map((word, i) => [i ? ", " : "", h("code", {}, String(word))]);
+  }
+
+  function decisions(setup) {
+    const p = setup.parsed || {};
+    const entry = p.entry || {};
+    const scen = p.scenarios || {};
+    const out = p.outcomes || {};
+    const cap = p.cap || {};
+    return h("div", { class: "sheet" }, h("div", { class: "sh" }, "The four decisions in poisson.toml"),
+      h("dl", { class: "rows", "data-piece": "decisions" },
+        h("dt", {}, "How the system is called"), h("dd", {}, h("code", {}, entry.target || "not given"), " · ", cite(entry.cite)),
+        h("dt", {}, "Its scenarios"), h("dd", {}, plural((scen.ids || []).length, "scenario"), ": ", (scen.ids || []).map((id, i) => [i ? ", " : "", h("code", {}, id)]), " · ", cite(scen.cite)),
+        h("dt", {}, "What counts as an outcome"), h("dd", {},
+          h("div", {}, "success ", outcomeWords(out.success), " · failure ", outcomeWords(out.failure), " · otherwise ", outcomeWords(out.default), " · ", cite(out.cite)),
+          (out.rules || []).map((rule) => h("div", {}, h("code", {}, rule.when), " gives ", h("code", {}, rule.outcome), " · ", cite(rule.cite)))),
+        h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? `$${cap.cap_usd} a run` : "not given", " · ", cite(cap.cite))));
+  }
+
+  function setupChange(ctx, s, change, first) {
+    const accept = h("button", { type: "button", class: first ? "btn" : "btn2", "data-primary": first ? true : null }, "Accept");
+    const skip = h("button", { type: "button", class: "btn2" }, "Skip");
+    accept.addEventListener("click", async () => {
+      if (accept.disabled) return;
+      accept.disabled = true; skip.disabled = true;
+      try { await ctx.post(`/systems/${enc(s)}/setup/changes/${enc(change.id)}/accept`, undefined, { lean: true }); } catch (e) { /* read again below */ }
+      PL.render();
+    });
+    skip.addEventListener("click", async () => {
+      if (skip.disabled) return;
+      const yes = await PL.ask("Skip this proposed change? poisson.toml stays as it is, and the check may propose it again.", "Skip the change", "Keep it");
+      if (!yes) return;
+      accept.disabled = true; skip.disabled = true;
+      try { await ctx.post(`/systems/${enc(s)}/setup/changes/${enc(change.id)}/skip`, undefined, { lean: true }); } catch (e) { /* read again below */ }
+      PL.render();
+    });
+    const hunk = typeof change.hunk === "string" ? change.hunk.split("\n")
+      : change.hunk ? [].concat(String(change.hunk.old || "").split("\n").map((l) => "-" + l), String(change.hunk.new || "").split("\n").map((l) => "+" + l)) : [];
+    // The evidence: findings, each `{what, value, cited}` with `cited` a list of `file:line`; the
+    // first is the sentence of what moved. A finding given as `{file, line}` is read too.
+    const evidence = (change.evidence || []).filter((e) => e && typeof e === "object");
+    const placesOf = (e) => (Array.isArray(e.cited) ? e.cited.filter((c) => typeof c === "string")
+      : e.file !== undefined && e.file !== null ? [`${e.file}${e.line === undefined || e.line === null ? "" : ":" + e.line}`] : []);
+    const lead = evidence[0];
+    const said = lead && typeof lead.value === "string" ? lead.value : null;
+    const places = lead && Array.isArray(lead.cited) ? placesOf(lead) : [...new Set(evidence.flatMap(placesOf))];
+    return h("div", { class: "sheet", "data-setup-change": change.id },
+      h("div", { class: "sh" }, change.alters === "graph" ? "This change changes the map" : "This change changes what your results mean",
+        places.length ? h("small", {}, "found at ", places.map((place, i) => [i ? ", " : "", h("code", {}, place)])) : null),
+      said ? h("p", { class: "pad soft", "data-piece": "evidence" }, said) : null,
+      h("pre", { class: "diff" }, hunk.map((line) => h("span", { class: line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "rm" : null }, line || " "))),
+      h("div", { class: "pad acts" }, accept, skip));
+  }
+
+  // ================================================================== Systems on this machine
+
+  PL.page("P11", async (ctx, r) => {
+    const list = await ctx.get("/systems", { limit: 200 });
+    if (!ctx.alive) return;
+    const items = list.items || [];
+    if (!items.length) {
+      return show(ctx, "P11", "nothing-set-up", head([], "Systems on this machine"),
+        empty("Nothing set up on this machine.", ["A system appears here once poisson has been run in its folder. Run poisson in your project's folder to set one up."],
+          copyButton("poisson", {})));
+    }
+    const look = items.filter((x) => x.problem || (x.latest && x.latest.verdict === "worse") || (typeof x.setup_behind === "number" && x.setup_behind > 0));
+    const first = look[0];
+    const why = (x) => x.problem ? problemWords(x.problem) : x.latest && x.latest.verdict === "worse" ? ["got worse in ", h("code", {}, x.latest.name), " ", when(x.latest.created_at)] : `poisson.toml is ${x.setup_behind} behind`;
+    return show(ctx, "P11", "systems", head([], "Systems on this machine", [h("span", { class: "sp" }),
+        first && !first.problem ? primaryLink(`Open ${first.name}`, routes.changes(first.name)) : null]),
+      h("p", { class: "lead", "data-lead": true, "data-piece": "needs-a-look" }, look.length
+        ? [`${look.length} of ${items.length} ${look.length === 1 ? "needs" : "need"} a look: `, h("b", {}, first.name), " ", why(first), "."]
+        : "Nothing on this machine needs a look."),
+      h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["System", "State", "Baseline", "Latest change", "When"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, items.map((x) => h("tr", { "data-row": x.name },
+          h("td", {}, x.problem ? h("b", {}, x.name) : h("a", { class: "lnk", href: routes.changes(x.name) }, x.name)),
+          h("td", {}, x.problem ? h("span", {}, problemWords(x.problem)) : x.state ? x.state.replace(/_/g, " ") : h("span", { class: "mut" }, "not known")),
+          h("td", {}, x.baseline ? h("code", {}, x.baseline.name) : h("span", { class: "mut" }, "none yet")),
+          h("td", {}, x.latest ? [h("code", {}, x.latest.name), " ", x.latest.verdict ? badge(x.latest.verdict, PL.toneOf(x.latest.verdict)) : null] : h("span", { class: "mut" }, "none yet")),
+          h("td", {}, when((x.latest && x.latest.created_at) || x.created_at)))))))));
+  });
+
+  function problemWords(problem) {
+    if (problem === "folder_missing") return "its folder is missing, so it could not be read";
+    if (problem === "no_setup") return "its folder has no poisson.toml, so it could not be read";
+    return `it could not be read (${problem})`;
+  }
+
+  // ================================================================== Poisson Cloud
+
+  //: What Poisson Cloud adds, each beside what the open lab does without it, and the page of the
+  //: lab it is tied to.
+  const CLOUD_ROWS = [
+    ["Changes", "A timeline of every change from every machine and pull request, over 30 days.", "changes", "This machine's last 10 changes."],
+    ["A change", "A printable memo for this change.", "changes", "The verdict and its evidence, on this machine."],
+    ["Setup", "One setup the team shares.", "setup", "You review each proposed change yourself."],
+    ["Pull requests", "The hosted report; the comment's text; every pull request's verdict in one list.", null, "A commit status, a summary and a result file."],
+    ["The chat", "A line saying what happened elsewhere.", null, "The last 10 changes, through verdict and /cloud."],
+    ["On a schedule", "Provider drift detection, with alerts.", null, "Nothing."],
+  ];
+
+  //: Where signing in to Poisson Cloud starts (the contract's cloud-feature `next`).
+  const CLOUD_PAGE = "https://poissonlabs.ai/platform/";
+
+  PL.page("P12", async (ctx, r) => {
+    const list = await ctx.maybe("/systems", { limit: 200 }, { items: [] });
+    if (!ctx.alive) return;
+    const items = (list && list.items) || [];
+    const asked = r.q.get("system");
+    const s = asked && items.some((x) => x.name === asked) ? asked : null;
+    const pageState = items.length ? "signed-out" : "nothing-set-up";
+    return show(ctx, "P12", pageState, head([], "Poisson Cloud", [badge("not signed in", "outline"), h("span", { class: "sp" })]),
+      h("p", { class: "lead", "data-lead": true }, "The open lab shows you the tools and teaches them, on your machine. Poisson Cloud keeps your results and shares them with your team. Signing in happens on the Poisson Cloud page; this page makes no call to Poisson."),
+      h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Where", "With Poisson Cloud", "The open lab, without it"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, CLOUD_ROWS.map(([page, words, where, here]) => h("tr", { "data-row": where || page.toLowerCase().replace(/ /g, "-") },
+          h("td", {}, s && pageState !== "nothing-set-up" && where ? h("a", { class: "lnk", href: where === "setup" ? routes.setup(s) : routes.changes(s) }, page) : page),
+          h("td", { class: "wrap" }, words),
+          h("td", { class: "wrap soft" }, here)))))),
+        h("p", { class: "pad", "data-piece": "what-leaves" }, "Signing in sends nothing from this machine. In this version your results, prompts, outputs and keys stay on your disk.")),
+      h("div", { class: "acts" }, h("a", { class: "btn", "data-primary": true, "data-elsewhere": true, href: CLOUD_PAGE, rel: "noopener" }, "Open the Poisson Cloud page"),
+        h("a", { class: "btn2", href: "mailto:work@poissonlabs.ai?subject=Poisson%20Cloud%20access" }, "Ask for access")));
+  });
+
+  // ================================================================== no page at this address
+
+  PL.page("none", async (ctx, r) => {
+    const list = await ctx.maybe("/systems", { limit: 200 }, { items: [] });
+    if (!ctx.alive) return;
+    const items = (list && list.items) || [];
+    const s = r.system && items.some((x) => x.name === r.system) ? r.system : items.length ? items[0].name : null;
+    return show(ctx, "none", "not-found", head([], "No page at this address"),
+      empty("There is no page at this address.", ["The address may be mistyped, or name a page of a later version of the lab."],
+        s ? h("a", { class: "btn", href: routes.changes(s) }, "Changes") : h("a", { class: "btn", href: routes.systems() }, "Systems")));
+  });
+})();

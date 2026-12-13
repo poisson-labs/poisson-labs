@@ -1,0 +1,3 @@
+[opentelemetry_instrumentor]
+openai = standin_openai_capture:Instrumentor
+requests = standin_openai_capture:Instrumentor

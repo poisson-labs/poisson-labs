@@ -1,0 +1,816 @@
+"""What the reader finds in the repo's Python files, read with `ast` and never run.
+
+The shapes it recognises are one table of data, `SHAPES`: the OpenAI Python client's chat calls,
+the OpenAI Agents SDK's runner and `function_tool`, and the Anthropic Python client's message
+calls. Each row names the import it matches and the argument that carries the model, the tools
+and the address. A shape outside the table is never guessed.
+
+Five things are told from the code and never from a name:
+
+- A function carrying the Agents SDK's guardrail decorator is called by the SDK, not by the
+  person's code. Its runner call belongs to the agents that list it.
+- An absolute import no module at the folder's top answers is looked for under each folder of
+  the repo. A folder that holds it, as a module or as a package, is a package root: its files
+  are named from it, so the import and the relative imports beside it are followed.
+- A runner call may run a conversation's agent: a name or an attribute its module binds only to
+  `Agent` objects and to a runner result's `last_agent`. Each agent so bound starts a
+  conversation, and the agents its handoffs reach are part of it.
+- An agent's model is text, a name bound to text, or a read of an environment variable with a
+  text fallback.
+- An agent's model may instead be an object that makes the model calls itself (LiteLLM's
+  `LitellmModel`, or a class of the repo's own). Only the SDK's OpenAI models built on an OpenAI
+  client the reader knows call through that client; any other object never reads the provider's
+  base-address variable, so its calls cannot be recorded.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from dataclasses import dataclass, field
+from typing import Any
+
+#: The table of client shapes. `client` is the class a module builds a client from; `calls` the
+#: method paths on it that start one conversation; `runner` and `agent` the Agents SDK's;
+#: `tool_decorator` the decorator that makes a tool; `model`, `tools`, `address` the arguments
+#: that carry each; `address_env` and `key_env` the variables the client reads when it is given no
+#: address and no key; `provider` the host it calls.
+SHAPES: tuple[dict[str, Any], ...] = (
+    {"shape": "openai", "module": "openai", "client": ("OpenAI", "AsyncOpenAI"),
+     "calls": ("chat.completions.create", "chat.completions.parse", "responses.create"),
+     "model": "model", "tools": "tools", "address": "base_url",
+     "address_env": "OPENAI_BASE_URL", "key_env": "OPENAI_API_KEY", "provider": "openai"},
+    {"shape": "anthropic", "module": "anthropic", "client": ("Anthropic", "AsyncAnthropic"),
+     "calls": ("messages.create", "messages.stream"),
+     "model": "model", "tools": "tools", "address": "base_url",
+     "address_env": "ANTHROPIC_BASE_URL", "key_env": "ANTHROPIC_API_KEY", "provider": "anthropic"},
+    {"shape": "openai_agents", "module": "agents", "runner": "Runner", "runs": ("run", "run_sync", "run_streamed"),
+     "agent": "Agent", "tool_decorator": "function_tool",
+     "model": "model", "tools": "tools", "address": None,
+     "address_env": "OPENAI_BASE_URL", "key_env": "OPENAI_API_KEY", "provider": "openai",
+     # What makes a function a guardrail, what hands a conversation on, what a tripped guardrail
+     # raises, the attribute of a run's result that names the agent it ended with, and the
+     # variables the open harness sets to the requested model for this client.
+     "guardrail_decorators": ("input_guardrail", "output_guardrail"),
+     "guardrails": ("input_guardrails", "output_guardrails"), "handoffs": "handoffs", "handoff": "handoff",
+     "tripwires": ("InputGuardrailTripwireTriggered", "OutputGuardrailTripwireTriggered"),
+     "last_agent": "last_agent", "model_env": ("OPENAI_DEFAULT_MODEL",),
+     # The SDK's models that make their calls through the OpenAI client they are given, the
+     # modules they are imported from, and the argument (second by position) that gives the client.
+     "openai_models": ("OpenAIChatCompletionsModel", "OpenAIResponsesModel"),
+     "openai_model_modules": ("agents", "agents.models.openai_chatcompletions", "agents.models.openai_responses"),
+     "openai_client": "openai_client"},
+)
+BY_SHAPE = {row["shape"]: row for row in SHAPES}
+#: The words that name a conversation's status in a returned dict.
+STATUS_KEYS = ("status", "outcome", "result", "state")
+HTTP_MODULES = ("requests", "httpx")
+HTTP_CALLS = ("get", "post", "put", "patch", "delete", "request")
+ENV_READERS = (("os", "getenv"), ("os.environ", "get"))
+#: The modules the table of client shapes matches. An import of one is the package's own and is
+#: never looked for in the repo, whatever file of the repo carries the same name.
+SHAPE_MODULES = frozenset(row["module"] for row in SHAPES)
+SDK = BY_SHAPE["openai_agents"]
+
+
+@dataclass
+class Client:
+    """A model client the module builds at its top level."""
+
+    var: str
+    shape: str
+    line: int
+    fixed: bool
+    rel: str = ""
+
+
+@dataclass
+class ModelRead:
+    """How an agent's model is given: `text` the model's name, `cited` the lines it was read
+    from, and `env` the environment variable it is read from when `text` is only the fallback."""
+
+    text: str
+    cited: list[tuple[str, int]]
+    env: str | None = None
+
+
+@dataclass
+class AgentObject:
+    var: str
+    line: int
+    model: tuple[str, list[int]] | None
+    tools: list[str]
+    tools_line: int | None
+    #: The names of the agents it hands a conversation to, and of the guardrail functions it lists.
+    handoffs: list[str] = field(default_factory=list)
+    guardrails: list[str] = field(default_factory=list)
+    read: ModelRead | None = None
+    #: What `model=` is given, as written, when it is given.
+    model_node: ast.expr | None = None
+
+
+@dataclass
+class Call:
+    """One call that starts a conversation, inside a function."""
+
+    shape: str
+    line: int
+    client: Client | None
+    model: tuple[str, list[tuple[str, int]]] | None
+    tools: list[str]
+    tools_line: int | None
+    #: For the Agents SDK's runner: the module and the `Agent` object it runs.
+    agent: tuple[Module, AgentObject] | None = None
+    #: For a runner on a conversation's agent: every agent the conversation can start with.
+    starts: list[tuple[Module, AgentObject]] = field(default_factory=list)
+
+
+@dataclass
+class Function:
+    module: "Module"
+    name: str
+    line: int
+    calls: list[Call] = field(default_factory=list)
+    returns: list[tuple[str, str | None, int]] = field(default_factory=list)  # (literal, dict key or None, line)
+    raises: list[tuple[str, int]] = field(default_factory=list)
+    shapes_returned: set[str] = field(default_factory=set)
+    http: list[tuple[str, int]] = field(default_factory=list)
+    is_tool: bool = False
+    is_guardrail: bool = False
+    #: How many positional parameters have no default: what a caller must pass.
+    required: int = 0
+    #: Each guardrail tripwire the function catches and answers with text:
+    #: `(the handler's line, the return's line, the text, where the text is written)`.
+    tripwires: list[tuple[int, int, str, tuple[str, int]]] = field(default_factory=list)
+
+    @property
+    def symbol(self) -> str:
+        return f"{self.module.name}:{self.name}"
+
+
+@dataclass
+class Module:
+    rel: str
+    name: str
+    tree: ast.Module
+    imports: dict[str, tuple[str, str | None]] = field(default_factory=dict)  # local -> (module, attr)
+    constants: dict[str, tuple[str, int]] = field(default_factory=dict)
+    clients: dict[str, Client] = field(default_factory=dict)
+    agents: dict[str, AgentObject] = field(default_factory=dict)
+    functions: dict[str, Function] = field(default_factory=dict)
+    env_names: list[str] = field(default_factory=list)
+    #: Names bound to a read of an environment variable with a text fallback:
+    #: `name -> (variable, fallback, line)`.
+    env_values: dict[str, tuple[str, str, int]] = field(default_factory=dict)
+    #: Names bound at the top to a call that builds neither a client nor an agent:
+    #: `name -> (the call, line)`.
+    objects: dict[str, tuple[ast.Call, int]] = field(default_factory=dict)
+    #: The package root the file is named from, or `None` for the folder's top.
+    root: str | None = None
+
+
+def module_name(rel: str) -> str:
+    stem = rel[:-3] if rel.endswith(".py") else rel
+    parts = stem.split("/")
+    if parts and parts[0] == "src" and len(parts) > 1:
+        parts = parts[1:]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _dotted(node: ast.AST) -> list[str] | None:
+    """`a.b.c` as `["a", "b", "c"]`, for names and attributes only."""
+    out: list[str] = []
+    while isinstance(node, ast.Attribute):
+        out.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        out.append(node.id)
+        return out[::-1]
+    return None
+
+
+def _keyword(call: ast.Call, name: str | None) -> ast.keyword | None:
+    if name is None:
+        return None
+    return next((k for k in call.keywords if k.arg == name), None)
+
+
+def _string(node: ast.AST | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _names(node: ast.AST | None) -> list[str]:
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [e.id for e in node.elts if isinstance(e, ast.Name)]
+    return []
+
+
+def _env_fallback(node: ast.AST | None) -> tuple[str, str] | None:
+    """`(variable, fallback)` for a read of an environment variable with a text fallback:
+    `os.environ.get("X") or "f"`, `os.environ.get("X", "f")` or `os.getenv("X", "f")`."""
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2:
+        variable, fallback = _env_variable(node.values[0], 1), _string(node.values[1])
+        return (variable, fallback) if variable is not None and fallback is not None else None
+    if isinstance(node, ast.Call) and len(node.args) == 2:
+        variable, fallback = _env_variable(node, 2), _string(node.args[1])
+        return (variable, fallback) if variable is not None and fallback is not None else None
+    return None
+
+
+def _env_variable(node: ast.AST, args: int) -> str | None:
+    if not isinstance(node, ast.Call) or len(node.args) != args or node.keywords:
+        return None
+    dotted = _dotted(node.func)
+    if dotted is None or (".".join(dotted[:-1]), dotted[-1]) not in ENV_READERS:
+        return None
+    return _string(node.args[0])
+
+
+def _imported(tree: ast.Module) -> list[tuple[str, int]]:
+    """Every absolute import of a file, anywhere in it: the dotted name and its line."""
+    out: list[tuple[str, int]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out += [(alias.name, node.lineno) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            out.append((node.module, node.lineno))
+    return out
+
+
+@dataclass(frozen=True)
+class RootImport:
+    """One import a package root answers: the file and line it is written at, the name it
+    imports, and each folder that holds that name with the file it resolves to there."""
+
+    rel: str
+    line: int
+    name: str
+    held: tuple[tuple[str, str], ...]          # (folder, the module's file)
+
+
+def _roots(trees: dict[str, ast.Module]) -> list[RootImport]:
+    """The absolute imports that name no module from the folder's top and are held under a
+    folder of the repo, as a module or as a package with its `__init__.py`."""
+    # Every name the folder's top answers, a package's own name among them, and every file by
+    # each tail of its path, so one import is one lookup however large the repo is.
+    top: set[str] = set()
+    for rel in trees:
+        parts = module_name(rel).split(".")
+        top |= {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
+    tails: dict[str, list[tuple[str, str]]] = {}
+    for rel in sorted(trees):
+        parts = rel.split("/")
+        for cut in range(1, len(parts)):
+            tails.setdefault("/".join(parts[cut:]), []).append(("/".join(parts[:cut]), rel))
+    out: list[RootImport] = []
+    for rel in sorted(trees):
+        for name, line in _imported(trees[rel]):
+            first = name.split(".")[0]
+            if first in SHAPE_MODULES or first in sys.stdlib_module_names or name in top:
+                continue
+            path = name.replace(".", "/")
+            held = sorted(tails.get(f"{path}.py", []) + tails.get(f"{path}/__init__.py", []), key=lambda one: one[1])
+            if held:
+                out.append(RootImport(rel, line, name, tuple(held)))
+    return out
+
+
+class _Reader:
+    """Reads every module once, then resolves names across them."""
+
+    def __init__(self, texts: dict[str, str]) -> None:
+        self.modules: dict[str, Module] = {}
+        #: Runner calls on something that is no agent's own name, looked at once every module is read.
+        self._waiting: list[tuple[Module, Function, ast.Call]] = []
+        #: A file's other names: the one from the folder's top, when it is named from a root.
+        self.aliases: dict[str, str] = {}
+        self.lines = {rel: len(text.splitlines()) for rel, text in texts.items()}
+        trees: dict[str, ast.Module] = {}
+        for rel in sorted(texts):
+            try:
+                trees[rel] = ast.parse(texts[rel], filename=rel)
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+        #: The imports package roots answer; a root is taken when exactly one folder holds the import.
+        self.root_imports = _roots(trees)
+        self.roots = sorted({one.held[0][0] for one in self.root_imports if len({folder for folder, _ in one.held}) == 1})
+        for rel in sorted(trees):
+            top = module_name(rel)
+            root = next((r for r in self.roots if rel.startswith(r + "/")), None)
+            name = module_name(rel[len(root) + 1:]) if root is not None else top
+            if not name or name in self.modules:
+                continue
+            self.modules[name] = Module(rel, name, trees[rel], root=root)
+            if top and top != name:
+                self.aliases.setdefault(top, name)
+        self.by_rel = {module.rel: module for module in self.modules.values()}
+        for module in self.modules.values():
+            self._top(module)
+        for module in self.modules.values():
+            self._handoffs(module)
+        for module in self.modules.values():
+            self._functions(module)
+        for module in self.modules.values():
+            self._conversations(module)
+
+    # ---- what a name refers to
+
+    def module(self, name: str) -> Module | None:
+        """The repo's module of this name: as it is named, or by the name it has from the top."""
+        held = self.modules.get(name)
+        return held if held is not None else self.modules.get(self.aliases.get(name, ""))
+
+    def closure(self, start: Module) -> list[Module]:
+        """A module and every module of the repo its imports reach, in the order met."""
+        seen, out, stack = {start.name}, [start], [start]
+        while stack:
+            for source, attr in stack.pop(0).imports.values():
+                for name in (source, f"{source}.{attr}" if attr else source):
+                    held = self.module(name)
+                    if held is not None and held.name not in seen:
+                        seen.add(held.name)
+                        out.append(held)
+                        stack.append(held)
+        return out
+
+    def _import_target(self, base: Module, node: ast.ImportFrom) -> str:
+        if node.level == 0:
+            return node.module or ""
+        package = base.name.split(".")
+        if not base.rel.endswith("__init__.py"):
+            package = package[:-1]
+        package = package[: len(package) - (node.level - 1)] if node.level > 1 else package
+        return ".".join([*package, *([node.module] if node.module else [])])
+
+    def _is(self, module: Module, node: ast.AST, wanted_module: str, names: tuple[str, ...]) -> bool:
+        """Whether `node` names one of `names` from `wanted_module`, as imported in `module`."""
+        dotted = _dotted(node)
+        if not dotted:
+            return False
+        held = module.imports.get(dotted[0])
+        if held is None:
+            return False
+        source, attr = held
+        if len(dotted) == 1:
+            return attr is not None and source == wanted_module and attr in names
+        return attr is None and source == wanted_module and len(dotted) == 2 and dotted[1] in names
+
+    def client_shape(self, module: Module, call: ast.Call) -> str | None:
+        for row in SHAPES:
+            if "client" in row and self._is(module, call.func, row["module"], row["client"]):
+                return row["shape"]
+        return None
+
+    def _top(self, module: Module) -> None:
+        for node in module.tree.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    module.imports[alias.asname or alias.name.split(".")[0]] = (alias.name if alias.asname else alias.name.split(".")[0], None)
+            elif isinstance(node, ast.ImportFrom):
+                source = self._import_target(module, node)
+                for alias in node.names:
+                    module.imports[alias.asname or alias.name] = (source, alias.name)
+        for node in module.tree.body:
+            if not (isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if len(targets) != 1 or not isinstance(targets[0], ast.Name):
+                continue
+            var, value = targets[0].id, node.value
+            text = _string(value)
+            if text is not None:
+                module.constants[var] = (text, node.lineno)
+            fallback = _env_fallback(value)
+            if fallback is not None:
+                module.env_values[var] = (*fallback, node.lineno)
+        for node in module.tree.body:
+            if not (isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if len(targets) != 1 or not isinstance(targets[0], ast.Name):
+                continue
+            var, value = targets[0].id, node.value
+            if isinstance(value, ast.Call):
+                shape = self.client_shape(module, value)
+                if shape is not None:
+                    module.clients[var] = Client(var, shape, node.lineno, self._fixed(module, value, shape), module.rel)
+                elif self._builds_agent(module, value):
+                    model = self._value(module, _keyword(value, "model"))
+                    tools_kw = _keyword(value, "tools")
+                    handoffs_kw = _keyword(value, SDK["handoffs"])
+                    guards = [name for word in SDK["guardrails"] for name in _names(getattr(_keyword(value, word), "value", None))]
+                    module.agents[var] = AgentObject(var, node.lineno, None if model is None else (model[0], [ln for _, ln in model[1]]),
+                                                     _names(tools_kw.value if tools_kw else None),
+                                                     tools_kw.value.lineno if tools_kw else None,
+                                                     self._handed(module, handoffs_kw.value if handoffs_kw else None), guards,
+                                                     self._model_read(module, _keyword(value, "model")),
+                                                     getattr(_keyword(value, "model"), "value", None))
+                else:
+                    module.objects[var] = (value, node.lineno)
+        for node in ast.walk(module.tree):
+            if isinstance(node, ast.Call):
+                name = self._env_read(node)
+                if name is not None:
+                    module.env_names.append(name)
+            elif isinstance(node, ast.Subscript):
+                dotted = _dotted(node.value)
+                if dotted == ["os", "environ"] and _string(node.slice) is not None:
+                    module.env_names.append(_string(node.slice) or "")
+
+    def _builds_agent(self, module: Module, call: ast.Call) -> bool:
+        """`Agent(...)`, or `Agent[<type>](...)`: the SDK's class, plain or given its context's type."""
+        func = call.func.value if isinstance(call.func, ast.Subscript) else call.func
+        return self._is(module, func, SDK["module"], (SDK["agent"],))
+
+    def _handed(self, module: Module, node: ast.AST | None) -> list[str]:
+        """The agents a list of handoffs names: each a name, or `handoff(agent=<name>)`."""
+        out: list[str] = []
+        for one in node.elts if isinstance(node, (ast.List, ast.Tuple)) else [node] if isinstance(node, (ast.Name, ast.Call)) else []:
+            if isinstance(one, ast.Name):
+                out.append(one.id)
+            elif isinstance(one, ast.Call) and self._is(module, one.func, SDK["module"], (SDK["handoff"],)):
+                given = _keyword(one, "agent")
+                named = given.value if given is not None else one.args[0] if one.args else None
+                if isinstance(named, ast.Name):
+                    out.append(named.id)
+        return out
+
+    def _handoffs(self, module: Module) -> None:
+        """Handoffs given at a module's top after the agents are built: `<agent>.handoffs =
+        [...]`, `<agent>.handoffs.append(...)` and `<agent>.handoffs.extend([...])`."""
+        word = SDK["handoffs"]
+        for node in module.tree.body:
+            owner: ast.AST | None = None
+            given: ast.AST | None = None
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Attribute) \
+                    and node.targets[0].attr == word:
+                owner, given = node.targets[0].value, node.value
+            elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute) \
+                    and node.value.func.attr in ("append", "extend") and isinstance(node.value.func.value, ast.Attribute) \
+                    and node.value.func.value.attr == word and len(node.value.args) == 1:
+                owner, given = node.value.func.value.value, node.value.args[0]
+            if not isinstance(owner, ast.Name):
+                continue
+            found = self.agent_named(module, owner.id)
+            if found is not None:
+                for name in self._handed(module, given):
+                    # A name is looked up where it is written: keep it only if it is this
+                    # agent's own module's, or names the same agent there.
+                    if found[0] is module or self.agent_named(found[0], name) == self.agent_named(module, name):
+                        if name not in found[1].handoffs:
+                            found[1].handoffs.append(name)
+
+    def _model_read(self, module: Module, keyword: ast.keyword | None) -> ModelRead | None:
+        """An agent's model: text, a name bound to text, or a read of an environment variable
+        with a text fallback, written in place or bound to a name."""
+        if keyword is None:
+            return None
+        held = self._value(module, keyword)
+        if held is not None:
+            return ModelRead(held[0], list(held[1]))
+        here = (module.rel, keyword.value.lineno)
+        inline = _env_fallback(keyword.value)
+        if inline is not None:
+            return ModelRead(inline[1], [here], inline[0])
+        if isinstance(keyword.value, ast.Name) and keyword.value.id in module.env_values:
+            variable, fallback, line = module.env_values[keyword.value.id]
+            return ModelRead(fallback, [here, (module.rel, line)], variable)
+        return None
+
+    def _env_read(self, call: ast.Call) -> str | None:
+        dotted = _dotted(call.func)
+        if dotted is None or not call.args:
+            return None
+        owner, attr = ".".join(dotted[:-1]), dotted[-1]
+        if (owner, attr) in ENV_READERS:
+            return _string(call.args[0])
+        return None
+
+    def _fixed(self, module: Module, call: ast.Call, shape: str) -> bool:
+        """Whether a client is built on a fixed address: its address argument is a text, or a
+        name bound to one, and not a read of the environment."""
+        given = _keyword(call, BY_SHAPE[shape]["address"])
+        if given is None:
+            return False
+        if _string(given.value) is not None:
+            return True
+        if isinstance(given.value, ast.Name) and given.value.id in module.constants:
+            return True
+        return False
+
+    def _value(self, module: Module, keyword: ast.keyword | None) -> tuple[str, list[tuple[str, int]]] | None:
+        """A model's name with the lines it was read from: a text, or a name bound to one."""
+        if keyword is None:
+            return None
+        text = _string(keyword.value)
+        if text is not None:
+            return text, [(module.rel, keyword.value.lineno)]
+        if isinstance(keyword.value, ast.Name) and keyword.value.id in module.constants:
+            held, line = module.constants[keyword.value.id]
+            return held, [(module.rel, keyword.value.lineno), (module.rel, line)]
+        return None
+
+    # ---- functions
+
+    def client_named(self, module: Module, name: str) -> Client | None:
+        if name in module.clients:
+            return module.clients[name]
+        held = module.imports.get(name)
+        other = self.module(held[0]) if held is not None and held[1] is not None else None
+        if held is not None and other is not None:
+            return other.clients.get(held[1])
+        return None
+
+    def agent_named(self, module: Module, name: str) -> tuple[Module, AgentObject] | None:
+        if name in module.agents:
+            return module, module.agents[name]
+        held = module.imports.get(name)
+        other = self.module(held[0]) if held is not None and held[1] is not None else None
+        if held is not None and other is not None and held[1] in other.agents:
+            return other, other.agents[held[1]]
+        return None
+
+    def function_named(self, module: Module, name: str) -> Function | None:
+        """A module-level function by the name a module knows it under: its own, or imported."""
+        if name in module.functions:
+            return module.functions[name]
+        held = module.imports.get(name)
+        other = self.module(held[0]) if held is not None and held[1] is not None else None
+        return other.functions.get(held[1]) if held is not None and other is not None else None
+
+    def _functions(self, module: Module) -> None:
+        for node in module.tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            function = Function(module, node.name, node.lineno)
+            decorators = [d.func if isinstance(d, ast.Call) else d for d in node.decorator_list]
+            function.is_tool = any(self._is(module, d, "agents", ("function_tool",)) for d in decorators)
+            function.is_guardrail = any(self._is(module, d, SDK["module"], SDK["guardrail_decorators"]) for d in decorators)
+            function.required = len(node.args.posonlyargs) + len(node.args.args) - len(node.args.defaults)
+            for sub in self._own(node):
+                if isinstance(sub, ast.Try) or (hasattr(ast, "TryStar") and isinstance(sub, ast.TryStar)):
+                    self._tripwires(module, function, sub)
+                if isinstance(sub, ast.Call):
+                    self._call(module, function, sub)
+                elif isinstance(sub, ast.Return) and sub.value is not None:
+                    self._return(function, sub)
+                elif isinstance(sub, ast.Raise) and sub.exc is not None:
+                    target = sub.exc.func if isinstance(sub.exc, ast.Call) else sub.exc
+                    dotted = _dotted(target)
+                    if dotted:
+                        function.raises.append((dotted[-1], sub.lineno))
+            module.functions[node.name] = function
+
+    def _tripwires(self, module: Module, function: Function, node: Any) -> None:
+        """A handler that catches the SDK's guardrail tripwire and returns text: a literal, or a
+        name the module binds to one."""
+        for handler in node.handlers:
+            caught = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type] if handler.type is not None else []
+            if not any(self._is(module, one, SDK["module"], SDK["tripwires"]) for one in caught):
+                continue
+            for sub in self._own(handler):
+                if not isinstance(sub, ast.Return) or sub.value is None:
+                    continue
+                text = _string(sub.value)
+                if text is not None:
+                    function.tripwires.append((handler.lineno, sub.lineno, text, (module.rel, sub.lineno)))
+                elif isinstance(sub.value, ast.Name) and sub.value.id in module.constants:
+                    held, line = module.constants[sub.value.id]
+                    function.tripwires.append((handler.lineno, sub.lineno, held, (module.rel, line)))
+                break
+
+    @staticmethod
+    def _own(node: ast.AST) -> list[ast.AST]:
+        """The nodes of a function's body, without those of the functions and classes inside it."""
+        out: list[ast.AST] = []
+        stack = list(ast.iter_child_nodes(node))
+        while stack:
+            sub = stack.pop(0)
+            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            out.append(sub)
+            stack.extend(ast.iter_child_nodes(sub))
+        return sorted(out, key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
+
+    def _call(self, module: Module, function: Function, call: ast.Call) -> None:
+        dotted = _dotted(call.func)
+        if not dotted:
+            return
+        if len(dotted) >= 2:
+            client = self.client_named(module, dotted[0])
+            path = ".".join(dotted[1:])
+            if client is not None and path in BY_SHAPE[client.shape]["calls"]:
+                row = BY_SHAPE[client.shape]
+                tools_kw = _keyword(call, row["tools"])
+                function.calls.append(Call(client.shape, call.lineno, client, self._value(module, _keyword(call, row["model"])),
+                                           _names(tools_kw.value if tools_kw else None), tools_kw.value.lineno if tools_kw else None))
+                return
+            row = BY_SHAPE["openai_agents"]
+            if len(dotted) == 2 and self._is(module, ast.Name(id=dotted[0]), "agents", (row["runner"],)) and dotted[1] in row["runs"]:
+                found = self.agent_named(module, call.args[0].id) if call.args and isinstance(call.args[0], ast.Name) else None
+                if found is not None:
+                    _, agent = found
+                    model = None if agent.model is None else (agent.model[0], [(found[0].rel, ln) for ln in agent.model[1]])
+                    function.calls.append(Call("openai_agents", call.lineno, None, model, list(agent.tools), agent.tools_line, found))
+                elif call.args:
+                    self._waiting.append((module, function, call))
+                return
+            if dotted[-1] in HTTP_CALLS and len(dotted) == 2:
+                held = module.imports.get(dotted[0])
+                if held is not None and held[1] is None and held[0] in HTTP_MODULES and call.args:
+                    url = _string(call.args[0])
+                    host = _host(url)
+                    if host is not None:
+                        function.http.append((host, call.lineno))
+
+    # ---- a conversation's agent
+
+    def _conversations(self, module: Module) -> None:
+        """The runner calls of this module whose first argument is a conversation's agent."""
+        for home, function, call in [held for held in self._waiting if held[0] is module]:
+            starts = self._bound(home, call.args[0])
+            if starts:
+                function.calls.append(Call("openai_agents", call.lineno, None, None, [], None, starts[0], starts))
+                function.calls.sort(key=lambda one: one.line)
+
+    def _runner_results(self, module: Module) -> set[str]:
+        """The names a module binds to what a runner call gives back."""
+        out: set[str] = set()
+        for node in ast.walk(module.tree):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+                continue
+            value = node.value.value if isinstance(node.value, ast.Await) else node.value
+            dotted = _dotted(value.func) if isinstance(value, ast.Call) else None
+            if dotted and len(dotted) == 2 and dotted[1] in SDK["runs"] \
+                    and self._is(module, ast.Name(id=dotted[0]), SDK["module"], (SDK["runner"],)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                out |= {t.id for t in targets if isinstance(t, ast.Name)}
+        return out
+
+    def _bound(self, module: Module, node: ast.AST) -> list[tuple[Module, AgentObject]]:
+        """The agents a conversation can start with, for a runner's first argument that is a
+        name or an attribute: every `Agent` the module binds it to. Nothing when the module also
+        binds it to anything but an agent or a runner result's `last_agent`, or never binds it."""
+        if isinstance(node, ast.Attribute):
+            def same(target: ast.AST) -> bool:
+                return isinstance(target, ast.Attribute) and target.attr == node.attr
+        elif isinstance(node, ast.Name):
+            def same(target: ast.AST) -> bool:
+                return isinstance(target, ast.Name) and target.id == node.id
+        else:
+            return []
+        results = self._runner_results(module)
+        starts: list[tuple[Module, AgentObject]] = []
+        for held in ast.walk(module.tree):
+            if isinstance(held, ast.Assign):
+                targets, value = held.targets, held.value
+            elif isinstance(held, ast.AnnAssign) and held.value is not None:
+                targets, value = [held.target], held.value
+            elif isinstance(held, (ast.AugAssign, ast.NamedExpr)) and same(held.target):
+                return []
+            else:
+                continue
+            if not any(same(target) for target in targets):
+                if any(same(part) for target in targets if isinstance(target, (ast.Tuple, ast.List)) for part in target.elts):
+                    return []
+                continue
+            if isinstance(value, ast.Name):
+                found = self.agent_named(module, value.id)
+                if found is None:
+                    return []
+                if found not in starts:
+                    starts.append(found)
+            elif isinstance(value, ast.Attribute) and value.attr == SDK["last_agent"] and isinstance(value.value, ast.Name) \
+                    and value.value.id in results:
+                continue
+            else:
+                return []
+        return starts
+
+    def reached(self, call: Call) -> list[tuple[Module, AgentObject]]:
+        """Every agent a conversation's runner call can run: the agents it starts with, then
+        each agent their handoffs reach, in the order met."""
+        return self._reach(list(call.starts))
+
+    def runs(self, call: Call) -> list[tuple[Module, AgentObject]]:
+        """Every agent a runner call can run: the one it is given or the conversation's it can
+        start with, each agent their handoffs reach, and the agents their guardrails run."""
+        agents = self._reach(list(call.starts) or ([call.agent] if call.agent is not None else []))
+        return agents + [one for one in self.guards(agents) if all(one[1] is not seen for _, seen in agents)]
+
+    def _reach(self, stack: list[tuple[Module, AgentObject]]) -> list[tuple[Module, AgentObject]]:
+        out: list[tuple[Module, AgentObject]] = []
+        while stack:
+            home, agent = stack.pop(0)
+            if any(agent is seen for _, seen in out):
+                continue
+            out.append((home, agent))
+            for name in agent.handoffs:
+                found = self.agent_named(home, name)
+                if found is not None:
+                    stack.append(found)
+        return out
+
+    def guards(self, agents: list[tuple[Module, AgentObject]]) -> list[tuple[Module, AgentObject]]:
+        """The agents the guardrail functions these agents list run."""
+        out: list[tuple[Module, AgentObject]] = []
+        for home, agent in agents:
+            for name in agent.guardrails:
+                function = self.function_named(home, name)
+                for call in function.calls if function is not None else []:
+                    if call.agent is not None and not any(call.agent[1] is seen for _, seen in out):
+                        out.append(call.agent)
+        return out
+
+    def unrecorded_model(self, home: Module, agent: AgentObject) -> list[tuple[str, int]]:
+        """The lines that give an agent a model object whose calls do not read the provider's
+        base-address variable: the `model=` line, and the line that builds the object when a
+        name holds it; for the SDK's OpenAI model on a client built on a fixed address, the
+        client's line. Empty when the model is text, a read of a variable, a call to one of the
+        repo's functions that returns text, the SDK's OpenAI model on a client that reads the
+        variable, or a name or expression the reader cannot follow."""
+        node = agent.model_node
+        if node is None or agent.read is not None or agent.model is not None:
+            return []
+        where, cited = home, [(home.rel, node.lineno)]
+        if isinstance(node, ast.Name):
+            bound = self._object_named(home, node.id)
+            if bound is None:
+                return []
+            where, node, line = bound
+            cited.append((where.rel, line))
+        if not isinstance(node, ast.Call) or self._env_read(node) is not None or _env_fallback(node) is not None:
+            return []
+        if isinstance(node.func, ast.Name):
+            own = self.function_named(where, node.func.id)
+            if own is not None and own.shapes_returned == {"str"}:
+                return []
+        if any(self._is(where, node.func, source, SDK["openai_models"]) for source in SDK["openai_model_modules"]):
+            given = _keyword(node, SDK["openai_client"])
+            value = given.value if given is not None else node.args[1] if len(node.args) > 1 else None
+            client: Client | None = None
+            if isinstance(value, ast.Name):
+                client = self.client_named(where, value.id)
+            elif isinstance(value, ast.Call) and self.client_shape(where, value) == "openai":
+                client = Client("", "openai", value.lineno, self._fixed(where, value, "openai"), where.rel)
+            if client is not None and client.shape == "openai":
+                return [(client.rel, client.line)] if client.fixed else []
+        return cited
+
+    def _object_named(self, module: Module, name: str) -> tuple[Module, ast.Call, int] | None:
+        """The call a module binds a name to at its top, or the module it imports the name from."""
+        if name in module.objects:
+            return (module, *module.objects[name])
+        held = module.imports.get(name)
+        other = self.module(held[0]) if held is not None and held[1] is not None else None
+        if held is not None and other is not None and held[1] in other.objects:
+            return (other, *other.objects[held[1]])
+        return None
+
+    @staticmethod
+    def _return(function: Function, node: ast.Return) -> None:
+        value = node.value
+        if isinstance(value, ast.Dict):
+            function.shapes_returned.add("dict")
+            for key, item in zip(value.keys, value.values):
+                word = _string(key) if key is not None else None
+                if word in STATUS_KEYS and _string(item) is not None:
+                    function.returns.append((_string(item) or "", word, node.lineno))
+                    break
+        elif _string(value) is not None:
+            function.shapes_returned.add("str")
+            function.returns.append((_string(value) or "", None, node.lineno))
+        else:
+            function.shapes_returned.add("other")
+
+    # ---- what the read asks
+
+    def function(self, symbol: str) -> Function | None:
+        module, _, name = symbol.partition(":")
+        held = self.module(module)
+        return None if held is None else held.functions.get(name)
+
+    def tool_line(self, module: Module, name: str) -> tuple[str, int] | None:
+        """Where a tool the entry names is defined: in its own module, or in the repo's module
+        it is imported from."""
+        if name in module.functions:
+            return module.rel, module.functions[name].line
+        held = module.imports.get(name)
+        other = self.module(held[0]) if held is not None and held[1] is not None else None
+        if held is not None and other is not None and held[1] in other.functions:
+            return other.rel, other.functions[held[1]].line
+        return None
+
+
+def _host(url: str | None) -> str | None:
+    if not url or "://" not in url:
+        return None
+    rest = url.split("://", 1)[1]
+    host = rest.split("/", 1)[0].split("@")[-1].split(":")[0].lower()
+    return host or None
+
+
+def read(texts: dict[str, str]) -> _Reader:
+    return _Reader(texts)

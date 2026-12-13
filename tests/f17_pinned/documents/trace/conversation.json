@@ -1,0 +1,5 @@
+{
+  "exit": 2,
+  "stdout": "",
+  "stderr": "usage: poisson-trace [-h] VERB ...\npoisson-trace: error: argument VERB: invalid choice: 'conversation'\n"
+}

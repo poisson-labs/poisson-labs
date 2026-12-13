@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "poisson": {
+      "command": "poisson",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

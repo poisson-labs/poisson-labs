@@ -1,0 +1,7 @@
+{
+  "about": "Each release of poisson-labs and the names it requires (F1.15). Each release adds its own row and never changes an earlier one. `capped` is F1.16's list: the names that may carry an upper bound.",
+  "capped": ["mcp"],
+  "releases": [
+    {"version": "0.1.0a1", "requires": ["httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo", "poisson-prove", "poisson-tasks", "poisson-trace", "requests"]}
+  ]
+}

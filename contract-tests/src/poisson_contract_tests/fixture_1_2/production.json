@@ -1,0 +1,26 @@
+{
+  "about": "Two trace exports for the production read: one with two conversations that did not resolve, each customer turn holding a planted marker and an email address; one where every conversation resolved (OT123)",
+  "manifest": {
+    "reader": "otel",
+    "flags": [
+      "--episode-from",
+      "attr:session.id",
+      "--case-from",
+      "input",
+      "--outcome-from",
+      "status"
+    ],
+    "reads": {
+      "with_failures": "new_calls/production/traces.jsonl",
+      "none": "new_calls/production/all-resolved.jsonl"
+    },
+    "missed": [
+      2,
+      5
+    ],
+    "customer_text": [
+      "PCT-CUSTOMER-MARKER-3d7b5e",
+      "pct.customer.3d7b@planted.example"
+    ]
+  }
+}

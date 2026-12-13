@@ -1,0 +1,21 @@
+{
+  "schema": "poisson-trace.fix-check/2",
+  "verdict": "too small to tell",
+  "direction": "no direction",
+  "scenarios": [
+    "refund-simple",
+    "order-status"
+  ],
+  "old": {
+    "resolved": 3,
+    "of": 9
+  },
+  "new": {
+    "resolved": 7,
+    "of": 9
+  },
+  "hazard_ratio": 0.48,
+  "q": 0.05,
+  "_how": "made up for the contract tests",
+  "sentence": "Fix 6: the scenarios that did not resolve no direction."
+}

@@ -1,0 +1,4 @@
+Metadata-Version: 2.1
+Name: standin-openai-capture
+Version: 0.0.0
+Summary: A stand-in for the tests: the instrumentor named openai, which records nothing.

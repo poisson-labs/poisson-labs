@@ -1,0 +1,13 @@
+{
+  "schema": "poisson.lab.tape/1",
+  "scenario": "order-status",
+  "seed": 102,
+  "exchanges": [
+    {
+      "n": 1,
+      "namespace": "agent",
+      "request": "made-up",
+      "reply": "made-up"
+    }
+  ]
+}

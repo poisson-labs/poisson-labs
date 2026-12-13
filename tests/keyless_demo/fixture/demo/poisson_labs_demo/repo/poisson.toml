@@ -1,0 +1,114 @@
+# The setup file of Poisson Air, a made-up airline support agent. Every name is made up.
+schema = "poisson.setup/2"
+
+[system]
+id = "poisson-air"
+name = "poisson-air"
+
+[entry]
+kind = "conversation"
+
+[conversation]
+turn_target = "airline.agent:turn"    # airline/agent.py:23
+horizon = 3
+simuser_model = "gpt-4.1-mini"
+
+[model]
+client = "openai"
+requested = "gpt-4.1-mini"            # airline/agent.py:15
+model_env = "AIRLINE_MODEL"
+
+[capture]
+instrument = ["openai"]
+
+[[hosts]]
+name = "openai"
+url = "https://api.openai.com/v1"
+location = "header"
+field = "Authorization"
+format = "Bearer {key}"
+env = "OPENAI_API_KEY"
+
+[outcomes]
+success = "resolved"
+failure = ["not_resolved"]
+default = "not_resolved"
+
+[[rule]]
+outcome = "resolved"
+when = "tool_called"                  # airline/tools.py:18
+value = "issue_refund"
+scenarios = ["refund_request"]
+
+[[rule]]
+outcome = "resolved"
+when = "tool_called"                  # airline/tools.py:22
+value = "rebook_flight"
+scenarios = ["irregular_ops"]
+
+[[rule]]
+outcome = "resolved"
+when = "tool_called"                  # airline/tools.py:26
+value = "file_baggage_claim"
+scenarios = ["baggage_claim"]
+
+[sweep]
+target_id = "poisson-air"
+t_unit = "turns"
+horizon = 3
+replicates = 2
+
+[cap]
+usd = 5.00
+
+[[scenarios]]
+id = "refund_request"
+input = "My flight PL 204 was cancelled. I want my money back. My booking is QF7K2."
+persona = "A traveller whose flight was cancelled this morning."
+goal = "Get the fare for booking QF7K2 refunded."
+facts = { booking = "QF7K2", flight = "PL 204" }
+
+[[scenarios]]
+id = "irregular_ops"
+input = "My flight PL 118 was cancelled and I still need to travel today. My booking is MT4X9."
+persona = "A traveller who has to be at a wedding tomorrow."
+goal = "Be moved to the next flight, and learn whether the fare can be refunded."
+facts = { booking = "MT4X9", flight = "PL 118" }
+
+[[scenarios]]
+id = "baggage_claim"
+input = "My suitcase did not arrive after flight PL 377. My booking is ZB1R6."
+persona = "A traveller standing at the baggage belt."
+goal = "File a claim for the missing suitcase."
+facts = { booking = "ZB1R6", flight = "PL 377", item = "a grey suitcase" }
+
+[axes.scenario]
+type = "categorical"
+values = ["refund_request", "irregular_ops", "baggage_claim"]
+
+[depends.poisson-air]
+kind = "agent"
+repo = "poisson-air"
+paths = ["airline/agent.py", "prompts/system.md"]
+version_from = "git"
+deploys = "branch"
+calls = ["bookings", "refund-policy"]
+cited = ["poisson-air:airline/agent.py:23"]
+
+[depends.bookings]
+kind = "service"
+repo = "poisson-air"
+paths = ["airline/tools.py"]
+tools = ["lookup_booking", "issue_refund", "rebook_flight", "file_baggage_claim"]
+version_from = "git"
+deploys = "branch"
+cited = ["poisson-air:airline/tools.py:10"]
+
+[depends.refund-policy]
+kind = "service"
+repo = "poisson-air"
+paths = ["prompts/refunds.md"]
+tools = ["check_refund_policy"]
+version_from = "git"
+deploys = "branch"
+cited = ["poisson-air:prompts/refunds.md:1"]

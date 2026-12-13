@@ -1,0 +1,217 @@
+{
+  "run": "cs-agents-arm-2",
+  "captured": false,
+  "rows": [
+    {
+      "tool_id": "ep-arm-2-01",
+      "scenario": "refund-simple",
+      "replicate": 0,
+      "seed": 101,
+      "outcome": "escalated",
+      "ended_at": "find_order",
+      "tools_called": [
+        "lookup_order"
+      ],
+      "rule": null,
+      "error_type": "TimeoutError",
+      "cost_usd": "0.05",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-02",
+      "scenario": "refund-simple",
+      "replicate": 1,
+      "seed": 102,
+      "outcome": "escalated",
+      "ended_at": "policy_check",
+      "tools_called": [
+        "lookup_order",
+        "check_policy"
+      ],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.06",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-03",
+      "scenario": "refund-simple",
+      "replicate": 2,
+      "seed": 103,
+      "outcome": "wrong_refund",
+      "ended_at": "refund",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 0,
+      "error_type": null,
+      "cost_usd": "0.04",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-04",
+      "scenario": "refund-partial",
+      "replicate": 0,
+      "seed": 101,
+      "outcome": "resolved",
+      "ended_at": "confirm",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 1,
+      "error_type": null,
+      "cost_usd": "0.05",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-05",
+      "scenario": "refund-partial",
+      "replicate": 1,
+      "seed": 102,
+      "outcome": "escalated",
+      "ended_at": "greet",
+      "tools_called": [],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.06",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-06",
+      "scenario": "refund-partial",
+      "replicate": 2,
+      "seed": 103,
+      "outcome": "escalated",
+      "ended_at": "find_order",
+      "tools_called": [
+        "lookup_order"
+      ],
+      "rule": null,
+      "error_type": "TimeoutError",
+      "cost_usd": "0.04",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-07",
+      "scenario": "order-status",
+      "replicate": 0,
+      "seed": 101,
+      "outcome": "escalated",
+      "ended_at": "policy_check",
+      "tools_called": [
+        "lookup_order",
+        "check_policy"
+      ],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.05",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-08",
+      "scenario": "order-status",
+      "replicate": 1,
+      "seed": 102,
+      "outcome": "wrong_refund",
+      "ended_at": "refund",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 0,
+      "error_type": null,
+      "cost_usd": "0.06",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-09",
+      "scenario": "order-status",
+      "replicate": 2,
+      "seed": 103,
+      "outcome": "resolved",
+      "ended_at": "confirm",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 1,
+      "error_type": null,
+      "cost_usd": "0.04",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-10",
+      "scenario": "address-change",
+      "replicate": 0,
+      "seed": 101,
+      "outcome": "escalated",
+      "ended_at": "greet",
+      "tools_called": [],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.05",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-11",
+      "scenario": "address-change",
+      "replicate": 1,
+      "seed": 102,
+      "outcome": "escalated",
+      "ended_at": "find_order",
+      "tools_called": [
+        "lookup_order"
+      ],
+      "rule": null,
+      "error_type": "TimeoutError",
+      "cost_usd": "0.06",
+      "steps": null,
+      "spans": null,
+      "content": null
+    },
+    {
+      "tool_id": "ep-arm-2-12",
+      "scenario": "address-change",
+      "replicate": 2,
+      "seed": 103,
+      "outcome": "escalated",
+      "ended_at": "policy_check",
+      "tools_called": [
+        "lookup_order",
+        "check_policy"
+      ],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.04",
+      "steps": null,
+      "spans": null,
+      "content": null
+    }
+  ]
+}

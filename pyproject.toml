@@ -1,0 +1,118 @@
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "poisson-labs"
+# The version is plain text in src/poisson_labs/__init__.py, and the build reads it from that
+# file as text. It never comes from git, and nothing reads installed metadata at import.
+dynamic = ["version"]
+description = "Ask your coding agent what a change to your agent can reach."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+authors = [{ name = "Poisson Labs", email = "work@poissonlabs.ai" }]
+maintainers = [{ name = "Poisson Labs", email = "work@poissonlabs.ai" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+# Exactly twelve. Five are the tools: poisson-graph, poisson-prove, poisson-trace, poisson-tasks
+# and poisson-break, each a floor and no cap. A floor is the oldest release that holds what the
+# lab reads from that tool, and it is written here and nowhere else: the lab reads it back from
+# its own installed metadata. poisson-trace and poisson-tasks do not support Python 3.14, so each
+# carries that marker and is left out there. mcp carries the one cap. Five are the open
+# harness's, each a floor at the minor of the release the tests froze on, and no cap.
+# poisson-labs-demo is the keyless demo's recorded run, required at one exact version so the lab
+# and its demo are one pair. tests/f1_distribution holds this list as it is.
+dependencies = [
+    "poisson-graph>=0.1.0",
+    "mcp>=2.3,<3",
+    "opentelemetry-api>=1.45",
+    "opentelemetry-sdk>=1.45",
+    "httpx>=0.29",
+    "requests>=2.34",
+    "openai>=3.60",
+    "poisson-prove>=0.6.0",
+    'poisson-trace>=0.4.0; python_version < "3.14"',
+    'poisson-tasks>=0.4.5; python_version < "3.14"',
+    "poisson-break>=0.3.1",
+    "poisson-labs-demo==0.1.0",
+]
+
+# Four extras, and no other. Two are a model provider's official package, for a developer who
+# words answers with that provider's API, each with a floor at the version that release's tests
+# ran against and no cap; the lab imports neither until that provider is asked. The plain
+# install brings openai itself, and the openai extra stays as it was. Two are the open harness's
+# metric adapters' packages, each a floor at the minor of the release the tests froze on and no
+# cap; a plain install brings neither.
+[project.optional-dependencies]
+anthropic = ["anthropic>=2.14.0"]
+openai = ["openai>=3.59.0"]
+deepeval = ["deepeval>=4.3"]
+ragas = ["ragas>=0.4"]
+
+[project.urls]
+Homepage = "https://poissonlabs.ai"
+Source = "https://github.com/poisson-labs/poisson-labs"
+Documentation = "https://github.com/poisson-labs/poisson-labs/tree/main/docs"
+Changelog = "https://github.com/poisson-labs/poisson-labs/blob/main/CHANGELOG.md"
+Issues = "https://github.com/poisson-labs/poisson-labs/issues"
+
+[project.scripts]
+poisson = "poisson_labs.cli:main"
+
+# What the tests import beyond the package's own requirements: `pip install -e . -e
+# ./contract-tests --group test` (pip 25.1 or later), or `uv sync --group test`. A dependency
+# group is not published in the package's metadata, so an install of the lab never brings it.
+[dependency-groups]
+test = [
+    "pytest>=9.2",
+    "pytest-xdist>=3.9",
+    "packaging>=26.0",
+    "hatchling>=1.27.0",
+    "jsonschema>=4.26",
+    "PyYAML>=6.0",
+    "trustme>=1.2",
+    "anyio>=4.16",
+    "anthropic>=2.14.0",
+    "openai-agents>=0.26",
+    "openinference-instrumentation-openai>=0.1.78",
+    "openinference-instrumentation-openai-agents>=2.5",
+    "playwright>=1.65",
+]
+lint = ["ruff>=0.16"]
+
+[tool.hatch.version]
+path = "src/poisson_labs/__init__.py"
+
+# The sdist holds the project file, the README, the licence, the notice and the package, and
+# nothing else.
+# The package is named, not the folder that holds it, so nothing beside it is taken.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/poisson_labs"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/poisson_labs"]
+
+# No [tool.pytest.ini_options] here on purpose: the test folders have no __init__.py and each
+# is run by its path, one folder to a process (CONTRIBUTING.md).
+
+# `ruff check .` holds the tree to Python's errors and pyflakes. In tests, an import kept for its
+# side effect, a name kept for a failure's message and an f-string with no field are allowed.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["tests/f0_dashboard/standin/recorded"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["F401", "F841", "F541"]
+"contract-tests/**" = ["F401", "F841", "F541"]
+"team/**" = ["F401", "F841", "F541"]
+"examples/**" = ["F401", "F841", "F541"]

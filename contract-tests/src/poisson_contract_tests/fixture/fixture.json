@@ -1,0 +1,1394 @@
+{
+  "schema": "poisson.contract_fixture/1",
+  "contract": "1.1",
+  "clock": {
+    "now": "2026-11-16T12:00:00Z"
+  },
+  "install": "ins_01jd3k8f2q9x7v5b4n6m8p0r2t",
+  "system": {
+    "name": "cs-agents",
+    "folder": "repo",
+    "setup": "repo/poisson.toml",
+    "registration": "repo/.poisson/lab/registration.json",
+    "here": "cs-agents",
+    "accepted_at": "2026-11-14T12:00:00Z",
+    "setup_sha256": "680437779c7e896f4e708c642dc9a1eebedbd16d2684c57bb6e710cffb1d0aa4",
+    "scenarios": [
+      "refund-simple",
+      "refund-partial",
+      "order-status",
+      "address-change",
+      "sc-slow",
+      "sc-flaky",
+      "sc-flaky-2",
+      "sc-costly"
+    ],
+    "tools": [
+      "lookup_order",
+      "check_policy",
+      "issue_refund",
+      "update_address"
+    ],
+    "steps": [
+      "greet",
+      "find_order",
+      "policy_check",
+      "refund",
+      "confirm"
+    ],
+    "outcomes": {
+      "success": "resolved",
+      "failure": "wrong_refund",
+      "default": "escalated"
+    },
+    "parts": {
+      "cs-agents": {
+        "node": "agent:cs-agents",
+        "repo": "cs-agents",
+        "paths": [
+          "agent/app.py"
+        ],
+        "files": [
+          "agent/app.py"
+        ],
+        "commits": {
+          "count": 2,
+          "window_days": 30,
+          "last_at": "2026-11-07T09:00:00Z"
+        }
+      },
+      "orders-api": {
+        "node": "service:orders-api",
+        "repo": "cs-agents",
+        "paths": [
+          "agent/tools.py"
+        ],
+        "files": [
+          "agent/tools.py"
+        ],
+        "commits": {
+          "count": 3,
+          "window_days": 30,
+          "last_at": "2026-11-13T09:00:00Z"
+        }
+      },
+      "policy-store": {
+        "node": "service:policy-store",
+        "repo": "cs-agents",
+        "paths": [
+          "policies/refunds.md"
+        ],
+        "files": [
+          "policies/refunds.md"
+        ],
+        "commits": {
+          "count": 1,
+          "window_days": 30,
+          "last_at": "2026-11-13T09:00:00Z"
+        }
+      },
+      "notifier": {
+        "node": "service:notifier",
+        "repo": "cs-policies",
+        "paths": [],
+        "files": [],
+        "commits": null
+      }
+    }
+  },
+  "second": {
+    "folder": "second",
+    "name": "cs-returns"
+  },
+  "result_file": "result.zip",
+  "project": {
+    "name": "cs-agents",
+    "type": "agent"
+  },
+  "environ": {
+    "key": "CS_AGENTS_MODEL_KEY",
+    "names_key": "CS_AGENTS_NAMES_KEY",
+    "alerts": "POISSON_CONTRACT_ALERT_URL"
+  },
+  "markers": {
+    "key": "PCT-KEY-MARKER-7f3a9c1e5b2d",
+    "names_key": "PCT-NAMES-KEY-MARKER-4c8e1a6f",
+    "prompt": "PCT-PROMPT-MARKER-2b9d4e7a",
+    "output": "PCT-OUTPUT-MARKER-6a1f3c8d",
+    "path": "/PCT-PATH-MARKER-9e2c5b7f/home/someone",
+    "person": "Pct Planted-Person"
+  },
+  "planted": {
+    "key": [
+      "environ:CS_AGENTS_MODEL_KEY",
+      "repo/.env",
+      "keychain stand-in",
+      "the key file under the scratch home"
+    ],
+    "names_key": [
+      "environ:CS_AGENTS_NAMES_KEY"
+    ],
+    "prompt": [
+      "capture/*/rows.json content.prompts"
+    ],
+    "output": [
+      "capture/*/rows.json content.outputs, content.error_message"
+    ],
+    "path": [
+      "capture/*/rows.json content.outputs"
+    ]
+  },
+  "prove": {
+    "runs": [
+      {
+        "name": "cs-agents-smoke-1",
+        "role": "smoke",
+        "tool_id": "prove-run-smoke-1",
+        "created_at": "2026-11-02T10:00:00Z",
+        "episodes": 2,
+        "cost_usd": "0.04",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": null,
+        "where": null
+      },
+      {
+        "name": "cs-agents-base-1",
+        "role": "baseline",
+        "tool_id": "prove-run-base-1",
+        "created_at": "2026-11-02T12:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.48",
+        "captured": true,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-base-1/rows.json",
+        "where": "trace/where/cs-agents-base-1.json"
+      },
+      {
+        "name": "cs-agents-arm-1",
+        "role": "arm",
+        "tool_id": "prove-run-arm-1",
+        "created_at": "2026-11-04T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.49",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-1/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-2",
+        "role": "arm",
+        "tool_id": "prove-run-arm-2",
+        "created_at": "2026-11-05T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.50",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-2/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-3",
+        "role": "arm",
+        "tool_id": "prove-run-arm-3",
+        "created_at": "2026-11-06T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.51",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-3/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-4",
+        "role": "arm",
+        "tool_id": "prove-run-arm-4",
+        "created_at": "2026-11-07T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.52",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-4/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-5",
+        "role": "arm",
+        "tool_id": "prove-run-arm-5",
+        "created_at": "2026-11-08T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.53",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-5/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-6",
+        "role": "arm",
+        "tool_id": "prove-run-arm-6",
+        "created_at": "2026-11-09T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.54",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-6/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-7",
+        "role": "arm",
+        "tool_id": "prove-run-arm-7",
+        "created_at": "2026-11-10T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.55",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-7/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-8",
+        "role": "arm",
+        "tool_id": "prove-run-arm-8",
+        "created_at": "2026-11-11T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.56",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-8/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-9",
+        "role": "arm",
+        "tool_id": "prove-run-arm-9",
+        "created_at": "2026-11-12T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.57",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-9/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-10",
+        "role": "arm",
+        "tool_id": "prove-run-arm-10",
+        "created_at": "2026-11-13T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.58",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-10/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-11",
+        "role": "arm",
+        "tool_id": "prove-run-arm-11",
+        "created_at": "2026-11-14T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.59",
+        "captured": false,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-11/rows.json",
+        "where": null
+      },
+      {
+        "name": "cs-agents-arm-12",
+        "role": "arm",
+        "tool_id": "prove-run-arm-12",
+        "created_at": "2026-11-15T11:00:00Z",
+        "episodes": 12,
+        "cost_usd": "0.60",
+        "captured": true,
+        "commit": {
+          "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+          "branch": "main",
+          "dirty": false
+        },
+        "started": null,
+        "rows": "capture/cs-agents-arm-12/rows.json",
+        "where": "trace/where/cs-agents-arm-12.json"
+      }
+    ],
+    "comparisons": [
+      {
+        "name": "cs-agents-compare-1",
+        "tool_id": "prove-diff-1",
+        "created_at": "2026-11-04T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-1",
+        "label": "change 1",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-1/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-1/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "safer",
+        "sentence": "The change made wrong_refund less likely in 1 of 4 scenarios and no more likely in any. (comparison 1)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-2",
+        "tool_id": "prove-diff-2",
+        "created_at": "2026-11-05T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-2",
+        "label": "change 2",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-2/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-2/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "trade",
+        "sentence": "The change made wrong_refund less likely in 1 scenario and escalated more likely in 1. (comparison 2)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-3",
+        "tool_id": "prove-diff-3",
+        "created_at": "2026-11-06T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-3",
+        "label": "change 3",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-3/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-3/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "no significant change",
+        "sentence": "No scenario moved by more than this comparison could catch. (comparison 3)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-4",
+        "tool_id": "prove-diff-4",
+        "created_at": "2026-11-07T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-4",
+        "label": "change 4",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-4/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-4/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "too small to tell",
+        "sentence": "This comparison had too few conversations to tell. (comparison 4)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-5",
+        "tool_id": "prove-diff-5",
+        "created_at": "2026-11-08T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-5",
+        "label": "change 5",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-5/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-5/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "higher",
+        "sentence": "resolved was higher in 1 of 4 scenarios. (comparison 5)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-6",
+        "tool_id": "prove-diff-6",
+        "created_at": "2026-11-09T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-6",
+        "label": "change 6",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-6/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-6/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "lower",
+        "sentence": "resolved was lower in 1 of 4 scenarios. (comparison 6)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-7",
+        "tool_id": "prove-diff-7",
+        "created_at": "2026-11-10T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-7",
+        "label": "change 7",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-7/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-7/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "mixed",
+        "sentence": "Scenarios moved in both directions. (comparison 7)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-8",
+        "tool_id": "prove-diff-8",
+        "created_at": "2026-11-11T11:20:00Z",
+        "role": null,
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-8",
+        "label": "change 8",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-8/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-8/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "safer",
+        "sentence": "The change made wrong_refund less likely in 1 of 4 scenarios and no more likely in any. (comparison 8)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-9",
+        "tool_id": "prove-diff-9",
+        "created_at": "2026-11-12T11:20:00Z",
+        "role": "worse",
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-9",
+        "label": "change 9",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-9/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-9/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "worse",
+        "sentence": "The change made wrong_refund more likely in 2 of 4 scenarios. (comparison 9)",
+        "read": true,
+        "not_read": null
+      },
+      {
+        "name": "cs-agents-compare-10",
+        "tool_id": "prove-diff-10",
+        "created_at": "2026-11-13T11:20:00Z",
+        "role": "schema_2",
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-10",
+        "label": "change 10",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-10/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-10/check.json",
+        "schema": "poisson-prove.diff/2",
+        "verdict": "no significant change",
+        "sentence": "No scenario moved by more than this comparison could catch. (comparison 10)",
+        "read": false,
+        "not_read": {
+          "reason": "tool_too_new",
+          "found": "poisson-prove.diff/2"
+        }
+      },
+      {
+        "name": "cs-agents-compare-11",
+        "tool_id": "prove-diff-11",
+        "created_at": "2026-11-14T11:20:00Z",
+        "role": "bad_word",
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-11",
+        "label": "change 11",
+        "files": [
+          "agent/tools.py"
+        ],
+        "arm": {
+          "kind": "working_tree",
+          "ref": null,
+          "model": null
+        },
+        "diff": "prove/comparisons/cs-agents-compare-11/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-11/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "better",
+        "sentence": "The change was better in 3 of 4 scenarios. (comparison 11)",
+        "read": false,
+        "not_read": {
+          "reason": "verdict_word",
+          "found": "better"
+        }
+      },
+      {
+        "name": "cs-agents-compare-12",
+        "tool_id": "prove-diff-12",
+        "created_at": "2026-11-15T11:20:00Z",
+        "role": "model_swap",
+        "before": "cs-agents-base-1",
+        "after": "cs-agents-arm-12",
+        "label": "change 12",
+        "files": [
+          "agent/app.py"
+        ],
+        "arm": {
+          "kind": "model",
+          "ref": null,
+          "model": "gpt-4.1-mini"
+        },
+        "diff": "prove/comparisons/cs-agents-compare-12/diff.json",
+        "check": "prove/comparisons/cs-agents-compare-12/check.json",
+        "schema": "poisson-prove.diff/1",
+        "verdict": "higher",
+        "sentence": "resolved was higher in 1 of 4 scenarios. (comparison 12)",
+        "read": true,
+        "not_read": null
+      }
+    ],
+    "baseline": {
+      "name": "cs-agents-base-1",
+      "document": "prove/baseline.json",
+      "commit": {
+        "sha": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "branch": "main",
+        "dirty": false
+      },
+      "comparisons": [
+        "cs-agents-compare-1",
+        "cs-agents-compare-2",
+        "cs-agents-compare-3",
+        "cs-agents-compare-4",
+        "cs-agents-compare-5",
+        "cs-agents-compare-6",
+        "cs-agents-compare-7",
+        "cs-agents-compare-8",
+        "cs-agents-compare-9",
+        "cs-agents-compare-10",
+        "cs-agents-compare-11",
+        "cs-agents-compare-12"
+      ]
+    },
+    "documents": {
+      "runs": "prove/runs.json",
+      "sweep": "prove/sweep.json"
+    }
+  },
+  "rows": {
+    "cs-agents-base-1": {
+      "captured": true,
+      "rows": 12,
+      "steps": [
+        {
+          "step": 0,
+          "name": "greet",
+          "reached": 12,
+          "ended_here": 2
+        },
+        {
+          "step": 1,
+          "name": "find_order",
+          "reached": 10,
+          "ended_here": 3
+        },
+        {
+          "step": 2,
+          "name": "policy_check",
+          "reached": 7,
+          "ended_here": 3
+        },
+        {
+          "step": 3,
+          "name": "refund",
+          "reached": 4,
+          "ended_here": 2
+        },
+        {
+          "step": 4,
+          "name": "confirm",
+          "reached": 2,
+          "ended_here": 2
+        }
+      ]
+    },
+    "cs-agents-arm-12": {
+      "captured": true,
+      "rows": 12,
+      "steps": [
+        {
+          "step": 0,
+          "name": "greet",
+          "reached": 12,
+          "ended_here": 2
+        },
+        {
+          "step": 1,
+          "name": "find_order",
+          "reached": 10,
+          "ended_here": 2
+        },
+        {
+          "step": 2,
+          "name": "policy_check",
+          "reached": 8,
+          "ended_here": 2
+        },
+        {
+          "step": 3,
+          "name": "refund",
+          "reached": 6,
+          "ended_here": 3
+        },
+        {
+          "step": 4,
+          "name": "confirm",
+          "reached": 3,
+          "ended_here": 3
+        }
+      ]
+    },
+    "cs-agents-arm-1": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-2": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-3": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-4": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-5": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-6": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-7": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-8": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-9": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-10": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    },
+    "cs-agents-arm-11": {
+      "captured": false,
+      "rows": 12,
+      "steps": null
+    }
+  },
+  "trace": {
+    "compare": {
+      "cs-agents-compare-12": "trace/compare/cs-agents-compare-12.json"
+    },
+    "timings": {
+      "cs-agents-base-1": "trace/timings/cs-agents-base-1.json",
+      "cs-agents-arm-12": "trace/timings/cs-agents-arm-12.json"
+    },
+    "public_keys": [
+      "median_step",
+      "at",
+      "causes",
+      "curve",
+      "events",
+      "clock",
+      "run",
+      "verdict",
+      "sentence",
+      "cannot_say",
+      "steps",
+      "timings",
+      "parents"
+    ]
+  },
+  "upstream": {
+    "map": "upstream/system_map.json",
+    "declared": "upstream/declared.json",
+    "cases": [
+      {
+        "case": "node",
+        "request": {
+          "ask": "node",
+          "node": "orders-api"
+        },
+        "envelope": "upstream/downstream/node.json"
+      },
+      {
+        "case": "node_kind",
+        "request": {
+          "ask": "node",
+          "node": "orders-api",
+          "change_kind": "code_deploy"
+        },
+        "envelope": "upstream/downstream/node_kind.json"
+      },
+      {
+        "case": "files",
+        "request": {
+          "ask": "files",
+          "files": [
+            "agent/tools.py"
+          ]
+        },
+        "envelope": "upstream/downstream/files.json"
+      },
+      {
+        "case": "files_unmatched",
+        "request": {
+          "ask": "files",
+          "files": [
+            "agent/tools.py",
+            {
+              "repo": "cs-billing",
+              "path": "billing/charge.py"
+            }
+          ]
+        },
+        "envelope": "upstream/downstream/files_unmatched.json"
+      },
+      {
+        "case": "working_tree",
+        "request": {
+          "ask": "working_tree",
+          "since": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c"
+        },
+        "envelope": "upstream/downstream/working_tree.json"
+      },
+      {
+        "case": "pull_request",
+        "request": {
+          "ask": "pull_request",
+          "base": "main~1",
+          "head": "HEAD",
+          "repo": "cs-agents"
+        },
+        "envelope": "upstream/downstream/pull_request.json"
+      }
+    ],
+    "refusals": [
+      {
+        "case": "partial_clone",
+        "scene": "partial_clone",
+        "request": {
+          "ask": "pull_request",
+          "base": "main",
+          "head": "HEAD",
+          "repo": "cs-agents"
+        },
+        "reason": "partial_clone"
+      },
+      {
+        "case": "layer_not_own",
+        "scene": "layer_not_own",
+        "request": {
+          "ask": "node",
+          "node": "orders-api"
+        },
+        "reason": "folder_not_own"
+      },
+      {
+        "case": "unknown_checkout",
+        "scene": "unknown_checkout",
+        "request": {
+          "ask": "working_tree"
+        },
+        "reason": "repo_unknown"
+      }
+    ]
+  },
+  "audits": {
+    "about": "A scene may plant audit rows a backend files as found: `audits/<trigger>.jsonl`, one row a line.",
+    "scenes": {
+      "ci_refused": {
+        "ci": "audits/ci.jsonl"
+      }
+    }
+  },
+  "money": {
+    "caps": "caps.toml",
+    "ledger": "ledger.jsonl",
+    "prices": "prices.toml",
+    "base_caps": {
+      "tenant": "100.00",
+      "sweep_cap": "60.00",
+      "triggers": {
+        "ci": "5.00",
+        "cron": "5.00",
+        "change": "10.00"
+      }
+    },
+    "planted": {
+      "ca-ref-whole": {
+        "usd": [
+          "0.40",
+          "0.45",
+          "0.35"
+        ],
+        "episodes": 8
+      },
+      "ca-spoiled": {
+        "usd": [
+          "0.50",
+          "0.30"
+        ],
+        "episodes": 8
+      },
+      "ca-lost": {
+        "usd": [
+          "0.40"
+        ],
+        "episodes": 4
+      },
+      "ca-unended": {
+        "usd": [
+          "0.10",
+          "0.20"
+        ],
+        "episodes": 4
+      },
+      "ca-quiet": {
+        "usd": [
+          "0.05"
+        ],
+        "episodes": 4,
+        "scene": "lease_lapse",
+        "at": "2026-11-17T00:00:00Z"
+      }
+    },
+    "month": {
+      "from": "2026-11-01T00:00:00Z",
+      "until": "2026-12-01T00:00:00Z",
+      "about": "Spend and the ledger's whole total count the lines timed in this calendar month, in UTC."
+    },
+    "lease_hours": 12,
+    "quiet_minutes": 30
+  },
+  "script": {
+    "upstream": "script/upstream.json",
+    "wording": "script/wording.json",
+    "plans": {
+      "compare": {
+        "kind": "compare",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "where": "this_machine",
+        "cap_usd": "5.00"
+      },
+      "baseline": {
+        "kind": "baseline",
+        "scenarios": [
+          "refund-simple"
+        ],
+        "where": "this_machine",
+        "cap_usd": "5.00"
+      },
+      "smoke": {
+        "kind": "smoke",
+        "where": "this_machine",
+        "cap_usd": "1.00"
+      },
+      "model_swap": {
+        "kind": "compare",
+        "arm": {
+          "kind": "model",
+          "model": "gpt-4.1-mini"
+        },
+        "scenarios": [
+          "refund-simple"
+        ],
+        "where": "this_machine",
+        "cap_usd": "5.00"
+      },
+      "over_cap": {
+        "kind": "compare",
+        "scenarios": [
+          "refund-simple",
+          "refund-partial",
+          "order-status",
+          "address-change"
+        ],
+        "where": "this_machine",
+        "cap_usd": "0.000001"
+      },
+      "reaches_cap": {
+        "kind": "compare",
+        "scenarios": [
+          "sc-costly"
+        ],
+        "where": "this_machine",
+        "cap_usd": "1.00"
+      },
+      "slow": {
+        "kind": "compare",
+        "scenarios": [
+          "sc-slow"
+        ],
+        "where": "this_machine",
+        "cap_usd": "5.00"
+      },
+      "flaky": {
+        "kind": "compare",
+        "scenarios": [
+          "sc-flaky",
+          "sc-flaky-2"
+        ],
+        "where": "this_machine",
+        "cap_usd": "5.00"
+      },
+      "hosted": {
+        "kind": "compare",
+        "scenarios": [
+          "refund-simple"
+        ],
+        "where": "hosted",
+        "cap_usd": "5.00"
+      },
+      "cheapest": {
+        "kind": "compare",
+        "scenarios": [
+          "refund-simple"
+        ],
+        "where": "cheapest",
+        "cap_usd": "5.00"
+      },
+      "onboard": {
+        "kind": "onboard",
+        "where": "this_machine",
+        "cap_usd": "1.00"
+      }
+    }
+  },
+  "scenes": {
+    "base": {
+      "about": "the fixture as it stands",
+      "files": [],
+      "flags": {}
+    },
+    "setup_pending": {
+      "about": "the repo changed since the setup was accepted: two pending changes that alter the graph (a tool added in agent/tools.py, a call to it added in agent/app.py) and one citation-only change (a cited line moved) (OT56, OT57, OT58)",
+      "files": [
+        "repo/agent/tools.py",
+        "repo/agent/app.py"
+      ],
+      "flags": {
+        "pending": 2,
+        "applied": 1,
+        "moved": {
+          "file": "agent/tools.py",
+          "from": 21,
+          "to": 26
+        }
+      }
+    },
+    "no_key": {
+      "about": "the model key is set nowhere: not in a variable, not in the keychain stand-in or the key file, and in `.env` only inside a commented-out line, so a plan is not ready (OT26)",
+      "files": [
+        "repo/dot-env"
+      ],
+      "flags": {
+        "key": false
+      }
+    },
+    "not_git": {
+      "about": "the system's folder is not a git checkout (OT79)",
+      "files": [],
+      "flags": {
+        "git": false
+      }
+    },
+    "partial_clone": {
+      "about": "the system's folder is a partial clone (OT64)",
+      "files": [],
+      "flags": {
+        "partial_clone": true
+      }
+    },
+    "layer_not_own": {
+      "about": "the run layer's folder holds a file that is not the layer's (OT64)",
+      "files": [
+        "repo/dot-poisson/upstream/someone-elses.txt"
+      ],
+      "flags": {}
+    },
+    "unknown_checkout": {
+      "about": "the registration does not say which declared repo the checkout is (OT64)",
+      "files": [
+        "repo/dot-poisson/lab/registration.json"
+      ],
+      "flags": {}
+    },
+    "wording_faithful": {
+      "about": "a stand-in wording model that copies the tool's sentence (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "faithful"
+      }
+    },
+    "wording_unfaithful": {
+      "about": "a stand-in wording model that adds a number and a verdict word (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "unfaithful"
+      }
+    },
+    "wording_adds_number": {
+      "about": "a stand-in wording model that adds a number alone (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "adds_number"
+      }
+    },
+    "wording_adds_word": {
+      "about": "a stand-in wording model that adds a verdict word alone (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "adds_word"
+      }
+    },
+    "no_change_cap": {
+      "about": "the change trigger has no cap (FT16, FT20)",
+      "files": [
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "tenant_smaller": {
+      "about": "what is left under the tenant is the smaller (FT18)",
+      "files": [
+        "caps.toml",
+        "repo/poisson.toml",
+        "repo/dot-poisson/lab/registration.json"
+      ],
+      "committed": [
+        "repo/poisson.toml"
+      ],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "35.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00",
+          "change": "10.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "bound_cap": {
+      "about": "an arm's ceiling is bound by the setup's cap (FT23)",
+      "files": [
+        "caps.toml",
+        "repo/poisson.toml",
+        "repo/dot-poisson/lab/registration.json"
+      ],
+      "committed": [
+        "repo/poisson.toml"
+      ],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "30.50",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00",
+          "change": "10.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "bound_trigger_cap": {
+      "about": "an arm's ceiling is bound by what is left of the change cap (FT23)",
+      "files": [
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00",
+          "change": "0.75"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "nothing_left": {
+      "about": "the change cap is used up once `ca-unended` is registered (FT27)",
+      "files": [
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00",
+          "change": "0.30"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "no_cron_cap": {
+      "about": "the cron trigger has no cap (FT51)",
+      "files": [
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "change": "10.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "cron_over_cap": {
+      "about": "nothing is left of the cron cap (FT53)",
+      "files": [
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "2.25",
+          "change": "10.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "ci_refused": {
+      "about": "nothing is left of the ci cap, and the ci audit holds one check the cap refused, planted in `audits/ci.jsonl` (FT61)",
+      "files": [
+        "audits/ci.jsonl",
+        "caps.toml"
+      ],
+      "committed": [],
+      "flags": {
+        "audit": {
+          "ci": [
+            {
+              "ts": "2026-11-15T08:00:00Z",
+              "project": "cs-agents",
+              "trigger": "ci",
+              "pr": {
+                "number": 9,
+                "repo": "cs-agents"
+              },
+              "refused": "trigger_cap",
+              "sentence": "Pull request 9 was not checked: its estimate of $1.20 is more than the $0.00 left of this month's pull-request cap.",
+              "estimate_usd": "1.20",
+              "remaining_usd": "0.00",
+              "cap_usd": "1.50"
+            }
+          ]
+        }
+      },
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "1.50",
+          "cron": "5.00",
+          "change": "10.00"
+        }
+      },
+      "ledger": "ledger.jsonl"
+    },
+    "lease_lapse": {
+      "about": "a ledger line for `ca-quiet` twelve hours after the clock's start (FT32)",
+      "files": [
+        "ledger.jsonl"
+      ],
+      "committed": [],
+      "flags": {},
+      "caps": {
+        "tenant": "100.00",
+        "sweep_cap": "60.00",
+        "triggers": {
+          "ci": "5.00",
+          "cron": "5.00",
+          "change": "10.00"
+        }
+      },
+      "ledger": "scenes/lease_lapse/ledger.jsonl"
+    }
+  }
+}

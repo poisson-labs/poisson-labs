@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "stderr": "error: underpowered design: one condition alone would be flagged for a change of 0.568 at its worst base rate, 0.000, and you accept @MAX_MDE@\n  next: poisson-prove sweep --dry-run --replicates @NEEDED@\n",
+  "exit": 1
+}

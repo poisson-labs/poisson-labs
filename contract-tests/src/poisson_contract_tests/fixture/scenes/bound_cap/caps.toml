@@ -1,0 +1,19 @@
+# The caps of the fixture's one tenant and one project. Money strings.
+[tenant]
+usd = "100.00"
+
+[setup]
+sweep_cap_usd = "30.50"
+
+[projects.cs-agents.triggers.ci]
+usd = "5.00"
+since = "2026-11-01T00:00:00Z"
+
+[projects.cs-agents.triggers.cron]
+usd = "5.00"
+since = "2026-11-01T00:00:00Z"
+
+[projects.cs-agents.triggers.change]
+usd = "10.00"
+since = "2026-11-01T00:00:00Z"
+

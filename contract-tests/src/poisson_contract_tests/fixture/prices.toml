@@ -1,0 +1,14 @@
+# The price table. Money strings per million tokens.
+version = "2026-11-01"
+
+[[rows]]
+name = "gpt-4.1"
+provider = "openai"
+input_usd = "2.00"
+output_usd = "8.00"
+
+[[rows]]
+name = "gpt-4.1-mini"
+provider = "openai"
+input_usd = "0.40"
+output_usd = "1.60"

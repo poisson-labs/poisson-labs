@@ -1,0 +1,53 @@
+{
+  "app": "poisson-air",
+  "fork_repo": "poisson-air",
+  "fork_commit": "0000000000000000000000000000000000000001",
+  "patches_sha256": null,
+  "wrapper_version": "0.1.0a1",
+  "harness_version": "0.1.0a1",
+  "model": "gpt-4.1-mini",
+  "model_map": {},
+  "user_model": "gpt-4.1-mini",
+  "prices_version": "0.1.0a1",
+  "price_row": null,
+  "prove_run_ids": [
+    "fixture-base"
+  ],
+  "run_salt": "5eed5eed5eed5eed",
+  "run": "poisson-air-base",
+  "pinned_date": "2026-11-26",
+  "template_constants": null,
+  "created_at": "2026-11-26T12:00:00Z",
+  "tapes": [
+    {
+      "file": "68e995c20fca36ca-1831759925.jsonl.gz",
+      "sha256": "2abebeb9897a9d505fe28a8e404a8497af2911edb4644b02b435857a2ed79ab3",
+      "bytes": 3360
+    },
+    {
+      "file": "68e995c20fca36ca-2020285768.jsonl.gz",
+      "sha256": "df0931388ce41c4d4bac1835a928cb3380c76348c15ee814b9eb7f207509138c",
+      "bytes": 3360
+    },
+    {
+      "file": "85be1e6b700a6819-444400107.jsonl.gz",
+      "sha256": "ee1e01b4bb80260183cf6ba8f2403ab38b3f0e68848231b3b35b12e9cda8c193",
+      "bytes": 3015
+    },
+    {
+      "file": "85be1e6b700a6819-2111663343.jsonl.gz",
+      "sha256": "fe43dcaa62227499d493017fbdb6bb39f6db9d8cc06725d7c8318a03ef23b240",
+      "bytes": 3015
+    },
+    {
+      "file": "a1827f3a46845fa2-560547150.jsonl.gz",
+      "sha256": "9a3e81465fc728833df7c526cab17dedfe6541de17bb942c5240763e10750da8",
+      "bytes": 3427
+    },
+    {
+      "file": "a1827f3a46845fa2-986283850.jsonl.gz",
+      "sha256": "afd5ea5d0156796716d3aa4eeb6956527b9f52fee0daf2fe17768be42c799f88",
+      "bytes": 3427
+    }
+  ]
+}

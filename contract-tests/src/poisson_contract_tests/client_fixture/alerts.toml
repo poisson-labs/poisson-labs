@@ -1,0 +1,2 @@
+# The triggers the project sends a message for.
+on_triggers = ["change"]

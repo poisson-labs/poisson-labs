@@ -1,0 +1,373 @@
+{
+  "schema": "poisson-trace.compare/1",
+  "verdict": "too small to tell",
+  "sentence": "These two runs are too small to tell whether conversations fail at a different step.",
+  "prove": {
+    "version": "0.5.0",
+    "store": "store"
+  },
+  "runs": {
+    "a": {
+      "run_id": "prove-run-base-1",
+      "run_name": "cs-agents-base-1",
+      "target_id": "agent.app:answer",
+      "t_unit": "tool_calls",
+      "status": "complete",
+      "cap": null,
+      "tally": {
+        "rows": 12,
+        "with_outcome": 12,
+        "no_outcome": 0,
+        "timed_out": 0,
+        "infra": 0,
+        "other": 0
+      },
+      "placement": {
+        "placed": 12,
+        "died": 10,
+        "ended": 2,
+        "timed out": 0,
+        "capped": 0,
+        "excluded": {
+          "no trace": 0,
+          "unreadable trace": 0,
+          "no leaf span": 0,
+          "no outcome, not a timeout": 0
+        }
+      }
+    },
+    "b": {
+      "run_id": "prove-run-arm-12",
+      "run_name": "cs-agents-arm-12",
+      "target_id": "agent.app:answer",
+      "t_unit": "tool_calls",
+      "status": "complete",
+      "cap": null,
+      "tally": {
+        "rows": 12,
+        "with_outcome": 12,
+        "no_outcome": 0,
+        "timed_out": 0,
+        "infra": 0,
+        "other": 0
+      },
+      "placement": {
+        "placed": 12,
+        "died": 9,
+        "ended": 3,
+        "timed out": 0,
+        "capped": 0,
+        "excluded": {
+          "no trace": 0,
+          "unreadable trace": 0,
+          "no leaf span": 0,
+          "no outcome, not a timeout": 0
+        }
+      }
+    }
+  },
+  "events": [
+    "escalated",
+    "wrong_refund"
+  ],
+  "clock": {
+    "unit": "leaf span index",
+    "by": "step"
+  },
+  "at": [
+    {
+      "step": 1,
+      "survival_a": 0.5,
+      "survival_b": 0.5,
+      "diff": 0.0,
+      "lo": -0.5,
+      "hi": 0.5
+    },
+    {
+      "step": 2,
+      "survival_a": 0.5,
+      "survival_b": 0.5,
+      "diff": 0.0,
+      "lo": -0.5,
+      "hi": 0.5
+    },
+    {
+      "step": 3,
+      "survival_a": 0.5,
+      "survival_b": 0.5,
+      "diff": 0.0,
+      "lo": -0.5,
+      "hi": 0.5
+    },
+    {
+      "step": 4,
+      "survival_a": 0.5,
+      "survival_b": 0.5,
+      "diff": 0.0,
+      "lo": -0.5,
+      "hi": 0.5
+    },
+    {
+      "step": 5,
+      "survival_a": 0.5,
+      "survival_b": 0.5,
+      "diff": 0.0,
+      "lo": -0.5,
+      "hi": 0.5
+    }
+  ],
+  "comparison": {
+    "cells": 4,
+    "excluded_cells": {
+      "a_only": 0,
+      "b_only": 0
+    },
+    "observed_a": 8,
+    "expected_a": 7.5,
+    "variance": 3.2,
+    "statistic": 0.078,
+    "p": 0.78,
+    "alpha": 0.05,
+    "direction": null,
+    "paired": true,
+    "hazard_ratio": 1.1,
+    "hazard_ratio_lo": 0.4,
+    "hazard_ratio_hi": 3.0,
+    "mde_hazard_ratio": 4.2,
+    "max_mde_hr": 1.5,
+    "verdict": "too small to tell",
+    "guidance": "Run more conversations."
+  },
+  "per_cause": [],
+  "steps": {
+    "a": [
+      {
+        "step": 1,
+        "reached": 12,
+        "ended_here": 2,
+        "ends": {
+          "died": 2,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "greet",
+            "count": 2
+          }
+        ],
+        "labels": [
+          {
+            "label": "greet",
+            "count": 12
+          }
+        ]
+      },
+      {
+        "step": 2,
+        "reached": 10,
+        "ended_here": 3,
+        "ends": {
+          "died": 3,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "lookup_order",
+            "count": 3
+          }
+        ],
+        "labels": [
+          {
+            "label": "lookup_order",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "step": 3,
+        "reached": 7,
+        "ended_here": 3,
+        "ends": {
+          "died": 3,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "check_policy",
+            "count": 3
+          }
+        ],
+        "labels": [
+          {
+            "label": "check_policy",
+            "count": 7
+          }
+        ]
+      },
+      {
+        "step": 4,
+        "reached": 4,
+        "ended_here": 2,
+        "ends": {
+          "died": 2,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "issue_refund",
+            "count": 2
+          }
+        ],
+        "labels": [
+          {
+            "label": "issue_refund",
+            "count": 4
+          }
+        ]
+      },
+      {
+        "step": 5,
+        "reached": 2,
+        "ended_here": 2,
+        "ends": {
+          "died": 0,
+          "ended": 2,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [],
+        "labels": [
+          {
+            "label": "confirm",
+            "count": 2
+          }
+        ]
+      }
+    ],
+    "b": [
+      {
+        "step": 1,
+        "reached": 12,
+        "ended_here": 2,
+        "ends": {
+          "died": 2,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "greet",
+            "count": 2
+          }
+        ],
+        "labels": [
+          {
+            "label": "greet",
+            "count": 12
+          }
+        ]
+      },
+      {
+        "step": 2,
+        "reached": 10,
+        "ended_here": 2,
+        "ends": {
+          "died": 2,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "lookup_order",
+            "count": 2
+          }
+        ],
+        "labels": [
+          {
+            "label": "lookup_order",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "step": 3,
+        "reached": 8,
+        "ended_here": 2,
+        "ends": {
+          "died": 2,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "check_policy",
+            "count": 2
+          }
+        ],
+        "labels": [
+          {
+            "label": "check_policy",
+            "count": 8
+          }
+        ]
+      },
+      {
+        "step": 4,
+        "reached": 6,
+        "ended_here": 3,
+        "ends": {
+          "died": 3,
+          "ended": 0,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [
+          {
+            "label": "issue_refund",
+            "count": 3
+          }
+        ],
+        "labels": [
+          {
+            "label": "issue_refund",
+            "count": 6
+          }
+        ]
+      },
+      {
+        "step": 5,
+        "reached": 3,
+        "ended_here": 3,
+        "ends": {
+          "died": 0,
+          "ended": 3,
+          "timed out": 0,
+          "capped": 0
+        },
+        "died_by": [],
+        "labels": [
+          {
+            "label": "confirm",
+            "count": 3
+          }
+        ]
+      }
+    ]
+  },
+  "cannot_say": [
+    "This comparison cannot say whether the change is the cause."
+  ],
+  "failure_taxonomy_diff": [],
+  "next": null
+}

@@ -1,0 +1,372 @@
+"""The result record, `poisson.api.result/1`, and its published format: the preview call,
+`GET /results/{record}/preview`, and the format call, `GET /results/format`.
+
+The record is built by allowlist: a field leaves only because the format's table names it. It
+holds ids, names, the verdict and Prove's own document, counts, costs, times and per-row facts
+with no text. It never holds a prompt, an output, a path on the machine, a key, or the name of
+the person who started a run. The local server builds it and never sends it anywhere.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from poisson_labs import __version__
+
+from . import _setup as setups
+from . import _tools as tools
+from . import _wire as wire
+
+SCHEMA = "poisson.api.result/1"
+_TOOL_IN_RULE = re.compile(r"\btool:([A-Za-z0-9_.\-]+)")
+
+#: The format's table: each field, its type, what it is and where it comes from.
+FIELDS: tuple[tuple[str, str, str, str], ...] = (
+    ("schema", "string", 'always "poisson.api.result/1", and the first key', "the format"),
+    ("id", "id", "the record's own id, `res_` and 26 characters, made from the install, the word `res` and the id of the record it describes, so a record sent twice has one id", "the server"),
+    ("kind", "word", "`comparison`, `baseline`, `run` or `downstream`", "the record asked for"),
+    ("name", "name or null", "the described record's name; null for a downstream answer", "the server"),
+    ("install", "id", "the install that made the record; made once at random, not from the machine", "the install file"),
+    ("created_at", "time", "when the described record was made", "the record"),
+    ("tool_names", "word", "`clear` or `keyed`: which form the tool names in this record are in", "the send setting"),
+    ("versions", "object", "`lab`, `prove`, `trace`, `runtime`, `change_library`: each a version or null", "the tools"),
+    ("system", "object", "`slug`, `framework`, `commit`, `branch`, `dirty`, `id`, `version`, `parent`, `version_source` (`declared` or `commit`); null for a downstream answer", "the registration and the setup file's `[system]`"),
+    ("job", "object or null", "`name`, `kind`, `status`, `stop_reason` (null, `person` or `cap`), `elapsed_s`, `spent_usd`", "the job that made the record"),
+    ("runs", "list", "one entry for each run the record holds", "Prove's `runs` document"),
+    ("runs[].name", "name", "the run's name", "the server"),
+    ("runs[].role", "word or null", "`smoke`, `baseline` or `arm`", "the job that made the run"),
+    ("runs[].mode", "string", "the run's mode", "the run's rows"),
+    ("runs[].model", "name", "the model the run called", "the run's rows"),
+    ("runs[].pinned_date", "string", "the model's dated snapshot", "the run's rows"),
+    ("runs[].started_by", "word or null", "the kind of starter: `person`, `scheduler`, `runner` or `action`. Never a person's name or id. Null for a run the lab did not start", "the run's `started`"),
+    ("runs[].hunt", "object", "`stage`: Break's stage, null until Break supplies one", "Break"),
+    ("runs[].manifest", "object", "`t_unit`, `status`, `poisson_prove_version`, `axis_types`, and `declared`: `outcomes`, `steps` and `gates`, each a list of names", "Prove and the setup file"),
+    ("runs[].tally", "object", "counts: `rows`, `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`", "Prove"),
+    ("runs[].capture", "object", "`active`, `reason`, `instrument`, `instrumented`. No captured content", "the runtime"),
+    ("runs[].rows", "list", "one entry for each conversation, with no text", "Prove's rows"),
+    ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters", "the server"),
+    ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values", "Prove"),
+    ("runs[].rows[].config", "map", "the conversation's axis values, as the setup declares them: a scenario's id, never its input", "Prove"),
+    ("runs[].rows[].replicate_index", "whole number", "which repeat of its configuration this is", "Prove"),
+    ("runs[].rows[].seed", "whole number or null", "the conversation's seed", "Prove's stored row"),
+    ("runs[].rows[].outcome", "name or null", "the declared outcome", "the outcome rules"),
+    ("runs[].rows[].t", "number or null", "where the conversation ended, in `t_unit`", "Prove"),
+    ("runs[].rows[].horizon", "number or null", "the horizon", "Prove"),
+    ("runs[].rows[].tools_called", "list of names or null", "the tools called, in order", "the stored spans"),
+    ("runs[].rows[].span_kinds", "map or null", "how many spans of each kind", "the stored spans"),
+    ("runs[].rows[].rule", "value or null", "the deciding rule's index; null until Prove stores it", "the outcome rules"),
+    ("runs[].rows[].error_type", "string or null", "the error's type name only, never its message", "the stored row"),
+    ("runs[].rows[].cost_usd", "money or null", "the conversation's cost; null until Prove stores it", "Prove"),
+    ("runs[].rows[].calls", "list or null", "each call as `tool`, `status` (`ok`, `error` or `unknown`) and `duration_bucket`; no exact time", "the runtime"),
+    ("runs[].rows[].tokens", "object or null", "`input` and `output` counts", "the gateway"),
+    ("runs[].rows[].condition", "object or null", "`name` and `changes`, each `surface`, `tool`, `fault`, `call`, `applied`, `applied_call`", "Break"),
+    ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count", "Break"),
+    ("runs[].rows[].selection", "object or null", "`strategy` and `probability`", "Break"),
+    ("runs[].where", "document or null", "Trace's `poisson-trace.where/1` document, whole. Null under `tool_names: keyed`, for a run with no captured steps, for a run none of whose conversations ended in a failure, and when Trace gave no document", "Trace"),
+    ("runs[].where_not_read", "object or null", "`reason` and `found`, when `where` is null: `no_failures` (no conversation of the run ended in a failure, so Trace was not asked), `not_captured` (the run has failures and no captured steps), `keyed`, `trace_refused` (Trace gave no document), or `tool_too_new` and `schema` (Trace printed a document this server does not read, `found` its id). Null when `where` holds the document", "the server"),
+    ("comparison", "object or null", "present for a comparison", "the comparison"),
+    ("comparison.arm", "word", "what the comparison changed", "the plan"),
+    ("comparison.x", "string or null", "the axis compared", "the comparison"),
+    ("comparison.method", "string or null", "the method", "the comparison"),
+    ("comparison.prove_version", "string or null", "Prove's version", "the comparison"),
+    ("comparison.events", "list or null", "the events compared, by name", "the comparison"),
+    ("comparison.arm_detail", "object", "`mode`, `digest`, `ollama`, `commit`, `env_rebuilt`, `recording`, `model`, `ref`, `model_map`", "the plan and the run"),
+    ("comparison.prove", "document or null", "Prove's `poisson-prove.diff/1` document, whole and unchanged", "`poisson-prove diff --json`"),
+    ("comparison.verdict", "word or null", "one of the eight verdict words, read from `prove`", "Prove's document"),
+    ("comparison.sentence", "string or null", "Prove's own sentence, read from `prove`", "Prove's document"),
+    ("comparison.not_read", "object or null", "`reason` and `found`, when Prove's document was not read; and `sentence`, naming the Prove version and the version to pin back to, when it is newer than this lab reads", "the server"),
+    ("comparison.stopped", "null or `cap`", "whether the cap stopped the run before a verdict", "the job"),
+    ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
+    ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
+    ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
+    ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
+    ("consent", "list", "each `poisson.consent/1` line for the send switch: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`", "the system's registration"),
+)
+
+NEVER = ("prompts, outputs and any text of a trace", "scenario inputs, personas and facts", "a file's contents",
+         "any path on the machine", "a key, or a key file's path", "the machine's hostname or user",
+         "the name or id of the person who started a run: the record says `person` and no more")
+
+
+def format_markdown() -> str:
+    """The published format, as Markdown: every field, its meaning and its source, and what
+    never leaves, as `GET /results/format` serves it."""
+    lines = [f"# The result record, `{SCHEMA}`", "",
+             "What the lab would send to Poisson Cloud for one record, when you are signed in and sending is on. "
+             "It is built by allowlist: a field leaves only because this table names it. "
+             "The lab's local server builds it and never sends it.", "",
+             "Under `tool_names: keyed`, a tool's name is the HMAC-SHA256 of the name under your own key, "
+             "and Trace's documents are left out.", "",
+             "| Field | Type | What it is | From |", "|---|---|---|---|"]
+    lines += [f"| `{name}` | {kind} | {what} | {source} |" for name, kind, what, source in FIELDS]
+    lines += ["", "## Never in it", ""] + [f"- {one}" for one in NEVER]
+    return "\n".join(lines) + "\n"
+
+
+def _code(text: str) -> str:
+    return re.sub(r"`([^`]+)`", lambda found: f"<code>{found.group(1)}</code>", html.escape(text, quote=False))
+
+
+def format_html() -> str:
+    rows = "\n".join(f"<tr><td><code>{html.escape(name)}</code></td><td>{_code(kind)}</td><td>{_code(what)}</td><td>{_code(source)}</td></tr>"
+                     for name, kind, what, source in FIELDS)
+    never = "\n".join(f"<li>{_code(one)}</li>" for one in NEVER)
+    return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            f"<title>The result record, {SCHEMA}</title>\n</head>\n<body>\n"
+            f"<h1>The result record, <code>{SCHEMA}</code></h1>\n"
+            "<p>What the lab would send to Poisson Cloud for one record, when you are signed in and sending is on. "
+            "It is built by allowlist: a field leaves only because this table names it. "
+            "The lab's local server builds it and never sends it.</p>\n"
+            "<p>Under <code>tool_names: keyed</code>, a tool's name is the HMAC-SHA256 of the name under your own key, "
+            "and Trace's documents are left out.</p>\n"
+            "<table>\n<thead><tr><th>Field</th><th>Type</th><th>What it is</th><th>From</th></tr></thead>\n"
+            f"<tbody>\n{rows}\n</tbody>\n</table>\n<h2>Never in it</h2>\n<ul>\n{never}\n</ul>\n</body>\n</html>\n")
+
+
+# --- building one record --------------------------------------------------------------------------
+
+
+class Names:
+    """How a tool's name is written in this record: in clear, or keyed with the partner's own
+    key, which is read from the variable the send setting names and is never written anywhere."""
+
+    def __init__(self, setup: setups.Setup) -> None:
+        cloud = setup.cloud
+        self.keyed = cloud["tool_names"] == "keyed"
+        self.word = "keyed" if self.keyed else "clear"
+        self._key: bytes | None = None
+        if self.keyed:
+            value = os.environ.get(cloud["key_env"] or "")
+            if not value:
+                raise wire.Refuse("refused", "no_names_key", name=cloud["key_env"] or "key_env")
+            self._key = value.encode("utf-8")
+
+    def tool(self, name: Any) -> Any:
+        if not self.keyed or not isinstance(name, str):
+            return name
+        assert self._key is not None
+        return hmac.new(self._key, name.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    def rule(self, when: Any) -> Any:
+        """A rule's condition, with each `tool:<name>` in it keyed."""
+        if not self.keyed or not isinstance(when, str):
+            return when
+        return _TOOL_IN_RULE.sub(lambda found: "tool:" + str(self.tool(found.group(1))), when)
+
+
+def started_by(started: Any) -> str | None:
+    """The kind of starter and nothing else: a maker word as it stands, `person`
+    for anyone else, `None` for a run the lab did not start."""
+    if not isinstance(started, dict):
+        return None
+    maker = (started.get("by") or {}).get("id")
+    return maker if maker in ("scheduler", "runner", "action") else "person"
+
+
+def said_by_rows(stored: list[dict[str, Any]], fact: str) -> str | None:
+    """One fact of a run that Prove's list does not hold and the lab's harness writes on every
+    row it runs, under `meta.lab`: the value the rows that hold one agree on. `None` where no
+    row holds one, and where two rows hold different ones."""
+    held = set()
+    for row in stored:
+        meta = row.get("meta")
+        record = meta.get("lab") if isinstance(meta, dict) else None
+        value = record.get(fact) if isinstance(record, dict) else None
+        if isinstance(value, str) and value:
+            held.add(value)
+    return held.pop() if len(held) == 1 else None
+
+
+#: Trace's document a run's `where` holds.
+WHERE_SCHEMA = "poisson-trace.where/1"
+_SCHEMA_ID = re.compile(r"([a-z][a-z0-9_.-]{0,63})/([0-9]{1,6})")
+
+
+def unread(document: Any, schema: str) -> tuple[str | None, str | None]:
+    """Why a tool's document is not one this server reads, and the id it carries: nothing when
+    it is the schema asked for, `tool_too_new` for the same family at a higher number, and
+    `schema` for anything else. An id is given only when it is in the form of one."""
+    held = document.get("schema") if isinstance(document, dict) else None
+    if held == schema:
+        return None, None
+    said = _SCHEMA_ID.fullmatch(held) if isinstance(held, str) else None
+    wanted = _SCHEMA_ID.fullmatch(schema)
+    assert wanted is not None
+    if said is None:
+        return "schema", None
+    if said.group(1) == wanted.group(1) and int(said.group(2)) > int(wanted.group(2)):
+        return "tool_too_new", held
+    return "schema", held
+
+
+def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], names: Names) -> dict[str, Any]:
+    from poisson_labs.runs import _store as stores
+
+    from . import _calls as calls
+
+    entry = run["prove"]
+    stored = tools.rows(folder, entry["run_id"])
+    step_names: list[str] = []
+    rows = []
+    for row in stored:
+        spans = tools.spans_of(row)
+        # A handoff between agents is stored as a `tool` span and is no tool call: it is left
+        # out of the tools called, by the rule the runs file reads them by.
+        agents = {s["name"] for s in spans or [] if s.get("kind") == "agent" and isinstance(s.get("name"), str)}
+        for name in tools.step_names(spans, tools.steps_of(spans) or []):
+            if name not in step_names:
+                step_names.append(name)
+        kinds: dict[str, int] | None = None
+        if spans is not None:
+            kinds = {}
+            for span in spans:
+                kinds[str(span.get("kind"))] = kinds.get(str(span.get("kind")), 0) + 1
+        rows.append({
+            "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": row.get("config"),
+            "replicate_index": row.get("replicate_index"), "seed": row.get("seed"),
+            "outcome": row.get("outcome") if isinstance(row.get("outcome"), str) else None,
+            "t": row.get("t"), "horizon": row.get("horizon"),
+            "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in spans
+                                                             if s.get("kind") == "tool" and not stores.is_handoff(s, agents)],
+            "span_kinds": kinds, "rule": None, "error_type": tools.error_type(row.get("error")), "cost_usd": None,
+            "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None,
+        })
+    # Trace keeps no default for what a failure is, and refuses an event no conversation of the
+    # run ended with: the command names the failures the run carries, as the server's own where
+    # read does, and a run that carries none is not given to Trace. Why `where` is null is said
+    # beside it. Trace's own refusal is not text of this record: it stays in the job's log.
+    where = None
+    why: str | None = None
+    found: str | None = None
+    if names.keyed:
+        why = "keyed"
+    else:
+        events = calls.trace_events(folder, stored)
+        if not events:
+            why = "no_failures"
+        elif not run["captured"]["steps"]:
+            why = "not_captured"
+        else:
+            try:
+                _, where = tools.document(tools.TRACE, ["where", entry["run_id"], *events, "--json", "--by", "step",
+                                                        "--store", tools.store_of(folder)], folder)
+            except wire.Refuse:
+                where = None
+            if where is None:
+                why = "trace_refused"
+            else:
+                why, found = unread(where, WHERE_SCHEMA)
+                if why is not None:
+                    where = None
+    outcomes = [setup.get("outcomes", word) for word in ("success", "failure", "default")]
+    return {
+        "name": run["name"], "role": run["role"], "mode": said_by_rows(stored, "mode"), "model": said_by_rows(stored, "model"),
+        "pinned_date": said_by_rows(stored, "pinned_date"), "started_by": started_by(run["started"]),
+        "hunt": {"stage": None},
+        "manifest": {"t_unit": setup.get("sweep", "t_unit"), "status": entry.get("status"), "poisson_prove_version": None,
+                     "axis_types": None,
+                     "declared": {"outcomes": [o for o in outcomes if isinstance(o, str)],
+                                  "steps": [names.tool(name) for name in step_names], "gates": []}},
+        "tally": entry.get("tally"),
+        "capture": {"active": run["captured"]["steps"], "reason": None, "instrument": setup.get("capture", "instrument"),
+                    "instrumented": None},
+        "rows": rows, "where": where, "where_not_read": None if why is None else {"reason": why, "found": found},
+    }
+
+
+def setup_part(setup: setups.Setup, names: Names) -> dict[str, Any]:
+    rules = setup.table.get("rules") if setup.table is not None else None
+    return {
+        "schema": None,
+        "entry": {"kind": setup.get("entry", "kind"), "input_kind": setup.get("entry", "input_kind"),
+                  "result_kind": setup.get("entry", "result_kind")},
+        "model": {"client": setup.get("model", "client"), "requested": setup.get("model", "requested")},
+        "capture": {"instrument": setup.get("capture", "instrument")},
+        "outcomes": {word: setup.get("outcomes", word) for word in ("success", "failure", "default")},
+        "rules": [{"outcome": rule.get("outcome"), "when": names.rule(rule.get("when"))}
+                  for rule in (rules if isinstance(rules, list) else []) if isinstance(rule, dict)],
+        "axes": None,
+        "sweep": {"t_unit": setup.get("sweep", "t_unit"), "horizon": setup.get("sweep", "horizon"),
+                  "replicates": setup.get("sweep", "replicates")},
+        "scenario_ids": setup.scenarios,
+    }
+
+
+def job_part(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    if job is None:
+        return None
+    began, ended = wire.parse_utc(job.get("started_at")), wire.parse_utc(job.get("ended_at"))
+    return {"name": job["name"], "kind": job.get("kind"), "status": job.get("status"), "stop_reason": job.get("stop_reason"),
+            "elapsed_s": int((ended - began).total_seconds()) if began is not None and ended is not None else None,
+            "spent_usd": (job.get("progress") or {}).get("spent_usd")}
+
+
+def preview(lab: Any, key: str) -> dict[str, Any]:
+    """The exact result record that would be sent for one record, and nothing is sent (the
+    preview call). The record is a comparison, a run, the baseline's run, or a downstream answer
+    by its id."""
+    held = lab.answers.get(key)
+    if held is not None:
+        return {"schema": SCHEMA, "id": wire.derived_id(lab.install, "res", key), "kind": "downstream", "name": None,
+                "install": lab.install, "created_at": held["created_at"], "receipt": held["receipt"]}
+    try:
+        slug, made = lab.comparison(key)
+        folder = lab.folders()[slug]
+        runs = {r["name"]: r for r in lab.runs(slug, folder)}
+        wanted = [runs.get(made["comparison"][side]) for side in ("before", "after")]
+        described = {"id": lab.comparison_id(slug, made), "name": made["job"]["name"], "created_at": made["job"]["created_at"]}
+        kind, job = "comparison", made["job"]
+    except wire.Refuse as refused:
+        if refused.error != "not_found":
+            raise
+        slug, folder, run = lab.run(key)
+        wanted, made = [run], None
+        described = {"id": run["id"], "name": run["name"], "created_at": run["created_at"]}
+        baseline = lab.baseline_job(slug)
+        kind = "baseline" if baseline is not None and baseline["runs"][0]["name"] == run["name"] else "run"
+        known = lab.run_names(slug).get(run["prove"]["run_id"])
+        job = known["held"]["job"] if known else None
+    setup = lab.setup_of(folder)
+    names = Names(setup)
+    present = [run for run in wanted if run is not None]
+    last = present[-1] if present else None
+    commit = last["commit"] if last is not None and isinstance(last["commit"], dict) else {}
+    version = setup.get("system", "version")
+    record: dict[str, Any] = {
+        "schema": SCHEMA, "id": wire.derived_id(lab.install, "res", described["id"]), "kind": kind, "name": described["name"],
+        "install": lab.install, "created_at": described["created_at"], "tool_names": names.word,
+        "versions": {"lab": __version__, "prove": tools.installed("poisson-prove"), "trace": tools.installed("poisson-trace"),
+                     "runtime": None, "change_library": tools.installed("poisson-graph")},
+        "system": {"slug": slug, "framework": None, "commit": commit.get("sha"), "branch": commit.get("branch"),
+                   "dirty": commit.get("dirty"), "id": setup.get("system", "id"), "version": version if isinstance(version, str) else None,
+                   "parent": setup.get("system", "parent"),
+                   "version_source": "declared" if isinstance(version, str) else ("commit" if commit.get("sha") else None)},
+        "job": job_part(job),
+        "runs": [run_part(lab, folder, setup, run, names) for run in present],
+        "comparison": None,
+        "setup": setup_part(setup, names),
+        "receipt": None,
+        "consent": setups.read_consent(folder),
+    }
+    if made is not None:
+        said = lab.verdict_of(made)
+        arm = made["comparison"].get("arm") or {}
+        # Trace's compare is run only at a hazard ratio a person asks for, and it has no default.
+        # Nothing asks a record for one, so Trace is not run and the record says `null`.
+        compare = None
+        record["comparison"] = {
+            "arm": arm.get("kind"), "x": None, "method": None, "prove_version": None, "events": None,
+            "arm_detail": {"mode": None, "digest": None, "ollama": None, "commit": commit.get("sha"), "env_rebuilt": None,
+                           "recording": None, "model": arm.get("model"), "ref": arm.get("ref"), "model_map": None},
+            "prove": said["prove"], "verdict": said["verdict"], "sentence": said["sentence"], "not_read": said["not_read"],
+            "stopped": "cap" if made["job"].get("stop_reason") == "cap" else None,
+            "trace_compare": compare,
+            "trace_compare_not_read": {"reason": "keyed" if names.keyed else "not_asked", "found": None},
+        }
+    return record

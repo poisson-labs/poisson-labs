@@ -1,0 +1,372 @@
+Poisson Labs (the poisson-labs package)
+Copyright (c) 2026 Taylor Kolasinski / Poisson Labs
+
+This repository is distributed under the MIT licence; see LICENSE. It bundles the two
+third-party works listed first below, and depends on the packages listed after them, whose code
+it does not copy. Each licence grant is quoted from the licence file shipped in the named
+distribution, or from the upstream terms page, with its URL.
+
+--------------------------------------------------------------------------------
+Geist and Geist Mono (fonts)
+https://github.com/vercel/geist-font
+Bundled as src/poisson_labs/dashboard/fonts/geist-latin-wght-normal.woff2 and
+geist-mono-latin-wght-normal.woff2, the variable Latin subsets Fontsource publishes
+(https://github.com/fontsource/font-files, fonts/variable/geist and fonts/variable/geist-mono).
+The lab's local dashboard serves them, and the team container's sign-in page serves Geist.
+Licence: SIL Open Font License, Version 1.1 (https://openfontlicense.org)
+
+The whole licence, with both fonts' copyright notices, is
+src/poisson_labs/dashboard/fonts/OFL.txt, which ships beside the fonts in the wheel. Its
+notices and grant, quoted from Fontsource's licence files for the two fonts:
+
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git) GeistMono-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+--------------------------------------------------------------------------------
+EFF's large wordlist
+https://www.eff.org/dice
+https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt
+By the Electronic Frontier Foundation. Bundled unchanged as
+team/src/poisson_team/eff_large_wordlist.txt and installed in the team container's image under
+/opt/poisson/team, with this NOTICE beside it; the team container makes passphrases from its
+words, leaving out the four that hold a hyphen. It is not in the poisson-labs wheel.
+
+The wordlist's pages name no licence of their own. EFF's copyright policy,
+https://www.eff.org/copyright, says:
+
+    Any and all original material on the EFF website may be freely distributed at will under
+    the Creative Commons Attribution 4.0 International License (CC-BY), unless otherwise noted.
+
+It links that licence, https://creativecommons.org/licenses/by/4.0/, and its licence badge links
+the Creative Commons Attribution 3.0 United States licence,
+https://creativecommons.org/licenses/by/3.0/us/. Each asks for the attribution above and a link
+to the licence; both links are given here.
+
+--------------------------------------------------------------------------------
+Poisson Labs' own tools
+https://github.com/poisson-labs
+First party: Poisson Labs. poisson-prove, poisson-trace, poisson-tasks, poisson-break,
+poisson-graph and poisson-labs-demo are distributed on PyPI under the MIT licence and are
+declared dependencies of this package. The lab runs each tool's own command and reads its
+documents; it copies none of their code.
+
+--------------------------------------------------------------------------------
+MCP Python SDK (the `mcp` package)
+https://github.com/modelcontextprotocol/python-sdk
+Distributed on PyPI as the mcp distribution; licence read from mcp 2.3.0
+Licence: MIT
+
+The lab's MCP server is built on it. Imported, not copied.
+
+MIT License
+
+Copyright (c) 2024 Anthropic, PBC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+OpenTelemetry API
+https://github.com/open-telemetry/opentelemetry-python
+Distributed on PyPI as the opentelemetry-api distribution; licence read from opentelemetry-api 1.46.1
+Licence: Apache License, Version 2.0
+
+The open harness (src/poisson_labs/harness) records a run's spans through it. Imported, not
+copied. The licence's two grants, sections 2 and 3, are quoted from the distribution's LICENSE.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+OpenTelemetry SDK
+https://github.com/open-telemetry/opentelemetry-python
+Distributed on PyPI as the opentelemetry-sdk distribution; licence read from opentelemetry-sdk 1.46.1
+Licence: Apache License, Version 2.0
+
+The open harness (src/poisson_labs/harness) records a run's spans through it. Imported, not
+copied. The licence's two grants, sections 2 and 3, are quoted from the distribution's LICENSE.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+HTTPX
+https://github.com/encode/httpx
+Distributed on PyPI as the httpx distribution; licence read from httpx 0.29.0
+Licence: BSD 3-Clause
+
+The open harness's network seam and simulated user use it. Imported, not copied.
+
+Copyright © 2019, [Encode OSS Ltd](https://www.encode.io/).
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+Requests
+https://github.com/psf/requests
+Distributed on PyPI as the requests distribution; licence read from requests 2.34.2
+Licence: Apache License, Version 2.0
+
+The open harness's network seam redirects the calls it makes. Imported, not copied. The
+licence's two grants, sections 2 and 3, are quoted from the distribution's LICENSE.
+
+The distribution's NOTICE reads:
+
+Requests
+Copyright 2019 Kenneth Reitz
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+OpenAI Python library (the `openai` package)
+https://github.com/openai/openai-python
+Distributed on PyPI as the openai distribution; licence read from openai 3.66.0
+Licence: Apache License, Version 2.0
+
+The lab words its answers through it when a person chooses an OpenAI-compatible model API, and
+the open harness's simulated user uses it. Imported, not copied. The licence's two grants,
+sections 2 and 3, are quoted from the distribution's LICENSE.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+Anthropic Python library (the `anthropic` package; the `anthropic` extra)
+https://github.com/anthropics/anthropic-sdk-python
+Distributed on PyPI as the anthropic distribution; licence read from anthropic 2.19.0
+Licence: Apache License, Version 2.0
+
+Installed only with the `anthropic` extra; the lab words its answers through it when a person
+chooses Anthropic's API. Imported, not copied. The licence's two grants, sections 2 and 3, are
+quoted from the distribution's LICENSE.
+
+The distribution also ships LICENSE-MIT, the MIT terms of its releases before 2.0.0.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+DeepEval (the `deepeval` extra)
+https://github.com/confident-ai/deepeval
+Distributed on PyPI as the deepeval distribution; licence read from deepeval 4.3.7
+Licence: Apache License, Version 2.0
+
+Installed only with the `deepeval` extra; the open harness's DeepEval adapter imports it. Not copied. The licence's two grants, sections 2 and 3, are quoted from the
+distribution's licence file.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+Ragas (the `ragas` extra)
+https://github.com/vibrantlabsai/ragas
+Distributed on PyPI as the ragas distribution; licence read from ragas 0.4.4
+Licence: Apache License, Version 2.0
+
+Installed only with the `ragas` extra; the open harness's Ragas adapter imports it. Not copied. The licence's two grants, sections 2 and 3, are quoted from the
+distribution's licence file.
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+--------------------------------------------------------------------------------
+Test fixtures
+Every fixture, recorded run, tape and archive under tests/ and contract-tests/ is made by this
+repository's own scripts, or recorded from the lab and the Poisson tools themselves, on made-up
+data: a made-up airline, made-up customers, made-up repositories and planted marker values. None
+is third-party data or code.

@@ -1,0 +1,10 @@
+{
+  "schema": "poisson.lab.registration/1",
+  "here": "cs-agents",
+  "repos": {
+    "cs-policies": "{repos}/cs-policies"
+  },
+  "setup_sha256": "e3d4185e95c67fd6b20e0a6b1bd4aa7ae8094c9aea82424c034ed75dc6d1b8b9",
+  "accepted_at": "2026-11-14T12:00:00Z",
+  "written_by": "poisson-labs 0.1.0a1"
+}

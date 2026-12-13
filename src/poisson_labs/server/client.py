@@ -1,0 +1,250 @@
+"""A client of the lab's local server, over loopback, for the commands, the chat, the MCP
+server and the pull request check's run. It sits in the server's folder, the one folder of the
+package that may reach the loopback address.
+
+The server's address, token and install id are read from the home folder, as `poisson up` wrote
+them. Each call carries the client's word (`cli`, `chat`, `mcp` or `action`), the contract
+version, the token and, for a call that makes something, the install id and a fresh
+`Idempotency-Key`; a caller that keys its own calls (the pull request check's run) hands the
+key in, and the install id goes with it. No proxy is used and no redirect followed; an address
+that is not this machine's loopback is never called. The token is never printed.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from collections.abc import Callable
+from typing import Any
+
+CONTRACT = "1.1"
+_ADDRESS = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/api/v1")
+#: The calls that make something, which carry an `Idempotency-Key`.
+_MAKES = (("POST", re.compile(r"/systems")), ("POST", re.compile(r"/systems/[^/]+/setup/proposals")),
+          ("POST", re.compile(r"/systems/[^/]+/plans")), ("POST", re.compile(r"/plans/[^/]+/revise")),
+          ("POST", re.compile(r"/plans/[^/]+/start")), ("POST", re.compile(r"/imports")), ("POST", re.compile(r"/session/code")))
+
+
+#: A team container. Its `lab` container sets `POISSON_TEAM`, and its gate adds
+#: `X-Poisson-Team` to every answer it passes back.
+TEAM_VARIABLE = "POISSON_TEAM"
+TEAM_HEADER = "X-Poisson-Team"
+
+
+class Unanswered(OSError):
+    """The server was reached and its answer could not be read as HTTP."""
+
+
+def in_team_container() -> bool:
+    """Whether this process runs inside a team container: `POISSON_TEAM` is set."""
+    return bool(os.environ.get(TEAM_VARIABLE))
+
+
+def home_folder() -> Path:
+    given = os.environ.get("POISSON_LAB_HOME")
+    return Path(given) if given else Path(os.path.expanduser("~")) / ".poisson" / "lab"
+
+
+@dataclass
+class Reply:
+    status: int
+    body: Any
+    #: The answer's own text as received, for a client that carries a document byte for byte.
+    text: str = ""
+    #: The answer's bytes as received, and its `Date` header.
+    raw: bytes = b""
+    date: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status < 300
+
+    def sentence(self) -> str:
+        if isinstance(self.body, dict) and isinstance(self.body.get("sentence"), str):
+            return self.body["sentence"]
+        return "The lab's local server could not answer."
+
+
+class Lab:
+    """One local server, as the home folder names it."""
+
+    def __init__(self, port: int, token: str, install: str, client: str, home: Path) -> None:
+        self.port, self.token, self.install, self.client, self.home = port, token, install, client, home
+        #: Whether an answer from this address came through a team container's gate.
+        self.behind_gate = False
+
+    def on_team(self) -> bool:
+        """Whether the server this client calls is a team container's: `POISSON_TEAM` is set
+        (the client runs inside the container), or the address answered through a gate."""
+        return in_team_container() or self.behind_gate
+
+    def decided_by(self, name: str | None = None) -> dict[str, Any]:
+        """The `by` of a call a person decides (the plan's start, `PUT /systems/{system}/send` and
+        the others), as the fields to put in its body. A team container records no person's
+        name, so there it is `by` with no name, whatever name was given. Elsewhere it is the
+        name given, and nothing when none was."""
+        if self.on_team():
+            return {"by": None}
+        return {"by": name} if name else {}
+
+    def call(self, method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float = 120.0,
+             key: str | None = None, headers: dict[str, str] | None = None) -> Reply:
+        """One call. `key` is the caller's own `Idempotency-Key`, sent with the install id;
+        `headers` are more headers the call asks with (`X-Poisson-Content`). `OSError` when
+        nothing answers (`Unanswered` when what answered was not HTTP)."""
+        more = headers or {}
+        headers = {"X-Poisson-Client": self.client, "X-Poisson-Contract": CONTRACT, "Authorization": f"Bearer {self.token}",
+                   "Host": f"127.0.0.1:{self.port}", "Accept": "application/json", **more}
+        if body is not None and body.get("by") is not None and self.on_team():
+            # The one place a call leaves from: no call site, built or to come, sends a
+            # person's name to a team container.
+            body = {**body, "by": None}
+        data = None if body is None and method == "GET" else json.dumps(body or {}).encode("utf-8")
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(data))
+        if any(method == verb and pattern.fullmatch(path) for verb, pattern in _MAKES):
+            if self.install:
+                headers["X-Poisson-Install"] = self.install
+            headers["Idempotency-Key"] = uuid.uuid4().hex
+        if key is not None:
+            if self.install:
+                headers["X-Poisson-Install"] = self.install
+            headers["Idempotency-Key"] = key
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        try:
+            connection.request(method, "/api/v1" + path, body=data, headers=headers)
+            reply = connection.getresponse()
+            raw = reply.read()
+            status = reply.status
+            date = reply.getheader("Date")
+            if reply.getheader(TEAM_HEADER):
+                self.behind_gate = True
+        except http.client.HTTPException as error:
+            raise Unanswered(type(error).__name__) from None
+        finally:
+            connection.close()
+        try:
+            text = raw.decode("utf-8")
+            held = json.loads(text) if raw else None
+        except (UnicodeDecodeError, ValueError):
+            text, held = "", None
+        return Reply(status, held, text, raw, date)
+
+    def get(self, path: str, **options: Any) -> Reply:
+        return self.call("GET", path, **options)
+
+    def post(self, path: str, body: dict[str, Any] | None = None, **options: Any) -> Reply:
+        return self.call("POST", path, body or {}, **options)
+
+    def put(self, path: str, body: dict[str, Any], **options: Any) -> Reply:
+        return self.call("PUT", path, body, **options)
+
+    def folders(self) -> dict[str, Path]:
+        """Each system's folder, from the server's own pointers in the home folder."""
+        out: dict[str, Path] = {}
+        for file in sorted((self.home / "systems").glob("*.json")):
+            try:
+                held = json.loads(file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(held, dict) and isinstance(held.get("folder"), str):
+                out[file.stem] = Path(held["folder"])
+        return out
+
+    def system_of(self, folder: str | os.PathLike[str]) -> str | None:
+        """The system whose folder this is, by the server's pointers."""
+        real = os.path.realpath(folder)
+        for name, held in self.folders().items():
+            if os.path.realpath(held) == real:
+                return name
+        return None
+
+
+def _read(file: Path) -> str | None:
+    try:
+        return file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def find(client: str, *, home: Path | None = None, timeout: float = 1.0) -> Lab | None:
+    """The local server that is running, or `None` when none answers."""
+    base = home or home_folder()
+    address, token, install = _read(base / "service.address"), _read(base / "service.token"), _read(base / "install")
+    found = _ADDRESS.fullmatch(address or "")
+    if found is None or not token or not install:
+        return None
+    lab = Lab(int(found.group(1)), token, install, client, base)
+    try:
+        health = lab.get("/health", timeout=timeout)
+    except OSError:
+        return None
+    return lab if health.status == 200 else None
+
+
+#: What a command prints when it started the server itself: the server outlives the command.
+STARTED = "started the lab's local server at localhost:{port}. it keeps running after this command; poisson down stops it."
+
+
+def started(client: str, *, tell: Callable[[str], None] | None = None, port: Callable[[int], None] | None = None,
+            failed: Callable[[str], None] | None = None) -> Lab | None:
+    """The local server, started when it is down. A command that prints to a
+    person passes `tell`: when the server was down and this call started it, `tell` is given
+    the one line that says so. A caller with a line of its own passes `port` in its place, and
+    is given the port the server it started answers on. A server found running is not announced.
+    When the server could not be started, `failed` is given what `poisson up` said last."""
+    lab = find(client)
+    if lab is not None:
+        return lab
+    import subprocess
+    import sys
+    import tempfile
+
+    # `poisson up`, in a process of its own whose output goes nowhere: an MCP server's standard
+    # output is its protocol, and the commands say what they need themselves. It is started in a
+    # folder of no system, so it registers nothing on its own.
+    said = ""
+    try:
+        done = subprocess.run([sys.executable, "-m", "poisson_labs", "up"], stdin=subprocess.DEVNULL,  # noqa: S603
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if failed is not None else subprocess.DEVNULL,
+                              timeout=60, check=False, cwd=tempfile.gettempdir())
+        said = (done.stderr or b"").decode("utf-8", "replace") if failed is not None else ""
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lab = find(client, timeout=5.0) if done is not None and done.returncode == 0 else None
+    if lab is None:
+        if failed is not None:
+            lines = [line.strip() for line in said.splitlines() if line.strip()]
+            failed(lines[-1] if lines else "")
+        return None
+    if port is not None:
+        port(lab.port)
+    elif tell is not None:
+        tell(STARTED.format(port=lab.port))
+    return lab
+
+
+def open_page(lab: Lab, page: str) -> tuple[str | None, bool]:
+    """Open the browser on one of the dashboard's pages. A one-time code is asked for here, for
+    this one opening, and goes to the browser only: what is given back is the page's plain
+    address, for printing, and whether a browser took it. With no code made, no address is given."""
+    import urllib.parse
+    import webbrowser
+
+    code = lab.post("/session/code")
+    url = code.body.get("url") if code.status == 201 and isinstance(code.body, dict) else None
+    if not isinstance(url, str):
+        return None, False
+    where = urllib.parse.urlsplit(url)
+    plain = urllib.parse.urlunsplit((where.scheme, where.netloc, page, "", ""))
+    try:
+        opened = bool(webbrowser.open(urllib.parse.urlunsplit((where.scheme, where.netloc, page, where.query, ""))))
+    except Exception:  # noqa: BLE001 - a browser that cannot be started is the same as none
+        opened = False
+    return plain, opened

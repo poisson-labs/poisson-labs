@@ -1,0 +1,8 @@
+Everything above is read-only: nothing is installed, nothing in your repo changes, no key is used, and it costs $0.
+
+To measure your own agent, install Poisson Labs and set it up:
+
+    pip install poisson-labs
+    poisson init
+
+Setup reads your repo and proposes a poisson.toml, with the file and line behind each decision. It writes the file only when you accept it, and it asks you to type a spending cap. Every run shows its plan first and starts only when you type y or press Start.

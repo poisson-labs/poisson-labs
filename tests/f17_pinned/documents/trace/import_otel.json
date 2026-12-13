@@ -1,0 +1,5 @@
+{
+  "exit": 2,
+  "stdout": "",
+  "stderr": "usage: poisson-trace import [-h] TOOL ...\npoisson-trace import: error: argument TOOL: invalid choice: 'otel'\n"
+}

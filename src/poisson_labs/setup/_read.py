@@ -1,0 +1,549 @@
+"""One read of a folder: the findings for each block, the evidence behind each decision key, the
+keys a run needs and whether the system can be recorded.
+
+A finding is `{what, value, cited}`, each citation `path:line` relative to the folder. A finding
+with no citation is never made. A decision key's evidence is the findings behind it; its digest
+leaves line numbers out, so a line that only moved does not change it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import _data as data
+from . import _listing as listing
+from . import _python as python
+
+ROUTE = "poisson mcp install --for claude-code --skill"
+ROUTE_SENTENCE = f"{ROUTE} gives the setup to your coding agent, which can write what this read cannot."
+LOOKED_FOR = {
+    "entry": ("a module-level function that starts one conversation through the OpenAI client's chat calls, "
+              "the OpenAI Agents SDK's runner or the Anthropic client's message calls"),
+    "model": "the model's name, given as text to one of those calls or to an Agents SDK Agent",
+    "scenarios": ("records that each hold an id and an input, in JSON, JSON lines, YAML or TOML, under a folder "
+                  "named scenarios, evals, tests/scenarios or examples"),
+    "outcomes": "a status the entry returns as text, or an exception it raises",
+    "entry_kind": ("an entry that takes one argument, the scenario's input, or two, the conversation so far and "
+                   "the customer's message"),
+    "plays": "persona and goal: what the simulated customer plays",
+    "turn_outcomes": "a guardrail tripwire the entry catches and answers with text",
+}
+#: What a conversation's simulated customer can end with, and the outcome each gives: the open
+#: harness's own endings, not read from the repo.
+ENDINGS = (("goal_met", "resolved"), ("gave_up", "unresolved"), ("unknown", "unresolved"))
+GUARDRAIL_BLOCKED = "guardrail_blocked"
+SUCCESS_WORDS = ("resolved", "success", "succeeded", "solved", "ok", "done", "completed", "complete")
+SLUG = re.compile(r"[^a-z0-9]+")
+#: A name the lab can use for a system as it stands: the form `[system] name` takes.
+NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+SETUP_NAME = "poisson.toml"
+
+
+def slug(name: str) -> str:
+    return SLUG.sub("-", name.lower()).strip("-") or "system"
+
+
+def named(root: Path) -> str:
+    """The system's name: the name the folder's own `poisson.toml` already gives it, when
+    the folder holds one and that name is a slug, so a proposal for a system a person has named
+    keeps its name and can be accepted for it; else the folder's name made a slug. Only
+    `[system] name` is read from the file here."""
+    text = listing.read_text(root, SETUP_NAME)
+    if text is not None:
+        try:
+            system = tomllib.loads(text).get("system")
+        except (tomllib.TOMLDecodeError, RecursionError):
+            system = None
+        name = system.get("name") if isinstance(system, dict) else None
+        if isinstance(name, str) and NAME.fullmatch(name):
+            return name
+    return slug(root.name)
+
+
+def cite(rel: str, line: int) -> str:
+    return f"{rel}:{line}"
+
+
+def finding(what: str, value: Any, cited: list[str]) -> dict[str, Any]:
+    return {"what": what, "value": value, "cited": sorted(dict.fromkeys(cited), key=_cite_order)}
+
+
+def _cite_order(text: str) -> tuple[str, int]:
+    path, _, line = text.rpartition(":")
+    return path, int(line) if line.isdigit() else 0
+
+
+def digest(findings: list[dict[str, Any]]) -> str:
+    """A decision key's evidence digest: each finding's `what`, `value` and cited paths,
+    sorted, line numbers left out."""
+    held = sorted(json.dumps([f["what"], f["value"], sorted({c.rpartition(":")[0] for c in f["cited"]})], sort_keys=True)
+                  for f in findings)
+    return hashlib.sha256(json.dumps(held).encode("utf-8")).hexdigest()
+
+
+@dataclass
+class Read:
+    folder: Path
+    name: str
+    whole: bool
+    stopped: str | None
+    entries: list[python.Function] = field(default_factory=list)
+    entry: python.Function | None = None
+    #: How the harness calls the entry: `call` with the scenario's input alone, `conversation`
+    #: with the conversation so far and the customer's message, `None` when it is neither.
+    entry_kind: str | None = None
+    #: The package roots the entry's imports are followed under, as `[entry] pythonpath` holds them.
+    pythonpath: list[str] = field(default_factory=list)
+    root_findings: list[dict[str, Any]] = field(default_factory=list)
+    #: Two models or more a conversation runs on: each shown, none requested.
+    models_shown: list[tuple[str, list[str]]] = field(default_factory=list)
+    #: The models the guardrails' own agents run, each with its lines: shown, never requested.
+    guardrail_models: dict[str, list[str]] = field(default_factory=dict)
+    client: str | None = None             # the [model] client word
+    provider: str | None = None
+    model: str | None = None
+    model_cites: list[str] = field(default_factory=list)
+    result_kind: str | None = None
+    tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
+    providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
+    services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
+    paths: list[str] = field(default_factory=list)
+    agent_cite: str | None = None
+    groups: dict[str, list[data.Scenario]] = field(default_factory=dict)
+    scenarios: list[data.Scenario] | None = None
+    outcomes: dict[str, Any] | None = None
+    recordable: dict[str, Any] = field(default_factory=dict)
+    keys: list[str] = field(default_factory=list)
+    blocks: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
+    evidence: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    @property
+    def agent(self) -> str:
+        return self.name
+
+    @property
+    def conversation(self) -> bool:
+        return self.entry is not None and self.entry_kind == "conversation"
+
+    def digests(self) -> dict[str, str]:
+        return {key: digest(found) for key, found in sorted(self.evidence.items())}
+
+
+def read(folder: str | os.PathLike[str]) -> Read:
+    files = listing.listing(folder)
+    root = files.folder
+    found = Read(root, named(root), files.whole, files.stopped)
+    texts: dict[str, str] = {}
+    scenario_files: list[tuple[str, str]] = []
+    env_files: list[str] = []
+    for rel in files.files:
+        base = rel.rsplit("/", 1)[-1]
+        if listing.env_like(base):
+            env_files.append(rel)
+            continue
+        if rel.endswith(".py"):
+            text = listing.read_text(root, rel)
+            if text is not None:
+                texts[rel] = text
+        elif data.folder_of(rel) is not None and listing.wanted(rel):
+            text = listing.read_text(root, rel)
+            if text is not None:
+                scenario_files.append((rel, text))
+    reader = python.read(texts)
+    _scenarios(found, scenario_files)
+    _entry(found, reader)
+    _outcomes(found)
+    _recordable(found, reader)
+    _keys(found, reader, root, env_files)
+    _blocks(found)
+    return found
+
+
+# ---- the scenarios
+
+
+def _scenarios(found: Read, files: list[tuple[str, str]]) -> None:
+    for rel, text in sorted(files):
+        group = data.folder_of(rel) or ""
+        for row in data.scenarios(rel, text):
+            held = found.groups.setdefault(group, [])
+            if all(one.id != row.id for one in held):      # an id given twice is the first one
+                held.append(row)
+    if len(found.groups) == 1:
+        found.scenarios = next(iter(found.groups.values()))
+
+
+# ---- how the system is called, and its parts
+
+
+def _entry(found: Read, reader: Any) -> None:
+    customers = {s.customer for rows in found.groups.values() for s in rows if s.customer}
+    tools_named: set[tuple[str, str]] = set()
+    candidates = []
+    for module in reader.modules.values():
+        for function in module.functions.values():
+            for call in function.calls:
+                for tool in call.tools:
+                    tools_named.add((module.name, tool))
+    for module in sorted(reader.modules.values(), key=lambda m: m.rel):
+        for function in sorted(module.functions.values(), key=lambda f: f.line):
+            if function.calls and not function.is_tool and not function.is_guardrail and function.symbol not in customers \
+                    and (module.name, function.name) not in tools_named:
+                candidates.append(function)
+    found.entries = candidates
+    if len(candidates) == 1:
+        found.entry = candidates[0]
+        found.entry_kind = {1: "call", 2: "conversation"}.get(candidates[0].required)
+    models = []
+    shapes = set()
+    several = False
+    for function in candidates:
+        for call in function.calls:
+            shapes.add(call.shape)
+            if call.starts:
+                held, guards = _conversation_models(reader, call)
+                several = several or len(held) > 1
+                models += held
+                for name, cites in guards:
+                    found.guardrail_models.setdefault(name, []).extend(cites)
+            elif call.model is not None:
+                models.append((call.model[0], [cite(rel, line) for rel, line in call.model[1]]))
+    named = list(dict.fromkeys(m for m, _ in models))
+    if len(named) == 1:
+        found.model = models[0][0]
+        found.model_cites = sorted({c for _, cites in models for c in cites}, key=_cite_order)
+    elif several:
+        found.models_shown = [(name, sorted({c for m, cites in models if m == name for c in cites}, key=_cite_order)) for name in named]
+    _roots(found, reader)
+    if len(shapes) == 1:
+        shape = next(iter(shapes))
+        found.client = shape
+        found.provider = python.BY_SHAPE[shape]["provider"]
+    entry = found.entry
+    if entry is None:
+        return
+    found.agent_cite = cite(entry.module.rel, entry.line)
+    kinds = entry.shapes_returned
+    found.result_kind = "dict" if kinds == {"dict"} else "str" if kinds == {"str"} else None
+    tools: dict[str, str] = {}
+    modules = {entry.module.rel}
+    for call in entry.calls:
+        if call.starts:
+            agents = reader.reached(call)
+            for home, agent in agents:
+                modules.add(home.rel)
+                for name in agent.tools:
+                    where = reader.tool_line(home, name)
+                    if where is not None:
+                        tools.setdefault(name, cite(*where))
+                        modules.add(where[0])
+                    elif agent.tools_line is not None:
+                        tools.setdefault(name, cite(home.rel, agent.tools_line))
+            modules |= {home.rel for home, _ in reader.guards(agents)}
+            continue
+        home = call.agent[0] if call.agent is not None else entry.module
+        for name in call.tools:
+            where = reader.tool_line(home, name)
+            if where is not None:
+                tools.setdefault(name, cite(*where))
+                modules.add(where[0])
+            elif call.tools_line is not None:
+                tools.setdefault(name, cite(home.rel, call.tools_line))
+        if call.agent is not None:
+            modules.add(call.agent[0].rel)
+    for function in entry.module.functions.values():
+        if function.is_tool and function.name not in tools:
+            tools[function.name] = cite(entry.module.rel, function.line)
+    found.tools = sorted(tools.items())
+    providers: dict[str, str] = {}
+    for call in entry.calls:
+        provider = python.BY_SHAPE[call.shape]["provider"]
+        where = cite(call.client.rel, call.client.line) if call.client is not None else \
+            cite(call.agent[0].rel, call.agent[1].line) if call.agent is not None else cite(entry.module.rel, call.line)
+        providers.setdefault(provider, where)
+    found.providers = sorted(providers.items())
+    services: dict[str, str] = {}
+    for function in [entry, *[f for m in reader.modules.values() for f in m.functions.values()
+                              if any(c == cite(m.rel, f.line) for c in tools.values())]]:
+        for host, line in function.http:
+            services.setdefault(host, cite(function.module.rel, line))
+    found.services = sorted(services.items())
+    found.paths = sorted({rel.split("/", 1)[0] for rel in modules})
+
+
+def _models_of(agents: list[Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The models these agents are given, each with the lines that say so: those given as text,
+    and the text fallbacks of a read of a variable the open harness sets to the requested model."""
+    texts: dict[str, list[str]] = {}
+    fallbacks: dict[str, list[str]] = {}
+    for _, agent in agents:
+        held = agent.read
+        if held is None:
+            continue
+        into = fallbacks if held.env in python.SDK["model_env"] else texts
+        into.setdefault(held.text, []).append(cite(*held.cited[-1]))
+    return texts, fallbacks
+
+
+def _conversation_models(reader: Any, call: Any) -> tuple[list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
+    """The models a conversation runs on, each with the lines that say so, and the models its
+    guardrails run on. The conversation's own agents are the ones it can reach: the entry's
+    agent and those handed to. A model given as text runs whatever the environment says; one
+    read from a variable the open harness sets to the requested model is only that read's
+    fallback. One model given as text is the conversation's model, cited at the text and at the
+    variable; with none, the one fallback; two of either are both given back.
+
+    The agents the guardrail functions run are no part of that: a run sets the variable to the
+    requested model, so requesting a guardrail's model would run every agent on it. Their
+    models are given back apart, to be shown."""
+    agents = reader.reached(call)
+    guards = [one for one in reader.guards(agents) if all(one[1] is not seen for _, seen in agents)]
+    guard_texts, guard_fallbacks = _models_of(guards)
+    shown = list({**guard_fallbacks, **guard_texts}.items()) if guard_texts else []
+    texts, fallbacks = _models_of(agents)
+    variables = [c for cites in fallbacks.values() for c in cites]
+    if len(texts) == 1:
+        return [(name, cites + variables) for name, cites in texts.items()], shown
+    if texts:
+        return list(texts.items()), shown
+    if fallbacks:
+        return list(fallbacks.items()), shown
+    # No agent of the conversation's own names a model: what its guardrails' agents run is all
+    # the code says, and is read as before.
+    if len(guard_texts) == 1:
+        return [(name, cites + [c for cs in guard_fallbacks.values() for c in cs]) for name, cites in guard_texts.items()], []
+    return list((guard_texts or guard_fallbacks).items()), []
+
+
+def _roots(found: Read, reader: Any) -> None:
+    """The package roots: the ones the entry's own imports are followed under, which the file
+    holds as `[entry] pythonpath`, each import cited with the first line of the module it
+    resolves to; and, for an import two folders hold, both folders shown and neither taken."""
+    def first_line(rel: str) -> list[str]:
+        return [cite(rel, 1)] if reader.lines.get(rel, 0) >= 1 else []
+
+    reach = [module for function in ([found.entry] if found.entry is not None else found.entries)
+             for module in reader.closure(function.module)]
+    rels = {module.rel for module in reach}
+    taken = set(reader.roots)
+    if found.entry is not None:
+        found.pythonpath = sorted({module.root for module in reach if module.root is not None})
+        cited: list[str] = []
+        for one in reader.root_imports:
+            folders = {folder for folder, _ in one.held}
+            if one.rel in rels and len(folders) == 1 and folders <= taken and folders <= set(found.pythonpath):
+                cited += [cite(one.rel, one.line), *first_line(one.held[0][1])]
+        if found.pythonpath and cited:
+            found.root_findings.append(finding("pythonpath", list(found.pythonpath), cited))
+        elif found.pythonpath:
+            found.root_findings.append(finding("pythonpath", list(found.pythonpath), [cite(found.entry.module.rel, found.entry.line)]))
+    shown: dict[str, list[str]] = {}
+    for one in reader.root_imports:
+        if len({folder for folder, _ in one.held}) > 1 and (one.rel in rels or not found.entries):
+            for folder, rel in one.held:
+                shown.setdefault(folder, []).extend([cite(one.rel, one.line), *first_line(rel)])
+    found.root_findings += [finding("pythonpath", folder, cited) for folder, cited in sorted(shown.items())]
+
+
+# ---- what counts as not resolved
+
+
+def _turn_outcomes(found: Read, entry: Any) -> None:
+    """A conversation entry's outcomes. From the code, cited: a guardrail tripwire the entry
+    catches and answers with text is `guardrail_blocked`, told by that text in the reply, and
+    its rule comes first so a refusal is a refusal whatever the customer says next. Then the
+    harness's own endings for a customer that says why it ended, which the repo gives no
+    evidence for."""
+    refusals: dict[str, list[str]] = {}
+    for handler, returned, text, where in entry.tripwires:
+        refusals.setdefault(text, []).extend([cite(entry.module.rel, handler), cite(entry.module.rel, returned), cite(*where)])
+    rules = [{"outcome": GUARDRAIL_BLOCKED, "when": "result_contains", "value": text} for text in refusals]
+    findings = [finding("outcome", GUARDRAIL_BLOCKED, [c for cites in refusals.values() for c in cites])] if refusals else []
+    found.outcomes = {
+        "success": "resolved", "failure": [*([GUARDRAIL_BLOCKED] if refusals else []), "unresolved", "max_turns", "app_error"],
+        "default": "max_turns", "cited_rules": len(rules), "provisional": True,
+        "rules": rules + [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in ENDINGS],
+        "findings": findings}
+
+
+def _outcomes(found: Read) -> None:
+    entry = found.entry
+    if entry is None:
+        return
+    if found.conversation:
+        _turn_outcomes(found, entry)
+        return
+    literals: dict[str, list[str]] = {}
+    paths: dict[str, str | None] = {}
+    for word, key, line in entry.returns:
+        literals.setdefault(word, []).append(cite(entry.module.rel, line))
+        paths.setdefault(word, key)
+    raised: dict[str, list[str]] = {}
+    for name, line in entry.raises:
+        raised.setdefault(name, []).append(cite(entry.module.rel, line))
+    if not literals and not raised:
+        return
+    words = list(literals)
+    success = next((w for w in words if w.lower() in SUCCESS_WORDS), words[0] if words else None)
+    failure = [w for w in words if w != success]
+    default = failure[0] if failure else "app_error"
+    rules = []
+    for word in words:
+        if paths[word] is not None:
+            rules.append({"outcome": word, "when": "result_path_equals", "path": paths[word], "value": word})
+        else:
+            rules.append({"outcome": word, "when": "result_regex", "value": "^" + re.escape(word) + "$"})
+    for name in raised:
+        rules.append({"outcome": default, "when": "exception", "value": name})
+    found.outcomes = {"success": success, "failure": failure, "default": default, "rules": rules,
+                      "findings": [finding("outcome", w, c) for w, c in literals.items()] +
+                                  [finding("exception", n, c) for n, c in raised.items()]}
+
+
+# ---- whether it can be recorded
+
+
+def _recordable(found: Read, reader: Any) -> None:
+    system: list[tuple[bool, str]] = []
+    for function in found.entries:
+        for call in function.calls:
+            if call.client is not None:
+                system.append((call.client.fixed, cite(call.client.rel, call.client.line)))
+            elif call.agent is not None:
+                system.append((False, cite(call.agent[0].rel, call.agent[1].line)))
+                # An agent given a model object that makes its own calls is not reached by the
+                # base-address variable, whatever the runner's own shape reads.
+                for home, agent in reader.runs(call):
+                    system += [(True, cite(rel, line)) for rel, line in reader.unrecorded_model(home, agent)]
+            else:
+                system.append((False, cite(function.module.rel, call.line)))
+    customer: list[tuple[bool, str]] = []
+    for symbol in sorted({s.customer for rows in found.groups.values() for s in rows if s.customer}):
+        function = reader.function(symbol)
+        for call in function.calls if function is not None else []:
+            if call.client is not None:
+                customer.append((call.client.fixed, cite(call.client.rel, call.client.line)))
+    if not system and not customer:
+        found.recordable = {"value": None, "which": None, "cited": []}
+        return
+    fixed_system = [c for fixed, c in system if fixed]
+    fixed_customer = [c for fixed, c in customer if fixed]
+    if fixed_system:
+        found.recordable = {"value": False, "which": "system", "cited": sorted(set(fixed_system), key=_cite_order)}
+    elif fixed_customer:
+        found.recordable = {"value": False, "which": "customer", "cited": sorted(set(fixed_customer), key=_cite_order)}
+    else:
+        found.recordable = {"value": True, "which": None, "cited": sorted({c for _, c in system + customer}, key=_cite_order)}
+
+
+# ---- the keys a run needs
+
+
+#: The variables a client reads its model's name from. A run sets them itself, to the setup's
+#: requested model: they are read like a key and are none, so `keys` never names one.
+MODEL_NAME_VARIABLES = frozenset(name for row in python.SHAPES for name in row.get("model_env", ()))
+
+
+def _keys(found: Read, reader: Any, root: Path, env_files: list[str]) -> None:
+    names: set[str] = set()
+    for function in found.entries:
+        for call in function.calls:
+            names.add(python.BY_SHAPE[call.shape]["key_env"])
+    for module in reader.modules.values():
+        names |= {n for n in module.env_names if n}
+    for rel in env_files:
+        text = listing.read_text(root, rel)
+        if text is not None:
+            names |= set(data.env_names(text))
+            del text
+    found.keys = sorted(names - MODEL_NAME_VARIABLES)
+
+
+# ---- the four blocks' findings, and each decision key's evidence
+
+
+def _not_found(what: str) -> dict[str, Any]:
+    return {"what": what, "looked_for": LOOKED_FOR[what], "route": ROUTE_SENTENCE}
+
+
+def _blocks(found: Read) -> None:
+    system: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    for function in found.entries:
+        system.append(finding("entry", function.symbol, [cite(function.module.rel, function.line)]))
+    if not found.entries:
+        missing.append(_not_found("entry"))
+    if found.entry is not None and found.entry_kind is None:
+        missing.append(_not_found("entry_kind"))
+    elif found.conversation and found.agent_cite:
+        system.append(finding("entry_kind", "conversation", [found.agent_cite]))
+    system += found.root_findings
+    if found.model is not None:
+        system.append(finding("model", found.model, found.model_cites))
+    elif found.models_shown:
+        system += [finding("model", name, cites) for name, cites in found.models_shown]
+    else:
+        missing.append(_not_found("model"))
+    system += [finding("guardrail_model", name, cites) for name, cites in found.guardrail_models.items()]
+    for provider, where in found.providers:
+        system.append(finding("client", found.client if found.client else provider, [where]))
+    if found.entry is not None and found.result_kind is not None:
+        lines = [cite(found.entry.module.rel, line) for _, _, line in found.entry.returns] or [found.agent_cite or ""]
+        system.append(finding("result_kind", found.result_kind, [c for c in lines if c]))
+    for name, where in found.tools:
+        system.append(finding("tool", name, [where]))
+    for host, where in found.services:
+        system.append(finding("service", host, [where]))
+    if found.paths and found.agent_cite:
+        system.append(finding("paths", found.paths, [found.agent_cite]))
+    customers = sorted({(s.customer, cite(s.rel, s.line)) for rows in found.groups.values() for s in rows if s.customer})
+    for symbol in sorted({c for c, _ in customers}):
+        system.append(finding("customer", symbol, [w for c, w in customers if c == symbol]))
+    if found.recordable.get("cited"):
+        system.append(finding("recordable", found.recordable["value"], found.recordable["cited"]))
+    # What the simulated customer plays is a conversation's alone, and is read, never made up.
+    scenario_findings = [finding("scenario", {"id": s.id, "input": s.input, **(dict(s.plays) if found.conversation else {})},
+                                 [cite(s.rel, s.line)])
+                         for group in sorted(found.groups) for s in found.groups[group]]
+    scenarios_missing = [] if found.groups else [_not_found("scenarios")]
+    if found.conversation and any(not s.plays for rows in found.groups.values() for s in rows):
+        scenarios_missing.append({"what": "persona and goal", "looked_for": LOOKED_FOR["plays"], "route": ROUTE_SENTENCE})
+    outcome_findings = list(found.outcomes["findings"]) if found.outcomes else []
+    outcomes_missing = [] if outcome_findings else [{**_not_found("outcomes"), "looked_for": LOOKED_FOR["turn_outcomes"]}] \
+        if found.conversation else [_not_found("outcomes")]
+    found.blocks = {
+        "system": {"findings": system, "not_found": missing},
+        "scenarios": {"findings": scenario_findings, "not_found": scenarios_missing},
+        "outcomes": {"findings": outcome_findings, "not_found": outcomes_missing},
+        "cap": {"findings": [], "not_found": []},
+    }
+    evidence: dict[str, list[dict[str, Any]]] = {}
+    if found.entry is not None:
+        evidence["system.entry"] = [f for f in system if f["what"] in ("entry", "result_kind", "entry_kind", "pythonpath")]
+    if found.model is not None:
+        evidence["system.model"] = [f for f in system if f["what"] in ("model", "client")]
+    if found.scenarios is not None:
+        evidence["scenarios"] = [f for f in scenario_findings]
+    if found.outcomes is not None:
+        evidence["outcomes"] = outcome_findings
+    if found.entry is not None and found.agent_cite:
+        evidence["agent.paths"] = [f for f in system if f["what"] == "paths"]
+        evidence[f"depends.{found.agent}"] = [finding("agent", found.agent, [found.agent_cite])] + \
+            [f for f in system if f["what"] in ("tool", "service")] + \
+            [finding("calls", provider, [where]) for provider, where in found.providers]
+        for provider, where in found.providers:
+            evidence[f"depends.{provider}"] = [finding("model_api", provider, [where])]
+        for host, where in found.services:
+            evidence[f"depends.{part_name(host)}"] = [finding("service", host, [where])]
+    found.evidence = evidence
+
+
+def part_name(host: str) -> str:
+    return slug(host)

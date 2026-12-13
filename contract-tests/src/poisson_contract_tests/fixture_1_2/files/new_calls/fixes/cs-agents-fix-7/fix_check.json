@@ -1,0 +1,21 @@
+{
+  "schema": "poisson-trace.fix-check/2",
+  "verdict": "different",
+  "direction": "failed more in new",
+  "scenarios": [
+    "refund-simple",
+    "order-status"
+  ],
+  "old": {
+    "resolved": 4,
+    "of": 9
+  },
+  "new": {
+    "resolved": 7,
+    "of": 9
+  },
+  "hazard_ratio": 0.49,
+  "q": 0.05,
+  "_how": "made up for the contract tests",
+  "sentence": "Fix 7: the scenarios that did not resolve failed more in new."
+}

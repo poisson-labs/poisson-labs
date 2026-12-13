@@ -1,0 +1,886 @@
+"""`poisson github run`: the workflow's one step on the team's own runner.
+
+It reads GitHub's event and makes a check of a pull request's head commit, or a baseline. Nothing
+is planned or started unless GitHub confirms that this workflow run is real and in progress.
+The caps are read from the base branch's copy of the workflow file, never the pull request's own
+and never the process's environment. A plan is started only when its estimate is inside both
+caps, and only the plan this invocation made. What reaches the pull request is a commit status,
+the run's summary and a result file.
+
+Exit codes: 0 when every system got its final status, whatever its state; 1 when any
+ended in `error` or its final status could not be posted; 2 when it refused to run at all.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import signal
+import sys
+import threading
+import time
+import tomllib
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+from poisson_labs import __version__
+from poisson_labs import result_file as results
+from poisson_labs import scenario_files
+from poisson_labs import words
+
+from . import _git as g
+from . import _hub as hub
+from . import _lab as labs
+from . import _workflow as workflow
+
+NOT_A_RUN = "This command runs inside the Poisson workflow on your runner."
+REQUIRED = ("GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "GITHUB_TOKEN")
+POLL_SECONDS = 10.0
+CONTRACT = "1.1"
+SETUP = "poisson.toml"
+NO_SERVER = "The lab's local server could not be reached or started on this runner."
+ENDED = ("done", "stopped", "failed")
+#: How long the command waits for a job it asked to stop: as long as the server's own stop may
+#: take. The server interrupts the job's tools, waits `SERVER_PATIENCE` seconds for them, then
+#: kills them and writes the job's end. A shorter wait here would report a job still running.
+SERVER_PATIENCE = 15.0
+STOP_WAIT = SERVER_PATIENCE + 15.0
+
+
+class Refusal(Exception):
+    """The command runs nothing: one line, exit 2."""
+
+
+@dataclass
+class Event:
+    name: str
+    kind: str                     # check | baseline
+    head: str                     # the commit simulated
+    run_sha: str                  # the commit GitHub's run must name
+    number: int | None = None
+    branch: str | None = None
+    base_sha: str | None = None
+    base_ref: str | None = None
+    fork: bool = False
+    by_hand: bool = False
+
+
+@dataclass
+class Ending:
+    reason: str | None
+    state: str
+    description: str
+    log_line: str | None = None
+    refusal: str | None = None
+
+
+@dataclass
+class System:
+    folder: str                   # as POISSON_SYSTEMS names it
+    path: Path
+    slug: str
+    files: dict[str, bytes] = field(default_factory=dict)
+    report: dict[str, Any] = field(default_factory=dict)
+    comparison_name: str | None = None
+
+
+def _say(line: str) -> None:
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
+# --- money ------------------------------------------------------------------------------------------
+
+
+def _money(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        held = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return held if held.is_finite() and held >= 0 else None
+
+
+def _text(amount: Decimal) -> str:
+    return format(amount, "f")
+
+
+def _when(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        held = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return held.astimezone(UTC) if held.tzinfo else held.replace(tzinfo=UTC)
+
+
+# --- the event --------------------------------------------------------------------------------------
+
+
+def _event(env: dict[str, str], doc: dict[str, Any], root: Path) -> Event:
+    name = env["GITHUB_EVENT_NAME"]
+    if name == "pull_request":
+        pr = doc.get("pull_request") if isinstance(doc.get("pull_request"), dict) else {}
+        head, base = pr.get("head") or {}, pr.get("base") or {}
+        head_repo = ((head.get("repo") or {}).get("full_name")) if isinstance(head.get("repo"), dict) else None
+        base_repo = ((base.get("repo") or {}).get("full_name")) if isinstance(base.get("repo"), dict) else None
+        sha = head.get("sha")
+        if not isinstance(sha, str) or not isinstance(base.get("sha"), str):
+            raise Refusal("This pull_request event names no head and base commit.")
+        number = doc.get("number") if isinstance(doc.get("number"), int) else pr.get("number")
+        return Event(name, "check", sha, sha, number=number if isinstance(number, int) else None, branch=head.get("ref"),
+                     base_sha=base["sha"], base_ref=base.get("ref"), fork=head_repo is None or head_repo != (base_repo or env["GITHUB_REPOSITORY"]))
+    sha = env.get("GITHUB_SHA") or ""
+    if name == "workflow_dispatch":
+        inputs = doc.get("inputs") if isinstance(doc.get("inputs"), dict) else {}
+        run = inputs.get("run") or "check"
+        if run == "baseline":
+            return Event(name, "baseline", sha, sha, by_hand=True)
+        if run == "check":
+            given = str(inputs.get("pr") or "").strip()
+            if not given.isdigit() or int(given) <= 0:
+                raise Refusal("A check started by hand needs the pull request's number: Run workflow with pr set.")
+            return Event(name, "check", "", sha, number=int(given), by_hand=True)
+        raise Refusal("poisson github run makes a check or a baseline, nothing else.")
+    if name == "push":
+        default = ((doc.get("repository") or {}).get("default_branch")) if isinstance(doc.get("repository"), dict) else None
+        after = doc.get("after") if isinstance(doc.get("after"), str) else sha
+        if not default or doc.get("ref") != f"refs/heads/{default}":
+            raise Refusal("A push makes a baseline only on the default branch.")
+        copy = g.show(root, after, workflow.PATH)
+        settings = workflow.read(copy) if copy is not None else None
+        if settings is None or not settings.on_push:
+            raise Refusal("This push makes no baseline: poisson.yml on this commit does not say POISSON_BASELINE_ON_PUSH: \"yes\".")
+        return Event(name, "baseline", after, after)
+    raise Refusal(f"poisson github run makes nothing for a {name} event.")
+
+
+def _confirmed(env: dict[str, str], event: Event) -> bool:
+    """GitHub answers for this run, with this token, that it is in progress, of this repository,
+    for this event, and names the commit being checked."""
+    run = hub.run(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"])
+    if run is None:
+        return False
+    repository = run.get("repository") if isinstance(run.get("repository"), dict) else {}
+    return (run.get("status") == "in_progress" and repository.get("full_name") == env["GITHUB_REPOSITORY"]
+            and run.get("event") == event.name and bool(event.run_sha) and run.get("head_sha") == event.run_sha)
+
+
+# --- the command ------------------------------------------------------------------------------------
+
+
+def main(args: list[str]) -> int:
+    if args:
+        _say("poisson github run takes no argument. usage: poisson github run")
+        return 2
+    env = dict(os.environ)
+    if env.get("GITHUB_ACTIONS") != "true" or any(not env.get(name) for name in REQUIRED):
+        _say(NOT_A_RUN)
+        return 2
+    try:
+        doc = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        _say(NOT_A_RUN)
+        return 2
+    here = Path(os.getcwd())
+    root = g.root(here) or here
+    try:
+        event = _event(env, doc if isinstance(doc, dict) else {}, root)
+    except Refusal as refusal:
+        _say(str(refusal))
+        return 2
+    if not _confirmed(env, event):
+        _say(NOT_A_RUN)
+        return 2
+    if event.kind == "check" and event.by_hand:
+        pull = hub.pull(env["GITHUB_REPOSITORY"], event.number or 0)
+        head, base = (pull or {}).get("head") or {}, (pull or {}).get("base") or {}
+        if not isinstance(head.get("sha"), str) or not isinstance(base.get("sha"), str):
+            _say("GitHub does not know that pull request, so nothing was checked.")
+            return 2
+        event.head, event.branch, event.base_sha, event.base_ref = head["sha"], head.get("ref"), base["sha"], base.get("ref")
+        # A check started by hand is checked, fork or not. A person pressed Run workflow, so a
+        # maintainer asked for it.
+        event.fork = False
+    return Run(env, event, root).run()
+
+
+class Run:
+    def __init__(self, env: dict[str, str], event: Event, root: Path) -> None:
+        self.env, self.event, self.root = env, event, root
+        self.repo = env["GITHUB_REPOSITORY"]
+        self.server_url = env.get("GITHUB_SERVER_URL") or "https://github.com"
+        self.run_id, self.attempt = env["GITHUB_RUN_ID"], env.get("GITHUB_RUN_ATTEMPT") or "1"
+        self.target_url = f"{self.server_url.rstrip('/')}/{self.repo}/actions/runs/{self.run_id}/attempts/{self.attempt}"
+        self.lab: labs.Lab | None = None
+        self.settings: workflow.Settings | None = None
+        self.failed = False
+        self.interrupted = threading.Event()
+        self.month_spent = Decimal(0)
+
+    # ---- the frame of every ending
+
+    def context(self, slug: str) -> str:
+        return f"poisson / {slug}" + (" / baseline" if self.event.kind == "baseline" else "")
+
+    def post(self, system: System, state: str, description: str) -> bool:
+        return hub.post_status(self.repo, self.event.head, state=state, description=description[: words._status.LIMIT],
+                               context=self.context(system.slug), target_url=self.target_url)
+
+    def note(self, system: System, reason: str, **slots: Any) -> bool:
+        return self.post(system, words._status.state_of(reason), words.status_note(reason, **slots))
+
+    def end(self, system: System, ending: Ending) -> None:
+        """Post the final status, write the summary and the result, for one system."""
+        posted = self.post(system, ending.state, ending.description)
+        if not posted or ending.state == "error":
+            self.failed = True
+        report = {**system.report, "system": system.slug, "kind": self.event.kind, "posted": posted, "log_line": ending.log_line,
+                  "refusal": ending.refusal, "ending": {"state": ending.state, "description": ending.description, "reason": ending.reason},
+                  "started": {"event": self.event.name, "run": self.run_id, "attempt": self.attempt},
+                  "text": bool(self.settings and self.settings.text and system.comparison_name and ending.reason is None)}
+        text = words.summary(report)
+        summary_file = self.env.get("GITHUB_STEP_SUMMARY")
+        if summary_file:
+            try:
+                with open(summary_file, "a", encoding="utf-8") as out:
+                    out.write(text + "\n")
+            except OSError:
+                pass
+        temp = self.env.get("RUNNER_TEMP")
+        if temp:
+            files = {**system.files, "summary.md": text.encode("utf-8")}
+            manifest = {"schema": results.SCHEMA, "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "lab_version": __version__,
+                        "contract": CONTRACT, "system": {"slug": system.slug, "name": system.slug},
+                        "comparison": system.comparison_name,
+                        "status": {"state": ending.state, "description": ending.description, "reason": ending.reason},
+                        "pr": self.pr_record(), "run": {"event": self.event.name, "id": _int(self.run_id), "attempt": _int(self.attempt)},
+                        "started_by": "action", "text": bool(report["text"])}
+            try:
+                results.write(Path(temp) / "poisson-result" / system.slug, files, manifest)
+            except (OSError, ValueError):
+                pass
+
+    def pr_record(self) -> dict[str, Any] | None:
+        """The result file's `pr`: the pull request's number, branch and commits, and the merge
+        base."""
+        e = self.event
+        if e.kind != "check" or e.number is None:
+            return None
+        merge = g.merge_base(self.root, e.base_sha, e.head) if e.base_sha and e.head else None
+        return {"number": e.number, "branch": e.branch, "commit": e.head, "base_branch": e.base_ref, "base_commit": e.base_sha,
+                "merge_base": merge}
+
+    # ---- the systems before they are registered
+
+    def named(self, folders: tuple[str, ...]) -> list[System]:
+        out = []
+        for folder in folders:
+            path = Path(os.path.normpath(self.root / folder))
+            slug = None
+            try:
+                doc = tomllib.loads((path / SETUP).read_text(encoding="utf-8"))
+                held = (doc.get("system") or {}).get("name") if isinstance(doc.get("system"), dict) else None
+                slug = held if isinstance(held, str) and held else None
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+                pass
+            out.append(System(folder, path, slug or (path.name or "system")))
+        return out
+
+    def process_systems(self) -> list[System]:
+        held = self.env.get("POISSON_SYSTEMS") or "."
+        return self.named(tuple(one for one in held.split(":") if one) or (".",))
+
+    def all_end(self, systems: list[System], ending: Ending) -> int:
+        for system in systems:
+            self.end(system, ending)
+        return 1 if self.failed else 0
+
+    # ---- the run
+
+    def run(self) -> int:
+        e = self.event
+        if self.env.get("RUNNER_ENVIRONMENT") != "self-hosted":
+            reason = "hosted_runner"
+            return self.all_end(self.process_systems(), Ending(reason, "pending", words.status_note(reason)))
+        copy_at = e.base_sha if e.kind == "check" else e.head
+        copy = g.show(self.root, copy_at, workflow.PATH) if copy_at else None
+        if copy is None:
+            reason = "not_on_base" if e.kind == "check" else "settings_not_read"
+            return self.all_end(self.process_systems(), Ending(reason, "pending", words.status_note(reason)))
+        self.settings = workflow.read(copy)
+        if self.settings is None:
+            return self.all_end(self.process_systems(), Ending("settings_not_read", "pending", words.status_note("settings_not_read")))
+        systems = self.named(self.settings.systems)
+        head = g.text(self.root, "rev-parse", "HEAD")
+        porcelain = g.git(self.root, "status", "--porcelain")
+        if head != e.head or not porcelain.ok or porcelain.out.strip():
+            return self.all_end(systems, Ending("wrong_commit", "error", words.status_note("wrong_commit")))
+        try:
+            self.lab = labs.connect()
+        except labs.Unreachable:
+            return self.all_end(systems, Ending(None, "error", words._status.did_not_finish(NO_SERVER), refusal=NO_SERVER))
+        previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        for sig in previous:
+            signal.signal(sig, self._interrupt)
+        try:
+            for system in systems:
+                if self.interrupted.is_set():
+                    break
+                try:
+                    self.system(system)
+                except labs.Unreachable:
+                    self.end(system, Ending(None, "error", words._status.did_not_finish(NO_SERVER), refusal=NO_SERVER))
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            self.lab.close()
+        return 1 if self.failed else 0
+
+    def _interrupt(self, signum: int, frame: Any) -> None:
+        self.interrupted.set()
+
+    def system(self, system: System) -> None:
+        e, lab, settings = self.event, self.lab, self.settings
+        assert lab is not None and settings is not None
+        made = lab.post("/systems", {"dir": str(system.path)})
+        if not made.ok:
+            sentence = made.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        record = made.json if isinstance(made.json, dict) else {}
+        system.slug = record.get("name") if isinstance(record.get("name"), str) else system.slug
+        slug = labs.q(system.slug)
+        report = system.report
+        scenarios: list[str] | None = None
+
+        if e.kind == "check":
+            self.note(system, "starting")
+            if e.fork:
+                self.end(system, Ending("fork", "pending", words.status_note("fork")))
+                return
+            merge = g.merge_base(self.root, e.base_sha or "", e.head)
+            if merge is None:
+                sentence = "The base and the head of this pull request have no commit in common in this checkout."
+                self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+                return
+            asked = lab.post(f"/systems/{slug}/downstream", {"ask": "pull_request", "base": merge, "head": e.head})
+            if not asked.ok:
+                sentence = asked.sentence()
+                self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+                return
+            envelope = (asked.json or {}).get("downstream")
+            outcomes = self.downstream(system, asked.json or {}, envelope)
+            report.update(head=e.head[:7])
+            names = g.changed(self.root, merge, e.head) or []
+            report["edits_workflow"] = workflow.PATH in names
+            if self.setup_changed(system, names):
+                self.end(system, Ending("setup_changed", "pending", words.status_note("setup_changed")))
+                return
+            found = lab.get(f"/systems/{slug}/baseline")
+            if not found.ok:
+                if found.status == 404:
+                    self.end(system, Ending("no_baseline", "pending", words.status_note("no_baseline")))
+                else:
+                    sentence = found.sentence()
+                    self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+                return
+            run = (found.json or {}).get("run") if isinstance(found.json, dict) else None
+            commit = run.get("commit") if isinstance(run, dict) else None
+            sha = commit.get("sha") if isinstance(commit, dict) else None
+            if not isinstance(sha, str) or commit.get("dirty") is not False or not g.is_ancestor(self.root, sha, merge):
+                self.end(system, Ending("baseline_not_on_branch", "pending", words.status_note("baseline_not_on_branch")))
+                return
+            report["baseline"] = {"name": run.get("name"), "commit": sha[:7]}
+            if sha != merge:
+                report["behind"] = g.count_between(self.root, sha, merge)
+            whole = outcomes["whole"]
+            not_run: list[tuple[str, str]] = []
+            if settings.scenarios == "all" or not whole:
+                scenarios = None
+            else:
+                scenarios = [name for name, outcome in outcomes["scenarios"] if outcome in ("reached", "unknown")]
+                not_run = [(name, outcome) for name, outcome in outcomes["scenarios"] if outcome not in ("reached", "unknown")]
+                if not scenarios:
+                    self.end(system, Ending("reaches_none", "success", words.status_note("reaches_none")))
+                    return
+            report["not_run"] = not_run
+        keys = lab.get("/keys")
+        if keys.ok and isinstance(keys.json, dict):
+            missing = next((key for key in keys.json.get("keys") or [] if isinstance(key, dict) and key.get("found") is False), None)
+            if missing is not None and isinstance(missing.get("name"), str):
+                self.end(system, Ending("no_key", "pending", words.status_note("no_key", variable=missing["name"])))
+                return
+        # What is left of this month, by the server's clock.
+        jobs, now = lab.items("/jobs")
+        now = now or datetime.now(UTC)
+        spent = Decimal(0)
+        for job in jobs:
+            started = job.get("started") if isinstance(job, dict) else None
+            if not isinstance(started, dict) or started.get("client") != "action":
+                continue
+            at = _when(started.get("at"))
+            if at is None or (at.year, at.month) != (now.year, now.month):
+                continue
+            progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+            held = _money(progress.get("spent_usd"))
+            # A job that may yet spend counts at its cap. One that has ended counts at what it
+            # spent, which the server writes for every job it ends ("0" for one that made no
+            # call); a record with no spend at all is counted at its cap, never at nothing.
+            live = job.get("status") in ("queued", "running")
+            spent += held if held is not None and not live else (_money(progress.get("cap_usd")) or Decimal(0))
+        self.month_spent = spent
+        left = max(Decimal(0), settings.month - spent)
+        report["month"] = {"spent": spent, "cap": settings.month_text}
+        if left <= 0:
+            # Nothing is left of the month: no plan is made, and no cap of nothing is sent.
+            self.over_month(system, None, left)
+            return
+        cap = settings.cap_text if settings.cap <= left else _text(left)
+        body: dict[str, Any] = {"kind": "compare" if e.kind == "check" else "baseline", "where": "this_machine", "cap_usd": cap}
+        if e.kind == "check":
+            body["arm"] = {"kind": "working_tree"}
+            if scenarios is not None:
+                body["scenarios"] = scenarios
+        planned = lab.post(f"/systems/{slug}/plans", body)
+        if not planned.ok:
+            sentence = planned.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        plan = planned.json if isinstance(planned.json, dict) else {}
+        report["ran"] = [line for line in (plan.get("ran"),) if isinstance(line, str)]
+        told = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        measured_first = False
+        if e.kind == "baseline" and told.get("reason") == "not_measured" and isinstance(told.get("next"), dict) and left > 0:
+            # A runner's first baseline has nothing measured: the smoke the plan names measures
+            # it, once, under this run's cap and counted in the month; then it is planned again.
+            smoke_spent = self.measure_first(system, dict(told["next"]), cap)
+            if smoke_spent is None:
+                return
+            measured_first = True
+            spent += smoke_spent
+            self.month_spent = spent
+            left = max(Decimal(0), settings.month - spent)
+            cap = settings.cap_text if settings.cap <= left else _text(left)
+            report["month"] = {"spent": spent, "cap": settings.month_text}
+            body["cap_usd"] = cap
+            planned = lab.post(f"/systems/{slug}/plans", body)
+            if not planned.ok:
+                sentence = planned.sentence()
+                self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+                return
+            plan = planned.json if isinstance(planned.json, dict) else {}
+            report["ran"] = [*report["ran"], *(line for line in (plan.get("ran"),) if isinstance(line, str))]
+            told = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        # A plan held back only for its estimate being above its cap goes on to the two notes
+        # below, which say which cap it was: the workflow's own or what is left of the month's.
+        if plan.get("ready") is not True and told.get("reason") != "over_cap":
+            sentence = told.get("line") if told.get("reason") == "prove_refused" and isinstance(told.get("line"), str) else told.get("sentence")
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        estimate = _money(plan.get("estimate_usd"))
+        if estimate is None:
+            self.end(system, Ending("no_estimate", "pending", words.status_note("no_estimate")))
+            return
+        if estimate > settings.cap:
+            self.end(system, Ending("over_cap", "pending", words.status_note("over_cap", estimate=plan["estimate_usd"], cap=settings.cap_text)))
+            return
+        if estimate > left:
+            self.over_month(system, plan["estimate_usd"], left)
+            return
+        episodes = plan.get("episodes") if isinstance(plan.get("episodes"), int) else 0
+        covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
+        plan_cap = plan.get("cap_usd") if isinstance(plan.get("cap_usd"), str) else cap
+        if e.kind == "check":
+            self.post(system, "pending", words.status_note("running", conversations=episodes, scenarios=len(covers), cap=plan_cap))
+        else:
+            self.post(system, "pending", words._status.baseline_running(episodes, plan_cap))
+        key = f"poisson-github-{system.slug}-{self.run_id}-{self.attempt}"
+        # The server holds the month's cap too: it counts what is running at its cap, under its
+        # own lock, so two checks started together cannot both fit the same month.
+        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {"month_cap_usd": settings.month_text}, key=key)
+        if not started.ok and started.reason() == "over_month_cap":
+            self.over_month(system, plan["estimate_usd"], left)
+            return
+        if not started.ok or not isinstance(started.json, dict):
+            sentence = started.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        try:
+            job = self.watch(system, started.json)
+        except BaseException:
+            # Every way this command ends before its job does stops the job: a poll that
+            # fails, an error nobody expected, a signal that came as an exception.
+            self.stop(str(started.json.get("name") or ""))
+            raise
+        if job is None:
+            return
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        this = _money(progress.get("spent_usd"))
+        report["month"] = {"spent": spent + (this if this is not None else (_money(progress.get("cap_usd")) or Decimal(0))),
+                           "cap": settings.month_text}
+        status = job.get("status")
+        if status == "failed":
+            log, _ = lab.items(f"/jobs/{labs.q(job.get('name') or '')}/log")
+            last = log[-1].get("line") if log and isinstance(log[-1], dict) else None
+            self.end(system, Ending(None, "error", words._status.did_not_finish(None), log_line=last if isinstance(last, str) else None))
+            return
+        if status == "stopped":
+            done, total = progress.get("episodes_done"), progress.get("episodes_total")
+            if job.get("stop_reason") == "cap":
+                self.end(system, Ending("stopped_cap", "pending", words.status_note(
+                    "stopped_cap", done=done or 0, conversations=total or 0, spent=progress.get("spent_usd") or "0",
+                    cap=progress.get("cap_usd") or plan_cap)))
+            else:
+                self.end(system, Ending("stopped", "pending", words.status_note("stopped", done=done or 0, conversations=total or 0)))
+            return
+        if e.kind == "baseline":
+            # `success` is GitHub's word for "the baseline finished", and its line is the words
+            # layer's resolved line, read from the baseline's own Prove document (the baseline
+            # call, `GET /systems/{system}/baseline`): Prove 0.6.0's count of conversations that
+            # ended in a success, of those kept. Where the document gives no count the line is
+            # left empty, never filled in.
+            line = self.baseline_line(system)
+            self.end(system, Ending(None, "success", words._status.measured_first(line) if measured_first else line))
+            return
+        self.read(system, job, plan)
+
+    def measure_first(self, system: System, body: dict[str, Any], cap: str) -> Decimal | None:
+        """Plan the measuring smoke a first baseline names, start it and follow it to its end.
+        What it spent, or `None` when the step has ended (the smoke was refused, failed or
+        stopped), with that ending posted."""
+        lab = self.lab
+        assert lab is not None
+        body.update(where="this_machine", cap_usd=cap)
+        planned = lab.post(f"/systems/{labs.q(system.slug)}/plans", body)
+        plan = planned.json if planned.ok and isinstance(planned.json, dict) else None
+        if plan is None or plan.get("ready") is not True:
+            told = (plan or {}).get("not_ready") if isinstance((plan or {}).get("not_ready"), dict) else {}
+            sentence = told.get("sentence") if plan is not None else planned.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return None
+        system.report["measured_first"] = {"name": plan.get("name")}
+        episodes = plan.get("episodes") if isinstance(plan.get("episodes"), int) else 0
+        plan_cap = plan.get("cap_usd") if isinstance(plan.get("cap_usd"), str) else cap
+        self.post(system, "pending", words._status.measuring_first(episodes, plan_cap))
+        key = f"poisson-github-{system.slug}-{self.run_id}-{self.attempt}-measure"
+        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {}, key=key)
+        if not started.ok or not isinstance(started.json, dict):
+            sentence = started.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return None
+        job = self.watch(system, started.json)
+        if job is None:
+            return None
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        status = job.get("status")
+        if status == "failed":
+            log, _ = lab.items(f"/jobs/{labs.q(job.get('name') or '')}/log")
+            last = log[-1].get("line") if log and isinstance(log[-1], dict) else None
+            self.end(system, Ending(None, "error", words._status.did_not_finish(None), log_line=last if isinstance(last, str) else None))
+            return None
+        if status == "stopped":
+            done, total = progress.get("episodes_done"), progress.get("episodes_total")
+            if job.get("stop_reason") == "cap":
+                self.end(system, Ending("stopped_cap", "pending", words.status_note(
+                    "stopped_cap", done=done or 0, conversations=total or 0, spent=progress.get("spent_usd") or "0",
+                    cap=progress.get("cap_usd") or plan_cap)))
+            else:
+                self.end(system, Ending("stopped", "pending", words.status_note("stopped", done=done or 0, conversations=total or 0)))
+            return None
+        held = _money(progress.get("spent_usd"))
+        return held if held is not None else (_money(progress.get("cap_usd")) or Decimal(0))
+
+    def baseline_line(self, system: System) -> str:
+        """The words layer's baseline line for the baseline that just finished, or "" with no
+        count."""
+        lab = self.lab
+        assert lab is not None
+        held = lab.get(f"/systems/{labs.q(system.slug)}/baseline")
+        if not held.ok or not isinstance(held.json, dict):
+            return ""
+        said = words.baseline(held.json, {"name": system.slug})
+        return next((line.text for line in said.lines if line.about == "resolved"), "")
+
+    # ---- watching the job
+
+    def watch(self, system: System, job: dict[str, Any]) -> dict[str, Any] | None:
+        lab = self.lab
+        assert lab is not None
+        name = job.get("name") or ""
+        first = True
+        while True:
+            if self.interrupted.is_set():
+                self.cancelled(system, name)
+                return None
+            if not first:
+                self.interrupted.wait(POLL_SECONDS)
+                if self.interrupted.is_set():
+                    self.cancelled(system, name)
+                    return None
+            first = False
+            reply = lab.get(f"/jobs/{labs.q(name)}")
+            if reply.ok and isinstance(reply.json, dict):
+                job = reply.json
+                if job.get("status") in ENDED:
+                    return job
+
+    def over_month(self, system: System, estimate: Any, left: Decimal) -> None:
+        """End a system not run for the month's cap. The status says so with no figure; the
+        estimate (when a plan was made), what is left and the month's cap go to the log and
+        the summary."""
+        settings = self.settings
+        assert settings is not None
+        system.report["month"] = {**(system.report.get("month") or {}), "cap": settings.month_text, "left": _text(left), "estimate": estimate}
+        _say(words._summary.month_left(estimate, _text(left), settings.month_text))
+        self.end(system, Ending("over_month_cap", "pending", words.status_note("over_month_cap")))
+
+    def stop(self, name: str) -> dict[str, Any]:
+        """Ask the server to stop a job and wait for it to end, for as long as the server's own
+        stop may take: it interrupts the job's tools, waits, and then kills them. The job as it
+        was last read; nothing here raises, since it runs on the way out of an error too."""
+        lab = self.lab
+        assert lab is not None
+        job: dict[str, Any] = {}
+        try:
+            stopped = lab.post(f"/jobs/{labs.q(name)}/stop", {})
+            job = stopped.json if stopped.ok and isinstance(stopped.json, dict) else {}
+            deadline = time.monotonic() + STOP_WAIT
+            while job.get("status") not in ENDED and time.monotonic() < deadline:
+                time.sleep(0.2)
+                got = lab.get(f"/jobs/{labs.q(name)}")
+                if got.ok and isinstance(got.json, dict):
+                    job = got.json
+        except (labs.Unreachable, OSError):
+            pass
+        return job
+
+    def cancelled(self, system: System, name: str) -> None:
+        """The runner cancelled the step. The job is stopped; what finished is kept."""
+        job = self.stop(name)
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        reason = "stopped"
+        if self.event.name == "pull_request" and self.event.number is not None:
+            # GitHub's run does not say why it was cancelled; the pull request's head does.
+            pull = hub.pull(self.repo, self.event.number)
+            moved = ((pull or {}).get("head") or {}).get("sha")
+            if isinstance(moved, str) and moved != self.event.head:
+                reason = "superseded"
+        if reason == "superseded":
+            self.end(system, Ending(reason, "pending", words.status_note(reason)))
+        else:
+            self.end(system, Ending(reason, "pending", words.status_note(
+                reason, done=progress.get("episodes_done") or 0, conversations=progress.get("episodes_total") or 0)))
+
+    # ---- what's downstream, and whether the setup changed
+
+    def downstream(self, system: System, record: dict[str, Any], envelope: Any) -> dict[str, Any]:
+        from poisson_labs.downstream._words import lists_of, words_of
+
+        report = system.report
+        scenarios: list[tuple[str, str]] = []
+        whole = False
+        try:
+            said = words_of(envelope, setup_changed=False)
+            whole = said.whole
+            report["downstream"] = {"headline": said.headline, "whole": said.whole,
+                                    "lines": [(line.about, line.sentence) for line in said.lines]}
+            lists = lists_of(envelope)
+            report["changed"] = (list(lists.changed.items), lists.changed.left_out)
+            report["reaches"] = (list(lists.reaches.items), lists.reaches.left_out)
+            report["scenarios"] = (list(lists.scenarios.items), lists.scenarios.left_out)
+            listed = {"changed": [dict(one) for one in lists.changed.items], "reaches": [dict(one) for one in lists.reaches.items],
+                      "scenarios": [dict(one) for one in lists.scenarios.items],
+                      "not_on_map": [{"name": one.get("name"), "reason": one.get("reason")} for one in lists.not_on_map.items],
+                      "not_looked_at": [dict(one) for one in lists.not_looked_at.items]}
+        except Exception:  # noqa: BLE001 - an answer that cannot be worded is shown as not whole
+            listed, said = {}, None
+        walk = envelope.get("walk") if isinstance(envelope, dict) else None
+        for row in (walk or {}).get("scenarios") or []:
+            if isinstance(row, dict) and isinstance(row.get("scenario"), str):
+                scenarios.append((row["scenario"], str(row.get("outcome"))))
+        brief = {key: held for key, held in envelope.items() if key not in ("map", "walk", "declared")} if isinstance(envelope, dict) else None
+        if isinstance(brief, dict) and isinstance(brief.get("asked"), dict):
+            asked = dict(brief["asked"])
+            for key in ("files", "unplaced"):
+                if isinstance(asked.get(key), list):
+                    asked[key] = len(asked[key])
+            brief["asked"] = asked
+        doc = {key: held for key, held in record.items() if key != "downstream"}
+        if isinstance(doc.get("ran"), str):
+            doc["ran"] = self.relative(doc["ran"], system.path)
+            report.setdefault("ran_downstream", doc["ran"])
+        doc["downstream"] = brief
+        doc["words"] = None if said is None else {"whole": said.whole, "headline": said.headline,
+                                                  "lines": [{"about": line.about, "sentence": line.sentence} for line in said.lines]}
+        doc["lists"] = listed
+        system.files["downstream.json"] = (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        return {"whole": whole, "scenarios": scenarios}
+
+    def setup_changed(self, system: System, names: list[str]) -> bool:
+        """Whether the pull request's diff names this system's `poisson.toml` or one of its
+        scenario files: a file some `[[scenarios]]` table's `files` pattern matches. The
+        patterns are the head's, and each is matched from the system's folder, so a file of
+        that name anywhere else in the checkout, another system's included, is not one."""
+        rel = os.path.relpath(system.path, self.root).replace(os.sep, "/")
+        folder = "" if rel == "." else rel
+        try:
+            doc = tomllib.loads((system.path / SETUP).read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            doc = {}
+        patterns = scenario_files.patterns(doc)
+        for name in names:
+            inner = scenario_files.inside(name, folder)
+            if inner is not None and (inner == SETUP or scenario_files.is_scenario_file(patterns, inner)):
+                return True
+        return False
+
+    @staticmethod
+    def relative(line: str, folder: Path) -> str:
+        """A command's paths written relative to the system's folder: a path inside
+        it as relative, any other absolute path as `<path>`."""
+        try:
+            words_ = shlex.split(line)
+        except ValueError:
+            return "<a command>"
+        real = os.path.realpath(folder)
+        out = []
+        for word in words_:
+            flag, equals, value = word.partition("=") if word.startswith("--") else ("", "", word)
+            target = value if equals or not flag else word
+            if os.path.isabs(target):
+                inside = os.path.realpath(target)
+                shown = os.path.relpath(inside, real) if inside == real or inside.startswith(real + os.sep) else "<path>"
+                target = shown
+            out.append(f"{flag}={target}" if equals else target)
+        return shlex.join(out)
+
+    # ---- reading a finished comparison
+
+    def read(self, system: System, job: dict[str, Any], plan: dict[str, Any]) -> None:
+        lab, report, settings = self.lab, system.report, self.settings
+        assert lab is not None and settings is not None
+        result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        name = result.get("name") or job.get("name") or ""
+        c = labs.q(name)
+        served = lab.get(f"/comparisons/{c}")
+        if not served.ok or not isinstance(served.json, dict):
+            sentence = served.sentence()
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        comparison = served.json
+        system.comparison_name = comparison.get("name") or name
+        system.files["comparison.json"] = served.raw
+        check = lab.get(f"/comparisons/{c}/check")
+        check_doc = check.json if check.ok and isinstance(check.json, dict) else {}
+        if check.ok:
+            system.files["check.json"] = check.raw
+        runs = comparison.get("runs") if isinstance(comparison.get("runs"), dict) else {}
+        names = {side: (runs.get(side) or {}).get("name") for side in ("before", "after")}
+        for side, run in names.items():
+            if isinstance(run, str):
+                got = lab.get(f"/runs/{labs.q(run)}")
+                if got.ok:
+                    system.files[f"runs/{side}.json"] = got.raw
+                rows, _ = lab.items(f"/runs/{labs.q(run)}/rows")
+                system.files[f"rows/{side}.jsonl"] = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
+        pairs, _ = lab.items(f"/comparisons/{c}/rows")
+        system.files["pairs.jsonl"] = "".join(json.dumps(pair, ensure_ascii=False) + "\n" for pair in pairs).encode("utf-8")
+        where = lab.get(f"/comparisons/{c}/where")
+        if where.ok:
+            system.files["where.json"] = where.raw
+        for pair in pairs:
+            sides = {side: pair.get(side) for side in ("before", "after")} if isinstance(pair, dict) else {}
+            if all(isinstance(one, dict) and one.get("outcome") == "resolved" for one in sides.values()):
+                continue
+            for side, one in sides.items():
+                if isinstance(one, dict) and isinstance(one.get("row"), str) and isinstance(names.get(side), str):
+                    got = lab.get(f"/runs/{labs.q(names[side])}/rows/{labs.q(one['row'])}")
+                    if got.ok:
+                        system.files[f"spans/{one['row']}.json"] = got.raw
+        if settings.text:
+            for side, run in names.items():
+                if not isinstance(run, str):
+                    continue
+                for line in system.files.get(f"rows/{side}.jsonl", b"").decode("utf-8").splitlines():
+                    row = json.loads(line).get("id")
+                    got = lab.get(f"/runs/{labs.q(run)}/rows/{labs.q(row)}/content", headers={"X-Poisson-Content": "yes"})
+                    held = got.json if got.ok and isinstance(got.json, dict) else None
+                    if held is None:
+                        continue
+                    # Prompts and outputs only; an error's message is left out.
+                    items = [item for item in held.get("items") or [] if isinstance(item, dict) and item.get("role") in ("prompt", "output")]
+                    system.files[f"content/{row}.json"] = (json.dumps({**held, "items": items}, ensure_ascii=False) + "\n").encode("utf-8")
+        tested = comparison.get("tested") if isinstance(comparison.get("tested"), dict) else {}
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
+        every = len(covers) + len(report.get("not_run") or [])
+        seconds = None
+        began, ended = _when(job.get("started_at")), _when(job.get("ended_at"))
+        if began and ended:
+            seconds = max(0.0, (ended - began).total_seconds())
+        report["simulated"] = {"run": len(covers), "of": every, "conversations": tested.get("conversations"),
+                               "spent": progress.get("spent_usd") or tested.get("cost_usd"), "cap": plan.get("cap_usd"), "seconds": seconds}
+        report["comparison"] = comparison
+        report["check"] = check_doc
+        ran = [line for line in report.get("ran") or []]
+        if isinstance(comparison.get("ran"), str):
+            ran.append(comparison["ran"])
+        held_check = check_doc.get("check") if isinstance(check_doc.get("check"), dict) else None
+        checked = _check_command(held_check, comparison.get("ran"))
+        if checked:
+            ran.append(checked)
+        if isinstance(report.get("ran_downstream"), str):
+            ran.insert(0, report["ran_downstream"])
+        report["ran"] = [self.relative(line, system.path) for line in ran]
+        prove = comparison.get("prove") if isinstance(comparison.get("prove"), dict) else {}
+        if prove.get("seed_identity_match") is not True:
+            self.end(system, Ending("not_paired", "pending", words.status_note("not_paired")))
+            return
+        report["same"] = tested.get("conversations")
+        line = words.status_line(comparison)
+        if not line:
+            sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else None
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
+        passed = held_check.get("passed") if isinstance(held_check, dict) else None
+        if comparison.get("verdict") == "too small to tell" or not isinstance(passed, bool):
+            state = "pending"
+        else:
+            state = "success" if passed else "failure"
+        self.end(system, Ending(None, state, line))
+
+
+def _check_command(check: Any, compared: Any) -> str | None:
+    """Prove's `check` as the job ran it, from the `check/1` document it kept: the two runs, one
+    `--event` for each event the gate was asked about, then `--json`. Prove refuses `check`
+    with no `--event`, so a document that names none gives no line. The runs are the document's
+    own `runs` (Prove 0.6.0 prints them); an earlier document has none, and they are read from
+    the comparison's `diff` command, which is over the same two runs."""
+    if not isinstance(check, dict):
+        return None
+    events = check.get("events")
+    if not isinstance(events, list) or not events or not all(isinstance(event, str) and event for event in events):
+        return None
+    pair = check.get("runs")
+    if isinstance(pair, dict) and isinstance(pair.get("a"), str) and isinstance(pair.get("b"), str):
+        a, b = pair["a"], pair["b"]
+    else:
+        try:
+            said = shlex.split(compared) if isinstance(compared, str) else []
+        except ValueError:
+            said = []
+        if len(said) < 4 or said[0] != "poisson-prove" or said[1] != "diff" or said[2].startswith("-") or said[3].startswith("-"):
+            return None
+        a, b = said[2], said[3]
+    return shlex.join(["poisson-prove", "check", a, b, *(word for event in events for word in ("--event", event)), "--json"])
+
+
+def _int(value: str) -> int | str:
+    return int(value) if str(value).isdigit() else value

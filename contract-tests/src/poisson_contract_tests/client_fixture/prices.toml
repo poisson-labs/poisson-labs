@@ -1,0 +1,10 @@
+# What a model's tokens cost, per million, in US dollars, as text. The runner calls price an
+# estimate from a stated price per episode or from a reference arm's ledger lines, never from this.
+
+[models."made-up-small"]
+input_usd = "0.40"
+output_usd = "1.60"
+
+[models."made-up-large"]
+input_usd = "3.00"
+output_usd = "15.00"

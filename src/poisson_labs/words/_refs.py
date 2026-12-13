@@ -1,0 +1,217 @@
+"""The two forms of a line, and what the answers built on a comparison or a run share: a
+change's number, the event a comparison is about, Prove's "How sure" label, a scenario's
+moved line, and an answer's allowed set.
+
+The chat's form places a name in each slot. The reference form, which the MCP server sends,
+writes each slot as a reference (`scenario 1`) and carries the names beside the lines as `Ref`s,
+so no sentence of the lab's holds text from a file or a run. The counts, verdict words, limits
+and labels are the same characters in both.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
+from typing import Any
+from urllib.parse import quote
+
+from . import _text as text
+from ._clean import clean, slot
+from ._guard import numbers_in, verdict_words_in
+from ._numbers import fmt
+from ._objects import Allowed, Line, Ref
+from ._read import count, get, unique
+
+COMPARISON = "poisson.api.comparison/1"
+DIFF = "poisson-prove.diff/1"
+CHECK = "poisson-prove.check/1"
+API_CHECK = "poisson.api.check/1"
+LIST = "poisson.api.list/1"
+BASELINE = "poisson.api.baseline/1"
+API_WHERE = "poisson.api.where/1"
+WHERE = "poisson-trace.where/1"
+COMPARE = "poisson-trace.compare/1"
+CONTENT = "poisson.api.content/1"
+
+#: A change's number is the digits after the last `-compare-` of its comparison's name.
+_NUMBERED = re.compile(r".+-compare-(\d+)", re.S)
+
+
+class Names:
+    """Writes each name slot of one answer: the name, cleaned and cut, in the chat's form; its
+    reference in the reference form. References count from 1 within their kind, in the order
+    they are first written."""
+
+    def __init__(self, names: bool) -> None:
+        self.names = bool(names)
+        self._refs: dict[tuple[str, str], str] = {}
+        self._counts: dict[str, int] = {}
+
+    def _write(self, kind: str, name: str) -> str:
+        if self.names:
+            return slot(name)
+        held = self._refs.get((kind, name))
+        if held is None:
+            self._counts[kind] = self._counts.get(kind, 0) + 1
+            held = self._refs[(kind, name)] = f"{kind} {self._counts[kind]}"
+        return held
+
+    def scenario(self, name: str) -> str:
+        return self._write("scenario", name)
+
+    def step(self, name: str) -> str:
+        """A step's or a tool's name."""
+        return self._write("name", name)
+
+    def system(self, name: str) -> str:
+        return self._write("system", name)
+
+    def outcome(self, name: str) -> str:
+        """An outcome's name. The lab's own `resolved` is no name, and is printed as itself."""
+        if name == text.RESOLVED:
+            return name
+        return self._write("outcome", name)
+
+    @property
+    def refs(self) -> tuple[Ref, ...]:
+        return tuple(Ref(ref=ref, kind=kind, name=name) for (kind, name), ref in self._refs.items())
+
+
+def things(n: int, one: str, many: str) -> str:
+    """`{n things}`: a count and its noun, plural unless the count is 1."""
+    return f"{fmt('count', n)} {one if n == 1 else many}"
+
+
+def number(value: Any) -> float | int | Decimal | None:
+    """A number as a document holds it. A reader that keeps a number as it was written gives a
+    `Decimal`, and it is the same number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        return None
+    return value if value == value and abs(value) != float("inf") else None
+
+
+def string(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def items(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def mappings(value: Any) -> list[Mapping[str, Any]]:
+    return [one for one in items(value) if isinstance(one, Mapping)]
+
+
+def change_number(name: Any) -> int | None:
+    """A change's number on this machine, from its comparison's name: the digits
+    after the last `-compare-`. A name with no such ending has no number."""
+    found = _NUMBERED.fullmatch(name) if isinstance(name, str) else None
+    return int(found[1]) if found else None
+
+
+def change_words(comparison: Any) -> str:
+    """`change #3`; for a change with no number, `this change`."""
+    held = change_number(get(comparison, "name"))
+    return text.THIS_CHANGE if held is None else text.CHANGE.format(number=held)
+
+
+def change_route(comparison: Any, names: bool) -> str | None:
+    """The change's page as a route below the system: its number; with none, its
+    name in the chat's form and its id, which is no name, in the reference form."""
+    held = change_number(get(comparison, "name"))
+    if held is None:
+        part = string(get(comparison, "name" if names else "id"))
+        if part is None:
+            return None
+        return text.OPEN_CHANGE.format(change=quote(part, safe=""))
+    return text.OPEN_CHANGE.format(change=held)
+
+
+def scenario_route(scenario: str) -> str:
+    return text.OPEN_SCENARIO.format(scenario=quote(scenario, safe=""))
+
+
+def how_sure(q: Any) -> str | None:
+    """Prove's own rule: the first label whose bound `q` is strictly below."""
+    q = number(q)
+    if q is None:
+        return None
+    return next((label for bound, label in text.HOW_SURE if q < bound), None)
+
+
+def how_sure_label(q: Any) -> str | None:
+    """What a moved line prints after "How sure:": the label, or `no label (q = 0.200)`; `None`
+    where the cell holds no `q`."""
+    if number(q) is None:
+        return None
+    return how_sure(q) or f"no label (q = {fmt('q', q)})"
+
+
+def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
+    """The event a comparison is about, and Prove's figures for it: `resolved` when
+    Prove's `by_event` has it; otherwise the first name in Prove's `events`."""
+    by_event = get(prove, "by_event")
+    if not isinstance(by_event, Mapping):
+        return None, {}
+    held = [name for name in by_event if isinstance(name, str) and not name.startswith("_") and isinstance(by_event[name], Mapping)]
+    if not held:
+        return None, {}
+    if text.RESOLVED in held:
+        return text.RESOLVED, by_event[text.RESOLVED]
+    listed = [name for name in items(get(prove, "events")) if isinstance(name, str) and name in held]
+    event = listed[0] if listed else held[0]
+    return event, by_event[event]
+
+
+def cells_of(panel: Any) -> list[Mapping[str, Any]]:
+    """An event's cells, in Prove's order."""
+    return mappings(get(panel, "cells"))
+
+
+def scenario_of(cell: Any) -> str | None:
+    return string(get(get(cell, "config"), "scenario"))
+
+
+def cell_for(panel: Any, scenario: str | None) -> Mapping[str, Any] | None:
+    return next((cell for cell in cells_of(panel) if scenario is not None and scenario_of(cell) == scenario), None)
+
+
+def moved(cell: Any) -> bool:
+    """Whether Prove says the scenario of this cell moved: its verdict is a word, and not
+    `unchanged`."""
+    word = get(cell, "verdict")
+    return isinstance(word, str) and word != "unchanged"
+
+
+def moved_line(cell: Any, *, scenario: str, event: str) -> str | None:
+    """The moved line, for one cell that moved: Prove's counts before and after, and how sure
+    Prove is. `scenario` and `event` are already written for the form. `None` where the cell
+    does not hold the four counts."""
+    figures = [count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")]
+    if any(one is None for one in figures) or not figures[1] or not figures[3]:
+        return None
+    events_a, n_a, events_b, n_b = figures  # type: ignore[misc]
+    fell = events_b * n_a < events_a * n_b  # type: ignore[operator]
+    line = (
+        f"{scenario}: {event} {'fell' if fell else 'rose'} from {fmt('count', events_a)} of {fmt('count', n_a)} "
+        f"to {fmt('count', events_b)} of {fmt('count', n_b)}."
+    )
+    sure = how_sure_label(get(cell, "q"))
+    return line if sure is None else f"{line} How sure: {sure}."
+
+
+def allowed(lines: Sequence[Line], *, names: Iterable[Any] = (), words: Iterable[Any] = (), numbers: Iterable[tuple[str, str]] = (),
+            bounds: Iterable[tuple[str, str]] = (), also: Iterable[str] = ()) -> Allowed:
+    """What the guard accepts for an answer: every number its lines
+    print, every verdict word or phrase its own lines hold, and the names it was built from.
+    `also` is text of the tool's own that is not printed, such as Prove's sentence."""
+    texts = [line.text for line in lines]
+    held_numbers = list(numbers)
+    for one in (*texts, *also):
+        held_numbers += numbers_in(one)
+    held_words = [word for word in words if isinstance(word, str) and word in text.VERDICT_WORDS]
+    held_words += verdict_words_in([*texts, *also])
+    held_names = [name for name in names if isinstance(name, str) and name]
+    held_names += [clean(name) for name in held_names]
+    return Allowed(numbers=unique(held_numbers), verdict_words=unique(held_words), bounds=unique(bounds), names=unique(held_names))

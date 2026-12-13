@@ -1,0 +1,3 @@
+[mcp_servers.poisson]
+command = "poisson"
+args = ["mcp"]

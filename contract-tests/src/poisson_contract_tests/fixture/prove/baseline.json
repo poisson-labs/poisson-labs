@@ -1,0 +1,263 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "done",
+  "sentence": "12 rollouts in run \"cs-agents-base-1\" (complete) in 1.5 s",
+  "run_id": "prove-run-base-1",
+  "run_name": "cs-agents-base-1",
+  "plan": {
+    "rollouts": 12,
+    "cells": 4,
+    "replicates": 3,
+    "backend": "local",
+    "target": "poisson_labs.harness:rollout",
+    "cost": "$0.48 (prove.toml declares $0.04 a rollout; this machine adds nothing)",
+    "lines": [
+      "target  poisson_labs.harness:rollout (imports, takes cfg and seed)",
+      "outcomes  failures: wrong_refund, escalated; successes: resolved",
+      "Sweep: 1 axis \u00b7 4 cells \u00b7 N=3 \u2192 12 rollouts",
+      "Backend: local \u00b7 target: cs-agents \u00b7 t_unit: tool_calls",
+      "Cost: $0.48 (prove.toml declares $0.04 a rollout; this machine adds nothing)"
+    ]
+  },
+  "cost": {
+    "compute_usd": 0.0,
+    "agent_usd_per_rollout": 0.04,
+    "agent_usd": 0.48,
+    "agent_basis": "spec",
+    "total_usd": 0.48,
+    "cap_usd": null
+  },
+  "run_salt": "d0936625d7eb2275",
+  "target_file": "agent/app.py",
+  "design_mde": {
+    "mde": 0.5,
+    "base_rate": 0.333333,
+    "direction": "rise",
+    "test": "fisher",
+    "level": 0.004166666666666667,
+    "family": 12,
+    "conditions": 4,
+    "events": 3,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "design_paired": {
+    "mde": 0.5,
+    "base_rate": 0.333333,
+    "direction": "rise",
+    "test": "mcnemar",
+    "level": 0.004166666666666667,
+    "family": 12,
+    "conditions": 4,
+    "events": 3,
+    "q": 0.05,
+    "power": 0.8,
+    "flaggable": true
+  },
+  "status": "complete",
+  "rows": 12,
+  "with_outcome": 12,
+  "no_outcome": 0,
+  "timed_out": 0,
+  "wall_time_s": 1.5,
+  "stopped_by": null,
+  "outcomes": {
+    "by_name": {
+      "escalated": 8,
+      "resolved": 2,
+      "wrong_refund": 2
+    },
+    "successes": 2,
+    "failures": 10
+  },
+  "baseline": {
+    "events": [
+      "resolved",
+      "wrong_refund",
+      "escalated"
+    ],
+    "horizon": 12.0,
+    "test": "mcnemar",
+    "q": 0.05,
+    "power": 0.8,
+    "family": 12,
+    "level": 0.004166666666666667,
+    "by_event": {
+      "resolved": {
+        "kind": "success",
+        "cells": [
+          {
+            "config_hash": "14b9f816b0d902c4",
+            "config": {
+              "scenario": "refund-simple"
+            },
+            "n": 3,
+            "n_events": 0,
+            "rate": 0.0,
+            "mde_rise": 0.5,
+            "mde_fall": 0.5,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "1acf615502f570fd",
+            "config": {
+              "scenario": "order-status"
+            },
+            "n": 3,
+            "n_events": 1,
+            "rate": 0.333333,
+            "mde_rise": 0.625,
+            "mde_fall": 0.625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "7da610432d4be6c3",
+            "config": {
+              "scenario": "refund-partial"
+            },
+            "n": 3,
+            "n_events": 1,
+            "rate": 0.333333,
+            "mde_rise": 0.5625,
+            "mde_fall": 0.5625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "9732149560fbc4f4",
+            "config": {
+              "scenario": "address-change"
+            },
+            "n": 3,
+            "n_events": 0,
+            "rate": 0.0,
+            "mde_rise": null,
+            "mde_fall": 0.333333,
+            "mde_rise_note": "no room",
+            "mde_fall_note": null
+          }
+        ]
+      },
+      "wrong_refund": {
+        "kind": "failure",
+        "cells": [
+          {
+            "config_hash": "14b9f816b0d902c4",
+            "config": {
+              "scenario": "refund-simple"
+            },
+            "n": 3,
+            "n_events": 1,
+            "rate": 0.333333,
+            "mde_rise": 0.5,
+            "mde_fall": 0.5,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "1acf615502f570fd",
+            "config": {
+              "scenario": "order-status"
+            },
+            "n": 3,
+            "n_events": 1,
+            "rate": 0.333333,
+            "mde_rise": 0.625,
+            "mde_fall": 0.625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "7da610432d4be6c3",
+            "config": {
+              "scenario": "refund-partial"
+            },
+            "n": 3,
+            "n_events": 0,
+            "rate": 0.0,
+            "mde_rise": 0.5625,
+            "mde_fall": 0.5625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "9732149560fbc4f4",
+            "config": {
+              "scenario": "address-change"
+            },
+            "n": 3,
+            "n_events": 0,
+            "rate": 0.0,
+            "mde_rise": null,
+            "mde_fall": 0.333333,
+            "mde_rise_note": "no room",
+            "mde_fall_note": null
+          }
+        ]
+      },
+      "escalated": {
+        "kind": "failure",
+        "cells": [
+          {
+            "config_hash": "14b9f816b0d902c4",
+            "config": {
+              "scenario": "refund-simple"
+            },
+            "n": 3,
+            "n_events": 2,
+            "rate": 0.666667,
+            "mde_rise": 0.5,
+            "mde_fall": 0.5,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "1acf615502f570fd",
+            "config": {
+              "scenario": "order-status"
+            },
+            "n": 3,
+            "n_events": 1,
+            "rate": 0.333333,
+            "mde_rise": 0.625,
+            "mde_fall": 0.625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "7da610432d4be6c3",
+            "config": {
+              "scenario": "refund-partial"
+            },
+            "n": 3,
+            "n_events": 2,
+            "rate": 0.666667,
+            "mde_rise": 0.5625,
+            "mde_fall": 0.5625,
+            "mde_rise_note": null,
+            "mde_fall_note": null
+          },
+          {
+            "config_hash": "9732149560fbc4f4",
+            "config": {
+              "scenario": "address-change"
+            },
+            "n": 3,
+            "n_events": 3,
+            "rate": 1.0,
+            "mde_rise": null,
+            "mde_fall": 0.333333,
+            "mde_rise_note": "no room",
+            "mde_fall_note": null
+          }
+        ]
+      }
+    }
+  },
+  "next": [
+    "poisson-prove sweep --pair-with cs-agents-base-1"
+  ]
+}

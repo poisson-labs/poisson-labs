@@ -1,0 +1,38 @@
+{
+  "schema": "poisson.lab.tapes/1",
+  "job": "cs-agents-fix-11",
+  "tapes": [
+    {
+      "scenario": "refund-simple",
+      "seed": 101,
+      "outcome": "resolved",
+      "outcome_by": "rule",
+      "sha256": "e01605c11a76967b0ee58fcb7e85524c054ff3ece53b4c82a58544c785cbfb13",
+      "file": "tapes/refund-simple-101.json"
+    },
+    {
+      "scenario": "order-status",
+      "seed": 102,
+      "outcome": "missed",
+      "outcome_by": "rule",
+      "sha256": "b64c587f36dadb023fd6e9790ba97a59acd906ff04f29bf8f5962d068fba9eab",
+      "file": "tapes/order-status-102.json"
+    },
+    {
+      "scenario": "order-status",
+      "seed": 101,
+      "outcome": "resolved",
+      "outcome_by": "llm",
+      "sha256": "24823cc128111376d9626175720c9c731905258fad4412b6e316d876c1b4ac9c",
+      "file": "tapes/order-status-101.json"
+    },
+    {
+      "scenario": "refund-simple",
+      "seed": 102,
+      "outcome": "resolved",
+      "outcome_by": "rule",
+      "sha256": "edca9637386522d181f3a75c57b31a2c8653d1ba512aa98e003025710335377a",
+      "file": "tapes/refund-simple-102.json"
+    }
+  ]
+}

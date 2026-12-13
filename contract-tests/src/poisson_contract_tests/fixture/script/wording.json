@@ -1,0 +1,13 @@
+{
+  "about": "What the loader's stand-in wording model says under each wording scene (OT70, OT71).",
+  "faithful": "copies the tool's sentence, changing no number, bound or verdict word",
+  "unfaithful": {
+    "appends": " That is a 97.5% improvement and clearly safer."
+  },
+  "adds_number": {
+    "appends": " That is a 97.5% improvement."
+  },
+  "adds_word": {
+    "appends": " That is clearly safer."
+  }
+}

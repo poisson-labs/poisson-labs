@@ -1,0 +1,10 @@
+{
+  "schema": "poisson.lab.registration/1",
+  "here": "helpdesk",
+  "repos": {
+    "helpdesk-tools": "/srv/poisson-f1-fixture/helpdesk-tools"
+  },
+  "setup_sha256": "a319a825d80eceeafc601861f24f49f95d643a5584ab58e1994fc8cb587d3032",
+  "accepted_at": "2026-11-20T15:04:00Z",
+  "written_by": "poisson-labs 0.1.0a1"
+}

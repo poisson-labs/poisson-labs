@@ -1,0 +1,224 @@
+{
+  "about": "Eleven fix records, oldest first, each with Trace's fix-check document (fix 10's is /1, the rest /2); fix 11 holds four recordings, one for each of O51's four refusals beside the good one (OT120, OT122)",
+  "manifest": {
+    "fixes": [
+      {
+        "name": "cs-agents-fix-1",
+        "created_at": "2026-11-05T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-1/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "no significant difference",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-2",
+        "created_at": "2026-11-06T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-2/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "too small to tell",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-3",
+        "created_at": "2026-11-07T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-3/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "different",
+        "direction": "failed more in new"
+      },
+      {
+        "name": "cs-agents-fix-4",
+        "created_at": "2026-11-08T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-4/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "different",
+        "direction": "failed less in new"
+      },
+      {
+        "name": "cs-agents-fix-5",
+        "created_at": "2026-11-09T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-5/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "no significant difference",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-6",
+        "created_at": "2026-11-10T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-6/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "too small to tell",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-7",
+        "created_at": "2026-11-11T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-7/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "different",
+        "direction": "failed more in new"
+      },
+      {
+        "name": "cs-agents-fix-8",
+        "created_at": "2026-11-12T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-8/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "different",
+        "direction": "failed less in new"
+      },
+      {
+        "name": "cs-agents-fix-9",
+        "created_at": "2026-11-13T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-9/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "no significant difference",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-10",
+        "created_at": "2026-11-14T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-10/fix_check.json",
+        "schema": "poisson-trace.fix-check/1",
+        "verdict": "too small to tell",
+        "direction": "no direction"
+      },
+      {
+        "name": "cs-agents-fix-11",
+        "created_at": "2026-11-15T09:00:00Z",
+        "failing_from": "cs-agents-compare-9",
+        "scenarios": [
+          "refund-simple",
+          "order-status"
+        ],
+        "old": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "new": "working tree",
+        "baseline": "cs-agents-base-1",
+        "max_mde": "0.30",
+        "trace": "new_calls/fixes/cs-agents-fix-11/fix_check.json",
+        "schema": "poisson-trace.fix-check/2",
+        "verdict": "different",
+        "direction": "failed more in new",
+        "tapes": "new_calls/fixes/cs-agents-fix-11/tapes.json"
+      }
+    ],
+    "resolved_outcomes": [
+      "resolved"
+    ],
+    "pins": {
+      "from": "cs-agents-fix-11",
+      "good": {
+        "scenario": "refund-simple",
+        "seed": 101
+      },
+      "refusals": {
+        "no_recording": {
+          "scenario": "refund-simple",
+          "seed": 103
+        },
+        "not_resolved_here": {
+          "scenario": "order-status",
+          "seed": 102
+        },
+        "decided_by_model": {
+          "scenario": "order-status",
+          "seed": 101
+        },
+        "tape_damaged": {
+          "scenario": "refund-simple",
+          "seed": 102
+        }
+      },
+      "to": "tests/poisson"
+    }
+  }
+}

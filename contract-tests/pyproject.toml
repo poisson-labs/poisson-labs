@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "poisson-contract-tests"
+version = "1.2.16"
+description = "The shared tests of the Poisson lab's API contract, frozen from contract 1.2."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Poisson Labs", email = "work@poissonlabs.ai" }]
+maintainers = [{ name = "Poisson Labs", email = "work@poissonlabs.ai" }]
+dependencies = ["pytest>=8"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: Pytest",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+
+[project.urls]
+Homepage = "https://poissonlabs.ai"
+Source = "https://github.com/poisson-labs/poisson-labs/tree/main/contract-tests"
+Issues = "https://github.com/poisson-labs/poisson-labs/issues"
+
+[project.entry-points.pytest11]
+poisson_contract_tests = "poisson_contract_tests.plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/poisson_contract_tests"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LOADER.md", "FIXTURE.md", "CLIENTS.md", "GAPS.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["harness"]

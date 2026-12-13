@@ -1,0 +1,53 @@
+"""Print the README's tested-with table as requirement lines, one exact version each.
+
+    python .github/lanes/tested_with.py > tested-with.txt          the table, as constraints
+    python .github/lanes/tested_with.py --team > team-wheels.txt   the team image's folder of wheels
+
+CI installs the lab's requirements at these versions, so a pull request is tested against the
+versions the lab was last tested with, and a tool's new release does not turn every open pull
+request red for a change none of them made.
+
+With --team, a tool whose wheel team/image/make_image.py copies into the image from its folder of
+wheels (poisson-graph, in a build with the tools stood in) is given at team/pins.toml's version
+instead: make_image.py holds the lab's requirements to the versions it finds in that folder, and
+the image installs that tool at its pin.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+ROW = re.compile(r"^\|\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\|\s*([0-9][^|\s]*)\s*\|\s*$")
+
+
+def tested_with() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for line in (REPO / "README.md").read_text(encoding="utf-8").splitlines():
+        m = ROW.match(line)
+        if m and m.group(1) != "Python":
+            found[m.group(1)] = m.group(2)
+    if not found:
+        sys.exit("tested_with: the README has no tested-with table")
+    return found
+
+
+def main(argv: list[str]) -> int:
+    versions = tested_with()
+    if argv == ["--team"]:
+        pins = tomllib.loads((REPO / "team" / "pins.toml").read_text(encoding="utf-8"))
+        for pin in pins["pin"]:
+            if pin.get("tool") and pin["name"] == "poisson-graph":
+                versions[pin["name"]] = pin["version"]
+    elif argv:
+        sys.exit("usage: tested_with.py [--team]")
+    for name, version in versions.items():
+        print(f"{name}=={version}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

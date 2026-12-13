@@ -1,0 +1,46 @@
+# Written by `poisson github setup` (poisson-labs @VERSION@).
+# The numbers under env are yours: they are the most this workflow may spend.
+# Poisson reads them from the base branch's copy of this file.
+name: Poisson
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+@PUSH@  workflow_dispatch:
+    inputs:
+      run: {description: "check or baseline", type: choice, options: [check, baseline], default: check}
+      pr: {description: "pull request number, for a check", type: string, required: false}
+permissions:
+  contents: read
+  statuses: write
+  actions: read
+  pull-requests: read
+concurrency:
+  group: poisson-${{ github.event.pull_request.number || github.event.inputs.pr || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  simulate:
+    if: github.event.pull_request.draft != true
+    runs-on: [@LABELS@]
+    timeout-minutes: 120
+    env:
+      POISSON_SYSTEMS: "@SYSTEMS@"
+      POISSON_CAP_USD: "@CAP@"
+      POISSON_MONTH_CAP_USD: "@MONTH@"
+      POISSON_BASELINE_ON_PUSH: "@ON_PUSH@"
+      POISSON_SCENARIOS: "reached"
+      POISSON_RESULT_TEXT: "no"
+    steps:
+      - uses: actions/checkout@@CHECKOUT_SHA@  # v@CHECKOUT_V@
+        with:
+          ref: ${{ github.event.pull_request.head.sha || (github.event.inputs.pr && format('refs/pull/{0}/head', github.event.inputs.pr)) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: poisson github run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+@SECRETS@      - uses: actions/upload-artifact@@UPLOAD_SHA@  # v@UPLOAD_V@
+        if: always()
+        with:
+          name: poisson-result
+          path: ${{ runner.temp }}/poisson-result/
+          if-no-files-found: ignore

@@ -1,0 +1,352 @@
+# CI: the lab's test folders on every pull request, on every push to main and on every release
+# tag, and the team container's image lane on every push to main and on every release tag.
+#
+# - tests: one job for each test folder, on Linux. A pull request runs each folder on Python
+#   3.11, the oldest the package declares; a push to main or a release tag runs each on 3.11,
+#   3.12 and 3.13, so every release has passed on all three. A folder runs in its own pytest
+#   process, from the top of the checkout, as the folders are written to run: they have no
+#   __init__.py, and each puts its own support modules on sys.path. Two jobs of the same kind
+#   run the shared contract tests: `shared-contract`, the tests against the lab's local server,
+#   and `contract-harness`, the contract package's own tests.
+#
+#   Every job is given:
+#   - the lab and ./contract-tests, installed editable with the `test` dependency group, in an
+#     environment outside the checkout, with the lab's requirements held to the README's
+#     tested-with table (.github/lanes/tested_with.py): a pull request is tested against the
+#     versions the lab was last tested with, and a tool's new release does not turn every open
+#     pull request red. Its python is called by its full path and its bin folder
+#     is not put on PATH, so the tests that take a tool's command away (F0.38) see it gone. The
+#     demo, poisson-labs-demo, is taken out of that environment again, as on a machine it was
+#     never installed on (KD.12), except where a folder needs it: below.
+#   - PYTHONPATH naming the checkout's src folder, as a full path: the tests start the lab's
+#     commands from other folders.
+#   - POISSON_SANDBOX_MAKER naming examples/downstream-sandbox/make_sandbox.py.
+#   - PYTHONDONTWRITEBYTECODE, so that no Python a test starts writes __pycache__ into the trees
+#     the tests compare file by file (the keyless demo's checkout, KD.22 to KD.25).
+#   - uv, at the version the distribution tests were written against, and git and python3.11,
+#     python3.12, python3.13 and python3.14 on PATH, as the runner's Pythons.
+#   Some folders are given more, marked in the matrix:
+#   - `build`: the wheel and the sdist, built from the checkout with uv (POISSON_LABS_DIST), and a
+#     folder of wheels downloaded from PyPI for the running Python (POISSON_LABS_INDEX): what the
+#     built wheel requires at the tested-with versions (the five tools and poisson-labs-demo
+#     among them) with its deepeval and ragas extras, hatchling and editables for a build, and
+#     anthropic. f1_distribution's folder
+#     holds Python 3.14's wheels too: two of its tests install the build into Python 3.14.
+#   - `browsers`: playwright's Chromium, Firefox and WebKit, with the system libraries they need.
+#   - `demo`: poisson-labs-demo stays installed. The doctor reports a machine without it as not
+#     ready (F2b.7, F2.28), F9.38 reads the setup of the demo's own repo, and money_paths makes
+#     a fixture's folder the demo's system by the record of the demo installed.
+#   - `tools-on-path`: the environment's bin folder is put on PATH: the doctor that F1.18, F1.37
+#     and F1.38 run in the installs they make finds the five tools' commands there, and the
+#     keyless demo's pin tests and the demo recording's DR.43 run the installed Prove.
+#
+#   Left out of these jobs:
+#   - every test marked `waits` (and `waits_on_tools`, in the shared contract tests). Each names
+#     what it waits on: a release not yet on PyPI, a tool feature not yet released, a build not
+#     yet made, the demo's wheel file or its airline repo checked out, a paid recording, or a
+#     fresh machine with its network log. None of them can pass on a runner until that exists.
+#   - the team container's image lane (marker `image_lane`), which runs in the jobs below.
+#
+# - team-images: on a push to main or a release tag. Builds the team image's two files, one for
+#   linux/amd64 and one for linux/arm64 (under QEMU), with the five tools stood in, from this
+#   commit, and keeps them as the run's artifact `team-images`.
+# - team-image-lane: on a push to main or a release tag, on 3.11, 3.12 and 3.13. Runs the image
+#   lane (tests/f14_team, marker `image_lane`) against those files, on a Docker Engine of its own
+#   (Docker in Docker, privileged), so that TC.15 can cut that engine's power, its containers
+#   with it, and start it again, and so that the run's folders are at the same paths on the
+#   engine as on the runner (TC.25). QEMU runs the arm64 image TC.23 looks inside.
+#
+# Every job runs on a GitHub-hosted runner, reads no secret and holds only read access to the
+# repository; a pull request from a fork runs as `pull_request`, with its own code and no secret.
+# Every action is pinned to a full commit SHA. No test calls a model, reads a key or spends: the
+# tests stand in for every provider and refuse connections beyond this machine.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.9"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  DESELECT: not waits and not waits_on_tools and not image_lane
+
+jobs:
+  tests:
+    name: ${{ matrix.folder }} (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
+        folder:
+          - demo_recording
+          - f0_dashboard
+          - f0_server
+          - f1_distribution
+          - f2_front_door
+          - f4_chat
+          - f5_words
+          - f6_mcp
+          - f6_plan
+          - f6_read
+          - f7_downstream
+          - f8_model
+          - f9_setup
+          - f10_checks
+          - f11_runs
+          - f13_map
+          - f14_team
+          - f15_fix
+          - f16_experiment
+          - f17_pinned
+          - journeys
+          - keyless_demo
+          - money_paths
+          - priced_plans
+          - repo_text
+          - shared-contract
+          - contract-harness
+        include:
+          - folder: demo_recording
+            tools-on-path: true
+          - folder: f0_dashboard
+            browsers: true
+          - folder: f1_distribution
+            build: true
+            tools-on-path: true
+          - folder: f2_front_door
+            demo: true
+          - folder: f9_setup
+            demo: true
+          - folder: f13_map
+            browsers: true
+          - folder: f14_team
+            browsers: true
+          - folder: journeys
+            build: true
+            browsers: true
+          - folder: keyless_demo
+            build: true
+            tools-on-path: true
+          - folder: money_paths
+            browsers: true
+            demo: true
+    env:
+      FOLDER: ${{ matrix.folder }}
+      PYTHON: ${{ matrix.python }}
+      VENV: ${{ github.workspace }}/../venv
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every Python the tests look for by name; the job's own one last, so it is `python`.
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: |
+            3.11
+            3.12
+            3.13
+            3.14
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The wheel and the sdist, built from the checkout
+        if: matrix.build
+        run: |
+          python -m pip install --quiet "uv==$UV_VERSION"
+          uv build --quiet --out-dir "$RUNNER_TEMP/dist"
+          ls -l "$RUNNER_TEMP/dist"
+          echo "POISSON_LABS_DIST=$RUNNER_TEMP/dist" >> "$GITHUB_ENV"
+      - name: A folder of wheels from PyPI, for what the build requires
+        if: matrix.build
+        env:
+          ALSO_3_14: ${{ matrix.folder == 'f1_distribution' }}
+        run: |
+          wheels="$RUNNER_TEMP/wheels"
+          pythons="python$PYTHON"
+          if [ "$ALSO_3_14" = "true" ]; then pythons="$pythons python3.14"; fi
+          python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
+          wheel=$(ls "$RUNNER_TEMP"/dist/*.whl)
+          for py in $pythons; do
+            # The job's own Python also takes the deepeval and ragas extras: the scorer-extra
+            # tests install the lab with each of them from this folder, with no index.
+            lab="$wheel"
+            if [ "$py" = "python$PYTHON" ]; then lab="${wheel}[deepeval,ragas]"; fi
+            "$py" -m pip download --quiet --only-binary=:all: --dest "$wheels" -c "$RUNNER_TEMP/tested-with.txt" \
+              "$lab" hatchling editables anthropic
+          done
+          rm -f "$wheels"/poisson_labs-*.whl
+          ls "$wheels"
+          echo "POISSON_LABS_INDEX=$wheels" >> "$GITHUB_ENV"
+      - name: Environment
+        env:
+          KEEP_DEMO: ${{ matrix.demo || false }}
+        run: |
+          python -m pip install --quiet "uv==$UV_VERSION"
+          python -m venv "$VENV"
+          python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
+          uv pip install --quiet --python "$VENV/bin/python" -c "$RUNNER_TEMP/tested-with.txt" -e . -e ./contract-tests --group test
+          if [ "$KEEP_DEMO" != "true" ]; then uv pip uninstall --quiet --python "$VENV/bin/python" poisson-labs-demo; fi
+          "$VENV/bin/python" --version
+          uv pip freeze --python "$VENV/bin/python" --exclude-editable
+      - name: Playwright's Chromium, Firefox and WebKit
+        if: matrix.browsers
+        run: |
+          "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
+      - name: The folder's tests
+        env:
+          TOOLS_ON_PATH: ${{ matrix.tools-on-path || false }}
+          POISSON_SANDBOX_MAKER: ${{ github.workspace }}/examples/downstream-sandbox/make_sandbox.py
+        run: |
+          if [ "$TOOLS_ON_PATH" = "true" ]; then export PATH="$VENV/bin:$PATH"; fi
+          mkdir -p "$RUNNER_TEMP/junit"
+          run() { "$VENV/bin/python" -m pytest -q -p no:cacheprovider -rfEs --tb=short -o faulthandler_timeout=900 -m "$DESELECT" --junitxml="$RUNNER_TEMP/junit/$FOLDER-$PYTHON.xml" "$@"; }
+          case "$FOLDER" in
+            shared-contract)
+              PYTHONPATH="$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/src" run --pyargs poisson_contract_tests.tests --contract-loader=tests.contract.local_server:loader ;;
+            contract-harness)
+              cd contract-tests
+              PYTHONPATH="$GITHUB_WORKSPACE/contract-tests/src:$GITHUB_WORKSPACE/contract-tests/harness" run harness ;;
+            *)
+              PYTHONPATH="$GITHUB_WORKSPACE/src" run "tests/$FOLDER" ;;
+          esac
+      - name: Keep the folder's test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ matrix.folder }}-${{ matrix.python }}
+          path: ${{ runner.temp }}/junit/*.xml
+          retention-days: 7
+          if-no-files-found: warn
+
+  team-images:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: QEMU, for the arm64 image
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user-static
+      # make_image.py builds the lab's wheel offline with hatchling, takes poisson-graph's wheel at
+      # team/pins.toml's version, and holds the lab's own requirements to the versions it finds:
+      # the README's tested-with table.
+      - name: The folder of wheels the image is made from
+        run: |
+          python -m pip install --quiet "uv==$UV_VERSION"
+          python .github/lanes/tested_with.py --team > "$RUNNER_TEMP/team-wheels.txt"
+          cat "$RUNNER_TEMP/team-wheels.txt"
+          python -m pip download --quiet --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/wheels" -r "$RUNNER_TEMP/team-wheels.txt"
+          python -m pip download --quiet --only-binary=:all: --dest "$RUNNER_TEMP/wheels" hatchling editables
+          ls "$RUNNER_TEMP/wheels"
+      - name: The image files, amd64 and arm64, with the five tools stood in
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/poisson_labs/__init__.py)
+          python team/image/make_image.py --out "$RUNNER_TEMP/images" --wheels "$RUNNER_TEMP/wheels" \
+            --tags "$version-t1,$version-t2" --cpus amd64,arm64 --stand-ins
+          ls -l "$RUNNER_TEMP/images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: team-images
+          path: ${{ runner.temp }}/images
+          retention-days: 7
+          if-no-files-found: error
+
+  team-image-lane:
+    needs: [team-images]
+    name: team image lane (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      PYTHON: ${{ matrix.python }}
+      VENV: ${{ github.workspace }}/../venv
+      ENGINE: poisson-team-engine
+      # The engine's own image, pinned by digest.
+      DIND: docker:28-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: team-images
+          path: ${{ runner.temp }}/images
+      - name: QEMU, for the arm64 image
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user-static
+      - name: Environment
+        run: |
+          python -m pip install --quiet "uv==$UV_VERSION"
+          python -m venv "$VENV"
+          python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
+          uv pip install --quiet --python "$VENV/bin/python" -c "$RUNNER_TEMP/tested-with.txt" -e . -e ./contract-tests --group test
+          uv pip uninstall --quiet --python "$VENV/bin/python" poisson-labs-demo
+          "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
+      # The engine's port 2375 answers on this machine's loopback alone, without TLS, as the
+      # runner is this job's alone. The run's folders are mounted at their own paths.
+      - name: A Docker Engine of the job's own
+        run: |
+          docker run -d --privileged --name "$ENGINE" -e DOCKER_TLS_CERTDIR= \
+            -p 127.0.0.1:23750:2375 -p 127.0.0.1:28443:28443 --tmpfs /run \
+            -v "$ENGINE:/var/lib/docker" -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp:/tmp \
+            "$DIND" --host tcp://0.0.0.0:2375 --host unix:///var/run/docker.sock
+          for _ in $(seq 120); do
+            if DOCKER_HOST=tcp://127.0.0.1:23750 docker info >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          DOCKER_HOST=tcp://127.0.0.1:23750 docker info --format '{{.ServerVersion}} {{.OSType}} {{.Architecture}}'
+      - name: The image lane
+        env:
+          DOCKER_HOST: tcp://127.0.0.1:23750
+          POISSON_TEAM_IMAGES: ${{ runner.temp }}/images
+          POISSON_TEAM_SANDBOX_MAKER: ${{ github.workspace }}/examples/team-sandbox/make_sandbox.py
+          POISSON_TEAM_REACH: 127.0.0.1
+          POISSON_TEAM_TEST_PORT: "28443"
+          # TC.15's power cut: the engine's container is killed, everything in it with it, and
+          # started again.
+          POISSON_TEAM_RESTART_DAEMON: >-
+            DOCKER_HOST=unix:///var/run/docker.sock docker kill poisson-team-engine &&
+            DOCKER_HOST=unix:///var/run/docker.sock docker start poisson-team-engine
+          POISSON_SANDBOX_MAKER: ${{ github.workspace }}/examples/downstream-sandbox/make_sandbox.py
+        run: |
+          mkdir -p "$RUNNER_TEMP/junit"
+          PYTHONPATH="$GITHUB_WORKSPACE/src" "$VENV/bin/python" -m pytest -q -p no:cacheprovider -rfEs --tb=short \
+            -o faulthandler_timeout=900 -m "image_lane and not waits" \
+            --junitxml="$RUNNER_TEMP/junit/team-image-lane-$PYTHON.xml" tests/f14_team
+      - name: Keep the lane's test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-team-image-lane-${{ matrix.python }}
+          path: ${{ runner.temp }}/junit/*.xml
+          retention-days: 7
+          if-no-files-found: warn

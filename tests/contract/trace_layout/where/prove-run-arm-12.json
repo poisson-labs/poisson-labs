@@ -1,0 +1,276 @@
+{
+  "schema": "poisson-trace.where/1",
+  "verdict": "ok",
+  "sentence": "Half of the conversations that fail have failed by step 3.",
+  "prove": {
+    "version": "0.5.0",
+    "store": "store"
+  },
+  "run": {
+    "run_id": "prove-run-arm-12",
+    "run_name": "cs-agents-arm-12",
+    "target_id": "agent.app:answer",
+    "t_unit": "tool_calls",
+    "status": "complete",
+    "cap": null,
+    "tally": {
+      "rows": 12,
+      "with_outcome": 12,
+      "no_outcome": 0,
+      "timed_out": 0,
+      "infra": 0,
+      "other": 0
+    },
+    "placement": {
+      "placed": 12,
+      "died": 9,
+      "ended": 3,
+      "timed out": 0,
+      "capped": 0,
+      "excluded": {
+        "no trace": 0,
+        "unreadable trace": 0,
+        "no leaf span": 0,
+        "no outcome, not a timeout": 0
+      }
+    }
+  },
+  "events": [
+    "escalated",
+    "wrong_refund"
+  ],
+  "clock": {
+    "unit": "leaf span index",
+    "by": "step"
+  },
+  "curve": [
+    {
+      "step": 1,
+      "at_risk": 12,
+      "died": 2,
+      "survival": 0.833333,
+      "var": null,
+      "lo": 0.583333,
+      "hi": 1.0
+    },
+    {
+      "step": 2,
+      "at_risk": 10,
+      "died": 2,
+      "survival": 0.666667,
+      "var": null,
+      "lo": 0.416667,
+      "hi": 0.916667
+    },
+    {
+      "step": 3,
+      "at_risk": 8,
+      "died": 2,
+      "survival": 0.5,
+      "var": null,
+      "lo": 0.25,
+      "hi": 0.75
+    },
+    {
+      "step": 4,
+      "at_risk": 6,
+      "died": 3,
+      "survival": 0.25,
+      "var": null,
+      "lo": 0.0,
+      "hi": 0.5
+    },
+    {
+      "step": 5,
+      "at_risk": 3,
+      "died": 0,
+      "survival": 0.25,
+      "var": null,
+      "lo": 0.0,
+      "hi": 0.5
+    }
+  ],
+  "median_step": 3,
+  "at": [
+    {
+      "step": 1,
+      "survival": 0.833333,
+      "lo": 0.583333,
+      "hi": 1.0
+    },
+    {
+      "step": 2,
+      "survival": 0.666667,
+      "lo": 0.416667,
+      "hi": 0.916667
+    },
+    {
+      "step": 3,
+      "survival": 0.5,
+      "lo": 0.25,
+      "hi": 0.75
+    },
+    {
+      "step": 4,
+      "survival": 0.25,
+      "lo": 0.0,
+      "hi": 0.5
+    },
+    {
+      "step": 5,
+      "survival": 0.25,
+      "lo": 0.0,
+      "hi": 0.5
+    }
+  ],
+  "causes": [
+    {
+      "cause": "check_policy",
+      "deaths": 2,
+      "f": 0.222222,
+      "lo": 0.0,
+      "hi": 1.0
+    },
+    {
+      "cause": "greet",
+      "deaths": 2,
+      "f": 0.222222,
+      "lo": 0.0,
+      "hi": 1.0
+    },
+    {
+      "cause": "issue_refund",
+      "deaths": 3,
+      "f": 0.333333,
+      "lo": 0.0,
+      "hi": 1.0
+    },
+    {
+      "cause": "lookup_order",
+      "deaths": 2,
+      "f": 0.222222,
+      "lo": 0.0,
+      "hi": 1.0
+    }
+  ],
+  "bootstrap": {
+    "b": 2000,
+    "seed": 0
+  },
+  "steps": [
+    {
+      "step": 1,
+      "reached": 12,
+      "ended_here": 2,
+      "ends": {
+        "died": 2,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "greet",
+          "count": 2
+        }
+      ],
+      "labels": [
+        {
+          "label": "greet",
+          "count": 12
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "reached": 10,
+      "ended_here": 2,
+      "ends": {
+        "died": 2,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "lookup_order",
+          "count": 2
+        }
+      ],
+      "labels": [
+        {
+          "label": "lookup_order",
+          "count": 10
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "reached": 8,
+      "ended_here": 2,
+      "ends": {
+        "died": 2,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "check_policy",
+          "count": 2
+        }
+      ],
+      "labels": [
+        {
+          "label": "check_policy",
+          "count": 8
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "reached": 6,
+      "ended_here": 3,
+      "ends": {
+        "died": 3,
+        "ended": 0,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [
+        {
+          "label": "issue_refund",
+          "count": 3
+        }
+      ],
+      "labels": [
+        {
+          "label": "issue_refund",
+          "count": 6
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "reached": 3,
+      "ended_here": 3,
+      "ends": {
+        "died": 0,
+        "ended": 3,
+        "timed out": 0,
+        "capped": 0
+      },
+      "died_by": [],
+      "labels": [
+        {
+          "label": "confirm",
+          "count": 3
+        }
+      ]
+    }
+  ],
+  "cannot_say": [
+    "This run cannot say why conversations end where they do."
+  ],
+  "next": null
+}

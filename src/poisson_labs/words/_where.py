@@ -1,0 +1,301 @@
+"""Where runs die, from a run's or a comparison's `where` answer: Trace's `where/1` for each
+side, with Trace's own `steps` and, for the one conversation asked by name, its `timings`;
+Trace's `compare/1` when a hazard ratio was asked; the comparison for the scenario's figure;
+and a run's row and a comparison's row item for the conversation worth opening.
+
+Every count is one of Trace's or Prove's. Trace's `cannot_say` sentences are printed as they
+are. Trace's own `sentence` is not printed: it may hold the run's labels. No key that starts
+with `_` is read.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from decimal import Decimal
+from typing import Any
+
+from . import _text as text
+from ._clean import clean
+from ._lines import limit_sentence
+from ._numbers import fmt
+from ._objects import Answer, Line, Row
+from ._read import count, get, newer_version, reads, unread
+from ._refs import (
+    API_WHERE,
+    COMPARE,
+    WHERE,
+    Names,
+    allowed,
+    cell_for,
+    change_route,
+    change_words,
+    event_of,
+    how_sure,
+    items,
+    mappings,
+    moved,
+    moved_line,
+    number,
+    scenario_of,
+    scenario_route,
+    string,
+    things,
+)
+from ._verdict import catch_text, readable, unreadable
+
+CHOSEN = ("worse", "moved", "none_moved", "baseline")
+
+
+def _trace_steps(side: Any) -> list[Mapping[str, Any]]:
+    """Trace's own `steps` of one side: each with its number and its counts."""
+    return [step for step in mappings(get(get(side, "where"), "steps")) if count(get(step, "step")) is not None]
+
+
+def _died(step: Any) -> int:
+    return count(get(get(step, "ends"), "died")) or 0
+
+
+def _item(side: Any, row: Any) -> tuple[Mapping[str, Any] | None, str | None]:
+    """The conversation's item of Trace's `timings`, found by its `config_hash` and
+    `replicate_index`; or, when Trace did not list it, Trace's `why` word."""
+    timings = get(get(side, "where"), "timings")
+    key = (get(row, "config_hash"), get(row, "replicate"))
+    if key[0] is None or count(key[1]) is None:
+        return None, None
+    for item in mappings(get(timings, "items")):
+        if (get(item, "config_hash"), get(item, "replicate_index")) == key:
+            return item, None
+    for item in mappings(get(timings, "not_listed")):
+        if (get(item, "config_hash"), get(item, "replicate_index")) == key:
+            return None, string(get(item, "why"))
+    return None, None
+
+
+def _leaf(item: Any, step: int | None) -> Mapping[str, Any] | None:
+    """The conversation's leaf at a step; with no step given, its last."""
+    leaves = [leaf for leaf in mappings(get(item, "steps")) if count(get(leaf, "step")) is not None]
+    if step is None:
+        return max(leaves, key=lambda leaf: get(leaf, "step"), default=None)
+    return next((leaf for leaf in leaves if get(leaf, "step") == step), None)
+
+
+def _trace_line(compare: Any) -> str | None:
+    """Trace's comparison, in Trace's phrase and with Trace's own figures. `None` for a
+    phrase that is none of Trace's three, or a document that does not hold the line's figures."""
+    held = get(compare, "comparison")
+    phrase = get(held, "verdict")
+    p, ratio, asked = (number(get(held, key)) for key in ("p", "mde_hazard_ratio", "max_mde_hr"))
+    if phrase == "different":
+        direction = string(get(held, "direction")) or ""
+        way = "earlier" if "earlier in B" in direction else "later" if "later in B" in direction else None
+        if way is None or p is None:
+            return None
+        return text.TRACE_DIFFERENT.format(direction=way, p=fmt("q", p))
+    if phrase == "no significant difference" and p is not None and ratio is not None:
+        return text.TRACE_NO_DIFFERENCE.format(p=fmt("q", p), hr=fmt("ratio", ratio))
+    if phrase == "too small to tell" and ratio is not None and asked is not None:
+        return text.TRACE_TOO_SMALL.format(hr=fmt("ratio", ratio), asked=fmt("ratio", asked))
+    return None
+
+
+def _worth_line(item: Any, why: str | None, seed: int) -> str | None:
+    """How the conversation worth opening ended, the step it ended at, how long that step
+    took (a change of unit, never a sum) and the kind of the span round it."""
+    if item is None:
+        return None if why is None else text.NOT_LISTED.format(seed=seed, why=clean(why))
+    leaf = _leaf(item, None)
+    template = text.WORTH.get(get(item, "end"))  # type: ignore[arg-type]
+    if leaf is None or template is None:
+        return None
+    took = number(get(leaf, "duration_ns"))
+    took_words = text.NO_END if took is None else text.TOOK.format(duration=fmt("duration", Decimal(str(took)) / Decimal(10**9)))
+    line = template.format(seed=seed, step=get(leaf, "step"), took=took_words)
+    parent = get(leaf, "parent_id")
+    kind = next((get(one, "kind") for one in mappings(get(item, "parents")) if parent is not None and get(one, "span_id") == parent), None)
+    if kind == "agent":
+        line += text.INSIDE_AGENT
+    elif kind in text.SPAN_KINDS:
+        line += text.INSIDE.format(kind=kind)
+    return line
+
+
+def _pair_line(pair: Any) -> str:
+    before = get(pair, "before")
+    if not isinstance(before, Mapping):
+        return text.PAIR_NONE
+    if get(before, "outcome") == text.RESOLVED:
+        return text.PAIR_RESOLVED
+    # A row holds the name of the step it ended at. The step is said only where the row holds
+    # its number: a name is never put in the line.
+    at = count(get(before, "ended_at"))
+    return text.PAIR_NOT if at is None else text.PAIR_NOT_AT.format(step=at)
+
+
+def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth: Any = None, scenario: str | None = None,
+          names: bool = True) -> Answer:
+    """The answer to "where do my runs die": the step most of the conversations that did not
+    resolve ended at, the baseline beside it, the scenario's figure, Trace's comparison, what
+    Trace cannot say, and one conversation worth opening.
+
+    `doc` is a run's `where` answer, or a comparison's (a change, whose side read is the
+    change's), in the named form. `comparison` is the comparison's document. `chosen` says the
+    caller chose the scenario by rule: `worse`, `moved`, `none_moved` or `baseline`. `worth` is
+    `{"row": the run's row, "pair": the comparison's row item or None}`. `scenario` is the
+    scenario read, or `None` for the whole run."""
+    if not reads(doc, API_WHERE):
+        return newer_version()
+    on_change = isinstance(get(doc, "after"), Mapping)
+    side = get(doc, "after") if on_change else doc
+    before = get(doc, "before") if on_change else None
+    compare = get(doc, "compare") if on_change else None
+    for held in (side, before):
+        if isinstance(get(held, "where"), Mapping) and not reads(get(held, "where"), WHERE):
+            return unread(get(held, "where"), WHERE)
+    if comparison is not None and not readable(comparison):
+        return unreadable(comparison)
+    trace_line = None
+    if isinstance(compare, Mapping):
+        if not reads(compare, COMPARE):
+            return unread(compare, COMPARE)
+        trace_line = _trace_line(compare)
+        if trace_line is None:
+            return newer_version()
+    scenario = scenario if isinstance(scenario, str) and scenario else None
+    write = Names(names)
+    ran = string(get(doc, "ran"))
+    row = get(worth, "row")
+    seed = count(get(row, "seed"))
+    lines: list[Line] = []
+    held_names: list[Any] = [scenario]
+    said_words: list[Any] = []
+    rows: tuple[Row, ...] = ()
+    next_: str | None = None
+
+    def who() -> str:
+        return text.THIS_RUN if scenario is None else write.scenario(scenario)
+
+    # 1. The choice, only when the caller chose by rule.
+    if chosen in CHOSEN and (scenario is not None or chosen in ("none_moved", "baseline")):
+        lines.append(Line(text=text.CHOSEN[chosen].format(scenario=who(), change=change_words(comparison)), tool=None, about="chosen"))
+
+    def done() -> Answer:
+        if comparison is not None:
+            open_ = scenario_route(scenario) if names and scenario is not None else change_route(comparison, names)
+        else:
+            open_ = scenario_route(scenario) if names and scenario is not None else text.OPEN_CHANGES
+        return Answer(kind="where", word="ended", label=None, lines=tuple(lines), rows=rows, next=next_, open=open_,
+                      more=text.MORE_STATS if names and on_change else None, ran=ran,
+                      allowed=allowed(lines, names=held_names, words=said_words), refs=write.refs)  # fmt: skip
+
+    # No steps captured: the one line, and the setting that turns capture on.
+    if get(side, "captured") is False:
+        next_ = string(get(side, "setting"))
+        lines.append(Line(text=text.NO_STEPS, tool=text.TRACE, about="no_steps", next=next_))
+        return done()
+
+    # 2. The step: the one with the most conversations that ended there without resolving, the
+    #    earliest on a tie, from Trace's own `steps`.
+    steps = _trace_steps(side)
+    n = sum(_died(step) for step in steps)
+    if not steps and not isinstance(get(side, "where"), Mapping):
+        return done()
+    if n == 0:
+        lines.append(Line(text=text.NOBODY.format(scenario=who()), tool=text.TRACE, about="step"))
+        return done()
+    at = max(steps, key=lambda step: (_died(step), -get(step, "step")))
+    step = get(at, "step")
+    item, why = _item(side, row) if seed is not None else (None, None)
+    # The name is the server's own `steps[]` item for that step, which counts from 0 where
+    # Trace counts from 1. The kind is the leaf's at that step in the conversation
+    # worth opening; a handoff between agents has Trace's own word in place of its kind's.
+    name = next((string(get(one, "name")) for one in mappings(get(side, "steps")) if get(one, "step") == step - 1), None)
+    leaf = _leaf(item, step)
+    named_handoff = name is not None and (name == text.HANDOFF or (name.startswith(text.HANDOFF_TO) and len(name) > len(text.HANDOFF_TO)))
+    handoff = leaf is not None and (get(leaf, "label") == text.HANDOFF or (get(leaf, "kind") == "tool" and named_handoff))
+    kind = None if leaf is None else text.HANDOFF if handoff else text.KIND_WORDS.get(get(leaf, "kind"), text.KIND_OTHER)  # type: ignore[arg-type]
+    said = text.STEP.format(died=fmt("count", _died(at)), conversations=things(n, "conversation", "conversations"), scenario=who(), step=step)
+    if name is not None:
+        held_names.append(name)
+        # A handoff whose name already opens with the word is said by its name alone.
+        template = text.STEP_NAMED_REF if not names else text.STEP_ITSELF if handoff and named_handoff else text.STEP_NAMED
+        said += template.format(name=write.step(name), kind=kind or text.KIND_OTHER)
+    elif kind is not None:
+        said += text.STEP_KIND.format(kind=kind)
+    else:
+        said += "."
+    lines.append(Line(text=said, tool=text.TRACE, about="step"))
+
+    # 3. The baseline beside it: each figure that side's own `steps` value. A step the baseline
+    #    never reached is Trace's 0.
+    if on_change and isinstance(get(before, "where"), Mapping):
+        beside = next((one for one in _trace_steps(before) if get(one, "step") == step), None)
+        lines.append(Line(text=text.BESIDE.format(step=step, after=fmt("count", count(get(at, "reached")) or 0),
+                                                  before=fmt("count", count(get(beside, "reached")) or 0),
+                                                  died=fmt("count", _died(beside))), tool=text.TRACE, about="before"))  # fmt: skip
+
+    # 4. The scenario's figure: its moved line, or what Prove could catch in it; for the whole
+    #    run, the run's limit; on a run with no comparison, that there is no figure.
+    if comparison is not None:
+        event, panel = event_of(get(comparison, "prove"))
+        if scenario is None:
+            if isinstance(panel, Mapping) and "max_mde_unchanged" in panel and (get(panel, "max_mde_unchanged") is None or number(get(panel, "max_mde_unchanged")) is not None):
+                lines.append(Line(text=limit_sentence(get(panel, "max_mde_unchanged")), tool=text.PROVE, about="limit"))
+        elif event is not None:
+            cell = cell_for(panel, scenario)
+            if cell is not None:
+                held_names.append(event)
+                said_words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
+                figure = moved_line(cell, scenario=write.scenario(scenario), event=write.outcome(event)) if moved(cell) else None
+                if figure is None:
+                    figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
+                lines.append(Line(text=figure, tool=text.PROVE, about="figure"))
+    elif scenario is not None:
+        lines.append(Line(text=catch_text(None, scenario=write.scenario(scenario), event=""), tool=text.PROVE, about="figure"))
+
+    # 5. Trace's comparison, on a change only: its line, or that it was not asked.
+    if on_change:
+        compare_why = get(get(doc, "compare_not_read"), "reason")
+        lines.append(Line(text=trace_line or (text.TRACE_NOT_COMPARED if compare_why == "trace_refused" else text.NOT_ASKED), tool=text.TRACE,
+                          about="trace_comparison"))
+
+    # 6. What Trace cannot say: each sentence as it is, in Trace's order.
+    for sentence in items(get(get(side, "where"), "cannot_say")):
+        if isinstance(sentence, str) and sentence:
+            lines.append(Line(text=clean(sentence), tool=text.TRACE, about="cannot_say"))
+
+    # 7. The conversation worth opening, and on a change its pair.
+    if seed is not None:
+        worth_line = _worth_line(item, why, seed)
+        if worth_line is not None:
+            lines.append(Line(text=worth_line, tool=text.TRACE, about="worth"))
+            if on_change:
+                lines.append(Line(text=_pair_line(get(worth, "pair")), tool=None, about="pair"))
+        if names:
+            rows = (Row(label=text.WORTH_ROW, values=(f"seed {seed}",)),)
+        elif scenario is not None:
+            next_ = text.NEXT_EVIDENCE_REF.format(scenario=write.scenario(scenario), seed=seed)
+    return done()
+
+
+def where_not_ready(*, scenario: str | None, run: str | None = None, names: bool = True) -> Answer:
+    """What `/where` and `where_runs_die` say when Trace cannot look at the one scenario asked:
+    the server refused the read because the run holds several scenarios and Trace has no way to
+    read one of them. The answer is not ready, and says so in plain words; the next line offers
+    the reading of the whole run, named as the whole run. Nothing is read, so nothing is passed
+    off as one scenario's result.
+
+    `run` is the run whose whole-run reading is offered. In the chat's form `next` is the
+    command for it; in the reference form the run's name is data, and `next` says which tool
+    reads it."""
+    write = Names(names)
+    lines = [Line(text=text.NOT_READY.format(scenario=write.scenario(scenario) if scenario else text.THIS_RUN), tool=None, about="not_ready"),
+             Line(text=text.WHOLE_RUN, tool=None, about="whole_run")]
+    next_: str | None = None
+    if run:
+        next_ = text.NEXT_WHOLE_RUN.format(run=clean(run)) if names else text.NEXT_WHOLE_RUN_REF
+    return Answer(kind="where", word=text.NOT_READY_WORD, label=None, lines=tuple(lines), rows=(), next=next_,
+                  open=scenario_route(scenario) if names and scenario else text.OPEN_CHANGES, more=None, ran=None,
+                  allowed=allowed(lines, names=(scenario, run)), refs=write.refs)  # fmt: skip
+
+
+__all__ = ["scenario_of", "where", "where_not_ready"]

@@ -1,0 +1,262 @@
+{
+  "run": "cs-agents-arm-12",
+  "captured": true,
+  "rows": [
+    {
+      "tool_id": "ep-arm-12-01",
+      "scenario": "refund-simple",
+      "replicate": 0,
+      "seed": 101,
+      "outcome": "wrong_refund",
+      "ended_at": "refund",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 0,
+      "error_type": null,
+      "cost_usd": "0.05",
+      "steps": [
+        {
+          "name": "greet",
+          "kind": "llm"
+        },
+        {
+          "name": "find_order",
+          "kind": "tool"
+        },
+        {
+          "name": "policy_check",
+          "kind": "tool"
+        },
+        {
+          "name": "refund",
+          "kind": "tool"
+        }
+      ],
+      "spans": [
+        {
+          "id": "s1-0",
+          "parent": null,
+          "kind": "agent",
+          "name": "answer",
+          "start_ms": 0,
+          "duration_ms": 1620,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s1-1",
+          "parent": "s1-0",
+          "kind": "llm",
+          "name": "greet",
+          "start_ms": 10,
+          "duration_ms": 350,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s1-2",
+          "parent": "s1-0",
+          "kind": "tool",
+          "name": "find_order",
+          "start_ms": 410,
+          "duration_ms": 357,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s1-3",
+          "parent": "s1-0",
+          "kind": "tool",
+          "name": "policy_check",
+          "start_ms": 810,
+          "duration_ms": 364,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s1-4",
+          "parent": "s1-0",
+          "kind": "tool",
+          "name": "refund",
+          "start_ms": 1210,
+          "duration_ms": 371,
+          "status": "ok",
+          "error_type": null
+        }
+      ],
+      "content": {
+        "prompts": [
+          "PCT-PROMPT-MARKER-2b9d4e7a customer asks about refund-simple seed 101"
+        ],
+        "outputs": [
+          "PCT-OUTPUT-MARKER-6a1f3c8d agent answers refund-simple seed 101 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "PCT-OUTPUT-MARKER-6a1f3c8d file at /PCT-PATH-MARKER-9e2c5b7f/home/someone/notes.txt"
+        ],
+        "error_message": null
+      }
+    },
+    {
+      "tool_id": "ep-arm-12-02",
+      "scenario": "refund-simple",
+      "replicate": 1,
+      "seed": 102,
+      "outcome": "resolved",
+      "ended_at": "confirm",
+      "tools_called": [
+        "lookup_order",
+        "check_policy",
+        "issue_refund"
+      ],
+      "rule": 1,
+      "error_type": null,
+      "cost_usd": "0.06",
+      "steps": [
+        {
+          "name": "greet",
+          "kind": "llm"
+        },
+        {
+          "name": "find_order",
+          "kind": "tool"
+        },
+        {
+          "name": "policy_check",
+          "kind": "tool"
+        },
+        {
+          "name": "refund",
+          "kind": "tool"
+        },
+        {
+          "name": "confirm",
+          "kind": "llm"
+        }
+      ],
+      "spans": [
+        {
+          "id": "s2-0",
+          "parent": null,
+          "kind": "agent",
+          "name": "answer",
+          "start_ms": 0,
+          "duration_ms": 2020,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s2-1",
+          "parent": "s2-0",
+          "kind": "llm",
+          "name": "greet",
+          "start_ms": 10,
+          "duration_ms": 350,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s2-2",
+          "parent": "s2-0",
+          "kind": "tool",
+          "name": "find_order",
+          "start_ms": 410,
+          "duration_ms": 357,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s2-3",
+          "parent": "s2-0",
+          "kind": "tool",
+          "name": "policy_check",
+          "start_ms": 810,
+          "duration_ms": 364,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s2-4",
+          "parent": "s2-0",
+          "kind": "tool",
+          "name": "refund",
+          "start_ms": 1210,
+          "duration_ms": 371,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s2-5",
+          "parent": "s2-0",
+          "kind": "llm",
+          "name": "confirm",
+          "start_ms": 1610,
+          "duration_ms": 378,
+          "status": "ok",
+          "error_type": null
+        }
+      ],
+      "content": {
+        "prompts": [
+          "PCT-PROMPT-MARKER-2b9d4e7a customer asks about refund-simple seed 102"
+        ],
+        "outputs": [
+          "PCT-OUTPUT-MARKER-6a1f3c8d agent answers refund-simple seed 102 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "PCT-OUTPUT-MARKER-6a1f3c8d file at /PCT-PATH-MARKER-9e2c5b7f/home/someone/notes.txt"
+        ],
+        "error_message": null
+      }
+    },
+    {
+      "tool_id": "ep-arm-12-03",
+      "scenario": "refund-simple",
+      "replicate": 2,
+      "seed": 103,
+      "outcome": "escalated",
+      "ended_at": "greet",
+      "tools_called": [],
+      "rule": null,
+      "error_type": null,
+      "cost_usd": "0.04",
+      "steps": [
+        {
+          "name": "greet",
+          "kind": "llm"
+        }
+      ],
+      "spans": [
+        {
+          "id": "s3-0",
+          "parent": null,
+          "kind": "agent",
+          "name": "answer",
+          "start_ms": 0,
+          "duration_ms": 420,
+          "status": "ok",
+          "error_type": null
+        },
+        {
+          "id": "s3-1",
+          "parent": "s3-0",
+          "kind": "llm",
+          "name": "greet",
+          "start_ms": 10,
+          "duration_ms": 350,
+          "status": "ok",
+          "error_type": null
+        }
+      ],
+      "content": {
+        "prompts": [
+          "PCT-PROMPT-MARKER-2b9d4e7a customer asks about refund-simple seed 103"
+        ],
+        "outputs": [
+          "PCT-OUTPUT-MARKER-6a1f3c8d agent answers refund-simple seed 103 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "PCT-OUTPUT-MARKER-6a1f3c8d file at /PCT-PATH-MARKER-9e2c5b7f/home/someone/notes.txt"
+        ],
+        "error_message": null
+      }
+    }
+  ]
+}

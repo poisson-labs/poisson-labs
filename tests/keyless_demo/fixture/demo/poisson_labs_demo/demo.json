@@ -1,0 +1,112 @@
+{
+  "schema": "poisson.demo/1",
+  "system": "poisson-air",
+  "source": {
+    "repo": "https://example.com/made-up/poisson-air-fixture",
+    "commit": "0000000000000000000000000000000000000001"
+  },
+  "scenarios": [
+    "refund_request",
+    "irregular_ops",
+    "baggage_claim"
+  ],
+  "replicates": 2,
+  "sides": {
+    "base": {
+      "tree": {
+        "commit": "0000000000000000000000000000000000000001"
+      },
+      "count": 6,
+      "tapes": [
+        {
+          "file": "68e995c20fca36ca-1831759925.jsonl.gz",
+          "sha256": "2abebeb9897a9d505fe28a8e404a8497af2911edb4644b02b435857a2ed79ab3"
+        },
+        {
+          "file": "68e995c20fca36ca-2020285768.jsonl.gz",
+          "sha256": "df0931388ce41c4d4bac1835a928cb3380c76348c15ee814b9eb7f207509138c"
+        },
+        {
+          "file": "85be1e6b700a6819-2111663343.jsonl.gz",
+          "sha256": "fe43dcaa62227499d493017fbdb6bb39f6db9d8cc06725d7c8318a03ef23b240"
+        },
+        {
+          "file": "85be1e6b700a6819-444400107.jsonl.gz",
+          "sha256": "ee1e01b4bb80260183cf6ba8f2403ab38b3f0e68848231b3b35b12e9cda8c193"
+        },
+        {
+          "file": "a1827f3a46845fa2-560547150.jsonl.gz",
+          "sha256": "9a3e81465fc728833df7c526cab17dedfe6541de17bb942c5240763e10750da8"
+        },
+        {
+          "file": "a1827f3a46845fa2-986283850.jsonl.gz",
+          "sha256": "afd5ea5d0156796716d3aa4eeb6956527b9f52fee0daf2fe17768be42c799f88"
+        }
+      ]
+    },
+    "change": {
+      "tree": {
+        "commit": "0000000000000000000000000000000000000001",
+        "patch_sha256": "80bfc56e15ad952c6ab0c62d49e08b364a096faaa9f5907720dff8aa71b005f9"
+      },
+      "count": 6,
+      "tapes": [
+        {
+          "file": "68e995c20fca36ca-1831759925.jsonl.gz",
+          "sha256": "febd0cb770f654c561004c1cc1c55383f7e19b69f911ba7651c47fbee5cb2e26"
+        },
+        {
+          "file": "68e995c20fca36ca-2020285768.jsonl.gz",
+          "sha256": "6ff2e69d0b761a9f1a19d1189886072d22159168f60135207ac1ac01ee9122e4"
+        },
+        {
+          "file": "85be1e6b700a6819-2111663343.jsonl.gz",
+          "sha256": "4443f049785cec92997840ad8f69a930ac95a2eb63924f285e30f542eaa79d48"
+        },
+        {
+          "file": "85be1e6b700a6819-444400107.jsonl.gz",
+          "sha256": "782f349e9250ff55a14ebacf08bc4ae1cb0b27ed13cb0b47b10e280bdac47fef"
+        },
+        {
+          "file": "a1827f3a46845fa2-560547150.jsonl.gz",
+          "sha256": "ad68bcd9d6b8276829fa68865f591592d6d21fead4c91c5b834897ebca447393"
+        },
+        {
+          "file": "a1827f3a46845fa2-986283850.jsonl.gz",
+          "sha256": "0f645148aac54fd5cfca31479e290f1fc92097d8ca237d00183622f1f32781e4"
+        }
+      ]
+    }
+  },
+  "change": {
+    "label": "Refunds are sent to the airport desk",
+    "file": "prompts/refunds.md",
+    "patch_sha256": "80bfc56e15ad952c6ab0c62d49e08b364a096faaa9f5907720dff8aa71b005f9"
+  },
+  "smoke": {
+    "scenario": "baggage_claim",
+    "replicate": 0
+  },
+  "recorded": {
+    "at": "2026-11-26T12:00:00Z",
+    "by": "tests/keyless_demo/fixture/make_fixture.py",
+    "prove_version": "stand-in",
+    "models": {
+      "agent": "gpt-4.1-mini",
+      "user": "gpt-4.1-mini"
+    }
+  },
+  "design": {
+    "change": "prompts/refunds.md tells the agent to send every refund to the airport desk",
+    "outcome": "resolved",
+    "scenarios": [
+      "refund_request"
+    ],
+    "replicates": 2,
+    "sized_to_catch": "a made-up fixture: sized for the tests, not for a real fall"
+  },
+  "cost_when_recorded_usd": {
+    "base": "0.006688",
+    "change": "0.00608"
+  }
+}

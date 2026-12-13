@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "stderr": "error: underpowered design: run \"@RUN@\" has @EARLIER_REPLICATES@ replicates, and a sweep paired with it needs @NEEDED@ on both sides; sweep a new baseline at @NEEDED@, then your change with --pair-with latest --replicates @NEEDED@\n  next: poisson-prove sweep --dry-run --replicates @NEEDED@\n",
+  "exit": 1
+}

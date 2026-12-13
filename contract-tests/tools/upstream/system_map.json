@@ -1,0 +1,630 @@
+{
+  "schema": "poisson.system_map/1",
+  "id": "3d25d25e1cc045da",
+  "form": "full",
+  "full_id": null,
+  "system": "cs-agents",
+  "environment": "local",
+  "observes": [
+    "tool"
+  ],
+  "nodes": [
+    {
+      "id": "agent:cs-agents",
+      "kind": "agent",
+      "name": "cs-agents",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": "cs-agents",
+      "paths": [
+        "agent/app.py"
+      ],
+      "form": null,
+      "unit": "cs-agents",
+      "versions": [
+        {
+          "change_kind": "code_deploy",
+          "source": "git",
+          "deploys": "branch",
+          "files": [],
+          "read": null,
+          "key": null,
+          "how": "tree"
+        }
+      ],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:address-change",
+      "kind": "scenario",
+      "name": "address-change",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:order-status",
+      "kind": "scenario",
+      "name": "order-status",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:refund-partial",
+      "kind": "scenario",
+      "name": "refund-partial",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:refund-simple",
+      "kind": "scenario",
+      "name": "refund-simple",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:sc-costly",
+      "kind": "scenario",
+      "name": "sc-costly",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:sc-flaky",
+      "kind": "scenario",
+      "name": "sc-flaky",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:sc-flaky-2",
+      "kind": "scenario",
+      "name": "sc-flaky-2",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "scenario:sc-slow",
+      "kind": "scenario",
+      "name": "sc-slow",
+      "names": [],
+      "code": false,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "service:notifier",
+      "kind": "service",
+      "name": "notifier",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": "cs-policies",
+      "paths": [],
+      "form": null,
+      "unit": "notifier",
+      "versions": [
+        {
+          "change_kind": "code_deploy",
+          "source": "git",
+          "deploys": "branch",
+          "files": [],
+          "read": null,
+          "key": null,
+          "how": "container"
+        }
+      ],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "service:orders-api",
+      "kind": "service",
+      "name": "orders-api",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": "cs-agents",
+      "paths": [
+        "agent/tools.py"
+      ],
+      "form": null,
+      "unit": "orders-api",
+      "versions": [
+        {
+          "change_kind": "code_deploy",
+          "source": "git",
+          "deploys": "branch",
+          "files": [],
+          "read": null,
+          "key": null,
+          "how": "container"
+        }
+      ],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "service:policy-store",
+      "kind": "service",
+      "name": "policy-store",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": "cs-agents",
+      "paths": [
+        "policies/refunds.md"
+      ],
+      "form": null,
+      "unit": "policy-store",
+      "versions": [
+        {
+          "change_kind": "code_deploy",
+          "source": "git",
+          "deploys": "branch",
+          "files": [],
+          "read": null,
+          "key": null,
+          "how": "container"
+        }
+      ],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "tool:check_policy",
+      "kind": "tool",
+      "name": "check_policy",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "tool:issue_refund",
+      "kind": "tool",
+      "name": "issue_refund",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    },
+    {
+      "id": "tool:lookup_order",
+      "kind": "tool",
+      "name": "lookup_order",
+      "names": [],
+      "code": true,
+      "core": false,
+      "role": null,
+      "repo": null,
+      "paths": [],
+      "form": null,
+      "unit": null,
+      "versions": [],
+      "origins": [
+        "declared"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "dependent": "agent:cs-agents",
+      "dependency": "service:notifier",
+      "relation": "calls",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependent",
+              "at": "cs-agents:agent/app.py:12"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    },
+    {
+      "dependent": "agent:cs-agents",
+      "dependency": "service:orders-api",
+      "relation": "calls",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependent",
+              "at": "cs-agents:agent/app.py:12"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    },
+    {
+      "dependent": "agent:cs-agents",
+      "dependency": "service:policy-store",
+      "relation": "calls",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependent",
+              "at": "cs-agents:agent/app.py:12"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    },
+    {
+      "dependent": "tool:check_policy",
+      "dependency": "service:orders-api",
+      "relation": "served_by",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependency",
+              "at": "cs-agents:agent/tools.py:4"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    },
+    {
+      "dependent": "tool:issue_refund",
+      "dependency": "service:orders-api",
+      "relation": "served_by",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependency",
+              "at": "cs-agents:agent/tools.py:4"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    },
+    {
+      "dependent": "tool:lookup_order",
+      "dependency": "service:orders-api",
+      "relation": "served_by",
+      "class": "sync",
+      "released": false,
+      "unconfirmed": false,
+      "stale": false,
+      "origins": [
+        {
+          "origin": "declared",
+          "source": "setup",
+          "as_of": "2026-11-14T12:00:00Z",
+          "cited": [
+            {
+              "end": "dependency",
+              "at": "cs-agents:agent/tools.py:4"
+            }
+          ],
+          "cited_count": 1,
+          "count": null,
+          "first_seen": null,
+          "last_seen": null,
+          "named_by_caller": false,
+          "through_unnamed": false
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "scenario": "address-change",
+      "runs": 39,
+      "since": "2026-11-02T12:00:00Z",
+      "last_at": "2026-11-15T11:00:00Z",
+      "reaches": [
+        {
+          "nodes": [],
+          "runs": 12
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:issue_refund",
+            "tool:lookup_order"
+          ],
+          "runs": 2
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:lookup_order"
+          ],
+          "runs": 13
+        },
+        {
+          "nodes": [
+            "tool:lookup_order"
+          ],
+          "runs": 12
+        }
+      ]
+    },
+    {
+      "scenario": "order-status",
+      "runs": 39,
+      "since": "2026-11-02T12:00:00Z",
+      "last_at": "2026-11-15T11:00:00Z",
+      "reaches": [
+        {
+          "nodes": [],
+          "runs": 1
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:issue_refund",
+            "tool:lookup_order"
+          ],
+          "runs": 25
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:lookup_order"
+          ],
+          "runs": 12
+        },
+        {
+          "nodes": [
+            "tool:lookup_order"
+          ],
+          "runs": 1
+        }
+      ]
+    },
+    {
+      "scenario": "refund-partial",
+      "runs": 39,
+      "since": "2026-11-02T12:00:00Z",
+      "last_at": "2026-11-15T11:00:00Z",
+      "reaches": [
+        {
+          "nodes": [],
+          "runs": 12
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:issue_refund",
+            "tool:lookup_order"
+          ],
+          "runs": 13
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:lookup_order"
+          ],
+          "runs": 1
+        },
+        {
+          "nodes": [
+            "tool:lookup_order"
+          ],
+          "runs": 13
+        }
+      ]
+    },
+    {
+      "scenario": "refund-simple",
+      "runs": 39,
+      "since": "2026-11-02T12:00:00Z",
+      "last_at": "2026-11-15T11:00:00Z",
+      "reaches": [
+        {
+          "nodes": [],
+          "runs": 1
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:issue_refund",
+            "tool:lookup_order"
+          ],
+          "runs": 14
+        },
+        {
+          "nodes": [
+            "tool:check_policy",
+            "tool:lookup_order"
+          ],
+          "runs": 12
+        },
+        {
+          "nodes": [
+            "tool:lookup_order"
+          ],
+          "runs": 12
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "other_environment": 0,
+    "unnamed": 0,
+    "unnamed_remote": 0,
+    "no_destination": 0,
+    "message_unsided": 0,
+    "refused_pairs": 0,
+    "release_unpinned": 0,
+    "new_nodes": 0,
+    "hashed_names": 0,
+    "unlisted_rows": 0
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "schema": "poisson-trace.fix-check/2",
+  "verdict": "too small to tell",
+  "sentence": "too few tries to see a 10-point drop",
+  "prove": {
+    "version": "0.5.0",
+    "store": "prove-runs"
+  },
+  "runs": {
+    "old": {
+      "run_id": "prove-run-old",
+      "run_name": "cs-agents-fix-old",
+      "target_id": "cs-agents/gpt-4.1@v0",
+      "status": "complete",
+      "created_at": "2026-11-16T12:01:10.118204Z",
+      "declared_repeats": 24,
+      "tally": {
+        "rows": 6,
+        "with_outcome": 6,
+        "no_outcome": 0,
+        "timed_out": 0,
+        "infra": 0,
+        "other": 0
+      }
+    },
+    "new": {
+      "run_id": "prove-run-new",
+      "run_name": "cs-agents-fix-new",
+      "target_id": "cs-agents/gpt-4.1@v0",
+      "status": "complete",
+      "created_at": "2026-11-16T12:15:32.536437Z",
+      "declared_repeats": 24,
+      "tally": {
+        "rows": 192,
+        "with_outcome": 192,
+        "no_outcome": 0,
+        "timed_out": 0,
+        "infra": 0,
+        "other": 0
+      }
+    }
+  },
+  "gap_seconds": 862.418233,
+  "events": [
+    "escalated",
+    "wrong_refund"
+  ],
+  "inputs": {
+    "rule": "failing-from",
+    "failing_from": "prove-run-arm-3",
+    "min_failures": 1,
+    "selected": 2,
+    "compared": 2,
+    "informative": 2,
+    "left_out": {
+      "not re-run on the old version": 0,
+      "not re-run on the new version": 0,
+      "no outcome on the old version": 0,
+      "no outcome on the new version": 0
+    }
+  },
+  "rows": {
+    "old": {
+      "runs": 6,
+      "failed": 3,
+      "timed_out": 0,
+      "no_outcome": 0,
+      "short": 0,
+      "mixed": 2
+    },
+    "new": {
+      "runs": 6,
+      "failed": 3,
+      "timed_out": 0,
+      "no_outcome": 0,
+      "short": 0,
+      "mixed": 1
+    }
+  },
+  "control": {
+    "old_did_not_fail_share": 0.5,
+    "new_did_not_fail_share": 0.5
+  },
+  "test": {
+    "name": "exact conditional Cochran-Mantel-Haenszel",
+    "observed_new": 3,
+    "expected_new": 11.5,
+    "variance": 4.4141,
+    "weight": 24.0,
+    "p": 0.00047312,
+    "alpha": 0.05
+  },
+  "difference": {
+    "points": 0.0,
+    "lo": -0.1712,
+    "hi": 0.1654,
+    "variance": 0.00731,
+    "interval": "stratified Miettinen-Nurminen score interval, Mantel-Haenszel weights"
+  },
+  "by_input": {
+    "moved": 2,
+    "p": 0.5,
+    "method": "exact",
+    "draws": null,
+    "seed": null
+  },
+  "consistency": {
+    "failure_share": 0.2396,
+    "fails_again": 0.4118,
+    "kappa": 0.1904,
+    "within": 0.1771,
+    "pooled": 0.1822
+  },
+  "limits": {
+    "drop": 0.643,
+    "rise": null,
+    "power": 0.8,
+    "max_mde": 0.1
+  },
+  "direction": "no direction",
+  "guidance": {
+    "repeats": 40,
+    "inputs": null,
+    "accepts_at": 0.643
+  },
+  "changes": {
+    "tested": 2,
+    "flagged": 0,
+    "alpha": 0.05,
+    "lone_threshold": 0.025,
+    "smallest_attainable_p": 0.0001,
+    "together": null,
+    "lone_flip_repeats": 5,
+    "rows": [
+      {
+        "config_hash": "3f9c0a1b2d4e5f60",
+        "config": {
+          "scenario": "refund-simple"
+        },
+        "failed_a": 2,
+        "runs_a": 3,
+        "failed_b": 2,
+        "runs_b": 3,
+        "change": 0.0,
+        "p": 0.0021,
+        "q": 0.0042,
+        "flag": null
+      },
+      {
+        "config_hash": "7a1d9e0c4b2f6a35",
+        "config": {
+          "scenario": "order-status"
+        },
+        "failed_a": 1,
+        "runs_a": 3,
+        "failed_b": 1,
+        "runs_b": 3,
+        "change": 0.0,
+        "p": 0.0312,
+        "q": 0.0312,
+        "flag": null
+      }
+    ],
+    "cannot_say": [
+      "A difference between two stored runs is a difference between the runs. The version, the provider and the hour changed together unless the two were run side by side, and this test cannot separate them.",
+      "Repeat runs of one input are read as separate draws and never as replays: a served model is not bit-identical on repeat, so nothing here matches a run of the old version to a run of the new by seed.",
+      "If repeat runs of one input are near copies of one another, the run-level test overstates its confidence. The by-input line does not depend on that.",
+      "Rows with no outcome are left out of both arms and counted in the header. A new version that times out where the old one failed does not show as a failure here.",
+      "Trace reads the runs it is given. If the inputs were chosen by the old arm's own outcomes, or the more favourable of several runs was handed over, the confidence printed does not hold.",
+      "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it."
+    ]
+  },
+  "cannot_say": [
+    "A difference between two stored runs is a difference between the runs. The version, the provider and the hour changed together unless the two were run side by side, and this test cannot separate them.",
+    "Repeat runs of one input are read as separate draws and never as replays: a served model is not bit-identical on repeat, so nothing here matches a run of the old version to a run of the new by seed.",
+    "If repeat runs of one input are near copies of one another, the run-level test overstates its confidence. The by-input line does not depend on that.",
+    "Rows with no outcome are left out of both arms and counted in the header. A new version that times out where the old one failed does not show as a failure here.",
+    "Trace reads the runs it is given. If the inputs were chosen by the old arm's own outcomes, or the more favourable of several runs was handed over, the confidence printed does not hold.",
+    "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it."
+  ],
+  "failure_taxonomy_diff": {
+    "taxonomy_sha256": {
+      "old": "0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f",
+      "new": "0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f0c4f"
+    },
+    "same_rules": true,
+    "tries": {
+      "old": 6,
+      "new": 192
+    },
+    "kinds": [],
+    "signals": []
+  },
+  "next": "poisson-trace fix-check --help"
+}

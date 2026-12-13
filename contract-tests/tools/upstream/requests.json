@@ -1,0 +1,37 @@
+{
+  "node": {
+    "ask": "node",
+    "node": "orders-api"
+  },
+  "node_kind": {
+    "ask": "node",
+    "node": "orders-api",
+    "change_kind": "code_deploy"
+  },
+  "files": {
+    "ask": "files",
+    "files": [
+      "agent/tools.py"
+    ]
+  },
+  "files_unmatched": {
+    "ask": "files",
+    "files": [
+      "agent/tools.py",
+      {
+        "repo": "cs-billing",
+        "path": "billing/charge.py"
+      }
+    ]
+  },
+  "working_tree": {
+    "ask": "working_tree",
+    "since": "db013ebc530e9db84c7fec3d440aac559d796a53"
+  },
+  "pull_request": {
+    "ask": "pull_request",
+    "base": "main~1",
+    "head": "HEAD",
+    "repo": "cs-agents"
+  }
+}

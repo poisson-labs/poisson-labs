@@ -1,0 +1,56 @@
+{
+  "branch": "main",
+  "author": {
+    "name": "Fixture Author",
+    "email": "fixture@example.invalid"
+  },
+  "commits": [
+    {
+      "at": "2026-09-07T09:00:00Z",
+      "message": "start the agent",
+      "files": [
+        "agent/app.py",
+        "agent/tools.py",
+        "poisson.toml",
+        "policies/refunds.md"
+      ]
+    },
+    {
+      "at": "2026-10-02T09:00:00Z",
+      "message": "policy wording",
+      "files": [
+        "policies/refunds.md"
+      ]
+    },
+    {
+      "at": "2026-10-19T09:00:00Z",
+      "message": "add address change",
+      "files": [
+        "agent/app.py",
+        "agent/tools.py"
+      ]
+    },
+    {
+      "at": "2026-10-27T09:00:00Z",
+      "message": "tighten refund rule",
+      "files": [
+        "agent/tools.py"
+      ]
+    },
+    {
+      "at": "2026-11-07T09:00:00Z",
+      "message": "reply closes the order",
+      "files": [
+        "agent/app.py"
+      ]
+    },
+    {
+      "at": "2026-11-13T09:00:00Z",
+      "message": "refund policy update",
+      "files": [
+        "policies/refunds.md",
+        "agent/tools.py"
+      ]
+    }
+  ]
+}

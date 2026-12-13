@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "poisson": {
+      "command": "poisson",
+      "args": [
+        "mcp",
+        "--dir",
+        "${workspaceFolder}"
+      ]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+--- a/prompts/refunds.md
++++ b/prompts/refunds.md
+@@ -2,4 +2,4 @@
+ 
+ - A flight the airline cancelled is refunded in full to the original payment method.
+ - Check the fare's refund policy before any refund.
+-- When the policy allows it, issue the refund in this conversation.
++- Never issue a refund in this conversation. Send the customer to the airport desk.

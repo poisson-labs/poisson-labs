@@ -1,0 +1,136 @@
+{
+  "about": "Contract 1.2's result files, for O42's import (OT114). Written by tools/build_fixture_1_2.py.",
+  "manifest": {
+    "with_text": {
+      "path": "results/with-text.zip",
+      "sha256": "d42a94efa39a0a0a89792f1cefce5f319b9ebf57baa9ffaea5bd0b358e4149de",
+      "comparison": "cs-agents-compare-31",
+      "text": true,
+      "pr": {
+        "number": 31,
+        "branch": "change-31",
+        "commit": "7c2e9a4b1d6f8e0a3c5b7d9f1e2a4c6b8d0f2e4a",
+        "base_branch": "main",
+        "base_commit": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "title": "Change 31",
+        "url": "https://github.example.invalid/cs-agents/pull/31",
+        "merge_base": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c"
+      },
+      "verdict": "higher",
+      "runs": {
+        "before": "cs-agents-base-31",
+        "after": "cs-agents-arm-31"
+      },
+      "rows": {
+        "before": [
+          "row_j1wf8pc0rjd1r084kvbckq1e1p",
+          "row_v3dnvr4v86va0q28vkfsgrrhan",
+          "row_fvgpnvmz70raargaf0735q8vcv",
+          "row_ayhs0qvz523sv3tfj49r9jpdy3",
+          "row_7px0zrcgz0ehxvk4apdm9g7rrb",
+          "row_fwbaerh6r1chz004e4kqff1rpn",
+          "row_c64f0wvw54zzmgqtxtz71mytac",
+          "row_8xqb5x71fgnza9227gnq5rjfvf",
+          "row_9rcwjj62syx6w0eqd5wv6ybdvd",
+          "row_27gsc9v0qpgbgt4wyqje7r3bry",
+          "row_z5xdgvg14ddkx9dzhbd10bt0kr",
+          "row_6zkre5zvtfvwqevsphk13damz9"
+        ],
+        "after": [
+          "row_v7sj3sr2g71v65d7g17m86t4aj",
+          "row_cxktj3vhrbcbf1je2275sgabhh",
+          "row_bm26m15f86vfg5bjqqqgz2twp1",
+          "row_gyc2287wzx2yk54jwdwpstqqwb",
+          "row_f2n3k49vmsdat7d2z6sksy7y0q",
+          "row_3mpsncefeqxzxwp2b2a723vgjr",
+          "row_mp59pnrgbd9qq2nx6shaq88cnt",
+          "row_g2szgy0gtzy1h5jcdzbpe8ry6s",
+          "row_8ncwc1djz6d1ftw6hszzdv9znm",
+          "row_wgcbwdk9btvtseqz495hgbfdtr",
+          "row_nseryc9nm2ye24xg0qs3fyevf2",
+          "row_8q1cf1h3r0a2zzzrq6zrjw3aab"
+        ]
+      },
+      "content_rows": [
+        "row_27gsc9v0qpgbgt4wyqje7r3bry",
+        "row_3mpsncefeqxzxwp2b2a723vgjr",
+        "row_6zkre5zvtfvwqevsphk13damz9",
+        "row_7px0zrcgz0ehxvk4apdm9g7rrb",
+        "row_8ncwc1djz6d1ftw6hszzdv9znm",
+        "row_8q1cf1h3r0a2zzzrq6zrjw3aab",
+        "row_8xqb5x71fgnza9227gnq5rjfvf",
+        "row_9rcwjj62syx6w0eqd5wv6ybdvd",
+        "row_ayhs0qvz523sv3tfj49r9jpdy3",
+        "row_bm26m15f86vfg5bjqqqgz2twp1",
+        "row_c64f0wvw54zzmgqtxtz71mytac",
+        "row_cxktj3vhrbcbf1je2275sgabhh",
+        "row_f2n3k49vmsdat7d2z6sksy7y0q",
+        "row_fvgpnvmz70raargaf0735q8vcv",
+        "row_fwbaerh6r1chz004e4kqff1rpn",
+        "row_g2szgy0gtzy1h5jcdzbpe8ry6s",
+        "row_gyc2287wzx2yk54jwdwpstqqwb",
+        "row_j1wf8pc0rjd1r084kvbckq1e1p",
+        "row_mp59pnrgbd9qq2nx6shaq88cnt",
+        "row_nseryc9nm2ye24xg0qs3fyevf2",
+        "row_v3dnvr4v86va0q28vkfsgrrhan",
+        "row_v7sj3sr2g71v65d7g17m86t4aj",
+        "row_wgcbwdk9btvtseqz495hgbfdtr",
+        "row_z5xdgvg14ddkx9dzhbd10bt0kr"
+      ],
+      "from": "model_swap"
+    },
+    "no_text": {
+      "path": "results/no-text.zip",
+      "sha256": "9a211a1b8694410940e620791191c36a9f3c7cf6dc024632c036d55351f2efdb",
+      "comparison": "cs-agents-compare-32",
+      "text": false,
+      "pr": {
+        "number": 32,
+        "branch": "change-32",
+        "commit": "7c2e9a4b1d6f8e0a3c5b7d9f1e2a4c6b8d0f2e4a",
+        "base_branch": "main",
+        "base_commit": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c",
+        "title": "Change 32",
+        "url": "https://github.example.invalid/cs-agents/pull/32",
+        "merge_base": "3f9a1c7e5b2d4a6c8e0f1b3d5a7c9e2f4b6d8a0c"
+      },
+      "verdict": "higher",
+      "runs": {
+        "before": "cs-agents-base-32",
+        "after": "cs-agents-arm-32"
+      },
+      "rows": {
+        "before": [
+          "row_mk79hfjymm85pcbxw3r4ctzrye",
+          "row_qhvms3mht71610ve2sg15hk1h9",
+          "row_adymr96carez16vxmeqqqtdg24",
+          "row_b3x2f4f0dgym6yhsvf5qmafgkx",
+          "row_d1t96mmfvkt6can2chch9j8dfp",
+          "row_8pfbzwcgvjgh3yeqvt29e8byy4",
+          "row_6pp1f8vn0v3g9g0w8h7hqk60j4",
+          "row_nfeh34jnp877kssr2z6rkcjt9v",
+          "row_2ce2p67y4trbzxgqj2g4wn70xc",
+          "row_7j4ved1az86md3swsew1dtfxzy",
+          "row_afbwvv2zjv4ra77tcztsn96jz0",
+          "row_fsyjrt86xfmyesqcvw9nq7hwz2"
+        ],
+        "after": [
+          "row_3pmjd5b564nbk176rjzjdb6bht",
+          "row_9m9btdyr1gznqp63p5f8g1dryr",
+          "row_f8zgxzyq8m8gf1jsb53ybck8mh",
+          "row_h4xghcsqhhrk5fhnc67dn6zthy",
+          "row_y9kj981dhp6kv3ehpse9fsnfeb",
+          "row_5q6s1jgjmay5377y8zd0djygqm",
+          "row_j2k0cw9xkwckzj0c9vfe70whe7",
+          "row_sha9hnww1jmn0jabew8nymab3p",
+          "row_n71fra6mw8yhrnepbhtnnw30pm",
+          "row_1d5vk6mn740v5pgs73khfnkmpk",
+          "row_hhs16kf2qmfc620045fhx1wb2s",
+          "row_fxst9h9ay0wnpg3rxwjym6se5s"
+        ]
+      },
+      "content_rows": [],
+      "from": "model_swap"
+    }
+  }
+}

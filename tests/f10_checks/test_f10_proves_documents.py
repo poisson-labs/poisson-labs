@@ -1,0 +1,157 @@
+"""The pull request check reads Prove's documents as Prove prints them.
+
+Prove's `diff/1` says what an event is with `kind` (`failure`, `success` or null). Every panel
+carries all five counts: `n_safer` and `n_worse` are null when `kind` is null, and `n_higher`,
+`n_lower` and `n_unchanged` are always whole numbers. Prove's `check` takes no command without
+`--event`, so the command the summary shows names the events the gate was asked about.
+
+The panels below are written out key by key, as `poisson-prove diff --json` prints them, so that
+these tests do not lean on the folder's own document maker.
+"""
+
+from __future__ import annotations
+
+import shlex
+from typing import Any
+
+import pytest
+
+import f10_backend as b
+import f10_support as s
+
+
+def words() -> Any:
+    import poisson_labs.words as module
+
+    return module
+
+
+def cell(scenario: str, verdict: str, a: int, b_: int, n: int = 24) -> dict[str, Any]:
+    return {"config_hash": f"{abs(hash(scenario)) % 16 ** 16:016x}", "config": {"scenario": scenario}, "n_a": n, "n_b": n,
+            "events_a": a, "events_b": b_, "rate_a": a / n, "rate_b": b_ / n, "p": 0.0004, "q": 0.0012, "verdict": verdict,
+            "mde": 0.1684, "pairs": n, "holm": verdict != "unchanged", "ci_lo": -0.31, "ci_hi": -0.05, "ci_level": 0.95}
+
+
+def panel(kind: str | None, cells: list[dict[str, Any]], *, limit: float | None = 0.1684) -> dict[str, Any]:
+    """One event's panel, in Prove's keys and Prove's order."""
+    n = {word: sum(c["verdict"] == word for c in cells) for word in ("safer", "worse", "higher", "lower", "unchanged")}
+    return {"event": "handoff" if kind is None else "resolved",
+            "n_safer": None if kind is None else n["safer"], "n_worse": None if kind is None else n["worse"],
+            "n_unchanged": n["unchanged"], "max_mde": 0.1684, "max_mde_unchanged": limit if n["unchanged"] else None,
+            "kind": kind, "n_higher": n["higher"], "n_lower": n["lower"], "cells": cells}
+
+
+def comparison(word: str, held: dict[str, Any]) -> dict[str, Any]:
+    """O33's document around a `diff/1` whose one panel is `held`."""
+    event = held["event"]
+    prove = {"schema": "poisson-prove.diff/1", "verdict": word, "sentence": f"{event}: {word} (paired test on shared seeds)",
+             "method": "mcnemar_bh", "method_chosen": "default", "seed_identity_match": True, "unpaired_analysis": False, "q": 0.05,
+             "n_tests": len(held["cells"]), "events": [event], "by_event": {event: held}, "next": []}
+    out = b.record("comparison", "cmp", f"{b.SYSTEM}-compare-8")
+    out.update(runs={"before": {"name": f"{b.SYSTEM}-base-7"}, "after": {"name": f"{b.SYSTEM}-arm-8"}},
+               arm={"kind": "working_tree", "ref": None, "model": None}, started=b.started(plan=out["name"]), label=None, files=[],
+               verdict=word, sentence=prove["sentence"], prove=prove,
+               tested={"scenarios": len(held["cells"]), "conversations": 24 * len(held["cells"]), "cost_usd": "0.61", "not_run": []},
+               setup_behind=0, stopped=None, ran="poisson-prove diff a b --json", not_read=None)
+    return out
+
+
+# ---------------------------------------------------------------- the status line
+
+@pytest.mark.unit
+def test_an_event_with_no_kind_gets_its_line_from_n_higher_and_n_lower() -> None:
+    """`kind` null: `n_safer` and `n_worse` are there and null, and the line counts the
+    scenarios by `n_higher`, `n_lower` and `n_unchanged`."""
+    held = panel(None, [cell("irregular_ops", "higher", 4, 14), cell("seat_change", "unchanged", 9, 9), cell("refund", "unchanged", 7, 8)])
+    assert held["n_worse"] is None and held["n_safer"] is None and "kinded" not in held
+    line = words().status_line(comparison("higher", held))
+    assert line == "higher: handoff rate in 1 of 3 scenarios (irregular_ops 4 → 14 of 24); could not have seen under 16.9 pts"
+
+
+@pytest.mark.unit
+def test_lower_and_mixed_on_an_event_with_no_kind() -> None:
+    lower = panel(None, [cell("irregular_ops", "lower", 14, 4), cell("seat_change", "unchanged", 9, 9)])
+    assert words().status_line(comparison("lower", lower)) == (
+        "lower: handoff rate in 1 of 2 scenarios (irregular_ops 14 → 4 of 24); could not have seen under 16.9 pts")
+    mixed = panel(None, [cell("irregular_ops", "higher", 4, 14), cell("seat_change", "lower", 15, 5), cell("refund", "unchanged", 7, 7)])
+    assert words().status_line(comparison("mixed", mixed)) == (
+        "mixed: handoff rate higher in 1 and lower in 1 of 3 scenarios; could not have seen under 16.9 pts")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("word", ["no significant change", "too small to tell"])
+def test_a_word_about_no_movement_on_an_event_with_no_kind(word: str) -> None:
+    """Prove gives these two words to an event with no kind too; the count is still the panel's."""
+    held = panel(None, [cell("irregular_ops", "unchanged", 4, 5), cell("seat_change", "unchanged", 9, 9)])
+    line = words().status_line(comparison(word, held))
+    assert isinstance(line, str) and line.startswith(word + ": ") and "2 scenarios" in line, line
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", ["failure", "success"])
+def test_an_event_with_a_kind_is_counted_by_n_safer_and_n_worse(kind: str) -> None:
+    """A kinded panel also carries `n_higher` and `n_lower`; the scenarios are counted once, by
+    `n_safer`, `n_worse` and `n_unchanged`."""
+    held = panel(kind, [cell("irregular_ops", "worse", 23, 13), cell("seat_change", "unchanged", 9, 9), cell("refund", "unchanged", 7, 8)])
+    held["n_higher" if kind == "failure" else "n_lower"] = 1  # the same scenario, by direction
+    line = words().status_line(comparison("worse", held))
+    assert line == "worse: 1 of 3 scenarios (irregular_ops 23 → 13 of 24); could not have seen under 16.9 pts"
+
+
+@pytest.mark.unit
+def test_a_panel_with_no_kind_key_and_null_counts_is_read_as_having_no_kind() -> None:
+    """A document that leaves `kind` out is read by its counts: null `n_worse` is not a count."""
+    held = panel(None, [cell("irregular_ops", "higher", 4, 14), cell("seat_change", "unchanged", 9, 9)])
+    del held["kind"]
+    line = words().status_line(comparison("higher", held))
+    assert isinstance(line, str) and line.startswith("higher: handoff rate in 1 of 2 scenarios"), line
+
+
+# ---------------------------------------------------------------- the status posted, and the command shown
+
+def final(done: s.Done) -> dict[str, Any]:
+    return done.last(s.CONTEXT)
+
+
+@pytest.mark.run
+@pytest.mark.parametrize("word", ["higher", "lower", "mixed"])
+def test_a_comparison_of_an_event_with_no_kind_is_not_posted_as_an_error(scene: s.Scene, word: str) -> None:
+    """Prove's check passed: the status is `success` with the comparison's own line."""
+    scene.verdict(word, True)
+    held = next(iter(b.plain(scene.backend.prove)["by_event"].values()))
+    assert held["kind"] is None and held["n_worse"] is None
+    done = scene.run()
+    assert final(done)["state"] == "success" and final(done)["description"].startswith(word + ": "), final(done)
+
+
+@pytest.mark.run
+def test_the_check_command_shown_names_the_events_the_gate_was_asked_about(scene: s.Scene) -> None:
+    """`poisson-prove check A B --json` alone is a command Prove refuses. The line shown is the
+    command with each event of the check's document, as the job ran it."""
+    scene.verdict("worse", False)
+    scene.backend.check["events"] = ["did_not_resolve", "app_error"]
+    done = scene.run()
+    lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
+    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-3 --event did_not_resolve --event app_error --json"], done.summary
+    words_ = shlex.split(lines[0])
+    assert words_.count("--event") == 2 and words_[-1] == "--json"
+
+
+@pytest.mark.run
+def test_the_check_command_of_a_document_with_no_runs_takes_them_from_the_comparison(scene: s.Scene) -> None:
+    """Prove 0.5.0's `check/1` has no `runs`: the two runs are the ones the comparison's own
+    command names."""
+    scene.verdict("worse", False)
+    del scene.backend.check["runs"]
+    done = scene.run()
+    lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
+    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-8 --event did_not_resolve --json"], done.summary
+
+
+@pytest.mark.run
+def test_no_check_command_is_shown_when_the_document_names_no_event(scene: s.Scene) -> None:
+    """A command with no `--event` is one Prove refuses, so it is not shown as what ran."""
+    scene.verdict("worse", False)
+    scene.backend.check["events"] = []
+    done = scene.run()
+    assert "poisson-prove check" not in done.summary, done.summary

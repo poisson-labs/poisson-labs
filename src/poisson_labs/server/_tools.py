@@ -1,0 +1,642 @@
+"""How the server reads the tools.
+
+Prove's and Trace's commands and git are found by name on `PATH` and run as child processes in
+the system's folder; Prove's rows come from its own Python reader; the change library is called
+in this process with the downstream layer's inputs. Each is looked up when it is used, never when
+the server is imported. A tool that is missing, or stops with an error, is 503 `unavailable` with
+its name in the reason, never an empty answer.
+
+From a tool's document the server reads `schema`, `verdict` and `sentence`, and carries the rest
+as printed. From Prove's rows it takes facts and never a statistic.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from . import _wire as wire
+
+PROVE, TRACE, GIT = "poisson-prove", "poisson-trace", "git"
+MISSING = {PROVE: "prove_missing", TRACE: "trace_missing", GIT: "git_missing"}
+TOOL_TIMEOUT = 300
+#: The change library's own stand-in for "this setup file was never accepted".
+NEVER_ACCEPTED = datetime(1970, 1, 1, tzinfo=UTC)
+ENVIRONMENT = "local"
+MIN_RUNS = 30
+RUNS_SCHEMA = "poisson-prove.runs/1"
+
+
+class Ran:
+    """One finished command: how it ended and what it printed."""
+
+    def __init__(self, argv: list[str], code: int, out: str, err: str) -> None:
+        self.argv, self.code, self.out, self.err = argv, code, out, err
+
+
+def find(tool: str) -> str:
+    """The tool's command on `PATH`, as it stands now; 503 when it is not there."""
+    found = shutil.which(tool)
+    if found is None:
+        raise wire.Refuse("unavailable", MISSING[tool])
+    return found
+
+
+#: How a variable's name ends, or what it holds, when it is shaped like a key or a token.
+KEY_SHAPED_ENDS = ("_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
+KEY_SHAPED_HOLDS = "API_KEY"
+KEYS_FOLDER_VARIABLE = "POISSON_LAB_KEYS_DIR"
+
+
+def _default_interrupt() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
+#: Run in a child between its fork and its exec: SIGINT back at its default. A child takes over
+#: an ignored SIGINT from whoever started it, and would then never see a stop: an interrupt is
+#: how a job stops Prove, at the cap and at a person's stop. `None` where there is no fork.
+default_interrupt: Any = _default_interrupt if os.name == "posix" else None
+
+
+def key_shaped(name: str) -> bool:
+    """Whether a variable's name is shaped like a key's or a token's."""
+    upper = name.upper()
+    return upper.endswith(KEY_SHAPED_ENDS) or KEY_SHAPED_HOLDS in upper
+
+
+def without_keys(env: Any, named: Any = (), declared: Any = ()) -> dict[str, str]:
+    """An environment for a child the lab starts, without any key: no variable in `named`, and
+    none whose name is shaped like a key or a token, but for the names in `declared`. The
+    job's gateway holds the keys and puts each on the request it belongs to; no tool the lab
+    runs needs one."""
+    kept, dropped = {str(name) for name in declared or ()}, {str(name) for name in named or () if name}
+    dropped.add(KEYS_FOLDER_VARIABLE)        # where key files are kept: a child that could read it could read them
+    return {name: value for name, value in dict(env).items() if name in kept or not (name in dropped or key_shaped(name))}
+
+
+def run(tool: str, args: list[str], cwd: Path, *, timeout: float = TOOL_TIMEOUT) -> Ran:
+    """Run a tool to its end in the system's folder, with no key in its environment and, for
+    Prove, SIGINT at its default. Nothing it prints is logged."""
+    command = [find(tool), *args]
+    try:
+        done = subprocess.run(command, cwd=str(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,  # noqa: S603
+                              env=without_keys(os.environ), preexec_fn=default_interrupt if tool == PROVE else None)  # noqa: PLW1509
+    except (OSError, subprocess.SubprocessError) as error:
+        raise wire.Refuse("unavailable", "tool_failed") from error
+    return Ran([tool, *args], done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace"))
+
+
+def document(tool: str, args: list[str], cwd: Path) -> tuple[str, Any]:
+    """A tool's JSON document: the text as printed, and the same parsed with every number kept
+    as written. A tool that exits with an error, or prints no document, is 503 `tool_failed`."""
+    ran = run(tool, args, cwd)
+    if ran.code != 0:
+        raise wire.Refuse("unavailable", "tool_failed")
+    try:
+        return ran.out, wire.loads_exact(ran.out)
+    except ValueError as error:
+        raise wire.Refuse("unavailable", "tool_failed") from error
+
+
+def answered(tool: str, args: list[str], cwd: Path) -> tuple[str, Any] | None:
+    """A tool's JSON document, or `None` when the tool refused the question: exit code 1, which
+    Prove and Trace keep for a question they can read and cannot answer on these runs (a
+    scenario with nothing to place, two subsets with nothing in common). Any other error, and
+    an answer that is no document, is 503 `tool_failed`, as `document` has it."""
+    ran = run(tool, args, cwd)
+    if ran.code == 1:
+        return None
+    if ran.code != 0:
+        raise wire.Refuse("unavailable", "tool_failed")
+    try:
+        return ran.out, wire.loads_exact(ran.out)
+    except ValueError as error:
+        raise wire.Refuse("unavailable", "tool_failed") from error
+
+
+def shown(tool: str, args: list[str], folder: Path | None = None) -> str:
+    """The command as a person would type it in the system's folder. Given that folder, it names
+    the store the tool read, so it runs as printed: `--store` with the store's path from the
+    folder when the store is inside it, else its whole path. Without the folder, `--store` and its
+    path are left out."""
+    words, skip = [tool], False
+    for arg in args:
+        if skip:
+            skip = False
+            if folder is not None:
+                words += ["--store", store_shown(folder, arg)]
+        elif arg == "--store":
+            skip = True
+        elif arg.startswith("--store="):
+            if folder is not None:
+                words += ["--store", store_shown(folder, arg.split("=", 1)[1])]
+        else:
+            words.append(arg)
+    return shlex.join(words)
+
+
+def store_shown(folder: Path, store: str) -> str:
+    """A store's path as a command typed in the system's folder names it: from the folder when
+    the store is inside it, else whole."""
+    top, held = os.path.realpath(folder), os.path.realpath(store)
+    if held == top or held.startswith(top.rstrip(os.sep) + os.sep):
+        return os.path.relpath(held, top)
+    return held
+
+
+# --- Prove ----------------------------------------------------------------------------------------
+
+
+#: The stores kept under the home folder, by the system folder's real path: a system the `action`
+#: client registered keeps its Prove store at `<home>/stores/<slug>/`, outside a checkout that
+#: GitHub's checkout cleans before each run. Filled by `_runner`.
+_STORES: dict[str, str] = {}
+
+
+def keep_store(folder: Path, store: Path) -> None:
+    _STORES[os.path.realpath(folder)] = str(store)
+
+
+def store_of(folder: Path) -> str:
+    """The system's Prove store: where Prove itself would look when run in the system's folder,
+    or, for a system the `action` client registered, its store under the home folder. The
+    server always names it outright, with `--store`."""
+    return os.environ.get("POISSON_PROVE_STORE") or _STORES.get(os.path.realpath(folder)) or str(folder / "prove-runs")
+
+
+def prove(folder: Path, *args: str) -> list[str]:
+    return [*args, "--json", "--store", store_of(folder)]
+
+
+def runs_document(folder: Path) -> Any:
+    """Prove's `runs/1` for the system's store. A store that is not there yet holds no run, and
+    Prove is not asked about it."""
+    find(PROVE)
+    if not os.path.isdir(store_of(folder)):
+        return {"runs": []}
+    _, doc = document(PROVE, prove(folder, "runs"), folder)
+    if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
+        raise wire.Refuse("unavailable", "tool_failed")
+    if doc.get("schema") != RUNS_SCHEMA:
+        # A document this version does not know is not read: a newer major of Prove's own is
+        # `tool_too_new`, with the sentence that pins Prove back; any other id is `schema`.
+        reason, said = unread(doc.get("schema"), RUNS_SCHEMA)
+        raise wire.Refuse("unavailable", reason, sentence=said)
+    return doc
+
+
+def rows(folder: Path, run_id: str) -> list[dict[str, Any]]:
+    """One run's conversations from Prove's own reader, read only through
+    `to_dict("records")`."""
+    try:
+        store = importlib.import_module("poisson_prove.store")
+    except ImportError as error:
+        raise wire.Refuse("unavailable", "prove_missing") from error
+    try:
+        frame = store.Store(store_of(folder)).read(run_id, trace="full")
+        records = frame.to_dict("records")
+    except Exception as error:  # noqa: BLE001 - whatever stops the reader, the rows cannot be read
+        raise wire.Refuse("unavailable", "tool_failed") from error
+    return [r for r in records if isinstance(r, dict)]
+
+
+# --- what one conversation says, as facts ---------------------------------------------------------
+
+
+def written_id(stored: Any) -> str | None:
+    """A span's id as Trace writes it: the stored id when it is printable and
+    at most 80 characters, else `sha256:` and 16 hex of it."""
+    if stored is None:
+        return None
+    text = str(stored)
+    if len(text) <= 80 and text.isprintable():
+        return text
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def error_type(error: Any) -> str | None:
+    """The type name of an error Prove stored as one string: the text before the first colon,
+    when that is a Python identifier. The message is content, and is never given here."""
+    if not isinstance(error, str) or ":" not in error:
+        return None
+    head = error.split(":", 1)[0]
+    return head if head.isidentifier() else None
+
+
+def spans_of(row: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The stored spans of a conversation in start order, or `None` when none were captured."""
+    meta = row.get("meta")
+    trace = meta.get("trace") if isinstance(meta, dict) else None
+    spans = trace.get("spans") if isinstance(trace, dict) else None
+    if not isinstance(spans, list) or not spans:
+        return None
+    held = [s for s in spans if isinstance(s, dict)]
+    return sorted(held, key=lambda s: (s.get("start_ns") if isinstance(s.get("start_ns"), int) else 0, str(s.get("span_id"))))
+
+
+#: A simulated customer's turn: a span of this name that carries one of the markers as the
+#: boolean true. `demo.simulated_user` is the older marker, still written beside the newer one.
+CUSTOMER_TURN = "simulated_user.turn"
+CUSTOMER_MARKERS = ("poisson.simulated_user", "demo.simulated_user")
+
+
+def is_customer_turn(span: dict[str, Any]) -> bool:
+    """Whether a stored span is a simulated customer's turn. Any other value of the marker (the
+    text "true", 1), or the marker on a span of another name, is not one."""
+    attrs = span.get("attrs")
+    return span.get("name") == CUSTOMER_TURN and isinstance(attrs, dict) and any(attrs.get(m) is True for m in CUSTOMER_MARKERS)
+
+
+def agent_spans(spans: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The spans that are the agent's, in the order given: each turn of a simulated customer
+    and every span below it is left out, as Trace leaves them out. A parent chain that comes
+    back on itself is followed once."""
+    theirs = {s.get("span_id") for s in spans if is_customer_turn(s)}
+    if not theirs:
+        return spans
+    below: dict[Any, list[Any]] = {}
+    for span in spans:
+        below.setdefault(span.get("parent_id"), []).append(span.get("span_id"))
+    reach = list(theirs)
+    while reach:
+        for child in below.get(reach.pop(), ()):
+            if child not in theirs:
+                theirs.add(child)
+                reach.append(child)
+    return [s for s in spans if s.get("span_id") not in theirs]
+
+
+def steps_of(spans: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """A conversation's steps, counted as Trace counts them: the agent's spans that parent no
+    other of the agent's spans, in start order. A simulated customer's spans are not steps; a
+    handoff between agents is one."""
+    if spans is None:
+        return None
+    ours = agent_spans(spans)
+    parents = {s.get("parent_id") for s in ours if s.get("parent_id") is not None}
+    return [s for s in ours if s.get("span_id") not in parents]
+
+
+#: The attributes that name a graph node or an agent, in the order Trace tries them.
+_NAMED_BY = ("graph.node.id", "gen_ai.agent.name", "agent.name")
+
+
+def _written_name(value: Any) -> str | None:
+    """A name as Trace prints it: text that is printable, at most 80 characters and has no
+    space at either end, as it is; any other text as `sha256:` and 16 hex of its digest. `None`
+    for a value that is not text, or is blank."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if value.isprintable() and len(value) <= 80 and value == value.strip():
+        return value
+    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+
+def _own_name(span: dict[str, Any]) -> str | None:
+    """A span's own name as Trace reads one: its step name; a tool span's `tool.name`, or the
+    span's name when it is an `execute_tool` span; else its `graph.node.id`, `gen_ai.agent.name`
+    or `agent.name`. `None` when it has none."""
+    if isinstance(span.get("step_name"), str):
+        return span["step_name"]
+    attrs = span.get("attrs") if isinstance(span.get("attrs"), dict) else {}
+    if span.get("kind") == "tool":
+        found = _written_name(attrs.get("tool.name"))
+        if found is None and span.get("operation") == "execute_tool":
+            found = _written_name(span.get("name"))
+        if found is not None:
+            return found
+    for key in _NAMED_BY:
+        found = _written_name(attrs.get(key))
+        if found is not None:
+            return found
+    return None
+
+
+def step_names(spans: list[dict[str, Any]] | None, steps: list[dict[str, Any]]) -> list[str]:
+    """The name of each of a conversation's steps. A model call's step is named as Trace names
+    it: by the nearest name at or above its span, which for a model call is the agent it
+    belongs to; a model call with no name above it keeps its span's own name. Every other step
+    keeps its span's own name: a tool call's is the tool's, and a handoff's says where it hands
+    off to. A parent chain that comes back on itself is followed once."""
+    by_id = {span.get("span_id"): span for span in spans or []}
+    out = []
+    for step in steps:
+        name = None
+        if step.get("kind") == "llm":
+            node: dict[str, Any] | None = step
+            passed: set[int] = set()
+            while node is not None and id(node) not in passed and name is None:
+                passed.add(id(node))
+                name = _own_name(node)
+                node = by_id.get(node.get("parent_id"))
+        out.append(name if name is not None else str(step.get("name")))
+    return out
+
+
+#: A model call's message as the OpenInference instrumentations write it on a span: one attribute
+#: a field, `llm.input_messages.<n>.message.<field>` and `llm.output_messages.<n>.message.<field>`.
+_MESSAGE = re.compile(r"^llm\.(input|output)_messages\.(\d+)\.message\.(.+)$")
+_PART = re.compile(r"^contents\.(\d+)\.message_content\.text$")
+_TOOL_CALL = re.compile(r"^tool_calls\.(\d+)\.tool_call\.function\.(name|arguments)$")
+
+
+def messages_of(span: dict[str, Any]) -> dict[str, list[str]]:
+    """The messages a model call's span holds in its attributes, each as one line of text, under
+    `input` and `output` in the order sent: `role: content`, and for a message that calls tools
+    `role: name(arguments)` a call. A message with no text and no tool call is left out; a span
+    with no such attribute gives two empty lists."""
+    attrs = span.get("attrs")
+    held: dict[str, dict[int, dict[str, Any]]] = {"input": {}, "output": {}}
+    for key, value in attrs.items() if isinstance(attrs, dict) else ():
+        found = _MESSAGE.match(key) if isinstance(key, str) else None
+        if found is not None and isinstance(value, str):
+            held[found.group(1)].setdefault(int(found.group(2)), {})[found.group(3)] = value
+    out: dict[str, list[str]] = {"input": [], "output": []}
+    for side, messages in held.items():
+        for _, message in sorted(messages.items()):
+            said = [message["content"]] if message.get("content") else []
+            parts = sorted((int(p.group(1)), text) for field, text in message.items() if (p := _PART.match(field)) and text)
+            said += [text for _, text in parts]
+            calls: dict[int, dict[str, str]] = {}
+            for field, text in message.items():
+                call = _TOOL_CALL.match(field)
+                if call is not None:
+                    calls.setdefault(int(call.group(1)), {})[call.group(2)] = text
+            said += [f"{c['name']}({c.get('arguments', '')})" for _, c in sorted(calls.items()) if c.get("name")]
+            if said:
+                role = message.get("role")
+                out[side].append((f"{role}: " if role else "") + "\n".join(said))
+    return out
+
+
+def holds_text(span: dict[str, Any]) -> bool:
+    """Whether a stored span holds captured text: a prompt or an output of its own, or a model
+    call's messages in its attributes."""
+    if any(span.get(held) not in (None, "") for held in ("input", "output")):
+        return True
+    messages = messages_of(span)
+    return bool(messages["input"] or messages["output"])
+
+
+def texts_of(spans: list[dict[str, Any]]) -> dict[int, tuple[Any, Any]]:
+    """Each span's prompt and output, by the span's `id()`: its own `input` and `output` where
+    it holds them, else its model call's messages. A model call is sent every earlier message
+    again, so its prompt holds the messages the longest earlier call it continues was not sent;
+    a call that continues none gives every message."""
+    out: dict[int, tuple[Any, Any]] = {}
+    sent: list[list[str]] = []
+    for span in spans:
+        messages = messages_of(span)
+        given = messages["input"]
+        prompt: Any = span.get("input")
+        if prompt in (None, "") and given:
+            before = max((earlier for earlier in sent if len(earlier) < len(given) and given[:len(earlier)] == earlier),
+                         key=len, default=[])
+            prompt = "\n".join(given[len(before):])
+        if given:
+            sent.append(given)
+        output: Any = span.get("output")
+        if output in (None, "") and messages["output"]:
+            output = "\n".join(messages["output"])
+        out[id(span)] = (prompt, output)
+    return out
+
+
+def scenario_of(row: dict[str, Any]) -> str | None:
+    config = row.get("config")
+    scenario = config.get("scenario") if isinstance(config, dict) else None
+    return scenario if isinstance(scenario, str) else None
+
+
+#: The longest scenario name Trace's `--scenario` takes.
+SCENARIO_NAME_MOST = 80
+
+
+def trace_takes_scenario(name: str) -> bool:
+    """Whether Trace's `--scenario` takes this name: not empty, at most 80 characters, and one
+    line with no control character but the tab. Trace matches the name exactly, so nothing is
+    trimmed here either."""
+    import unicodedata
+
+    def writable(c: str) -> bool:
+        return c == "\t" or (c not in "\u2028\u2029" and unicodedata.category(c) not in ("Cc", "Cs"))
+
+    return 0 < len(name) <= SCENARIO_NAME_MOST and all(writable(c) for c in name)
+
+
+# --- git ------------------------------------------------------------------------------------------
+
+
+#: git is only ever asked to read. These keep it from refreshing its own index as a side effect
+#: of `status` and `diff`, so the server writes nothing under `.git`.
+GIT_READS_ONLY = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
+
+
+#: The git commands the server may run, by their first word, and no other. Each only reads.
+GIT_READS = ("rev-parse", "status", "diff", "log", "cat-file", "hash-object", "ls-files")
+
+
+def git_verb(args: tuple[str, ...]) -> str | None:
+    """The command among git's arguments: the first word that is not an option of git's own
+    (`-c name=value` takes the word after it)."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+        elif arg == "-c":
+            skip = True
+        elif not arg.startswith("-"):
+            return arg
+    return None
+
+
+def git(folder: Path, *args: str) -> str | None:
+    """What git prints for one question about the system's folder, or `None` when git is not
+    there, the folder is no checkout, or git refuses. A command outside `GIT_READS` is the
+    server's own mistake, and git is not started for it."""
+    if git_verb(args) not in GIT_READS:
+        raise ValueError(f"git {git_verb(args)} is not one of the commands the server may run")
+    if shutil.which(GIT) is None or not folder.is_dir():
+        return None
+    try:
+        done = subprocess.run([GIT, *GIT_READS_ONLY, *args], cwd=str(folder), stdin=subprocess.DEVNULL, capture_output=True,  # noqa: S603, S607
+                              timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+
+
+def changed_files(folder: Path) -> str | None:
+    """The tracked files whose content differs from HEAD, staged or not, one path a line, or
+    `None` when git cannot say. `git status` compares content wherever the index's stat data
+    does not match a file, and refreshes that data in memory only, so a copied, synced or
+    restored checkout, whose stat data matches none of its files, lists only what changed.
+    (`git diff --name-only HEAD`, asked without refreshing the index, names every such file.)"""
+    said = git(folder, "status", "--porcelain", "-z", "--untracked-files=no", "--no-renames")
+    if said is None:
+        return None
+    return "".join(f"{entry[3:]}\n" for entry in said.split("\0") if len(entry) > 3)
+
+
+def is_checkout(folder: Path) -> bool:
+    """Whether the system's folder is the top of a git checkout."""
+    top = git(folder, "rev-parse", "--show-toplevel")
+    return top is not None and os.path.realpath(top.strip()) == os.path.realpath(folder)
+
+
+def commit(folder: Path) -> dict[str, Any] | None:
+    """`{sha, branch, dirty}` of the system's folder as it stands, or `None` outside a checkout."""
+    if not is_checkout(folder):
+        return None
+    sha = git(folder, "rev-parse", "HEAD")
+    if sha is None:
+        return None
+    branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
+    status = git(folder, "status", "--porcelain", "--untracked-files=no")
+    return {"sha": sha.strip(), "branch": None if branch is None or branch.strip() == "HEAD" else branch.strip(),
+            "dirty": None if status is None else bool(status.strip())}
+
+
+def branch(folder: Path) -> str | None:
+    """The branch the system's folder stands on, or `None`: no checkout, or no branch."""
+    if not is_checkout(folder):
+        return None
+    name = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
+    return None if name is None or name.strip() in ("", "HEAD") else name.strip()
+
+
+def git_version() -> str | None:
+    if shutil.which(GIT) is None:
+        return None
+    try:
+        done = subprocess.run([GIT, "version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)  # noqa: S603, S607
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = done.stdout.decode("utf-8", "replace").split()
+    return words[2] if done.returncode == 0 and len(words) >= 3 and words[:2] == ["git", "version"] else None
+
+
+# --- the change library ---------------------------------------------------------------------------
+
+
+def library() -> tuple[Any, Any]:
+    """The change library's downstream package and its map module, as they are now."""
+    try:
+        return importlib.import_module("poisson_graph.downstream"), importlib.import_module("poisson_graph.map")
+    except ImportError as error:
+        raise wire.Refuse("unavailable", "graph_missing") from error
+
+
+def downstream_call(folder: Path, record: dict[str, Any] | None, ask: Any, core_changed_at: datetime | None) -> dict[str, Any]:
+    """The downstream layer's inputs for one question to the change library: the setup file by
+    its full path, which declared repo this checkout is, where the other repos are, when the
+    setup was accepted, the run layer when there is one, and when the agent's own code last
+    changed."""
+    layer = folder / ".poisson" / "upstream" / "layer.json"
+    accepted = None if record is None else wire.parse_utc(record.get("accepted_at"))
+    return {
+        "setup": str(folder / "poisson.toml"),
+        "map_file": None,
+        "ask": ask,
+        "environment": ENVIRONMENT,
+        "home": None if record is None else record.get("here"),
+        "repos": {} if record is None else dict(record.get("repos") or {}),
+        "layer": str(layer) if os.path.lexists(layer) else None,
+        "core_changed_at": core_changed_at,
+        "min_runs": MIN_RUNS,
+        "as_of": NEVER_ACCEPTED if accepted is None else accepted,
+    }
+
+
+def f7() -> Any:
+    """The lab's downstream layer, as it is now. It is that layer that words a refusal, makes the
+    `ran` line and checks for a core change; the server keeps no copy of any of the three."""
+    try:
+        return importlib.import_module("poisson_labs.downstream")
+    except ImportError as error:
+        raise wire.Refuse("unavailable", "graph_missing") from error
+
+
+def ran_line(call: dict[str, Any]) -> str:
+    """The change library's own command for the same question, every default written out and
+    every path absolute: the downstream layer's line. It holds paths of this machine, and
+    `POST /systems/{system}/downstream` is the one call that returns it."""
+    return str(f7().ran_line(call))
+
+
+def ask_downstream(call: dict[str, Any]) -> Any:
+    """The change library's answer. A refusal of the library's own is 409 `refused` with the
+    library's word as the reason; a question the library cannot read is 400."""
+    dwn1, _ = library()
+    try:
+        return dwn1.downstream(**call)
+    except dwn1.DownstreamError as refused:
+        raise wire.Refuse("refused", str(refused.reason), sentence=refusal_sentence(type(refused).__name__, str(refused.reason))) from refused
+    except (ValueError, TypeError) as wrong:
+        raise wire.Refuse("bad_request", "bad_value") from wrong
+    except Exception as failed:  # noqa: BLE001 - the library's other errors (a map it refuses, a newer format)
+        reason = {"InvalidMap": "invalid_map", "NewerFormat": "newer_format"}.get(type(failed).__name__)
+        if reason is None:
+            raise wire.Refuse("unavailable", "tool_failed") from failed
+        raise wire.Refuse("refused", reason, sentence=refusal_sentence("lab", reason)) from failed
+
+
+def refusal_sentence(who: str, reason: str) -> str:
+    """The lab's fixed sentence for a refusal of the change library's: the downstream layer's
+    own, so one refusal reads the same from the MCP tool and from the server."""
+    try:
+        found = f7().sentences.REFUSALS.get((who, reason))
+        if found is not None:
+            return str(found[0])
+    except Exception:  # noqa: BLE001, S110 - without the layer's words the server's sentence stands
+        pass
+    return wire.SENTENCES[("refused", None)]
+
+
+def core_change_cannot_be_ruled_out(call: dict[str, Any]) -> bool:
+    """The downstream layer's one check that recorded runs are not too old, asked through that
+    layer. A check that cannot be made at all, for any reason, rules nothing out."""
+    try:
+        return bool(f7().core_change_cannot_be_ruled_out(call))
+    except Exception:  # noqa: BLE001 - refused, or a library this version cannot ask: not ruled out
+        return True
+
+
+def not_read(found: Any, reads: str) -> dict[str, Any]:
+    """Why a tool's document that is not `reads`, the id this server reads, is not read:
+    `{reason, found}`, the reason `tool_too_new` for the same family at a higher major and
+    `schema` for any other id. With `tool_too_new` it also holds `sentence`, built here because
+    this is where the tool ran: the tool's installed version, the id it printed, the id read,
+    and the command that pins the tool back to the version this release was tested with."""
+    rule = importlib.import_module("poisson_labs.words._too_new")
+    tool = rule.READS.get(reads)
+    if tool is None:
+        return {"reason": rule.OTHER, "found": found if isinstance(found, str) else None}
+    tested = importlib.import_module("poisson_labs._tested").TESTED.get(tool)
+    return dict(rule.not_read(found, reads, installed=installed(tool), tested=tested if isinstance(tested, str) else None))
+
+
+def unread(found: Any, reads: str) -> tuple[str, str | None]:
+    """The reason word for a tool's document that is not `reads`, and for `tool_too_new` its
+    sentence; `None` where the caller's own sentence for `schema` stands."""
+    held = not_read(found, reads)
+    return held["reason"], held.get("sentence")
+
+
+def installed(distribution: str) -> str | None:
+    """A package's version from its installed metadata. The package is not imported."""
+    from importlib import metadata
+
+    try:
+        return metadata.version(distribution)
+    except Exception:  # noqa: BLE001 - not installed, or metadata that cannot be read
+        return None

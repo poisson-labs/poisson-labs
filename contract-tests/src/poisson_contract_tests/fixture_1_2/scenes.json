@@ -1,0 +1,165 @@
+{
+  "about": "The scenes of contract 1.2's group O and L tests (FIXTURE.md, 'Added at 1.2'); written by tools/build_scenes_1_2.py.",
+  "scenes": {
+    "wording_plain": {
+      "about": "a stand-in wording model whose sentence holds no number and only the document's own verdict word (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "plain"
+      }
+    },
+    "wording_plain_adds_word": {
+      "about": "the plain sentence with a verdict word the document does not hold, and no number (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "plain_adds_word"
+      }
+    },
+    "wording_plain_adds_number": {
+      "about": "the plain sentence with a number, and no other verdict word (OT70)",
+      "files": [],
+      "flags": {
+        "wording": "plain_adds_number"
+      }
+    },
+    "span_ids_long": {
+      "about": "the model swap's arm stores one span id of 100 characters and one holding a tab (OT111)",
+      "files": [
+        "capture/cs-agents-arm-12/rows.json"
+      ],
+      "flags": {}
+    },
+    "one_scenario": {
+      "about": "the model swap's arm holds rows of `refund-simple` alone, and Prove has no scenario filter: a plan naming scenarios gets no dry-run document (OT99)",
+      "files": [
+        "capture/cs-agents-arm-12/rows.json"
+      ],
+      "flags": {
+        "scenario_filter": false
+      }
+    },
+    "setup_unaccepted": {
+      "about": "a line was added to the setup file since it was accepted (OT113)",
+      "files": [],
+      "flags": {},
+      "appends": {
+        "repo/poisson.toml": "\n# a line added after the setup was accepted\n"
+      }
+    },
+    "setup_invalid": {
+      "about": "the setup file holds a table that does not close (OT113)",
+      "files": [],
+      "flags": {},
+      "appends": {
+        "repo/poisson.toml": "\n[not a table\n"
+      }
+    },
+    "schema_other": {
+      "about": "the `schema_2` comparison's `diff` document says `acme.diff/2`, an id of no family a backend reads: not read for the reason `schema`, not `tool_too_new` (OT37)",
+      "files": [
+        "prove/comparisons/cs-agents-compare-10/diff.json"
+      ],
+      "flags": {}
+    },
+    "foreign_run": {
+      "about": "Prove's store holds a run no plan of the lab made, with no cost (OT118)",
+      "files": [],
+      "flags": {},
+      "json_appends": {
+        "prove/runs.json": [
+          [
+            "runs",
+            {
+              "number": 15,
+              "run_id": "prove-run-outside-1",
+              "run_name": "outside-1",
+              "status": "complete",
+              "backend": "local",
+              "target_id": "cs-agents",
+              "t_unit": "tool_calls",
+              "rows": 2,
+              "no_outcome": 0,
+              "created_at": "2026-11-14T08:30:00Z",
+              "poisson_prove_version": "0.5.0"
+            }
+          ]
+        ]
+      }
+    },
+    "wording_api": {
+      "about": "an API wording model, `gpt-4.1-mini` of `openai`, that says the plain sentence; the backend calls it only when asked (OT125)",
+      "files": [],
+      "flags": {
+        "wording": "plain",
+        "wording_model": {
+          "model": "gpt-4.1-mini",
+          "provider": "openai"
+        }
+      }
+    },
+    "tool_hosts": {
+      "about": "the setup file, accepted as it stands, adds two tool hosts after its model host: one whose address carries a credential and a query, one on this machine over plain http (OT126)",
+      "files": [
+        "repo/poisson.toml",
+        "repo/dot-poisson/lab/registration.json"
+      ],
+      "committed": [
+        "repo/poisson.toml"
+      ],
+      "flags": {}
+    },
+    "plain_http_host": {
+      "about": "a `[[hosts]]` row over plain http to a host that is not this machine, added to the setup file (OT126)",
+      "files": [],
+      "flags": {},
+      "appends": {
+        "repo/poisson.toml": "\n[[hosts]]\nname = \"orders-api\"\nurl = \"http://orders.example.invalid/v1\"\n"
+      }
+    }
+  },
+  "wording": {
+    "plain": [
+      "The verdict is higher."
+    ],
+    "plain_adds_word": [
+      "The verdict is higher, and clearly safer."
+    ],
+    "plain_adds_number": [
+      "The verdict is higher by 12 points."
+    ]
+  },
+  "manifest": {
+    "one_scenario": "refund-simple",
+    "long_span_ids": [
+      "span-012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789-long",
+      "s1-2\tstep"
+    ],
+    "foreign_run": "prove-run-outside-1",
+    "schema_other": "acme.diff/2",
+    "bare_folder": "bare-agent",
+    "bare_slug": "bare-agent",
+    "unregistered_slug": "cs-billing",
+    "wording_api": {
+      "model": "gpt-4.1-mini",
+      "provider": "openai"
+    },
+    "tool_hosts": [
+      {
+        "name": "openai",
+        "url": "https://api.openai.com/v1",
+        "for": "model"
+      },
+      {
+        "name": "orders-api",
+        "url": "https://orders.example.invalid/v1",
+        "for": "tool"
+      },
+      {
+        "name": "notify-local",
+        "url": "http://127.0.0.1:8765/notify",
+        "for": "tool"
+      }
+    ],
+    "plain_http_host": "orders-api"
+  }
+}
