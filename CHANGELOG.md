@@ -4,6 +4,19 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **`poisson down` no longer loses a server that is slow to answer.** When the local server
+  did not answer within one second (busy with a job, or on a loaded machine), `poisson down`
+  said it was not running and removed its address file, leaving the server and its job running
+  where no later `poisson down` or `poisson up` could find them. `poisson up` did the same
+  before trying to start a second server on the taken port. Now only a port where nothing
+  listens counts as a stopped server. A server that takes the call and does not answer within
+  five seconds is left as it is, its address file kept, and the command says it did not answer
+  in time: run it again in a moment, or `poisson doctor` to see the server's state.
+
 ## 0.1.0a1 — pre-release
 
 The first pre-release of the lab. Poisson Labs measures a change to an AI agent before it ships:
