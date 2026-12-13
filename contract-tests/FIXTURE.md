@@ -466,8 +466,8 @@ document over it with the id `acme.diff/2`, of no family a backend reads, for th
 ## Changed at 1.2.17
 
 `trace/where/<run>.json` and `trace/compare/<comparison>.json` are what poisson-trace 0.5.0
-prints, with poisson-prove 0.7.0, for the same store and the same commands. Each document's
-`prove.version` reads 0.7.0, and the comparison's `failure_taxonomy_diff.taxonomy_sha256` (both
+prints, with poisson-prove 0.7.1, for the same store and the same commands. Each document's
+`prove.version` reads 0.7.1, and the comparison's `failure_taxonomy_diff.taxonomy_sha256` (both
 sides) is the one Trace 0.5.0 computes; every other key and value is as before.
 
 ## Changing it

@@ -425,8 +425,8 @@ compare these values hold what they held before, on the new names.
 
 **Version 1.2.17 (2026-12-13) is contract 1.2 still, with no test changed.** The fixture's Trace
 documents, `trace/where/<run>.json` and `trace/compare/<comparison>.json`, are made again by
-`tools/build_trace.py` with poisson-trace 0.5.0 and poisson-prove 0.7.0, the versions the lab is
-now tested with. Two values moved: each document's `prove.version`, now 0.7.0, and the
+`tools/build_trace.py` with poisson-trace 0.5.0 and poisson-prove 0.7.1, the versions the lab is
+now tested with. Two values moved: each document's `prove.version`, now 0.7.1, and the
 comparison's `failure_taxonomy_diff.taxonomy_sha256`, which Trace 0.5.0 computes differently for
 the same failure rules (`same_rules` is still true). `harness/test_real_trace.py` holds the kept
 documents to a fresh run of the real tools, byte for byte.

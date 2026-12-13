@@ -129,7 +129,7 @@ This release's tests ran against exactly these versions.
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
 | openai | 3.68.0 |
-| poisson-prove | 0.7.0 |
+| poisson-prove | 0.7.1 |
 | poisson-trace | 0.5.0 |
 | poisson-tasks | 0.4.6 |
 | poisson-break | 0.3.4 |
