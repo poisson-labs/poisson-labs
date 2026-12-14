@@ -3,6 +3,7 @@
   "capped": ["mcp"],
   "releases": [
     {"version": "0.1.0a1", "requires": ["httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo", "poisson-prove", "poisson-tasks", "poisson-trace", "requests"]},
-    {"version": "0.1.0", "requires": ["httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo", "poisson-prove", "poisson-tasks", "poisson-trace", "requests"]}
+    {"version": "0.1.0", "requires": ["httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo", "poisson-prove", "poisson-tasks", "poisson-trace", "requests"]},
+    {"version": "0.1.1", "requires": ["httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo", "poisson-prove", "poisson-tasks", "poisson-trace", "requests"]}
   ]
 }
