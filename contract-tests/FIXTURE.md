@@ -25,9 +25,9 @@ and sentence in it is made up. The example system is `cs-agents`.
 | `prove/baseline.json` | Prove's finished sweep for the baseline, `poisson-prove.sweep/1`, verdict `done` (since 1.2.8): the plan and `cost` (`total_usd` 0.48), `status`, `rows` and the tally, `outcomes`, and `baseline.by_event.<event>` for `resolved`, `wrong_refund` and `escalated`, each with its `kind` and one cell a scenario (`config_hash`, `config`, `n`, `n_events`, `rate`, `mde_rise`, `mde_fall` and their notes), counted from the baseline's own rows | `prove sweep --json` |
 | `prove/comparisons/<name>/diff.json` | twelve `diff` documents in Prove's own layout (since 1.2.2): the top level in Prove's order, a panel for each of `resolved`, `wrong_refund` and `escalated` with Prove's nineteen keys, each cell with Prove's forty-seven, the cells in ascending `config_hash`. 9 ends `worse`; 10 says `poisson-prove.diff/2`; 11's word is `better`, outside the eight; 12 is the model swap | `prove diff --json` |
 | `prove/comparisons/<name>/check.json` | `poisson-prove.check/1` for each, in Prove 0.5.0's own layout (since 1.2.3): the gate's head, then the comparison's `diff` body | `prove check --json` |
-| `trace/where/<run>.json` | `poisson-trace.where/1` for the two captured runs, as real poisson-trace prints it for the fixture's rows (since 1.2.5; 0.5.0 since 1.2.17), `declared` and the "cannot say" lines included, with the planted underscore keys after Trace's own | `poisson-trace where --event … --json --by step` |
+| `trace/where/<run>.json` | `poisson-trace.where/1` for the two captured runs, as real poisson-trace prints it for the fixture's rows (since 1.2.5; 0.5.1 since 1.2.18), `declared` and the "cannot say" lines included, with the planted underscore keys after Trace's own | `poisson-trace where --event … --json --by step` |
 | `trace/timings/<run>.json` | since 1.2.2: Trace's `timings` for the two captured runs in the named form, every conversation asked, each with its steps and `parents` | `where --timings-of` |
-| `trace/compare/<comparison>.json` | `poisson-trace.compare/1` for the model swap, as real poisson-trace prints it (since 1.2.5; 0.5.0 since 1.2.17), both sides' `steps` on one axis, with the planted underscore keys after Trace's own | `poisson-trace compare --event … --json --by step --max-mde-hr 1.5` |
+| `trace/compare/<comparison>.json` | `poisson-trace.compare/1` for the model swap, as real poisson-trace prints it (since 1.2.5; 0.5.1 since 1.2.18), both sides' `steps` on one axis, with the planted underscore keys after Trace's own | `poisson-trace compare --event … --json --by step --max-mde-hr 1.5` |
 | `capture/<run>/rows.json` | each conversation: scenario, replicate, seed, outcome, the step it ended at, tools called, the deciding rule, the error's type name, cost; for a captured run its steps, spans and text. The baseline and every arm has one | the runtime's capture |
 | `upstream/system_map.json`, `declared.json` | `poisson.system_map/1` and `declared` as poisson-graph 0.1.0 printed them for this fixture's own `repo/`: 15 nodes (the agent, three services, three tools, eight scenarios), each with the library's own keys. A part's files are its node's `repo` and `paths`; `declared` is `{<node id>: ["repo:path:line"]}` | the change library |
 | `upstream/downstream/<case>.json` | the `poisson.downstream/1` envelope the library printed for each request in the manifest, asked of this fixture's own built `base` folder, byte for byte as `to_json` gave it, on one line | the downstream command |
@@ -421,7 +421,7 @@ its sentence, bands and causes are computed, and it prints no underscore key.
   real Prove store with Prove's own writer (the run's id, name and date; what the system declares:
   its steps, its outcomes, which are failures and which the success; one row a conversation with
   its scenario, seed, replicate, outcome and spans, each leaf span carrying its step's name; no
-  text of a conversation), and runs poisson-trace (0.2.0 at 1.2.5, 0.5.0 since 1.2.17) as a backend does:
+  text of a conversation), and runs poisson-trace (0.2.0 at 1.2.5, 0.5.1 since 1.2.18) as a backend does:
   `where <run> --event wrong_refund --event escalated --json --by step --store store` for each
   run, and `compare <before> <after>` with the same events and `--max-mde-hr 1.5`. The events are
   the setup file's `[outcomes] failure`; with none named, real Trace exits 2. Each document is
@@ -469,6 +469,13 @@ document over it with the id `acme.diff/2`, of no family a backend reads, for th
 prints, with poisson-prove 0.7.1, for the same store and the same commands. Each document's
 `prove.version` reads 0.7.1, and the comparison's `failure_taxonomy_diff.taxonomy_sha256` (both
 sides) is the one Trace 0.5.0 computes; every other key and value is as before.
+
+## Changed at 1.2.18
+
+`trace/where/<run>.json` and `trace/compare/<comparison>.json` are what poisson-trace 0.5.1
+prints, with poisson-prove 0.7.1, for the same store and the same commands. Trace 0.5.1 adds one
+key to each document, `trace`, holding its own `version` (0.5.1), after `prove`; every other key
+and value is as before.
 
 ## Changing it
 
