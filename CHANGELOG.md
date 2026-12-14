@@ -4,6 +4,22 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **A run with an unchanged scenario that has no detection limit no longer reads as "every
+  scenario moved".** From poisson-prove 0.7.2, a comparison's `max_mde_unchanged` is also null
+  when a scenario that showed no significant change has no detection limit in either direction
+  (too few conversations to flag a change, for example), and the new `n_unchanged_without_limit`
+  counts those scenarios. The lab read every null as "every scenario moved", so with Prove 0.7.2
+  installed it would have said that of a run where one scenario did not move and could not be
+  measured. Now the verdict, `where` for the whole run, an experiment's answer, the pull request
+  check's status and summary, and the MCP `job` tool's finding say that the scenario showed no
+  significant change but has no detection limit, name it (the first, when there are several), and
+  state no limit. A count of 0, or a Prove that prints no count (0.7.1 and older), reads as
+  before.
+
 ## 0.1.0 — 2026-12-13
 
 The first final release of the lab. Poisson Labs measures a change to an AI agent before it
