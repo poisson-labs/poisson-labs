@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from . import _text as text
 from ._clean import clean, slot
 from ._numbers import points_up
+from ._read import count, get
+from ._refs import cells_of, number, scenario_of
 
 #: The words `lab_line` takes for `about`, with the fields each line needs and may take.
 _FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -71,12 +74,58 @@ def older_server_line(version: str) -> str:
     return text.OLDER_SERVER.format(version=clean(version))
 
 
-def limit_sentence(max_mde_unchanged: float | None, *, of: str = "run") -> str:
+def limit_sentence(max_mde_unchanged: float | None, *, of: str = "run", without: int = 0, first: str | None = None) -> str:
     """The one limit sentence, for every surface, and the only function that words the run's
-    limit: the limit as points, rounded up. With `None`, because every
-    scenario moved, it says so and states no number. `of` names what ran when it was not one
-    run against a baseline: an experiment's two sides are "This experiment"."""
+    limit: the limit as points, rounded up. `of` names what ran when it was not one run against
+    a baseline: an experiment's two sides are "This experiment".
+
+    With `None` there is no number to state, for one of two reasons. When `without` is above 0,
+    that many scenarios showed no significant change and have no detection limit, and the
+    sentence says so, naming `first`, the first of them, as the caller writes it (a name or its
+    reference). Otherwise every scenario moved, and it says that. A number is stated whatever
+    `without` holds."""
     if max_mde_unchanged is None:
+        if isinstance(without, int) and not isinstance(without, bool) and without > 0:
+            if first and without == 1:
+                return text.UNCHANGED_NO_LIMIT_ONE.format(first=first, what=of)
+            if first:
+                return text.UNCHANGED_NO_LIMIT_MANY.format(n=without, first=first, what=of)
+            return text.UNCHANGED_NO_LIMIT_COUNTED.format(scenarios=f"{without} scenario" if without == 1 else f"{without} scenarios",
+                                                          have="has" if without == 1 else "have", what=of)
         return text.NO_LIMIT
     said = text.LIMIT.format(L=points_up(max_mde_unchanged))
     return said if of == "run" else f"This {of}" + said.removeprefix("This run")
+
+
+def unchanged_without_limit(panel: Any) -> tuple[int, str | None]:
+    """How many scenarios of a `diff/1` panel showed no significant change and have no detection
+    limit, and the name of the first of them; `(0, None)` when there are none to say.
+
+    It is the one place the lab decides what a null `max_mde_unchanged` means. From
+    poisson-prove 0.7.2 the value is also null when such a scenario exists:
+    `n_unchanged_without_limit` counts them and `max_mde_unchanged_cell` holds the
+    `config_hash` of the first. The count is read only when the limit is null. A count of 0, or
+    none (0.7.1 and older print none), leaves the null meaning that every scenario moved. The
+    name is the scenario of the panel's cell with that `config_hash`, `None` when no cell has it."""
+    if not isinstance(panel, Mapping) or panel.get("max_mde_unchanged") is not None:
+        return 0, None
+    held = count(panel.get("n_unchanged_without_limit"))
+    if not held:
+        return 0, None
+    cell_hash = panel.get("max_mde_unchanged_cell")
+    cell = next((one for one in cells_of(panel) if isinstance(cell_hash, str) and get(one, "config_hash") == cell_hash), None)
+    return held, scenario_of(cell)
+
+
+def panel_limit(panel: Any, *, of: str = "run", scenario: Callable[[str], str] = slot) -> str | None:
+    """The limit sentence for a `diff/1` panel, as `limit_sentence` words it: `None` when the
+    panel has no `max_mde_unchanged`, or holds one that is not a number or null. `scenario`
+    writes the name of the first scenario with no detection limit: the name itself, or the
+    caller's reference to it."""
+    if not isinstance(panel, Mapping) or "max_mde_unchanged" not in panel:
+        return None
+    held = panel.get("max_mde_unchanged")
+    if held is not None and number(held) is None:
+        return None
+    without, first = unchanged_without_limit(panel)
+    return limit_sentence(held, of=of, without=without, first=None if first is None else scenario(first))

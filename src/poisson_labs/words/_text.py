@@ -58,6 +58,13 @@ FIRST_RUN = "Poisson tells you whether a change made your system better or worse
 
 LIMIT = "This run could not have seen a change smaller than {L} points."
 NO_LIMIT = "Every scenario moved significantly, so there is no scenario left to state a limit from."
+#: A null limit with scenarios that showed no significant change and have no detection limit in
+#: either direction: a change of any size could have gone unseen in them, so there is no limit to
+#: state, and it is not that every scenario moved. `{what}` is "run" or "experiment".
+UNCHANGED_NO_LIMIT_ONE = "{first} showed no significant change but has no detection limit, so there is no limit to state for this {what}."
+UNCHANGED_NO_LIMIT_MANY = ("{n} scenarios showed no significant change but have no detection limit (the first is {first}), "
+                           "so there is no limit to state for this {what}.")
+UNCHANGED_NO_LIMIT_COUNTED = "{scenarios} showed no significant change but {have} no detection limit, so there is no limit to state for this {what}."
 MORE_MOVED = "{n} more scenarios moved. /stats lists them."
 MORE_MOVED_REF = "{n} more scenarios moved; they are in the list of scenarios."
 OTHERS = "The other {n} showed no significant change."

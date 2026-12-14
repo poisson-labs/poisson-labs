@@ -1023,8 +1023,9 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
     sentence = (too_new or words.lab_line("newer_version")) if word is None else None
     if word is not None:
         _, panel = words.event_of(_get(comparison, "prove"))
-        bound = _get(panel, "max_mde_unchanged")
-        limit = words.limit_sentence(float(bound) if isinstance(bound, (int, float)) and not isinstance(bound, bool) else None)
+        # The limit names a scenario as the verdict's lines refer to it.
+        refs = {one.name: one.ref for one in f5.refs if one.kind == "scenario"}
+        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario)) or words.limit_sentence(None)
         sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else _get(result, "sentence")
         if not any(line["sentence"] == limit for line in texts):
             texts.append({"about": "limit", "sentence": limit, "next": None})

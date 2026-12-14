@@ -21,7 +21,7 @@ from . import _measure as measures
 from . import _text as text
 from ._clean import clean, slot
 from ._fix import WHERE, money, points_asked
-from ._lines import limit_sentence
+from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
 from ._read import count, get, newer_version, reads
@@ -307,14 +307,14 @@ def experiment(record: Any, *, names: bool = True) -> Answer:
     if moved_names and counts["n_unchanged"]:
         lines.append(Line(text=text.OTHERS.format(n=c["n_unchanged"]), tool=text.PROVE, about="others"))
     # The limit, said of an experiment. It leads when the run was too small to tell.
-    if isinstance(panel, Mapping) and "max_mde_unchanged" in panel:
+    said_limit = panel_limit(panel, of="experiment", scenario=write.scenario)
+    if said_limit is not None:
         held = get(panel, "max_mde_unchanged")
-        if held is None or number(held) is not None:
-            limit = Line(text=limit_sentence(held, of="experiment"), tool=text.PROVE, about="limit")
-            if held is not None:
-                bounds.append((points_up(held), "limit"))
-                numbers.append((points_up(held), "points"))
-            lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
+        limit = Line(text=said_limit, tool=text.PROVE, about="limit")
+        if held is not None:
+            bounds.append((points_up(held), "limit"))
+            numbers.append((points_up(held), "points"))
+        lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
 
     numbers += [(printed, "count") for printed in c.values() if printed is not None]
     sentence = string(get(record, "sentence"))
