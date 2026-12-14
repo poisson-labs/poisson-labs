@@ -67,12 +67,28 @@ def serve_here(box: Box) -> subprocess.Popen:
     return child
 
 
-def pause(child: subprocess.Popen) -> None:
-    os.kill(child.pid, signal.SIGSTOP)
+def family(pid: int) -> list[int]:
+    """A process and every process under it, parents first."""
+    found = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, check=False).stdout.split()
+    return [pid] + [p for child in found for p in family(int(child))]
 
 
-def resume(child: subprocess.Popen) -> None:
-    os.kill(child.pid, signal.SIGCONT)
+def pause(child: subprocess.Popen) -> list[int]:
+    """Pause the server and every process it started. A job's Prove runs in a process of its
+    own, which would go on with the sweep while the server is paused and could finish it before
+    the server answers again."""
+    paused = family(child.pid)
+    for pid in paused:
+        os.kill(pid, signal.SIGSTOP)
+    return paused
+
+
+def resume(paused: list[int]) -> None:
+    for pid in reversed(paused):
+        try:
+            os.kill(pid, signal.SIGCONT)
+        except ProcessLookupError:
+            pass
 
 
 def held_but_slow(done: subprocess.CompletedProcess, command: str) -> None:
@@ -118,11 +134,11 @@ def test_down_against_a_paused_server_keeps_it_and_stops_it_once_it_answers(box:
     answers, `down` stops it and removes the file."""
     child = serve_here(box)
     line = box.address_file.read_text(encoding="utf-8")
-    pause(child)
+    paused = pause(child)
     try:
         done = box.run("down")
     finally:
-        resume(child)
+        resume(paused)
     held_but_slow(done, "down")
     assert box.address_file.read_text(encoding="utf-8") == line
     assert child.poll() is None, "the server ended while it was paused"
@@ -145,11 +161,12 @@ def test_f0_9_down_against_a_slow_server_with_a_job_running(loaded: Box) -> None
     p = shared_support.plan(api, fx, "slow")
     job = shared_support.start(api, p["name"]).must_be(202).json["name"]
     wait(api, job, until=lambda j: j["status"] in shared_support.TERMINAL or (j["progress"]["episodes_done"] or 0) >= 1)
-    pause(child)
+    paused = pause(child)
+    assert len(paused) > 1, "the job's Prove was not found under the server, so it was not paused"
     try:
         slow = loaded.run("down")
     finally:
-        resume(child)
+        resume(paused)
     held_but_slow(slow, "down")
     assert loaded.address_file.is_file()
     assert api.get(f"/jobs/{q(job)}").must_be(200).json["status"] not in ("stopped", "failed")
@@ -174,11 +191,11 @@ def test_up_against_a_paused_server_keeps_it_and_finds_it_once_it_answers(box: B
     child = serve_here(box)
     line = box.address_file.read_text(encoding="utf-8")
     started = answers(box.port).json["started_at"]
-    pause(child)
+    paused = pause(child)
     try:
         done = box.up()
     finally:
-        resume(child)
+        resume(paused)
     held_but_slow(done, "up")
     assert box.address_file.read_text(encoding="utf-8") == line
     again = box.up()
