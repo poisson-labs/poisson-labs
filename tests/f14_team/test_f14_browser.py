@@ -12,13 +12,26 @@ F0's own, opened straight on its loopback with its own session, for the same fil
 from __future__ import annotations
 
 import re
+import time
 from typing import Any
 
 import f14_support as s
 import pytest
 
+#: Put in every page before its own scripts: a count of the page's calls still waiting on an
+#: answer. A page draws `main` from its first calls, and its top bar's counts and some of a
+#: table's cells from calls of their own that come back later.
+CALLS = """(() => { let waiting = 0; const fetch = window.fetch.bind(window);
+                     window.__f14Waiting = () => waiting;
+                     window.fetch = (...args) => { waiting += 1; return fetch(...args).finally(() => { waiting -= 1; }); }; })()"""
+#: A page is drawn when `main` holds a page that is not loading and no call of the page waits.
 READY = """() => { const m = document.querySelector('main[data-page]');
-                   return !!m && !!m.dataset.state && m.dataset.state !== 'loading'; }"""
+                   return !!m && !!m.dataset.state && m.dataset.state !== 'loading'
+                          && typeof window.__f14Waiting === 'function' && window.__f14Waiting() === 0; }"""
+#: How long a page may take to be drawn on a loaded machine.
+DRAWN_MS = 60_000
+#: A drawn page's text must stay the same for this long, read every `STEP_MS`.
+STILL_MS, STEP_MS = 1_000, 250
 
 
 @pytest.fixture
@@ -48,6 +61,7 @@ def context_for(browser: Any, team: s.Team, **options: Any) -> Any:
     runs: the contract fixture's F0 lives on 2026-11-16, and a page judges a plan's 24 hours by
     its own clock."""
     context = browser.new_context(ignore_https_errors=True, **options)
+    context.add_init_script(CALLS)
     context.clock.install(time=team.clock())
     context.clock.resume()
     return context
@@ -61,9 +75,18 @@ def sign_in(page: Any, team: s.Team, route: str = f"/{s.SYSTEM}/changes") -> Non
     page.wait_for_url(re.compile(re.escape(route) + r"$"))
 
 
-def ready(page: Any, timeout: float = 15_000) -> None:
+def ready(page: Any, timeout: float = DRAWN_MS) -> None:
+    """Wait until the page is drawn (`READY`) and its text has stayed the same for `STILL_MS`
+    with no call waiting, so that what a test reads is the page's last word. A page that never
+    stops changing within `timeout` (one that polls a running job) is read as it is then."""
     page.wait_for_function(READY, timeout=timeout)
-    page.wait_for_timeout(300)
+    deadline = time.monotonic() + timeout / 1000
+    text, still = page.inner_text("body"), 0
+    while still < STILL_MS and time.monotonic() < deadline:
+        page.wait_for_timeout(STEP_MS)
+        now = page.inner_text("body")
+        still = still + STEP_MS if now == text and page.evaluate(READY) else 0
+        text = now
 
 
 @pytest.mark.parametrize("engine", s.playwright_engines())

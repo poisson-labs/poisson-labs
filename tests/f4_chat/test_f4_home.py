@@ -9,6 +9,9 @@ from pathlib import Path
 
 import pytest
 from f4_model import DOCTOR_LINES, NO_MODEL_HOME
+from packaging.version import Version
+
+from poisson_labs._tested import TESTED
 from f4_support import (
     HEADLINE,
     HERE_COMMAND,
@@ -302,15 +305,33 @@ def scene(box: Box, name: str):  # type: ignore[no-untyped-def]
     return box.project
 
 
+def tool_is_ready(label: str, fact: str) -> None:
+    """A tool's line in one of the two states `doctor` counts as ready: its version alone, or its
+    version followed by doctor's note that it is newer than this lab was tested with, naming the
+    tested-with version. Every other state writes something else after the version (too old, does
+    not fit, does not start, Tasks' tokenizer not fetched) or no version at all."""
+    version = r"[0-9][0-9A-Za-z.]*"
+    held = re.fullmatch(
+        rf"{label}\s+(?P<version>{version})"
+        rf"(?: · newer than this poisson-labs was tested with \((?P<tested>{version})\))?"
+        r"(?:\s+downstream: yes)?",
+        fact,
+    )
+    assert held is not None, f"a tool is not ready: {fact!r}"
+    if held["tested"] is not None:
+        assert held["tested"] == TESTED[label], f"doctor names another tested-with version than the lab's: {fact!r}"
+        assert Version(held["version"]) > Version(held["tested"]), f"a tool said to be newer than tested is not: {fact!r}"
+
+
 def checks_in_order(facts: Sequence[str]) -> None:
     """Each of `doctor`'s checks is on a line of its own, in the order `doctor` gives them, and
-    every tool and the demo is found ready: its version, and nothing after it that is a state."""
+    every tool and the demo is found ready (`tool_is_ready`)."""
     labels = [next((label for label in CHECKS if fact == label or fact.startswith(label + " ")), None) for fact in facts]
     shown = [label for label in labels if label is not None]
     assert shown[: len(CHECKS)] == list(CHECKS), "doctor's checks, in its order:\n" + "\n".join(facts)
     for fact, label in zip(facts, labels):
         if label in TOOL_COMMANDS:
-            assert re.fullmatch(rf"{label}\s+[0-9][0-9A-Za-z.]*(\s+downstream: yes)?", fact), f"a tool is not ready: {fact!r}"
+            tool_is_ready(label, fact)
         elif label == "the demo":
             assert fact.endswith(f"· {DEMO_SYSTEM}, every recorded reply present"), f"the demo is not ready: {fact!r}"
 
