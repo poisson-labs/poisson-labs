@@ -14,7 +14,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean, slot
-from ._lines import limit_sentence
+from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
 from ._read import count, get, marked, newer_version, reads, unread
@@ -278,19 +278,19 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
         lines.append(Line(text=text.OTHERS.format(n=c["n_unchanged"]), tool=text.PROVE, about="others"))
     # --- the limit, from the one function that words it. It leads when the run was too small
     #     to tell.
-    if isinstance(panel, Mapping) and "max_mde_unchanged" in panel:
+    said_limit = panel_limit(panel, scenario=write.scenario)
+    if said_limit is not None:
         held = get(panel, "max_mde_unchanged")
-        if held is None or number(held) is not None:
-            limit = Line(text=limit_sentence(held), tool=text.PROVE, about="limit")
-            if held is not None:
-                bounds.append((points_up(held), "limit"))
-                numbers.append((points_up(held), "points"))
-            lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
-            # On a demo system, where Prove says the gate's setting was the one both runs kept:
-            # what its design was let through at, on the line after the limit.
-            through = _let_through(comparison, prove)
-            if through is not None:
-                lines.insert(lines.index(limit) + 1, Line(text=through, tool=text.PROVE, about="let_through"))
+        limit = Line(text=said_limit, tool=text.PROVE, about="limit")
+        if held is not None:
+            bounds.append((points_up(held), "limit"))
+            numbers.append((points_up(held), "points"))
+        lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
+        # On a demo system, where Prove says the gate's setting was the one both runs kept:
+        # what its design was let through at, on the line after the limit.
+        through = _let_through(comparison, prove)
+        if through is not None:
+            lines.insert(lines.index(limit) + 1, Line(text=through, tool=text.PROVE, about="let_through"))
     # --- what was not run, not compared, and how far the setup was behind
     not_run = get(get(comparison, "tested"), "not_run")
     not_run = len(not_run) if isinstance(not_run, (list, tuple)) else count(not_run)

@@ -17,7 +17,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean, slot
-from ._lines import limit_sentence
+from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
 from ._status import BASELINE_COMMAND
@@ -348,8 +348,9 @@ def summary(report: Mapping[str, Any]) -> str:
         out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in held])
     if told is not None and told.word in text.PROVE_VERDICTS and event is not None:
         panel = get(get(get(comparison, "prove"), "by_event"), event)
-        if isinstance(panel, Mapping) and "max_mde_unchanged" in panel:
-            out.line(limit_sentence(panel["max_mde_unchanged"]))
+        said_limit = panel_limit(panel)
+        if said_limit is not None:
+            out.line(spanned(said_limit, names))
             out.gap()
 
     # --- what follows the four parts

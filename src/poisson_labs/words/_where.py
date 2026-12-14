@@ -16,7 +16,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean
-from ._lines import limit_sentence
+from ._lines import panel_limit
 from ._numbers import fmt
 from ._objects import Answer, Line, Row
 from ._read import count, get, newer_version, reads, unread
@@ -238,8 +238,9 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
     if comparison is not None:
         event, panel = event_of(get(comparison, "prove"))
         if scenario is None:
-            if isinstance(panel, Mapping) and "max_mde_unchanged" in panel and (get(panel, "max_mde_unchanged") is None or number(get(panel, "max_mde_unchanged")) is not None):
-                lines.append(Line(text=limit_sentence(get(panel, "max_mde_unchanged")), tool=text.PROVE, about="limit"))
+            said_limit = panel_limit(panel, scenario=write.scenario)
+            if said_limit is not None:
+                lines.append(Line(text=said_limit, tool=text.PROVE, about="limit"))
         elif event is not None:
             cell = cell_for(panel, scenario)
             if cell is not None:

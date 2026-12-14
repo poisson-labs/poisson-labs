@@ -8,7 +8,7 @@ bound, verdict word and name in it is in the tool's output.
 - A **worded line** is at most two sentences a model wrote. It is shown only when the guard
   passes it, whole, and is marked as the model's.
 - The downstream layer's sentences are reused, character for character.
-- One limit sentence everywhere: `limit_sentence`.
+- One limit sentence everywhere: `limit_sentence`, read from Prove's panel by `panel_limit`.
 
 Every function is pure: its output depends only on its arguments. No call reads a file, the
 clock or the network, and the package depends on the standard library only. One thing is held
@@ -30,7 +30,7 @@ from ._demo import let_through
 from ._experiment import experiment
 from ._fix import fix_check, fix_stats
 from ._guard import guard, guard_no_numbers
-from ._lines import lab_line, limit_sentence, older_server_line
+from ._lines import lab_line, limit_sentence, older_server_line, panel_limit, unchanged_without_limit
 from ._more import evidence, systems
 from ._numbers import fmt, points_up
 from ._pinned import pin_check, pin_plan, pinned, production_case, production_list, production_read
@@ -95,6 +95,7 @@ __all__ = [
     "limit_sentence",
     "not_measured",
     "older_server_line",
+    "panel_limit",
     "plan",
     "points_up",
     "started_line",
@@ -103,6 +104,7 @@ __all__ = [
     "status_note",
     "summary",
     "systems",
+    "unchanged_without_limit",
     "verdict",
     "where",
     "where_not_ready",

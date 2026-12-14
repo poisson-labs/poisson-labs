@@ -16,6 +16,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean
+from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
 
@@ -182,6 +183,9 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     word first, its counts, the first scenario that moved in a bracket, the limit (rounded up, as
     `limit_sentence` gives it), and how many scenarios were not run.
 
+    With no limit to state, the line says why: unchanged scenarios with no detection limit, by
+    their count, or every scenario moved.
+
     `None` for a comparison with no verdict, one stopped at the cap, a word that is not one of
     Prove's eight, or a document this version does not read. To fit 140 characters the bracket is
     dropped first; the word, the counts, the limit and `not run` are never cut."""
@@ -212,7 +216,15 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     limit = panel.get("max_mde_unchanged")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float, str, Decimal))):
         return None
-    end = "; every scenario moved, so no limit" if limit is None else f"; could not have seen under {points_up(limit)} pts"
+    # A null limit: unchanged scenarios with no detection limit (Prove 0.7.2 counts them), or
+    # every scenario moved.
+    without, _ = unchanged_without_limit(panel)
+    if limit is not None:
+        end = f"; could not have seen under {points_up(limit)} pts"
+    elif without:
+        end = f"; no limit: {fmt('count', without)} unchanged {'scenario has' if without == 1 else 'scenarios have'} none"
+    else:
+        end = "; every scenario moved, so no limit"
 
     moved = None
     cells = panel.get("cells") if isinstance(panel.get("cells"), (list, tuple)) else []
