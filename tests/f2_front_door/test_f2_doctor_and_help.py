@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import pytest
+from packaging.version import Version
 from f2_support import (
     ACCEPTED_AT,
     BARS,
@@ -30,6 +31,7 @@ from f2_support import (
     Box,
     alone,
     last_line,
+    lab_version,
     line_id,
     one_document,
     plain,
@@ -438,7 +440,7 @@ def test_f2b_7_a_record_of_a_newer_version_is_not_ready(box: Box, f7: str) -> No
         assert ran.code == 0, ran.said
         assert last_line(ran.out) == (
             "not ready  the record of this checkout was written by a newer poisson-labs. "
-            "run: pip install --upgrade --pre poisson-labs"
+            f"run: pip install --upgrade{' --pre' if Version(lab_version()).is_prerelease else ''} poisson-labs"
         )
     assert one_document(box.doctor("--json").out)[0]["ready"] is False
 

@@ -41,6 +41,8 @@ pytest_plugins = ("f2_one_install_replaced",)
 MARK = "F5MARK"
 PROVE, TRACE, TASKS, BREAK = TOOLS[:4]
 UP = s5.UPSTREAM
+#: The lab's own install command carries `--pre` while the lab is a pre-release.
+PRE = " --pre" if s5.LAB_PRE else ""
 #: The screen's labels on the installed scene, top to bottom, the local server's line among them.
 ALL_LABELS = [
     "poisson labs", "python", "poisson-graph", "poisson-prove", "poisson-trace", "poisson-tasks",
@@ -681,7 +683,7 @@ def test_f2_27_the_spec_s_own_examples(box: Box) -> None:
     ran = box.doctor()
     assert value(ran.out, BREAK) == "0.1.0 · it needs poisson-prove==0.1.3, and 0.5.2 is installed"
     assert last_line(ran.out) == ("not ready  poisson-break 0.1.0 does not fit beside poisson-prove 0.5.2. "
-                                  "run: pip install --upgrade --pre poisson-labs")  # fmt: skip
+                                  f"run: pip install --upgrade{PRE} poisson-labs")  # fmt: skip
     box.world(tools={PROVE: "0.4.0"}, floors={PROVE: "0.5.0"})
     ran = box.doctor()
     assert value(ran.out, PROVE) == "0.4.0 · poisson-labs needs 0.5.0 or later"
@@ -705,7 +707,7 @@ def test_f2_27_no_fit_on_a_package_that_is_not_installed(box: Box) -> None:
     box.world(tools={BREAK: "0.1.0"}, floors={BREAK: "0.1.0"}, needs={BREAK: [f"{DEMO}==0.1.7"]}, demo=None)
     ran = box.doctor()
     assert value(ran.out, BREAK) == f"0.1.0 · it needs {DEMO}==0.1.7, and {DEMO} is not installed"
-    assert last_line(ran.out) == f"not ready  poisson-break 0.1.0 does not fit without {DEMO}. run: pip install --upgrade --pre poisson-labs"
+    assert last_line(ran.out) == f"not ready  poisson-break 0.1.0 does not fit without {DEMO}. run: pip install --upgrade{PRE} poisson-labs"
 
 
 DEMO_STEPS = {
@@ -733,7 +735,7 @@ def test_f2_27_the_labs_own_step_and_line(box: Box) -> None:
     ran = box.doctor()
     assert value(ran.out, "poisson labs") == f"{lab_version()} · {s5.LAB_UNREADABLE}"
     assert the_step(box) == s5.step("lab")
-    assert the_step(box) == "poisson-labs could not be read. run: pip install --force-reinstall --pre poisson-labs"
+    assert the_step(box) == f"poisson-labs could not be read. run: pip install --force-reinstall{PRE} poisson-labs"
 
 
 BEFORE = {
@@ -819,11 +821,11 @@ def test_f2_28_every_command_is_in_the_installers_form(box: Box, which: str, how
     given, wanted = COMMANDS[which]
     form = made_by(box, how, **given)
     SCENES["installed"][0](box)
-    assert the_step(box) == wanted(form, True)
+    assert the_step(box) == wanted(form, s5.LAB_PRE)
     doc = facts(box)
     assert doc["installer"] == s5.JSON_INSTALLER[how]
     if which in s5.STATES:  # a tool's own entry holds the same command, in the same form
-        assert doc["tools"][PROVE]["next"] == wanted(form, True).split(" run: ", 1)[1]
+        assert doc["tools"][PROVE]["next"] == wanted(form, s5.LAB_PRE).split(" run: ", 1)[1]
 
 
 @not_on_3_14
@@ -1664,7 +1666,7 @@ def test_f2_39_on_3_14_trace_and_tasks_read_wrong_pythons_words(box: Box) -> Non
 def test_f2_39_on_3_14_the_step_names_both_tools_once_in_each_form(box: Box) -> None:
     assert s5.step("wrong_python", both=[TRACE, TASKS]) == (
         "poisson-trace and poisson-tasks need Python 3.11 to 3.13. run: python3.13 -m venv .venv-poisson && "
-        ".venv-poisson/bin/pip install --pre poisson-labs")  # fmt: skip
+        f".venv-poisson/bin/pip install{PRE} poisson-labs")  # fmt: skip
     for how in s5.MADE_BY:
         installer, receipt, form = s5.MADE_BY[how]
         s5.fresh_env(box, receipt=receipt)
