@@ -39,7 +39,7 @@ path). It is not in the poisson-labs wheel.
 
     DOCKER_HOST=<a Linux Docker Engine> python team/image/make_image.py --out FOLDER \
         --wheels <a folder holding hatchling, poisson-graph 0.1.0 and the tested-with wheels> \
-        --tags 0.1.0a1-t1,0.1.0a1-t2 --cpus amd64,arm64 [--stand-ins]
+        --tags 0.1.0-t1,0.1.0-t2 --cpus amd64,arm64 [--stand-ins]
 
 `team/pins.toml` names the version of each tool a build installs. With `--stand-ins` the five
 tools are stand-ins under their own names (Prove is the shared contract tests' own stand-in),

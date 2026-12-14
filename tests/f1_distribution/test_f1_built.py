@@ -39,15 +39,19 @@ def test_f1_1_the_wheels_name_is_poisson_labs(lab: Lab) -> None:
     assert wheel.dist_info == f"{s.FILE_NAME}-{s.VERSION}.dist-info"
 
 
-def test_f1_1_the_version_is_0_1_0a1(lab: Lab) -> None:
+def test_f1_1_the_version_is_this_releases(lab: Lab) -> None:
     assert lab.wheel.version == s.VERSION
 
 
 def test_f1_1_the_version_is_a_valid_pre_release(lab: Lab) -> None:
+    # 0.1.0a1 was the pre-release; from 0.1.0 on a release is final, or a pre-release of the
+    # next version. Either way it is three numbers, at most one pre-release part, and nothing more.
     text = lab.wheel.version
     version = Version(text)
     assert str(version) == text, "the version is not written in its normal form"
-    assert version.is_prerelease and version.pre is not None, f"{text} is not a pre-release"
+    assert len(version.release) == 3, f"{text} is not three numbers"
+    if not s.is_final(text):
+        assert version.is_prerelease and version.pre is not None, f"{text} is not a pre-release"
     assert not version.is_devrelease and not version.is_postrelease and version.local is None
 
 

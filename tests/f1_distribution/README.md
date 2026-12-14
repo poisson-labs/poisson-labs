@@ -22,7 +22,7 @@ anything, and none writes outside pytest's own temporary folders.
 | `POISSON_LABS_DIST` | the folder holding the built wheel and sdist | `dist/` at the repo's root |
 | `POISSON_LABS_INDEX` | where requirements come from: a folder of wheels, or an index address at the release | the tests that install or build fail and say so. They never skip |
 | `POISSON_LABS_SOURCE` | the folder the build was made from | the repo's root |
-| `POISSON_LABS_PREVIOUS` | a folder holding the wheel of the release before this one | at 0.1.0a1, a stand-in for the 0.0.1 placeholder; from the next release on, the upgrade tests fail and say so |
+| `POISSON_LABS_PREVIOUS` | a folder holding the wheel of the release before this one | at 0.1.0a1, a stand-in for the 0.0.1 placeholder; from the next release on, the upgrade tests fail and say so. CI downloads the wheel of the row before the built version in `f1_releases.json` from PyPI |
 | `POISSON_LABS_LETTERS` | a versions file to read in place of `f1_versions.json`, for a run against stand-in wheels | `f1_versions.json`; at a release it must be unset |
 | `POISSON_LABS_PYTHON_3_14` | the Python 3.14 that F1.27 and F1.36 install into | `python3.14` on PATH |
 

@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.version import Version
 
 # --- the five tools and the demo -----------------------------------------------------------------
 
@@ -451,6 +452,11 @@ def _lab_version() -> str:
         return "0.0.0"
 
 
+#: Whether the lab under test is a pre-release. A printed command that installs the lab itself
+#: carries `--pre` (uv's `--prerelease allow`) exactly then.
+LAB_PRE = Version(_lab_version()).is_prerelease
+
+
 def fresh_env(box: Any, *, receipt: bool = False) -> None:
     """Give a box a Python environment of its own, so a test may change the script folder or
     the environment's top (uv's tool receipt) without touching the run's shared one. The
@@ -569,7 +575,7 @@ def _q(name: str, op: str, version: str) -> str:
     return f'"{name}{op}{version}"'
 
 
-def step(kind: str, form: str = "pip", *, pre: bool = True, name: str = "", floor: str = "", found: str = "",
+def step(kind: str, form: str = "pip", *, pre: bool = LAB_PRE, name: str = "", floor: str = "", found: str = "",
          other: str = "", other_found: str | None = None, both: Sequence[str] = (), needs: str = DEMO_VERSION) -> str:  # fmt: skip
     """The text after `not ready` and two spaces, for one of the three forms: each tool's and
     the demo's steps, and the three older lines that name a command (`upstream`, `sdk`,
@@ -623,7 +629,7 @@ def tool_entry(version: str | None, floor: str | None, tested: str | None, state
             "ready": ready, "next": next}  # fmt: skip
 
 
-def through_line(kind: str, word: str, form: str = "pip", *, pre: bool = True, floor: str = "", found: str | None = None) -> str:
+def through_line(kind: str, word: str, form: str = "pip", *, pre: bool = LAB_PRE, floor: str = "", found: str | None = None) -> str:
     """The pass-through's line, on standard error, when a tool cannot be run."""
     name = WORDS[word]
     if kind == "missing":

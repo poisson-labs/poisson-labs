@@ -9,19 +9,16 @@ machine: one install, one command, `poisson`, and the five Poisson tools behind 
 
 Site: https://poissonlabs.ai. Docs for coding agents: https://poissonlabs.ai/llms.txt.
 
-## This is a pre-release
+## Install
 
-0.1.0a1 is a pre-release. An installer takes a pre-release when you ask for one, or when no
-final release is there to take: the one earlier upload of `poisson-labs`, a 0.0.1 placeholder
-with no `poisson` command, is yanked from PyPI, so a plain `pip install poisson-labs` installs
-the newest pre-release. To be sure of the version, name it, or ask for pre-releases with
-`--pre`:
+    pip install poisson-labs
 
-    pip install --pre poisson-labs
-    pip install poisson-labs==0.1.0a1
-    uv tool install poisson-labs==0.1.0a1
+or, to have the `poisson` command on your PATH in an environment of its own:
 
-Commands, output and file layouts may still change before 0.1.0.
+    uv tool install poisson-labs
+
+This is 0.1.0, the first final release. Until 1.0 a new minor version may change commands,
+output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
 
@@ -35,7 +32,7 @@ baseline and once for a comparison with a planted change. Then it prints Prove's
 the smallest change the run could have caught. To try it without installing anything, run it
 through uvx:
 
-    uvx --from "poisson-labs==0.1.0a1" poisson look --demo
+    uvx --from "poisson-labs==0.1.0" poisson look --demo
 
 `poisson look` in one of your own repos reads it through a throwaway copy and prints its system
 map, what is downstream of your last change, and a dry-run plan. It writes nothing in the repo.
@@ -93,7 +90,7 @@ and `poisson doctor` says so.
 
 To move to a newer release, run the install line again with `--upgrade`:
 
-    pip install --upgrade --pre poisson-labs
+    pip install --upgrade poisson-labs
 
 ## What it reads, and what it never does
 

@@ -163,10 +163,14 @@ def test_f1_27_on_3_14_trace_and_tasks_are_left_out_and_the_rest_is_there(lab: L
 
 def test_f1_27_the_index_holds_an_older_release_to_fall_back_to(lab: Lab) -> None:
     # Without one the test above could not fail the way an installer fails on 3.14: by falling
-    # back to an older release.
+    # back to an older release. The older release installs on 3.14: none of its requirements on
+    # Trace or Tasks applies there (the placeholder has none; 0.1.0a1 marks both).
     before = s.Wheel(lab.previous())
     assert Version(before.version) < Version(lab.wheel.version)
-    assert not {canonicalize_name(one.name) for one in before.requires} & set(s5.MARKED)
+    on_3_14 = {"python_version": "3.14", "python_full_version": "3.14.0", "extra": ""}
+    applies = [str(one) for one in before.requires
+               if canonicalize_name(one.name) in s5.MARKED and (one.marker is None or one.marker.evaluate(on_3_14))]
+    assert applies == []
 
 
 def test_f1_27_the_environment_is_a_real_python_3_14(lab: Lab) -> None:

@@ -223,6 +223,23 @@ jobs:
           rm -f "$wheels"/poisson_labs-*.whl
           ls "$wheels"
           echo "POISSON_LABS_INDEX=$wheels" >> "$GITHUB_ENV"
+      # The upgrade tests install the built wheel over the release before it: the row before the
+      # built version in tests/f1_distribution/f1_releases.json, downloaded from PyPI. The first
+      # row has none before it, and the tests stand in for the placeholder then.
+      - name: The wheel of the release before this one, from PyPI
+        if: matrix.folder == 'f1_distribution'
+        run: |
+          built=$(basename "$(ls "$RUNNER_TEMP"/dist/*.whl)" | cut -d- -f2)
+          previous=$(python -c 'import json, sys
+          rows = [row["version"] for row in json.load(open("tests/f1_distribution/f1_releases.json"))["releases"]]
+          at = rows.index(sys.argv[1]) if sys.argv[1] in rows else 0
+          print(rows[at - 1] if at > 0 else "")' "$built")
+          echo "built $built; the release before it: ${previous:-none}"
+          if [ -n "$previous" ]; then
+            python -m pip download --quiet --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/previous" "poisson-labs==$previous"
+            ls "$RUNNER_TEMP/previous"
+            echo "POISSON_LABS_PREVIOUS=$RUNNER_TEMP/previous" >> "$GITHUB_ENV"
+          fi
       - name: Environment
         env:
           KEEP_DEMO: ${{ matrix.demo || false }}
