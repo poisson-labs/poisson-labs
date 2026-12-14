@@ -4,7 +4,16 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.1 — 2026-12-14
+
+A small release for poisson-prove 0.7.2. The lab accepts any Prove from 0.6.0 on, so with 0.1.0
+a new install would take Prove 0.7.2 once it is out and could say "every scenario moved" of a
+run where one scenario did not move. 0.1.1 reads Prove 0.7.2's new count and says what
+happened; it reads Prove 0.7.1 and older as before. Upgrade the lab before or together with
+Prove: `pip install --upgrade poisson-labs`, or `uv tool upgrade poisson-labs`.
+
+Tested with: poisson-graph 0.1.2, poisson-prove 0.7.1, poisson-trace 0.5.1, poisson-tasks
+0.4.6, poisson-break 0.3.4, poisson-labs-demo 0.1.0, mcp 2.3.0, Python 3.11 to 3.13.
 
 ### Fixed
 
@@ -19,6 +28,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   significant change but has no detection limit, name it (the first, when there are several), and
   state no limit. A count of 0, or a Prove that prints no count (0.7.1 and older), reads as
   before.
+
+### Changed
+
+- **Tested with poisson-trace 0.5.1** (was 0.5.0), its newest release, so `poisson doctor` on a
+  new install no longer says Trace is newer than this lab was tested with.
 
 ## 0.1.0 — 2026-12-13
 

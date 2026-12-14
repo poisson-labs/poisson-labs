@@ -17,7 +17,7 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.0, the first final release. Until 1.0 a new minor version may change commands,
+This is 0.1.1. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
