@@ -58,7 +58,8 @@ import signal
 #: A person's stop (SIGINT or SIGTERM) that came before a run set its own handler. Run as a
 #: command, the stand-in takes both signals from here, before it imports or reads anything: a
 #: stop sent while it is still starting is held, not lost, and the run takes it as a person's stop
-#: the moment it begins. A command that runs no sweep ends by the held signal once it is done.
+#: the moment it begins. A stop that came before this point, while a launcher held the two signals
+#: blocked, is taken here too, when they are unblocked. A command that runs no sweep ends by the held signal once it is done.
 #: Loaded by a fixture inside another process, it leaves that process's handlers as they are.
 HELD: list[int] = []
 if __name__ == "__main__":
@@ -67,6 +68,9 @@ if __name__ == "__main__":
 
     signal.signal(signal.SIGINT, _hold)
     signal.signal(signal.SIGTERM, _hold)
+    # A launcher may have blocked the two before starting this command, so that a stop sent while
+    # it started stays pending; with the handlers set, it is taken here.
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
 
 import hashlib  # noqa: E402 - after the stop is held
 import importlib  # noqa: E402
