@@ -238,8 +238,9 @@ def setup_header(step: str, steps: tuple[str, ...] = SETUP_STEPS) -> str:
     return f"setup {steps.index(step) + 1} of {len(steps)} · {step}"
 
 
-#: Printed once, when the chat itself started the lab's local server.
-SERVER_STARTED = "started the local server at localhost:{port}"
+#: Printed once, when the chat itself started the lab's local server. The chat never stops it, so
+#: the line says that it stays, and what stops it.
+SERVER_STARTED = "started the local server at localhost:{port}. it keeps running after the chat closes; poisson down stops it."
 SERVER_NOT_STARTED = "The local server could not be started, so nothing can be run or opened yet."
 #: The keys step: the variables a run reads a model's key from, and what each is for. Whether
 #: one is set is said by its name alone.
