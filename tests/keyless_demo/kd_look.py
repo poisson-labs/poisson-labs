@@ -79,9 +79,21 @@ class Done:
         return re.sub(r"\s+", " ", self.out)
 
 
-def handoff() -> str:
-    """The hand-off's text, as the lab's own wheel holds it."""
+def prompt_handoff() -> str:
+    """The hand-off's text, as the lab's own wheel holds it and the prompt quotes it: what a look
+    run through uvx, with nothing installed, ends with."""
     return (Path(s.lab().__file__).resolve().parent / "for_agents" / "HANDOFF.txt").read_text(encoding="utf-8")
+
+
+def handoff() -> str:
+    """The hand-off a look ends with in these tests. They run the lab from an environment it is
+    installed in, and an installed lab does not tell the person to install it: the wheel's text
+    without its install line, and with the sentence above it saying only to set up."""
+    whole = prompt_handoff()
+    for line in ("To measure your own agent, install Poisson Labs and set it up:\n", "    pip install poisson-labs\n"):
+        assert whole.count(line) == 1, f"the hand-off holds {line!r} once"
+    return whole.replace("To measure your own agent, install Poisson Labs and set it up:\n",
+                         "To measure your own agent, set it up from its repo:\n").replace("    pip install poisson-labs\n", "")
 
 
 def prompt_commands() -> list[str]:

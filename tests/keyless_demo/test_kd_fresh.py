@@ -169,7 +169,7 @@ def test_kd_50_the_prompt_pasted_on_a_fresh_machine(tmp_path: Path, which: str, 
         assert re.search(r"\d+ conversations", plan) and ("Estimated" in plan or lk.NOT_PRICED in plan)
         assert lk.NO_LIMIT in plan or "could catch a change of about" in plan
         assert "[y/N]" not in looked.stdout and s.RUN_IT not in looked.stdout, "the look asked a question"
-        assert looked.stdout.endswith(lk.handoff())
+        assert looked.stdout.endswith(lk.prompt_handoff())
         # step 2, at a pseudo-terminal, outside the repo, typing y twice
         stop = threading.Event()
         keeper = threading.Thread(target=agent.keep_proves_documents, args=(stop,), daemon=True)
