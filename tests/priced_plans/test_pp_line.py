@@ -139,9 +139,11 @@ def test_pp_4_replay_writes_no_line(pair: Any) -> None:
     assert pp.lines(pair, job["name"]) == []
 
 
-def test_pp_4_a_capped_conversation_writes_no_line(pair: Any) -> None:
+def test_pp_4_a_capped_conversation_writes_no_line(pair: Any, monkeypatch: Any) -> None:
     """PP.4: a conversation the cap stopped writes no line. One that ended before the cap was
-    reached keeps its line."""
+    reached keeps its line. (The agent's model is one with no known maximum output, so its
+    calls leave under a cap of three calls' cost.)"""
+    pp.no_known_maximum(monkeypatch)
     cap = pp.call_usd({"model": system.MODEL, "usage": pp.usage(1000, 200)}) * 3      # the first conversation, and two calls of the second's three
     plan = pair.planned(kind="smoke", scenarios=[pp.A, pp.B], cap_usd=str(cap))
     assert plan["ready"] is True, plan["not_ready"]

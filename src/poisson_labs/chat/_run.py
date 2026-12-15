@@ -28,6 +28,7 @@ GOING = ("queued", "running")
 STOP_ASK = "stop the run? it keeps what finished. [y/N]"
 STOPPED = "Stopped. {done} finished and are kept. There is no verdict."
 STOPPED_AT_CAP = "Stopped at its cap of {cap}. {done} finished and are kept. There is no verdict."
+REFUSED_CALL = "{said} {done} finished and are kept. There is no verdict."
 FAILED = "The run failed. The last lines of its log are below."
 NOT_THE_SYSTEMS = "{n} that were not the system's (rate limits, network), not counted as outcomes."
 LOG_LINES = 20
@@ -83,10 +84,18 @@ def failures_line(progress: Any) -> str | None:
 
 
 def stopped_sentence(job: Mapping[str, Any]) -> str:
-    """A person's stop: what finished is kept, and there is no verdict."""
+    """A stopped job's sentence: what finished is kept, and there is no verdict. A stop at the
+    cap names the cap; one made by a call refused before it was sent, with the tally under the
+    cap, says which call and what to set, and never that the cap was reached."""
     held = job.get("progress") if isinstance(job.get("progress"), Mapping) else {}
     done = _conversations(_whole(held.get("episodes_done")) or 0, _whole(held.get("episodes_total")))
     cap = _money(held.get("cap_usd"))
+    if job.get("stop_reason") == "cap" and job.get("refused_call") is not None:
+        from poisson_labs import words
+
+        said = words.refused_call(job["refused_call"], held.get("cap_usd"))
+        if said is not None:
+            return REFUSED_CALL.format(said=clean(said), done=done)
     if job.get("stop_reason") == "cap" and cap is not None:
         return STOPPED_AT_CAP.format(cap=cap, done=done)
     return STOPPED.format(done=done)

@@ -28,6 +28,7 @@ import json
 import os
 import re
 import threading
+import time
 import zlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -43,6 +44,15 @@ from . import _prices as prices
 
 #: The longest the gateway waits on a host for one answer.
 UPSTREAM_SECONDS = 300.0
+#: The longest a call that does not fit what is left of the cap waits for the calls of its run
+#: that are on their way to a host. It is the longest the gateway waits on a host for one
+#: answer: a call in flight has settled by then or its host is given up on, and the caller's own
+#: client is owed an answer before it gives up.
+WAIT_SECONDS = UPSTREAM_SECONDS
+#: The statuses a model host refuses a request with for what the request itself says, and the
+#: most of the host's own message that is kept.
+REJECTED = (400, 404, 422)
+REJECTED_CHARS = 300
 #: The longest `close()` waits for requests already on their way to a host.
 CLOSE_SECONDS = 10.0
 NOT_RECORDED = "demo_episode_not_recorded"
@@ -351,6 +361,12 @@ class Session:
         self._episodes: dict[str, _Episode] = {}
         self._spent = Decimal(0)
         self._reserved = Decimal(0)
+        self._settled = threading.Condition(self._lock)
+        self._flying = 0
+        #: The first call refused before it was sent while the tally was under the cap.
+        self.refused_call: dict[str, Any] | None = None
+        #: The first requests a model host refused for what they said: `{namespace, model, status, message}`.
+        self.rejected: list[dict[str, Any]] = []
         self._cap_called = False
         self._fault_called = False
         self._closed = False
@@ -391,6 +407,7 @@ class Session:
             if self._closed:
                 return self._result
             self._closed = True
+            self._settled.notify_all()
             self._idle.wait_for(lambda: self._busy == 0, timeout=CLOSE_SECONDS)
         self._server.shutdown()
         self._server.server_close()
@@ -576,29 +593,77 @@ class Session:
         self._cap_called = True
         return () if self._on_cap is None else (self._on_cap,)
 
-    def _reserve(self, episode: _Episode, request_bytes: int, doc: Any, row: Mapping[str, Any],
-                 retention: str | None = None) -> tuple[Decimal | None, _Answer | None]:
+    def _reserve(self, episode: _Episode, namespace: str, model: str | None, request_bytes: int, doc: Any,
+                 row: Mapping[str, Any], retention: str | None = None) -> tuple[Decimal | None, _Answer | None]:
         """Hold a call's worst case against the cap before it is sent, or refuse it: every byte
-        of the request as an input token and its own output limit as output, at the row's
-        dearest rates (for an OpenAI call, its cache-write rate for `retention` among them). A
-        call that names no output limit holds all that is left, so no other call leaves while it
-        is on its way. Called with the lock held."""
+        of the request as an input token and its output limit as output, at the row's dearest
+        rates (for an OpenAI call, its cache-write rate for `retention` among them). A call that
+        names no output limit is held at the most its model can answer, the row's
+        `max_output_tokens`; on a row without one it holds all that is left, so no other call
+        leaves while it is on its way.
+
+        A call whose hold does not fit what is left waits while other calls of the session are
+        on their way, and is looked at again each time one settles. It is refused only when it
+        does not fit with none on its way, or after `WAIT_SECONDS`. Nothing is sent and nothing
+        is held for a call that waits. Called with the lock held."""
         assert self._cap is not None
-        left = self._cap - self._spent - self._reserved
         limit = None
         if isinstance(doc, Mapping):
             for name in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
                 held = doc.get(name)
                 if isinstance(held, int) and not isinstance(held, bool) and held >= 0:
                     limit = held if limit is None else max(limit, held)
-        wanted = None if limit is None else prices.worst_case(request_bytes, limit, row, retention)
-        if left <= 0 or (wanted is not None and wanted > left):
-            episode.capped = True
-            return None, _refusal("cap", "The call's worst case would pass what is left of the run's spending cap; it was not sent.",
-                                  self._cap_stop())
+        most = prices.max_output(row)
+        ceiling = limit if limit is not None else most
+        wanted = None if ceiling is None else prices.worst_case(request_bytes, ceiling, row, retention)
+        until = time.monotonic() + WAIT_SECONDS
+        waited = False
+        while True:
+            left = self._cap - self._spent - self._reserved
+            if left > 0 and (wanted is None or wanted <= left):
+                break
+            remaining = until - time.monotonic()
+            if self._flying == 0 or self._closed or remaining <= 0:
+                episode.capped = True
+                if self.refused_call is None and wanted is not None and self._spent < self._cap:
+                    self.refused_call = {
+                        "namespace": namespace, "model": model, "output_limit": limit, "max_output_tokens": most,
+                        "held_usd": prices.money(wanted), "left_usd": prices.money(max(left, Decimal(0))), "waited": waited}
+                return None, _refusal("cap", "The call's worst case would pass what is left of the run's spending cap; it was not sent.",
+                                      self._cap_stop())
+            waited = True
+            self._settled.wait(remaining)
         held_now = left if wanted is None else wanted
         self._reserved += held_now
+        self._flying += 1
         return held_now, None
+
+    def _settle(self, reserved: Decimal | None) -> None:
+        """Give back what was held for a call that has its answer or never reached its host, and
+        wake the calls that wait for room. Called with the lock held."""
+        if reserved is not None:
+            self._reserved -= reserved
+            self._flying -= 1
+            self._settled.notify_all()
+
+    def _rejected(self, namespace: str, model: str | None, status: int, content_type: str | None, answer: bytes) -> None:
+        """Keep why a model host refused a request for what it said: the host's own message, on
+        one line and cut short. A message that holds the value of a key the run uses is not
+        kept. Called with the lock held."""
+        if status not in REJECTED or len(self.rejected) >= 8:
+            return
+        message: str | None = None
+        try:
+            error = json.loads(answer.decode("utf-8")).get("error")
+            found = error.get("message") if isinstance(error, Mapping) else error
+            message = " ".join(found.split())[:REJECTED_CHARS] if isinstance(found, str) and found.strip() else None
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            message = None
+        if message is not None:
+            values = [value for value in (self._environ.get(row.env) for row in self._rows.values()) if value]
+            if any(value in message for value in values) or fmt.PLACEHOLDER in message:
+                message = None
+        self.rejected.append({"namespace": namespace, "model": model, "status": status, "message": message})
 
     def _model_call(self, proc: str, namespace: str, path: str, query: str, headers: Mapping[str, str], body: bytes) -> _Answer:
         with self._lock:
@@ -661,7 +726,7 @@ class Session:
         reserved: Decimal | None = None
         if not local:
             with self._lock:
-                reserved, refused = self._reserve(episode, len(recorded), doc if is_json else None, row, retention)  # type: ignore[arg-type]
+                reserved, refused = self._reserve(episode, namespace, model, len(recorded), doc if is_json else None, row, retention)  # type: ignore[arg-type]
             if reserved is None:
                 del sent_headers, sent_body, url, pieces
                 return refused  # type: ignore[return-value]
@@ -691,8 +756,9 @@ class Session:
             cost = Decimal(0)
         then: tuple[Callable[[], Any], ...] = ()
         with self._lock:
-            if reserved is not None:
-                self._reserved -= reserved
+            self._settle(reserved)
+            if not local:
+                self._rejected(namespace, model, status, content_type, answer)
             ordinal = self._keep(episode, namespace, key, "POST", path, recorded, status, content_type, answer, usage, prices.money(cost))
             tokens = prices.usage_tokens(usage) or (0, 0, 0, 0)
             held = episode.tokens.setdefault(namespace, {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0})
@@ -721,9 +787,8 @@ class Session:
 
     def _release(self, reserved: Decimal | None) -> None:
         """Give back what was held for a call that never reached its host."""
-        if reserved is not None:
-            with self._lock:
-                self._reserved -= reserved
+        with self._lock:
+            self._settle(reserved)
 
     def _provider_failed(self, episode: _Episode, reason: str) -> None:
         """Keep why the agent's provider failed a call of this conversation: an answer of 429 or
@@ -1116,7 +1181,9 @@ def gateway(*, mode: str, folder: str | os.PathLike[str], side: str, scenarios: 
     forwarded. `scenarios` names the scenarios whose conversations are taped (`None`: every
     one). `cap_usd` is the spending cap, a money string: in `live` and `record` a finite amount of
     zero or more (`ValueError` otherwise), each call's worst case being held against it before
-    the call is sent. `script` is a production case's script,
+    the call is sent; a call that does not fit waits for the session's calls on their way before
+    it is refused. The session's `refused_call` is the first call refused before it was sent while
+    the tally was under the cap, and `rejected` the requests a model host refused for what they said. `script` is a production case's script,
     which turns on the played customer and production's tool answers.
 
     `tapes` is the side folder a replay plays from, where it is another job's. `model` is the

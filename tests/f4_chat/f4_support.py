@@ -89,6 +89,8 @@ REPO_HEADER = "setup 3 of 3 · the repo"
 SETUP_HEADERS = (SETUP_HEADER, KEYS_HEADER, REPO_HEADER)
 #: The dim line a first run prints when it started the lab's local server.
 SERVER_STARTED = re.compile(r"started the local server at localhost:\d+")
+#: What the same line goes on to say: the server outlives the chat, and what stops it.
+SERVER_STAYS = "it keeps running after the chat closes; poisson down stops it."
 
 
 def no_command(word: str) -> str:
@@ -148,7 +150,7 @@ FISH_COLOURS: dict[str, tuple[int, int, int] | None] = {
     "m": (245, 244, 240),
     ".": None,
 }
-TOOLS = ("prove", "trace", "tasks", "break")
+TOOLS = ("prove", "trace", "tasks", "break", "graph")
 _LEVELS = (0, 95, 135, 175, 215, 255)
 
 
@@ -557,7 +559,7 @@ class Box:
     # what is installed
 
     def tools(self, **versions: str) -> None:
-        """Make up which of Prove, Trace, Tasks and Break are installed, each at a version:
+        """Make up which of Prove, Trace, Tasks, Break and Graph are installed, each at a version:
         `box.tools(prove="0.5.0", trace="0.1.0")`. With none named, none is installed."""
         folder = self.harness / "tools"
         if folder.exists():

@@ -265,9 +265,11 @@ def test_pp_33_a_plan_over_its_cap_is_made_and_is_not_ready(pair: Any, kind: str
     assert len(pair.sweeps(dry=False)) == ran and not (pair.job_folder(plan["name"]) / "job.json").is_file()
 
 
-def test_pp_33_an_estimate_equal_to_the_cap_is_ready_and_starts(pair: Any) -> None:
+def test_pp_33_an_estimate_equal_to_the_cap_is_ready_and_starts(pair: Any, monkeypatch: Any) -> None:
     """PP.33, PP.24: an estimate equal to the cap is not over it. The plan is ready, and its
-    job starts and runs."""
+    job starts and runs. (The agent's model is one with no known maximum output, so its calls
+    leave under a cap of exactly what they cost.)"""
+    pp.no_known_maximum(monkeypatch)
     pp.smoke(pair, pp.A, pp.B)
     estimate = C1 * 3 * 4
     plan = pair.planned(kind="baseline", cap_usd=str(estimate))

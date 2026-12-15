@@ -438,7 +438,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             # Prove would hold one against its figure for the whole side before the side starts,
             # and refuse a side the gateway's cap lets run. A sweep Prove still says it stopped at
             # a cap is read the same way.
-            raise _Stop(("stopped", {"stop_reason": "cap"}, "Stopped at the cap. What had finished is sealed, and nothing was compared."))
+            raise _Stop(jobs.refused_stop(session, cap_text, "What had finished is sealed, and nothing was compared.")
+                        or ("stopped", {"stop_reason": "cap"}, "Stopped at the cap. What had finished is sealed, and nothing was compared."))
         if why is not None:
             raise failed("cannot_price", f"A call to the model {unpriced} could not be priced, so the recording was stopped.", 1)
         if code_ == 130:

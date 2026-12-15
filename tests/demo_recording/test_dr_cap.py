@@ -97,7 +97,10 @@ def test_dr_22_with_nothing_left_the_change_side_does_not_start(recording: Any, 
 
 # ---------------------------------------------------------------- DR.23
 
-def test_dr_23_the_cap_on_the_base_side(world: Any) -> None:
+def test_dr_23_the_cap_on_the_base_side(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fixture agent names no output limit and this cap is a few calls' real cost: its model
+    # is one with no known maximum output, so its calls leave under that cap.
+    __import__("f11_support").no_known_maximum(monkeypatch)
     rec = run(world, cap_usd="0.02")
     job = rec.ended("stopped")
     assert job["stop_reason"] == "cap" and job["result"] is None
@@ -112,7 +115,10 @@ def test_dr_23_the_cap_on_the_base_side(world: Any) -> None:
     assert rec.failed is None, "a cap stop is written down as a failure"
 
 
-def test_dr_23_the_cap_on_the_change_side(recording: Any, world: Any) -> None:
+def test_dr_23_the_cap_on_the_change_side(recording: Any, world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fixture agent names no output limit and this cap is a few calls' real cost: its model
+    # is one with no known maximum output, so its calls leave under that cap.
+    __import__("f11_support").no_known_maximum(monkeypatch)
     dr = support()
     recording.ended("done")
     cap = recording.spent("base") + recording.spent("change") / 3

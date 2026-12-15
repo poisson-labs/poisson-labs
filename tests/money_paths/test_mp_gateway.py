@@ -96,8 +96,9 @@ def test_mpt_3_a_call_whose_worst_case_would_pass_the_cap_is_refused_before_it_l
 
 def test_mpt_3_two_calls_at_once_cannot_both_pass_the_cap(bench: Any) -> None:
     """MPT.3: two calls sent at once, each of whose worst case fits under the cap alone and both
-    together do not: one is forwarded and one is refused before it leaves, because the first's
-    worst case is held while it is in flight."""
+    together do not: one is forwarded and the other sends nothing while the first's worst case
+    is held. The second is looked at again when the first has its answer and then leaves, so
+    the provider never holds both at once and the tally stays under the cap."""
     gate = threading.Event()
 
     def slow(got: Any) -> None:
@@ -117,19 +118,29 @@ def test_mpt_3_two_calls_at_once_cannot_both_pass_the_cap(bench: Any) -> None:
     for thread in threads:
         thread.start()
     time.sleep(1.0)
+    assert len(calls_to_provider(bench)) == 1 and answers == [], "both calls left while their worst cases passed the cap together"
     gate.set()
     for thread in threads:
         thread.join(30)
     statuses = sorted(a.status for a in answers)
-    assert statuses == [200, 402], statuses
-    assert len(calls_to_provider(bench)) == 1
+    assert statuses == [200, 200], statuses
+    assert len(calls_to_provider(bench)) == 2
+    assert Decimal(str(session.spent_usd)) <= Decimal("0.01")
 
 
-def test_mpt_3_a_call_with_no_output_limit_runs_alone(bench: Any) -> None:
-    """MPT.3: a call naming no output limit reserves all that is left of the cap, so a second call
-    sent while it is in flight is refused."""
+def test_mpt_3_a_call_with_no_output_limit_runs_alone(bench: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """MPT.3: a call naming no output limit, to a model whose maximum output is not known,
+    reserves all that is left of the cap, so a second call sent while it is in flight is not
+    sent. The second waits for the first and is refused when the first, whose answer reports no
+    usage, has counted at all that was held."""
+    import importlib
+
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    rows = [{key: value for key, value in row.items() if not key.startswith("max_output")} for row in prices.table()]
+    monkeypatch.setattr(prices, "table", lambda: [dict(row) for row in rows])
     gate = threading.Event()
     bench.provider.fail = lambda got: (gate.wait(5), None)[1]
+    bench.provider.usage = lambda got: None
     session = gateway(bench, cap_usd="1.00")
     wire = s.Wire(session)
     wire.open()
@@ -137,11 +148,17 @@ def test_mpt_3_a_call_with_no_output_limit_runs_alone(bench: Any) -> None:
     thread = threading.Thread(target=lambda: first.append(wire.chat("agent", "no limit")))
     thread.start()
     time.sleep(0.8)
-    second = wire.chat("agent", "small", max_tokens=8)
+    second: list[Any] = []
+    other = threading.Thread(target=lambda: second.append(wire.chat("agent", "small", max_tokens=8)))
+    other.start()
+    time.sleep(0.8)
+    assert len(calls_to_provider(bench)) == 1 and second == [], "a second call left while the first held all that was left"
     gate.set()
     thread.join(30)
+    other.join(30)
     assert first and first[0].status == 200
-    assert second.status == 402, second.status
+    assert second and second[0].status == 402, second[0].status
+    assert len(calls_to_provider(bench)) == 1
 
 
 # ---------------------------------------------------------------- MPT.4: usage on every streamed call

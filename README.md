@@ -178,11 +178,22 @@ behind one shared passphrase; it is not part of this package.
     pip uninstall poisson-labs
     uv tool uninstall poisson-labs
 
-Use the line of the installer that installed it. Uninstalling removes the package and leaves
-what it wrote on this machine. To remove that too, delete two folders: `~/.poisson/lab`, and
-`~/.local/state/poisson-labs` (under `$XDG_STATE_HOME` instead when that is set). The tools the
-install brought stay until each is uninstalled by its own name. A demo folder you laid down is
-yours: delete it when you are done with it.
+Run `poisson down` first if the local server is running, then use the line of the installer that
+installed it. Uninstalling removes the package and leaves what it wrote on this machine. To
+remove that too, delete what you find of these:
+
+- `~/.poisson/lab` holds the local server's own files: the systems it knows, its plans, jobs and
+  results, and the token its pages are opened with.
+- `~/.local/state/poisson-labs` holds what the chat keeps: its history, your choice of model and
+  your place in `/learn`. It is under `$XDG_STATE_HOME` instead when that is set.
+- `~/.cache/poisson-prove` and `~/.cache/poisson-trace` are the two tools' own: Prove's record of
+  the runs it has compared, and each tool's log of an error.
+- `.poisson/` and `prove-runs/` are in each repo you set up, beside `poisson.toml`: the lab's
+  record of the checkout, and the runs.
+
+A key you pasted at the first run is in the macOS keychain under its variable's name. A model you
+let the chat pull is Ollama's. The tools the install brought stay until each is uninstalled by its
+own name. A demo folder you laid down is yours: delete it when you are done with it.
 
 ## Contributing
 

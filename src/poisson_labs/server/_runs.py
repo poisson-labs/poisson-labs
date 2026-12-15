@@ -178,12 +178,59 @@ def uncovered(tapes: Path | None, doc: dict[str, Any], scenarios: list[str] | No
     return sum(max(0, replicates * others - held.get(scenario, 0)) for scenario in wanted)
 
 
-def demo_of(folder: Path, arm_kind: Any) -> Any:
+def demo_of(folder: Path, arm_kind: Any, *, live: bool = False) -> Any:
     """The installed demo a folder is a system of, for a run of the folder's own tree; `None`
-    for any other folder, and for an arm that runs other code or another model."""
-    if arm_kind not in (None, "working_tree"):
+    for any other folder, for an arm that runs other code or another model, and for a run that
+    is made live (`live`): a demo folder's tree that is the person's own edit, with its keys
+    found (`live_edit`), or a job whose plan was made that way (`planned_live`)."""
+    if live or arm_kind not in (None, "working_tree"):
         return None
     return importlib.import_module("poisson_labs.demo").of(folder)
+
+
+#: What a comparison made live on a demo system says of the baseline it pairs with.
+DEMO_BASELINE_LINE = "The baseline it is compared with ran on the demo's recorded replies."
+
+
+def live_keys(harness: Any) -> list[str]:
+    """The key variables a live run of a setup's own tree needs: the `env` of the host row of
+    its agent's client, of its simulated customer's model and of each judge's model."""
+    rows = list(getattr(harness, "hosts", ()) or ())
+    providers = [client_provider(harness.model.client)]
+    if harness.conversation is not None:
+        providers.append(provider_of(harness.conversation.simuser_model))
+    providers += [provider_of(rule.model) for rule in harness.rules if rule.when == "metric" and rule.model]
+    return list(dict.fromkeys(row.env for provider in providers for row in rows if row.name == provider))
+
+
+def live_edit(folder: Path, arm_kind: Any, key_found: Any) -> bool:
+    """Whether a run of a demo folder's own tree is made live: the tree is neither of the
+    demo's two versions, so no recorded reply was made for it, and every key a live run of it
+    needs is found on this machine (`key_found(name)`). Only where each key is gets looked at;
+    no key's value is read. False for a folder that is not a demo's, for the demo's own two
+    versions, for a setup that does not load, and while a key is not found."""
+    if arm_kind not in (None, "working_tree"):
+        return False
+    demos = importlib.import_module("poisson_labs.demo")
+    demo = demos.of(folder)
+    if demo is None or demos.side_of(folder, demo) is not None:
+        return False
+    harness, _ = load_harness(folder)
+    if harness is None:
+        return False
+    try:
+        names = live_keys(harness)
+        return bool(names) and all(key_found(name) for name in names)
+    except Exception:  # noqa: BLE001 - a setup whose keys cannot be worked out stays on the demo's rules
+        return False
+
+
+def planned_live(plan: Any) -> bool:
+    """Whether a plan's run was planned to call its models: its lines do not say it replays
+    recorded replies. A job follows its plan, so a plan made on recorded replies never runs
+    live, whatever its folder holds when the job starts."""
+    says = plan.get("says") if isinstance(plan, dict) else None
+    return isinstance(says, list) and REPLAY_LINE not in says
 
 
 #: Prove's power gate for a smoke. A smoke runs one conversation of each scenario to measure what
@@ -217,8 +264,9 @@ def run_words(demo: Any, kind: str) -> list[str]:
 
 
 def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | None, record: bool, recording: str | None,
-         scenarios: list[str] | None, replicates: int, environ: Any) -> Look:
-    """Look at everything a plan's run needs that can be seen before it starts."""
+         scenarios: list[str] | None, replicates: int, environ: Any, live: bool = False) -> Look:
+    """Look at everything a plan's run needs that can be seen before it starts. `live` is for a
+    demo folder whose own edited tree is run live (`live_edit`)."""
     from poisson_labs.runs import _arms as arms
     from poisson_labs.runs import _git as git
     from poisson_labs.runs import _spec as specs
@@ -226,7 +274,7 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
     found = Look(arm=None if arm is None else dict(arm))
     arm_kind = arm["kind"] if arm is not None else None
     # A demo system's own tree is run on the demo's recorded replies, whatever the kind of run.
-    demo = demo_of(folder, arm_kind)
+    demo = demo_of(folder, arm_kind, live=live)
     found.replay = arm_kind == "replay" or demo is not None
     doc = specs.read(folder / files.SETUP_NAME) or {}
 

@@ -35,9 +35,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   both now say the repo `poisson.toml` puts the agent in, and that `--here NAME` records another.
   The doctor said "no repo name yet" straight after the install had named the checkout.
   `poisson doctor --json` is unchanged: `here` is the recorded name, or null.
+- **The chat's banner names every tool the install brings.** It kept its own list of four and left
+  out Graph. It now reads the list `poisson doctor` reads, so the two cannot differ. In a window
+  too narrow for the line beside the fish, the line stands whole under it.
+- **The chat says that the server it starts stays.** The line about the local server now says it
+  keeps running after the chat closes, and that `poisson down` stops it. `poisson init` said so
+  already.
+- **`poisson doctor` in a folder with no `poisson.toml` offers two next steps**: `poisson look
+  --demo`, which needs no setup, and `poisson init`. It named only the second.
+- **`poisson doctor` says what it checked of each coding agent**: whether `poisson` is added to
+  the agent's config in this folder (`claude-code: poisson added (.mcp.json)`, or `poisson not
+  added here`). It said "not installed", which read as if the coding agent itself were missing.
+  `poisson doctor --json` is unchanged.
 - **The doctor's fix for Tasks' tokenizer is `poisson tasks doctor --fix --yes`**, which works
   however the lab was installed (`uv tool install` puts only `poisson` on PATH), and the line
   says that only `poisson tasks` needs the tokenizer.
+- **A call with no output limit to a model with a large maximum output needs room for it
+  under the cap.** A `gpt-5.2` call with no output limit is held at about $1.80 (128,000 output
+  tokens), so a run of such calls under a smaller cap stops before the first call is sent, and
+  says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
+  call's worst case above what the run is expected to spend.
 
 ### Added
 
@@ -49,12 +66,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- **A scenario's page says when Trace was not asked, or gave no answer, and why.** Trace is asked
+  about a side of a change only when a conversation of it ended in a failure, and to compare the
+  two sides only at a hazard ratio you give. The page said nothing of the second, and for a side
+  with no failures it said that the installed Trace prints no step counts, which was not the
+  reason.
+- **The README's "Removing it" says what each folder holds**, and names the ones it left out: the
+  caches Prove and Trace keep, and `.poisson/` and `prove-runs/` in each repo you set up.
 - **The team container's address keeps answering after one failed connection.** The gate and
   the edge (its relay and its outbound proxy) each stopped taking connections for good the first
   time taking one failed: when the container was out of file descriptors for a moment, or a
   connection was reset before it was taken. The team's address then answered nothing until the
   container was restarted. Each now waits a moment and takes the next connection.
-
 - **The MCP `plan` tool names its own arguments, never a flag.** With no size it said "Give it
   in points with --detect", and with the old code unknown, "Name it with --base". A coding agent
   cannot pass a flag: the answers now name `max_mde` (a fraction written as text) and `base`, in
@@ -66,6 +89,41 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   the plan's page in the dashboard. It said a typed `y` was the only one. It also says what the
   plain `poisson mcp install --for claude-code` writes: the coding agent's config file, and
   nothing else.
+- **A live run of an agent that sends several calls at once, with no output limit, no longer
+  stops "at its cap" after one call.** The gateway holds each call's worst case against the cap
+  before the call is sent. A call that named no output limit held all that was left of the cap
+  while it was out, so a second call sent meanwhile (an agent's guardrail calls beside its own,
+  for example) was refused and the run ended as a cap stop, at any cap. Now such a call is held
+  at its true worst case: its request as input plus the model's own maximum output tokens, at
+  the row's dearest rates. Each row of the price table carries the model's maximum output
+  (`max_output_tokens`), read from the provider's model page, with the page and the date. A
+  model with no known maximum keeps the earlier hold. ([#25](https://github.com/poisson-labs/poisson-labs/issues/25))
+- **A call that does not fit what is left of the cap waits for the run's calls in flight.**
+  It is looked at again each time one of them has its answer, and is refused only when it still
+  does not fit with none in flight, or after 300 seconds, the longest the gateway waits on a
+  host for one answer. A waiting call sends nothing. The cap is still the hard stop: no call is
+  sent that could take the run past it.
+- **A stop that is not the cap being reached says so.** When a call is refused before it is
+  sent while the tally is under the cap, the job's last line, `poisson approve`, the chat and
+  the MCP `job` tool say which call it was, its model, what was held for it and what was left,
+  and what to set: an output limit on that call, or a higher cap. The job carries the same as
+  `refused_call`. "Stopped at its cap" is said only when the tally reached the cap.
+- **A smoke whose conversations all ended in the system's own error ends `failed`, not
+  `done`.** Its last line says how many conversations errored and, where a model host refused
+  the request (HTTP 400, 404 or 422), the host's own message, and that a refused call is not
+  billed. A baseline in that state stays done and says the same on its last line.
+- **A demo folder with an edit of your own runs live when its key is found.** The plan of
+  such a folder said to set a key for the system's model and run it live, and stayed not ready
+  with the key set. Now, with every key the run needs found, a smoke, a baseline or a
+  comparison of the edited tree is planned as on any system: live, with its hosts and keys
+  listed, capped, and started only by a person. A comparison says when the baseline it pairs
+  with ran on the demo's recorded replies. With no key the plan says what it said before. The
+  unedited demo and its planted change still replay at $0 and look for no key, and a plan made
+  on recorded replies never runs live. ([#17](https://github.com/poisson-labs/poisson-labs/issues/17))
+- **A fix check on the demo says the demo cannot show one.** The demo's planted change is not
+  committed, so there is no commit for the old code; the plan now says that, in place of asking
+  for `--base`.
+
 
 ## 0.1.1 — 2026-12-14
 

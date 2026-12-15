@@ -44,6 +44,8 @@ REASONS: Mapping[str, str] = {
     "no_baseline": "There is no baseline yet. A fix check also measures your change against it.",
     "old_commit_unknown": "The run that found these conversations did not run on a commit, so the old code is not known. "
                           "Name it with --base.",
+    "old_commit_unknown_demo": "The demo cannot show a fix check as it is laid down: its one change is not committed, so there is "
+                               "no commit for the old code. The demo shows a comparison; a fix check is for a repo of your own.",
     "old_side_not_old_code": "The old commit does not hold this setup's entry point, so the old side would not run the old code.",
     "setup_changed": "Your change edits poisson.toml or a scenario file, so the two sides would not simulate the same scenarios.",
 }

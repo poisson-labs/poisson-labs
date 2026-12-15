@@ -55,6 +55,11 @@ def line_usd(line: Mapping[str, Any], prices: Iterable[Mapping[str, Any]] | None
     return sum((call_usd(call, prices) for call in line["calls"]), Decimal(0))
 
 
+def no_known_maximum(monkeypatch: Any) -> None:
+    """Every model as one whose maximum output is not known (F11's helper)."""
+    s.no_known_maximum(monkeypatch)
+
+
 def usage(tokens_in: int, tokens_out: int) -> dict:
     return {"prompt_tokens": tokens_in, "completion_tokens": tokens_out, "total_tokens": tokens_in + tokens_out}
 

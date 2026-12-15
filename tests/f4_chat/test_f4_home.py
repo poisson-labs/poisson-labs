@@ -247,12 +247,13 @@ def _write_scripts(env: LabEnv) -> None:
 
 def everything_installed(box: Box) -> Box:
     """Stand-ins for what one install brings, so that `doctor` finds every check passing: the four
-    tools at the floors the lab asks for (Tasks with its tokenizer file) and the demo at its one
-    version with its manifest and every recorded reply it names. Graph is the one the tests' own
-    Python has installed, as doctor's line reads it. The version commands are the environment's
+    tools at the floors the lab asks for (Tasks with its tokenizer file), Graph at the version the
+    tests' own Python has installed, as its module is the one doctor asks, and the demo at its one
+    version with its manifest and every recorded reply it names. The version commands are the environment's
     (`_write_scripts`)."""
     floors, demo = _lab_needs()
-    box.tools(**{name.removeprefix("poisson-"): floors[name] for name in TOOL_COMMANDS if name != "poisson-graph"})
+    versions = {**floors, "poisson-graph": _installed_graph()}
+    box.tools(**{name.removeprefix("poisson-"): versions[name] for name in TOOL_COMMANDS})
     assert box._tools is not None
     tokenizer = box._tools / "poisson_tasks" / "data" / "o200k_base.tiktoken"
     tokenizer.parent.mkdir(parents=True)

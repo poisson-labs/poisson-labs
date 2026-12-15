@@ -18,6 +18,7 @@ from f4_support import (
     KEYS_HEADER,
     REPO_HEADER,
     SERVER_STARTED,
+    SERVER_STAYS,
     SETUP_HEADER,
     SETUP_HEADERS,
     Box,
@@ -98,7 +99,11 @@ TOOL_SETS = [
     ({"tasks": "0.4.2"}, "tasks 0.4.2"),
     ({"break": "0.1.1"}, "break 0.1.1"),
     ({"break": "0.1.1", "tasks": "0.4.2", "trace": "0.2.0rc1", "prove": "0.6.0"}, "prove 0.6.0 · trace 0.2.0rc1 · tasks 0.4.2 · break 0.1.1"),
+    ({"graph": "0.1.2"}, "graph 0.1.2"),
+    ({"graph": "0.1.2", "prove": "0.6.0"}, "prove 0.6.0 · graph 0.1.2"),
 ]
+ALL_FIVE = {"prove": "0.7.1", "trace": "0.5.1", "tasks": "0.4.6", "break": "0.3.4", "graph": "0.1.2"}
+FIVE_LINE = "prove 0.7.1 · trace 0.5.1 · tasks 0.4.6 · break 0.3.4 · graph 0.1.2"
 
 
 @pytest.mark.parametrize("installed,line", TOOL_SETS, ids=[line for _, line in TOOL_SETS])
@@ -113,12 +118,34 @@ def test_f4_6_the_tools_line_names_exactly_the_installed_tools_each_with_its_ver
         assert all(cell.look.dim for cell in row[at : at + len(line)] if cell.ch != " "), "the tools line is not dim"
 
 
+def test_f4_6_the_tools_line_names_every_tool_doctor_reads(new: Box) -> None:
+    """The banner keeps no list of its own: with every tool that `doctor` reads installed, the
+    line names each of them, in `doctor --json`'s order."""
+    from poisson_labs import _tools
+
+    new.tools(**{name.removeprefix("poisson-"): f"0.{at}.0" for at, name in enumerate(_tools.TOOLS, 1)})
+    line = new.script().lines[1]
+    assert line.split(" · ") == [f"{name.removeprefix('poisson-')} 0.{at}.0" for at, name in enumerate(_tools.TOOLS, 1)]
+
+
+@pytest.mark.parametrize("cols", [80, 120])
+def test_f4_6_all_five_are_beside_the_fish_where_they_fit_and_whole_under_it_where_they_do_not(new: Box, cols: int) -> None:
+    new.tools(**ALL_FIVE)
+    with first_run(new, env=TRUE, cols=cols) as term:
+        left = fish_left(term.screen.cells())
+        assert left is not None
+        if cols == 120:
+            assert beside(term, 2, left) == FIVE_LINE
+        else:
+            assert beside(term, 2, left) == "" and term.screen.lines()[5].strip() == FIVE_LINE
+
+
 def test_f4_6_with_no_tool_installed_the_tools_line_is_left_out(new: Box) -> None:
     with first_run(new, env=TRUE) as term:
         left = fish_left(term.screen.cells())
         assert left is not None
         assert beside(term, 2, left) == ""
-        assert not re.search(r"\b(prove|trace|tasks|break)\b", term.text()), "a tool that is not installed is named"
+        assert not re.search(r"\b(prove|trace|tasks|break|graph)\b", term.text()), "a tool that is not installed is named"
 
 
 @pytest.mark.parametrize("how", ["script", "plain", "terminal"])
@@ -144,7 +171,7 @@ def test_f4_6_with_no_tool_installed_no_tools_line_without_the_fish_either(new: 
         with first_run(new, env={"TERM": "xterm"}) as term:
             text = term.text()
     assert text.splitlines()[0] == f"poisson labs  {lab_version()}"
-    assert not re.search(r"\b(prove|trace|tasks|break)\b", text)
+    assert not re.search(r"\b(prove|trace|tasks|break|graph)\b", text)
 
 
 @pytest.mark.parametrize("how", ["terminal", "terminal, a setup file here", "plain", "script"])
@@ -173,6 +200,8 @@ def test_f4_6_the_first_run_says_the_sentence_the_server_and_three_steps_and_nev
     if how in ("terminal", "plain"):
         started = SERVER_STARTED.search(flat)
         assert started is not None, "the first run does not say it started the local server:\n" + text
+        # the server outlives the chat, and the line that says it started says so, and what stops it
+        assert flat[started.end() :].lstrip(". ").startswith(SERVER_STAYS), flat[started.start() : started.end() + 120]
         in_order(flat, ["better or worse, and how sure the measurement is.", started.group(0), SETUP_HEADER, KEYS_HEADER, REPO_HEADER,
                         "1 Use the demo repo", "2 Use this repo", "this folder"])
         assert "your system" in flat and "your agent" not in flat

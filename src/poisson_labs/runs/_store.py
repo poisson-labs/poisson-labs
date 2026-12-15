@@ -81,16 +81,22 @@ def is_handoff(span: dict[str, Any], agents: frozenset[str] | set[str]) -> bool:
     return isinstance(handing, str) and handing in agents and isinstance(handed, str) and bool(handed)
 
 
-def tools_of(spans: Iterable[dict[str, Any]]) -> tuple[str, ...]:
-    """The tools a conversation called: its `tool` spans' names, in the order first called,
-    each once. A name is data, taken as Prove recorded it. A handoff between agents is stored
-    as a `tool` span and is no tool call (`is_handoff`): it is left out."""
+def tool_calls(spans: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The spans of a conversation that are tool calls, in the order given. A handoff between
+    agents is stored as a `tool` span and is no tool call (`is_handoff`): it is left out. The runs
+    file, a row's answer and the result record all read tool calls here."""
     held = list(spans)
     agents = {span["name"] for span in held if span.get("kind") == "agent" and isinstance(span.get("name"), str)}
+    return [span for span in held if span.get("kind") == "tool" and not is_handoff(span, agents)]
+
+
+def tools_of(spans: Iterable[dict[str, Any]]) -> tuple[str, ...]:
+    """The tools a conversation called: the names of its tool calls (`tool_calls`), in the order
+    first called, each once. A name is data, taken as Prove recorded it."""
     called: list[str] = []
-    for span in held:
+    for span in tool_calls(spans):
         name = span.get("name")
-        if span.get("kind") == "tool" and isinstance(name, str) and name and name not in called and not is_handoff(span, agents):
+        if isinstance(name, str) and name and name not in called:
             called.append(name)
     return tuple(called)
 

@@ -38,6 +38,9 @@ def reach_cap(tmp: Path) -> tuple[Any, dict, int]:
     from f11_hosts import OPENAI_USAGE
 
     world = f11_world.World(tmp / "f11")
+    # The fixture agent names no output limit and the cap is twelve calls' real cost: its model is
+    # one with no known maximum output, so its calls leave under that cap.
+    world._undo.append(f11_support.no_known_maximum())
     try:
         world.baseline(scenarios=SCENARIOS)
         once = fmt.cost(f11_support.price_row(f11_system.MODEL), OPENAI_USAGE)

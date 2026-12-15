@@ -169,7 +169,12 @@ def test_f1_s2_the_price_table_in_the_wheel_is_dated_rows_and_holds_no_key(lab: 
                     "cache_write_30m_usd_per_mtok", "cache_write_12h_usd_per_mtok",
                     "long_cache_write_30m_usd_per_mtok", "long_cache_write_12h_usd_per_mtok"}
         required = {"provider", "model", "input_usd_per_mtok", "output_usd_per_mtok", "as_of", "source"}
-        assert required <= set(row) <= required | optional | {"long_above_tokens"}, row
+        # The most output tokens the model gives in one answer, with the page and the date it was read on.
+        most = {"max_output_tokens", "max_output_as_of", "max_output_source"}
+        assert required <= set(row) <= required | optional | most | {"long_above_tokens"}, row
+        if most & set(row):
+            assert most <= set(row) and type(row["max_output_tokens"]) is int and row["max_output_tokens"] > 0, row
+            assert row["max_output_source"].startswith("https://"), row
         for key in optional & set(row):
             assert isinstance(row[key], (Decimal, int)) and not isinstance(row[key], bool) and row[key] >= 0, row
         if "long_above_tokens" in row:
