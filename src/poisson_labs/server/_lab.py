@@ -726,7 +726,6 @@ class Lab:
 
         spans = tools.spans_of(row)
         steps = tools.steps_of(spans)
-        agents = {s["name"] for s in spans or [] if s.get("kind") == "agent" and isinstance(s.get("name"), str)}
         return {
             "id": self.row_id(run_id, row),
             "config_hash": row.get("config_hash"),
@@ -735,10 +734,7 @@ class Lab:
             "scenario": tools.scenario_of(row),
             "outcome": row.get("outcome") if isinstance(row.get("outcome"), str) else None,
             "ended_at": tools.step_names(spans, steps[-1:])[0] if steps else None,
-            # A handoff between agents is stored as a `tool` span and is no tool call: it is left
-            # out, by the rule the runs file and the result record read tools by.
-            "tools_called": None if spans is None else [str(s.get("name")) for s in spans
-                                                             if s.get("kind") == "tool" and not stores.is_handoff(s, agents)],
+            "tools_called": None if spans is None else [str(s.get("name")) for s in stores.tool_calls(spans)],
             "rule": None,
             "error_type": tools.error_type(row.get("error")),
             "cost_usd": None,
