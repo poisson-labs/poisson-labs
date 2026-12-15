@@ -69,15 +69,24 @@ def price_row(model: str) -> dict | None:
     return next((dict(r) for r in lab("poisson_labs.model").prices() if r["model"] == model), None)
 
 
-def no_known_maximum(monkeypatch: Any) -> None:
+def no_known_maximum(monkeypatch: Any = None) -> Any:
     """Make every model one whose maximum output is not known, for a test whose fixture agent
     names no output limit and whose cap is a few calls' real cost: its calls then hold all that
     is left of the cap and leave one at a time, as a model with no `max_output_tokens` does. With
     the table's own maximum each call would hold the cost of the model's whole maximum output,
-    which no cap of that size holds."""
+    which no cap of that size holds. With no `monkeypatch`, returns what puts the table back."""
     prices = lab("poisson_labs.tape._prices")
-    rows = [{key: value for key, value in row.items() if not key.startswith("max_output")} for row in prices.table()]
-    monkeypatch.setattr(prices, "table", lambda: [dict(row) for row in rows])
+    shipped = prices.table
+    rows = [{key: value for key, value in row.items() if not key.startswith("max_output")} for row in shipped()]
+
+    def table() -> list[dict]:
+        return [dict(row) for row in rows]
+
+    if monkeypatch is not None:
+        monkeypatch.setattr(prices, "table", table)
+        return None
+    prices.table = table
+    return lambda: setattr(prices, "table", shipped)
 
 
 def lab_version() -> str:

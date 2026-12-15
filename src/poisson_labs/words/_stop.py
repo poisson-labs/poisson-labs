@@ -13,13 +13,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 WHOSE = {"agent": "the agent's call", "user": "the simulated customer's call", "judge": "a judge's call"}
-NO_LIMIT = ("Stopped before a call was sent: {call} names no output limit, so {held} was held for it, the cost of the "
-            "model's maximum output{most}, and {left} was left of the cap{cap}. Set an output limit on that call, or raise the cap.")
-LIMIT = ("Stopped before a call was sent: {call} holds {held} at its output limit{limit}, and {left} was left of the "
-         "cap{cap}. Lower that limit, or raise the cap.")
+NO_LIMIT = ("Stopped before a call was sent: {call} names no output limit, so {held} has to be held for it, the cost of "
+            "the model's maximum output{most}, and {left} was left of the cap{cap}. Set an output limit on that call, or raise the cap.")
+LIMIT = ("Stopped before a call was sent: {call} needs {held} held for it at its output limit{limit}, and {left} was left "
+         "of the cap{cap}. Lower that limit, or raise the cap.")
 WAITED = " It waited for the run's other calls to settle first."
 ALL_ERRORED = "Every conversation ended in an error of the system's own: {n} of {n} ended app_error."
-HOST_REFUSED = " The model host answered HTTP {status} to {call}{said}. A call its host refuses is not billed."
+HOST_REFUSED = " The model host answered HTTP {status} to {call}{said} A call its host refuses is not billed."
 ERROR_TYPE = " The first error was a {kind}."
 FIX = " Nothing was measured. Fix it and run this again."
 
@@ -72,8 +72,8 @@ def host_refused(rejected: Any, *, names: bool = True) -> str | None:
     if first is None:
         return None
     message = first.get("message")
-    return HOST_REFUSED.format(status=first.get("status"), call=_call(first.get("namespace"), first.get("model"), names),
-                               said=f': "{message}"' if isinstance(message, str) and message else "").strip()
+    said = f': "{message}"' if isinstance(message, str) and message else "."
+    return HOST_REFUSED.format(status=first.get("status"), call=_call(first.get("namespace"), first.get("model"), names), said=said).strip()
 
 
 def all_errored(count: int, rejected: Any = None, error_type: Any = None, *, names: bool = True, fix: bool = True) -> str:

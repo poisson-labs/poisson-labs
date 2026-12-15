@@ -877,9 +877,9 @@ class Worker:
         elif code_ == 0 and run_id is not None and sweep.get("schema") != runs.SWEEP_SCHEMA:
             reason, said = tools.unread(sweep.get("schema"), runs.SWEEP_SCHEMA)
             status, fields, line = self._failed(held, reason, said or "Prove printed a sweep document this version of the lab does not know.")
-        elif code_ == 0 and run_id is not None and kind == "smoke" and (errored := all_errored(rows)) is not None:
-            # A smoke asks whether the system runs, and it did not: every conversation ended
-            # in the system's own error.
+        elif code_ == 0 and run_id is not None and kind == "smoke" and not replay and (errored := all_errored(rows)) is not None:
+            # A live smoke asks whether the system runs, and it did not: every conversation
+            # ended in the system's own error. A replay gives back what its recording holds.
             said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1])
             status, fields, line = self._failed(held, "all_errored", said, errored[0])
         elif code_ == 0 and run_id is not None:

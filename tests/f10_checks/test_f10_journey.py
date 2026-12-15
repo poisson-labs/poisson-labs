@@ -257,6 +257,15 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Journey | None
     if not built():
         yield None
         return
+    # The journey's agent names no output limit, and its runs are sized to end inside a $2.00
+    # cap by what their calls really cost: its model is one with no known maximum output, so no
+    # call holds the cost of the model's whole maximum output against that cap.
+    import importlib
+
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    shipped = prices.table
+    rows = [{key: value for key, value in row.items() if not key.startswith("max_output")} for row in shipped()]
+    prices.table = lambda: [dict(row) for row in rows]
     j = Journey(tmp_path_factory.mktemp("journey-g"))
     try:
         for n, do in ((1, j.one), (2, j.two), (3, j.three), (4, j.four), (7, j.seven), (8, j.eight), (9, j.nine), (10, j.ten),
@@ -264,6 +273,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Journey | None
             j.step(n, do)
         yield j
     finally:
+        prices.table = shipped
         j.close()
 
 
