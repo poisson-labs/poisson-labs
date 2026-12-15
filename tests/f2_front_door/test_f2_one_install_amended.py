@@ -73,7 +73,7 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
     tool words are first words beside them, each taking any words after it, so none has a row of
     flags."""
     assert COMMANDS == (("version",), ("doctor",), ("up",), ("down",), ("init",), ("setup",), ("approve",),
-                        ("github", "setup"), ("github", "run"), ("open",), ("look",), ("mcp",), ("mcp", "install"))  # fmt: skip
+                        ("github", "setup"), ("github", "run"), ("open",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))  # fmt: skip
     assert TREE == {
         (): {"--help", "-h", "--version"},
         ("version",): {"--json"},
@@ -87,11 +87,12 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
         ("github", "run"): set(),
         ("open",): set(),
         ("look",): {"--demo", "--work"},
+        ("pin", "verify"): {"--path"},
         ("mcp",): {"--dir", "--setup"},
         ("mcp", "install"): {"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"},
     }
     assert tuple(sorted({command[0] for command in COMMANDS} | set(s5.WORDS))) == FIRST_WORDS
-    assert [command for command in COMMANDS if len(command) > 1] == [("github", "setup"), ("github", "run"), ("mcp", "install")]
+    assert [command for command in COMMANDS if len(command) > 1] == [("github", "setup"), ("github", "run"), ("pin", "verify"), ("mcp", "install")]
     assert not [command for command in TREE if command and command[0] in s5.WORDS]
 
 

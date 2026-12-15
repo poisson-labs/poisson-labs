@@ -234,7 +234,7 @@ def test_f4_2_script_mode_is_never_the_first_run(new: Box) -> None:
 
 #: The front door's command lines (F2), and the line the chat adds.
 ALONE_COMMANDS = (
-    "  poisson mcp install --for claude-code    add the downstream tool to your coding agent",
+    "  poisson mcp install --for claude-code    add the lab's tools to your coding agent",
     "  poisson doctor                           what is installed, and whether this folder is ready",
     "  poisson version                          the versions",
     "  poisson --help",
