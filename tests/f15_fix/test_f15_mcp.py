@@ -97,7 +97,11 @@ def test_fp_19_with_no_size_the_tool_invents_none_and_says_what_to_give(world: A
     asked = tap.named("O20")
     assert len(asked) == 1 and asked[0].status == 400 and "max_mde" not in asked[0].json, "the tool put a size in a request that had none"
     assert made.structured["result"] == "bad_request" and made.structured.get("started") in (False, None)
-    assert f15.REASONS["no_detectable_change"] in json.dumps(made.structured)
+    # The tool's own sentence: its argument, max_mde, and the form it takes. The flag is the
+    # command line's and the chat's.
+    assert ("A fix check needs the size of change it has to be able to see. Give it as max_mde, a fraction above 0 and at most 1 "
+            "written as text:") in made.structured["refusal"]["sentence"]
+    assert f15.REASONS["no_detectable_change"] not in json.dumps(made.structured)
     assert [p for p in world.api.items(f"/systems/{world.s}/plans") if p["kind"] == "fix"] == [], "a plan was made"
     assert tap.named(*NEVER) == []
 
