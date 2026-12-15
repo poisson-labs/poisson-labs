@@ -5,15 +5,19 @@ The other tests of the scenario read run against a stand-in Trace. These take th
 server built there and run them on the real tool, over the contract fixture's rows written into
 a real Prove store, so a line the stand-in takes and Trace does not is caught. They need
 `poisson-trace` 0.4.0 or later and the `poisson-prove` it requires installed; where they are
-not, each is skipped and says so. No agent, no model and no key is run.
+not, each is skipped and says so. On CI both are installed, so there a missing tool, or a
+stand-in found in the real one's place, fails each test instead: a skip there would hide these
+tests on every run. No agent, no model and no key is run.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +31,32 @@ SWAP, BASE, ARM, ONE = "cs-agents-compare-12", "cs-agents-base-1", "cs-agents-ar
 BASE_ID, ARM_ID = "prove-run-base-1", "prove-run-arm-12"
 
 
+def without(reason: str) -> None:
+    """The real tools are not there to ask: a skip on a person's machine, a failure on CI."""
+    if os.environ.get("CI"):
+        pytest.fail(f"{reason} (on CI the real tools are installed, so this is not skipped)", pytrace=False)
+    pytest.skip(reason)
+
+
+def real_store() -> Any:
+    """The installed Prove's store module, with the installed Trace beside it."""
+    try:
+        importlib.import_module("poisson_trace")
+    except ImportError:
+        without("poisson-trace is not installed, so the real tool was not asked")
+    try:
+        store = importlib.import_module("poisson_prove.store")
+    except ImportError:
+        without("poisson-prove is not installed, so no real store was made")
+    if not hasattr(store, "RunManifest"):
+        without(f"the poisson_prove in this process is a stand-in ({getattr(store, '__file__', None)}), so no real store was made")
+    return store
+
+
 @pytest.fixture(scope="module")
 def real(tmp_path_factory: pytest.TempPathFactory) -> Any:
     """The fixture's captured runs in a real Prove store, and a way to run the real Trace on it."""
-    pytest.importorskip("poisson_trace", reason="poisson-trace is not installed, so the real tool was not asked")
-    store = pytest.importorskip("poisson_prove.store", reason="poisson-prove is not installed, so no real store was made")
-    if not hasattr(store, "RunManifest"):
-        pytest.skip("the poisson_prove on the path is a stand-in, so no real store was made")
+    store = real_store()
     sys.path.insert(0, str(TOOLS))
     try:
         import build_trace
@@ -164,3 +187,35 @@ def test_the_servers_rule_for_the_customers_spans_is_the_real_traces(spans: list
         pytest.skip("the poisson-trace installed is older than 0.4.0 and has no rule for a simulated customer's spans")
     assert [s["span_id"] for s in tools.agent_spans(spans)] == agents
     assert [s["span_id"] for s in rows.agent_spans(spans)] == agents
+
+
+def a_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put a `poisson_prove` with no `RunManifest` in the real one's place, as a stand-in left
+    behind by another test file would be."""
+    package, store = types.ModuleType("poisson_prove"), types.ModuleType("poisson_prove.store")
+    package.store = store  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "poisson_prove", package)
+    monkeypatch.setitem(sys.modules, "poisson_prove.store", store)
+
+
+def test_on_ci_a_stand_in_in_the_real_proves_place_fails_and_is_not_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("poisson_trace", reason="poisson-trace is not installed")
+    a_stand_in(monkeypatch)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="stand-in"):
+        real_store()
+
+
+def test_off_ci_a_stand_in_in_the_real_proves_place_is_a_skip_that_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("poisson_trace", reason="poisson-trace is not installed")
+    a_stand_in(monkeypatch)
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(pytest.skip.Exception, match="stand-in"):
+        real_store()
+
+
+def test_on_ci_a_missing_tool_fails_and_is_not_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "poisson_trace", None)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception, match="poisson-trace is not installed"):
+        real_store()
