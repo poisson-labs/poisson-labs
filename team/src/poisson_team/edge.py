@@ -26,6 +26,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,8 @@ from . import _common as common
 
 HOST = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 HEAD_LIMIT = 8192
+#: How long an accepting thread waits after an `accept()` that failed, before the next.
+ACCEPT_PAUSE = 0.05
 
 
 def _pipe(source: socket.socket, sink: socket.socket) -> None:
@@ -76,7 +79,13 @@ class _Listener:
             try:
                 conn, peer = self._server.accept()
             except OSError:
-                return
+                # A closed listener ends here. Any other failure is one connection's or one
+                # moment's (no descriptor free, a connection reset before it was taken): the
+                # listener goes on, after a pause so that a lasting error does not spin.
+                if self._closed:
+                    return
+                time.sleep(ACCEPT_PAUSE)
+                continue
             threading.Thread(target=self._safe, args=(conn, peer), daemon=True).start()
 
     def _safe(self, conn: socket.socket, peer: Any) -> None:

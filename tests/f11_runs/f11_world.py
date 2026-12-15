@@ -199,10 +199,15 @@ class World:
         (self.tools.folder / "f11.json").write_text(json.dumps(how), encoding="utf-8")
 
     def close(self) -> None:
+        # This world's own changes are undone first, newest first, and the loader's after them.
+        # The stand-in reader was put in over the loader's: undone after the loader's close, it
+        # would put the loader's stand-in back into `sys.modules` for every test file that runs
+        # later in this process.
+        for undo in reversed(self._undo):
+            with contextlib.suppress(Exception):
+                undo()
         with contextlib.suppress(Exception):
             self.lab.close()
-        for undo in reversed(self._undo):
-            undo()
         self.provider.close()
         self.tools_host.close()
 

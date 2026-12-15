@@ -33,6 +33,7 @@ import secrets
 import socket
 import ssl
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -53,6 +54,8 @@ MAX_BODY = 8 * 1024 * 1024
 SESSION_LABEL = b"poisson.team.session/1\x00"
 F0_COOKIE = "poisson_session"
 F0_CONTRACT = "1.2"
+#: How long the accepting thread waits after an `accept()` that failed, before the next.
+ACCEPT_PAUSE = 0.05
 
 WRONG = "That passphrase is not right."
 TOO_MANY = "Too many wrong passphrases. Signing in from here is refused for 15 minutes."
@@ -308,7 +311,13 @@ class Gate:
             try:
                 conn, peer = self._server.accept()
             except OSError:
-                return
+                # A closed listener ends here. Any other failure is one connection's or one
+                # moment's (no descriptor free, a connection reset before it was taken): the
+                # listener goes on, after a pause so that a lasting error does not spin.
+                if self._closed:
+                    return
+                time.sleep(ACCEPT_PAUSE)
+                continue
             threading.Thread(target=self._connection, args=(conn, peer), daemon=True).start()
 
     @staticmethod
