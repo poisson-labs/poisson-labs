@@ -160,10 +160,13 @@ class Relay:
 
     def close(self) -> None:
         self.closed = True
-        try:
-            self.server.close()
-        except OSError:
-            pass
+        # `shutdown()` wakes the thread waiting in `accept()` on Linux, where `close()` alone
+        # leaves it waiting, on a descriptor number a later socket is given.
+        for end in (lambda: self.server.shutdown(socket.SHUT_RDWR), self.server.close):
+            try:
+                end()
+            except OSError:
+                pass
 
 
 class ContainerBackend:

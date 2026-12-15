@@ -281,6 +281,23 @@ class Lab:
 
 # ---------------------------------------------------------------- what F0 was sent
 
+def stop_listening(server: socket.socket, thread: threading.Thread) -> None:
+    """Close a listening socket and wait for the thread that accepts on it to end.
+
+    `close()` alone does not wake a thread waiting in `accept()` on Linux. The thread would stay,
+    and when the kernel starts its `accept()` again after a signal it does so by the socket's
+    descriptor number, which by then is a later listener's: the closed stand-in would take one
+    of that listener's connections. `shutdown()` wakes the thread there; on macOS it is refused
+    for a listening socket, and `close()` wakes the thread."""
+    with contextlib.suppress(OSError):
+        server.shutdown(socket.SHUT_RDWR)
+    with contextlib.suppress(OSError):
+        server.close()
+    if thread is not threading.current_thread():
+        thread.join(10)
+        assert not thread.is_alive(), f"the thread {thread.name} is still accepting after its socket was closed"
+
+
 class Recorder:
     """A relay on loopback between the gate and F0. It keeps each request as F0 was sent it
     (method, target, headers, body), and changes nothing but `Host` and `Origin`, which name this
@@ -296,7 +313,8 @@ class Recorder:
         self._server.listen(64)
         self.port = self._server.getsockname()[1]
         self._closed = False
-        threading.Thread(target=self._accept, daemon=True, name="f14-recorder").start()
+        self._thread = threading.Thread(target=self._accept, daemon=True, name="f14-recorder")
+        self._thread.start()
 
     def _accept(self) -> None:
         while not self._closed:
@@ -376,8 +394,7 @@ class Recorder:
 
     def close(self) -> None:
         self._closed = True
-        with contextlib.suppress(OSError):
-            self._server.close()
+        stop_listening(self._server, self._thread)
 
 
 # ---------------------------------------------------------------- deploy, faked Docker
@@ -943,7 +960,8 @@ class Echo:
         self.received: list[bytes] = []
         self.connections = 0
         self._closed = False
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._thread = threading.Thread(target=self._accept, daemon=True, name="f14-echo")
+        self._thread.start()
 
     def _accept(self) -> None:
         while not self._closed:
@@ -972,8 +990,7 @@ class Echo:
 
     def close(self) -> None:
         self._closed = True
-        with contextlib.suppress(OSError):
-            self._server.close()
+        stop_listening(self._server, self._thread)
 
 
 def connect_through(proxy_port: int, host: str, port: int = 443, timeout: float = 10.0) -> tuple[int, socket.socket, bytes]:
