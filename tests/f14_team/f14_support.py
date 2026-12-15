@@ -321,7 +321,10 @@ class Recorder:
             try:
                 conn, _ = self._server.accept()
             except OSError:
-                return
+                if self._closed:
+                    return
+                time.sleep(0.05)        # one failed accept() is not the end of the stand-in
+                continue
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     @staticmethod
@@ -968,7 +971,10 @@ class Echo:
             try:
                 conn, _ = self._server.accept()
             except OSError:
-                return
+                if self._closed:
+                    return
+                time.sleep(0.05)        # one failed accept() is not the end of the stand-in
+                continue
             self.connections += 1
             threading.Thread(target=self._echo, args=(conn,), daemon=True).start()
 

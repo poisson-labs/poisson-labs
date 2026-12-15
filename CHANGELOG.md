@@ -49,6 +49,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- **The team container's address keeps answering after one failed connection.** The gate and
+  the edge (its relay and its outbound proxy) each stopped taking connections for good the first
+  time taking one failed: when the container was out of file descriptors for a moment, or a
+  connection was reset before it was taken. The team's address then answered nothing until the
+  container was restarted. Each now waits a moment and takes the next connection.
+
 - **The MCP `plan` tool names its own arguments, never a flag.** With no size it said "Give it
   in points with --detect", and with the old code unknown, "Name it with --base". A coding agent
   cannot pass a flag: the answers now name `max_mde` (a fraction written as text) and `base`, in
