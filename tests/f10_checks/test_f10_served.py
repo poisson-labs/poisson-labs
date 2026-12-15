@@ -65,7 +65,14 @@ def test_pr_25_the_store_of_a_system_the_action_registered_is_under_the_home_fol
 
 @pytest.mark.git
 def test_pr_25_the_months_count_outlasts_a_cleaned_checkout(worlds: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A month cap that the baseline's spend and one check's fill: the second check finds the count."""
+    """A month cap that the baseline's spend and one check's fill: the second check finds the count.
+    (The agent names no output limit and the month leaves cents: its model is one with no known
+    maximum output, so no call holds the cost of the model's whole maximum output.)"""
+    import importlib
+
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    rows = [{key: value for key, value in row.items() if not key.startswith("max_output")} for row in prices.table()]
+    monkeypatch.setattr(prices, "table", lambda: [dict(row) for row in rows])
     world = worlds(register=False, workflow=s.workflow_text(cap="2.00", month="0.40"))
     monkeypatch.delenv("POISSON_PROVE_STORE", raising=False)
     world.prove(each="0.01", cost_each="0.01")

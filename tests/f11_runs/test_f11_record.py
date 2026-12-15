@@ -43,11 +43,14 @@ def recorded(world: Any, scenarios: Any = ONE, **body: Any) -> dict:
 # ---------------------------------------------------------------- F11.38, F11.50: the cap
 
 @pytest.mark.parametrize("record", (False, True))
-def test_f11_50_a_job_is_stopped_at_its_cap_by_the_gateway(world: Any, record: bool) -> None:
+def test_f11_50_a_job_is_stopped_at_its_cap_by_the_gateway(world: Any, record: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     """F11.50, F11.38 (with OT31 and F0.59): a live run, recorded or not, sends every
     model call through the gateway; when the tally reaches the cap the job ends `stopped`,
     `stop_reason: "cap"`, with no verdict; the provider receives no request after it; what
-    finished is kept; `progress.spent_usd` is the tally. No document of Prove's names the stop."""
+    finished is kept; `progress.spent_usd` is the tally. No document of Prove's names the stop.
+    (The agent's model is one with no known maximum output, so its calls leave under a cap of
+    twelve calls' cost.)"""
+    s.no_known_maximum(monkeypatch)
     world.baseline(scenarios=["order-status", "sc-costly"])
     since = world.provider.count()
     world.provider.usage = lambda got: {"prompt_tokens": 10000, "completion_tokens": 2000, "total_tokens": 12000}
@@ -104,12 +107,13 @@ def test_f11_51_a_plan_whose_model_the_table_lacks_is_not_ready(worlds: Any) -> 
     assert world.provider.count() == 0
 
 
-def test_f11_51_a_call_that_cannot_be_priced_during_a_run_fails_the_job(world: Any) -> None:
+def test_f11_51_a_call_that_cannot_be_priced_during_a_run_fails_the_job(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """F11.51: an answer with no usage during a run is not `cannot_price` and never fails the job;
-    it is counted at its worst case, never at $0. The system's calls name no output limit, so each
-    reserves all that is left of the plan's cap, and the first such answer spends the cap: the job
-    ends `stopped`, `stop_reason: "cap"`. A model the table has no row for is still `cannot_price`
-    (the test above)."""
+    it is counted at its worst case, never at $0. The system's calls name no output limit and its
+    model is one with no known maximum output, so each reserves all that is left of the plan's
+    cap, and the first such answer spends the cap: the job ends `stopped`, `stop_reason: "cap"`.
+    A model the table has no row for is still `cannot_price` (the test above)."""
+    s.no_known_maximum(monkeypatch)
     plan = world.planned(kind="baseline", scenarios=ONE)
     world.provider.usage = lambda got: None
     job = world.wait(world.start(plan["name"]).must_be(202).json["name"])

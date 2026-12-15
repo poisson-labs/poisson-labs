@@ -733,7 +733,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
         if why == "person" or code_ == 130:
             return "stopped", {"stop_reason": "person"}, "Stopped. What was recorded is kept."
         if why == "cap" or printed.get("stopped_by") == "max_cost":
-            return "stopped", {"stop_reason": "cap"}, "Stopped at the cap."
+            return jobs.refused_stop(session, cap_text, "") or ("stopped", {"stop_reason": "cap"}, "Stopped at the cap.")
         if why == jobs.NO_AGENT_STEP or (looked_at and why is None and jobs.uncaptured(first)):
             return "failed", {}, jobs.no_agent_step_line(doc, progress.get("spent_usd"))
         if why is not None:

@@ -253,9 +253,11 @@ def test_pp_14_lines_of_every_kind_of_job_are_read(pair: Any) -> None:
     assert plan["measure"]["costliest"]["job"] == compared["name"]
 
 
-def test_pp_14_a_stopped_jobs_finished_conversations_measure(pair: Any) -> None:
+def test_pp_14_a_stopped_jobs_finished_conversations_measure(pair: Any, monkeypatch: Any) -> None:
     """PP.14: a job stopped at its cap leaves lines for the conversations that ended, and they
-    measure."""
+    measure. (The agent's model is one with no known maximum output, so its calls leave under a
+    cap of three calls' cost.)"""
+    pp.no_known_maximum(monkeypatch)
     cap = pp.call_usd({"model": system.MODEL, "usage": pp.usage(1000, 200)}) * 3
     job = pp.ended(pair, pair.planned(kind="smoke", scenarios=[pp.A, pp.B], cap_usd=str(cap)))
     assert job["status"] == "stopped", pair.log(job["name"])

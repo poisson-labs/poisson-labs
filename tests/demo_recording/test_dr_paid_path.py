@@ -233,11 +233,14 @@ def test_dr_a_turn_that_says_nothing_is_recorded_replayed_and_shipped(world: Any
 
 # ---------------------------------------------------------------- the cap is the gateway's
 
-def test_dr_a_priced_side_runs_under_a_cap_left_below_proves_own_figure(world: Any) -> None:
+def test_dr_a_priced_side_runs_under_a_cap_left_below_proves_own_figure(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """After an earlier job, a side is priced at the costliest earlier conversation times its
     conversations: more than the side spends, since not every conversation is the costliest. A
     cap that covers what both sides spend, and leaves the change side less than Prove's figure
     for it, runs to its end: the gateway holds the cap, and no sweep is given `--max-cost`."""
+    # The fixture agent names no output limit and this cap is a few calls' real cost: its model
+    # is one with no known maximum output, so its calls leave under that cap.
+    __import__("f11_support").no_known_maximum(monkeypatch)
     dr = support()
     first = run(world, pilot=True)
     first.ended("done")

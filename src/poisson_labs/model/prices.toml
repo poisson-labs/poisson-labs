@@ -22,6 +22,14 @@
 #                                             cache at the 30-minute rate, or the 12-hour one
 #                                             when the request asked for 12-hour retention
 #
+#   max_output_tokens                         the most output tokens the model gives in one
+#   max_output_as_of, max_output_source       answer, read from the provider's own model page
+#                                             on that date. A job's call that names no output
+#                                             limit is held against the cap at this many output
+#                                             tokens. A row without it is a model whose maximum
+#                                             is not known: such a call holds all that is left
+#                                             of the cap while it is out
+#
 # A row without one of the optional rates bills those tokens at its input price. A model with
 # no row gets its token counts and no dollar figure. A release updates this file.
 
@@ -35,6 +43,9 @@ cache_write_5m_usd_per_mtok = 10.00
 cache_write_1h_usd_per_mtok = 16.00
 as_of = 2026-12-10
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
 
 [[price]]
 provider = "anthropic"
@@ -46,6 +57,9 @@ cache_write_5m_usd_per_mtok = 5.00
 cache_write_1h_usd_per_mtok = 8.00
 as_of = 2026-12-10
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
 
 [[price]]
 provider = "anthropic"
@@ -57,6 +71,9 @@ cache_write_5m_usd_per_mtok = 2.50
 cache_write_1h_usd_per_mtok = 4.00
 as_of = 2026-12-10
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
 
 [[price]]
 provider = "anthropic"
@@ -74,6 +91,9 @@ long_cache_write_5m_usd_per_mtok = 0.625
 long_cache_write_1h_usd_per_mtok = 1.00
 as_of = 2026-12-11
 source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
 
 [[price]]
 provider = "openai"
@@ -91,6 +111,9 @@ long_cache_write_30m_usd_per_mtok = 20.00
 long_cache_write_12h_usd_per_mtok = 40.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
 
 [[price]]
 provider = "openai"
@@ -108,6 +131,9 @@ long_cache_write_30m_usd_per_mtok = 5.00
 long_cache_write_12h_usd_per_mtok = 10.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
 
 [[price]]
 provider = "openai"
@@ -125,6 +151,9 @@ long_cache_write_30m_usd_per_mtok = 25.00
 long_cache_write_12h_usd_per_mtok = 50.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-astra"
 
 [[price]]
 provider = "openai"
@@ -142,6 +171,9 @@ long_cache_write_30m_usd_per_mtok = 5.00
 long_cache_write_12h_usd_per_mtok = 10.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
 
 [[price]]
 provider = "openai"
@@ -159,6 +191,9 @@ long_cache_write_30m_usd_per_mtok = 2.50
 long_cache_write_12h_usd_per_mtok = 5.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
 
 [[price]]
 provider = "openai"
@@ -176,6 +211,9 @@ long_cache_write_30m_usd_per_mtok = 0.25
 long_cache_write_12h_usd_per_mtok = 0.50
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-luna"
 
 [[price]]
 provider = "openai"
@@ -193,6 +231,9 @@ long_cache_write_30m_usd_per_mtok = 5.00
 long_cache_write_12h_usd_per_mtok = 10.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-sol"
 
 [[price]]
 provider = "openai"
@@ -210,6 +251,9 @@ long_cache_write_30m_usd_per_mtok = 12.50
 long_cache_write_12h_usd_per_mtok = 25.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
 
 [[price]]
 provider = "openai"
@@ -227,6 +271,9 @@ long_cache_write_30m_usd_per_mtok = 5.00
 long_cache_write_12h_usd_per_mtok = 10.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-terra"
 
 [[price]]
 provider = "openai"
@@ -244,6 +291,9 @@ long_cache_write_30m_usd_per_mtok = 0.50
 long_cache_write_12h_usd_per_mtok = 1.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
 
 [[price]]
 provider = "openai"
@@ -257,6 +307,9 @@ long_output_usd_per_mtok = 45.00
 long_cache_read_usd_per_mtok = 1.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.5"
 
 # gpt-5.5-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -271,6 +324,9 @@ long_output_usd_per_mtok = 270.00
 long_cache_read_usd_per_mtok = 60.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.5-pro"
 
 [[price]]
 provider = "openai"
@@ -284,6 +340,9 @@ long_output_usd_per_mtok = 22.50
 long_cache_read_usd_per_mtok = 0.50
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4"
 
 # gpt-5.4-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -298,6 +357,9 @@ long_output_usd_per_mtok = 270.00
 long_cache_read_usd_per_mtok = 60.00
 as_of = 2026-12-11
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-pro"
 
 [[price]]
 provider = "openai"
@@ -307,6 +369,9 @@ output_usd_per_mtok = 4.50
 cache_read_usd_per_mtok = 0.075
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
 
 [[price]]
 provider = "openai"
@@ -316,6 +381,9 @@ output_usd_per_mtok = 1.25
 cache_read_usd_per_mtok = 0.02
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-nano"
 
 [[price]]
 provider = "openai"
@@ -325,6 +393,9 @@ output_usd_per_mtok = 14.00
 cache_read_usd_per_mtok = 0.175
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.2"
 
 # gpt-5.2-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -335,6 +406,9 @@ output_usd_per_mtok = 168.00
 cache_read_usd_per_mtok = 21.00
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.2-pro"
 
 [[price]]
 provider = "openai"
@@ -344,6 +418,9 @@ output_usd_per_mtok = 10.00
 cache_read_usd_per_mtok = 0.125
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.1"
 
 [[price]]
 provider = "openai"
@@ -353,6 +430,9 @@ output_usd_per_mtok = 8.00
 cache_read_usd_per_mtok = 0.50
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 32768
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-4.1"
 
 [[price]]
 provider = "openai"
@@ -362,6 +442,9 @@ output_usd_per_mtok = 1.60
 cache_read_usd_per_mtok = 0.10
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 32768
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
 
 [[price]]
 provider = "openai"
@@ -371,6 +454,9 @@ output_usd_per_mtok = 10.00
 cache_read_usd_per_mtok = 1.25
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 16384
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-4o"
 
 [[price]]
 provider = "openai"
@@ -380,3 +466,6 @@ output_usd_per_mtok = 0.60
 cache_read_usd_per_mtok = 0.075
 as_of = 2026-12-10
 source = "https://developers.openai.com/api/docs/pricing"
+max_output_tokens = 16384
+max_output_as_of = 2026-12-15
+max_output_source = "https://developers.openai.com/api/docs/models/gpt-4o-mini"

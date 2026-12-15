@@ -221,6 +221,13 @@ def cost(usage: Any, row: Mapping[str, Any] | None, retention: str | None = None
     return (sum((Decimal(count) * held[kind] for kind, count in kinds.items()), Decimal(0)) / MILLION).quantize(SIX_PLACES, rounding=ROUND_CEILING)
 
 
+def max_output(row: Mapping[str, Any] | None) -> int | None:
+    """The most output tokens a row's model gives in one answer, as the provider publishes it
+    (`max_output_tokens`), or `None` for a row that does not carry it."""
+    held = None if row is None else row.get("max_output_tokens")
+    return held if isinstance(held, int) and not isinstance(held, bool) and held > 0 else None
+
+
 def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | None, retention: str | None = None) -> Decimal | None:
     """The most a call can cost at a price row before its answer is known: every byte of its
     request counted as an input token at the dearest rate the row bills input at, and its whole

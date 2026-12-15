@@ -851,7 +851,14 @@ def test_f8_14_the_shipped_price_table_is_dated_rows_with_their_source() -> None
                     "cache_write_30m_usd_per_mtok", "cache_write_12h_usd_per_mtok",
                     "long_cache_write_30m_usd_per_mtok", "long_cache_write_12h_usd_per_mtok"}
         required = {"provider", "model", "input_usd_per_mtok", "output_usd_per_mtok", "as_of", "source"}
-        assert required <= set(row) <= required | optional | {"long_above_tokens"}, row
+        # The most output tokens the model gives in one answer, with the page and the date it was read on.
+        most = {"max_output_tokens", "max_output_as_of", "max_output_source"}
+        assert required <= set(row) <= required | optional | most | {"long_above_tokens"}, row
+        assert not (most & set(row)) or most <= set(row), row
+        if most <= set(row):
+            assert type(row["max_output_tokens"]) is int and row["max_output_tokens"] > 0, row
+            assert type(row["max_output_as_of"]) is datetime.date and row["max_output_as_of"] <= datetime.date.today(), row
+            assert row["max_output_source"].startswith("https://"), row
         assert row["provider"] in ("anthropic", "openai"), row
         assert isinstance(row["model"], str) and row["model"]
         for key in ("input_usd_per_mtok", "output_usd_per_mtok", *sorted(optional & set(row))):
