@@ -1,5 +1,6 @@
 # CI: the lab's test folders on every pull request, on every push to main and on every release
-# tag, and the team container's image lane on every push to main and on every release tag.
+# tag, and the team container's image lane on every push to main, on every release tag, and on
+# each pull request that changes what the image holds or what its lane reads.
 #
 # - tests: one job for each test folder, on Linux. A pull request runs each folder on Python
 #   3.11, the oldest the package declares; a push to main, a release tag and a release pull
@@ -58,14 +59,28 @@
 #     fresh machine with its network log. None of them can pass on a runner until that exists.
 #   - the team container's image lane (marker `image_lane`), which runs in the jobs below.
 #
-# - team-images: on a push to main or a release tag. Builds the team image's two files, one for
-#   linux/amd64 and one for linux/arm64 (under QEMU), with the five tools stood in, from this
-#   commit, and keeps them as the run's artifact `team-images`.
-# - team-image-lane: on a push to main or a release tag, on 3.11, 3.12 and 3.13. Runs the image
-#   lane (tests/f14_team, marker `image_lane`) against those files, on a Docker Engine of its own
-#   (Docker in Docker, privileged), so that TC.15 can cut that engine's power, its containers
-#   with it, and start it again, and so that the run's folders are at the same paths on the
-#   engine as on the runner (TC.25). QEMU runs the arm64 image TC.23 looks inside.
+# - changes: says whether the team image jobs run. On a push to main or a release tag, and on a
+#   release pull request, they do. On any other pull request they run only when it changes a
+#   path .github/lanes/team_image_paths.py lists: the image's own sources, the lab's package the
+#   image installs, the image lane's tests and what they load, or this workflow. So a change that
+#   breaks the image is red on its own pull request, not on main after the merge, and a pull
+#   request that touches none of it does not pay for two image builds and the lane.
+# - team-images: builds the team image's two files, one for linux/amd64 and one for linux/arm64
+#   (under QEMU), with the five tools stood in, from this commit, and keeps them as the run's
+#   artifact `team-images`.
+# - team-image-lane: on 3.11, 3.12 and 3.13 on a push to main, a release tag and a release pull
+#   request; on 3.11 alone on any other pull request. Runs the image lane (tests/f14_team, marker
+#   `image_lane`) against those files, on a Docker Engine of its own (Docker in Docker,
+#   privileged), so that TC.15 can cut that engine's power, its containers with it, and start it
+#   again, and so that the run's folders are at the same paths on the engine as on the runner
+#   (TC.25). QEMU runs the arm64 image TC.23 looks inside.
+# - team-image: one result for the image jobs, under one name on every run: green when they
+#   passed or were not needed, red when either failed or was cancelled. The lane's own jobs have
+#   no fixed names to wait on, since they do not exist on a pull request that skips them.
+#
+# A step that installs from the runner's package archive (apt-get, and the system libraries
+# Playwright's browsers need) is run through .github/lanes/retry.sh: up to three attempts, each
+# failure and the wait before the next written to the log.
 #
 # Every job runs on a GitHub-hosted runner, reads no secret and holds only read access to the
 # repository; a pull request from a fork runs as `pull_request`, with its own code and no secret.
@@ -253,7 +268,7 @@ jobs:
       - name: Playwright's Chromium, Firefox and WebKit
         if: matrix.browsers
         run: |
-          "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
+          sh .github/lanes/retry.sh 3 "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
       - name: The folder's tests
         env:
           TOOLS_ON_PATH: ${{ matrix.tools-on-path || false }}
@@ -280,10 +295,40 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      team-image: ${{ steps.read.outputs.team-image }}
+    steps:
+      # A pull request is checked out as its merge into the base branch: the merge's first
+      # parent is the base, so the two commits are enough to list what the pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Whether the team image jobs run
+        id: read
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$EVENT:$HEAD_REF" in
+            pull_request:release-*) run=yes; echo "a release pull request: the team image jobs run" ;;
+            pull_request:*)
+              git diff --name-only HEAD^1 HEAD | python3 .github/lanes/team_image_paths.py | tee "$RUNNER_TEMP/team-image.txt"
+              run=$(sed -n '1s/^team image: //p' "$RUNNER_TEMP/team-image.txt")
+              case "$run" in yes|no) ;; *) echo "::error::the changed paths were not read"; exit 1 ;; esac ;;
+            *) run=yes; echo "a push: the team image jobs run" ;;
+          esac
+          echo "team-image=$run" >> "$GITHUB_OUTPUT"
+
   # The two image jobs run on Ubuntu 24.04, named rather than ubuntu-latest: they install QEMU
   # from the runner's packages, and Ubuntu 26.04 has no qemu-user-static package.
   team-images:
-    if: github.event_name == 'push'
+    needs: [changes]
+    if: needs.changes.outputs.team-image == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -295,8 +340,8 @@ jobs:
           python-version: "3.12"
       - name: QEMU, for the arm64 image
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q qemu-user-static
+          sh .github/lanes/retry.sh 3 sudo apt-get update -q
+          sh .github/lanes/retry.sh 3 sudo apt-get install -y -q qemu-user-static
       # make_image.py builds the lab's wheel offline with hatchling, takes poisson-graph's wheel at
       # team/pins.toml's version, and holds the lab's own requirements to the versions it finds:
       # the README's tested-with table.
@@ -329,7 +374,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13"]
+        python: ${{ fromJSON((github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')) && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
     env:
       PYTHON: ${{ matrix.python }}
       VENV: ${{ github.workspace }}/../venv
@@ -349,8 +394,8 @@ jobs:
           path: ${{ runner.temp }}/images
       - name: QEMU, for the arm64 image
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q qemu-user-static
+          sh .github/lanes/retry.sh 3 sudo apt-get update -q
+          sh .github/lanes/retry.sh 3 sudo apt-get install -y -q qemu-user-static
       - name: Environment
         run: |
           python -m pip install --quiet "uv==$UV_VERSION"
@@ -358,7 +403,7 @@ jobs:
           python .github/lanes/tested_with.py > "$RUNNER_TEMP/tested-with.txt"
           uv pip install --quiet --python "$VENV/bin/python" -c "$RUNNER_TEMP/tested-with.txt" -e . -e ./contract-tests --group test
           uv pip uninstall --quiet --python "$VENV/bin/python" poisson-labs-demo
-          "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
+          sh .github/lanes/retry.sh 3 "$VENV/bin/python" -m playwright install --with-deps chromium firefox webkit
       # The engine's port 2375 answers on this machine's loopback alone, without TLS, as the
       # runner is this job's alone. The run's folders are mounted at their own paths.
       - name: A Docker Engine of the job's own
@@ -399,3 +444,25 @@ jobs:
           path: ${{ runner.temp }}/junit/*.xml
           retention-days: 7
           if-no-files-found: warn
+
+  team-image:
+    name: team image
+    needs: [changes, team-images, team-image-lane]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The image jobs passed, or this change did not need them
+        env:
+          WANTED: ${{ needs.changes.outputs.team-image }}
+          CHANGES: ${{ needs.changes.result }}
+          IMAGES: ${{ needs.team-images.result }}
+          LANE: ${{ needs.team-image-lane.result }}
+        run: |
+          echo "changes: $CHANGES (team image: ${WANTED:-not said}); team-images: $IMAGES; team-image-lane: $LANE"
+          if [ "$CHANGES" != "success" ]; then echo "::error::what the change touches was not read"; exit 1; fi
+          if [ "$WANTED" = "yes" ]; then want=success; else want=skipped; fi
+          if [ "$IMAGES" != "$want" ] || [ "$LANE" != "$want" ]; then
+            echo "::error::the team image jobs were to end $want: team-images ended $IMAGES, team-image-lane ended $LANE"
+            exit 1
+          fi
