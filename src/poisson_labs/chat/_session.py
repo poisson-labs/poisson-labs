@@ -60,14 +60,17 @@ def _shown(folder: str) -> str:
 
 
 def _tools() -> str | None:
-    """The tools line: each of the four that is installed here, with its own installed
-    version. With none installed there is no line."""
+    """The tools line: each tool the install brings that is installed here, with its own
+    installed version. The tools are the ones `poisson doctor` reads, in its order, from the one
+    list of them. With none installed there is no line."""
     from importlib import metadata
 
+    from poisson_labs import _tools as brought
+
     found = []
-    for name, distribution in text.TOOLS:
+    for distribution in brought.TOOLS:
         try:
-            found.append(f"{name} {clean(metadata.version(distribution))}")
+            found.append(f"{distribution.removeprefix('poisson-')} {clean(metadata.version(distribution))}")
         except metadata.PackageNotFoundError:
             continue
     return " · ".join(found) or None

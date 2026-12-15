@@ -216,9 +216,6 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
     rows = []
     for row in stored:
         spans = tools.spans_of(row)
-        # A handoff between agents is stored as a `tool` span and is no tool call: it is left
-        # out of the tools called, by the rule the runs file reads them by.
-        agents = {s["name"] for s in spans or [] if s.get("kind") == "agent" and isinstance(s.get("name"), str)}
         for name in tools.step_names(spans, tools.steps_of(spans) or []):
             if name not in step_names:
                 step_names.append(name)
@@ -232,8 +229,7 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
             "replicate_index": row.get("replicate_index"), "seed": row.get("seed"),
             "outcome": row.get("outcome") if isinstance(row.get("outcome"), str) else None,
             "t": row.get("t"), "horizon": row.get("horizon"),
-            "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in spans
-                                                             if s.get("kind") == "tool" and not stores.is_handoff(s, agents)],
+            "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in stores.tool_calls(spans)],
             "span_kinds": kinds, "rule": None, "error_type": tools.error_type(row.get("error")), "cost_usd": None,
             "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None,
         })

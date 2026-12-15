@@ -20,6 +20,15 @@
 
   function successOf(setup) { return (((setup || {}).parsed || {}).outcomes || {}).success || "resolved"; }
 
+  /** The outcomes that are failures: the setup's own, in its order, then `app_error`, which every
+   * run can end with. They are the ones the server asks Trace about. `null` with no setup read. */
+  function failuresOf(setup) {
+    const outcomes = ((setup || {}).parsed || {}).outcomes;
+    if (!outcomes) return null;
+    const named = [].concat(outcomes.failure || []).filter((word) => typeof word === "string" && word);
+    return [...new Set([...named, "app_error"])];
+  }
+
   function setupIds(setup) { return ((((setup || {}).parsed || {}).scenarios || {}).ids) || []; }
 
   /** Prove's own word for one scenario of a comparison: the word a cell of it carries, as the
@@ -418,7 +427,7 @@
       panel.replaceChildren();
       if (id === "code") return codePanel(ctx, s, c, map, panel, changed);
       if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel);
-      panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success));
+      panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failuresOf(setup)));
       PL.applyStopped();
     }
     drawPanel(tab);
@@ -510,7 +519,7 @@
     return `${ran.filter((p) => p[side].outcome === success).length} of ${ran.length} ${success}`;
   }
 
-  function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success) {
+  function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failures) {
     const s = r.system;
     const open = r.q.get("scenario");
     const before = c.runs && c.runs.before ? c.runs.before.name : null;
@@ -530,7 +539,7 @@
         h("td", { class: "small" }, word ? badge(word, toneOf(word)) : "no word for this scenario"),
         h("td", {}, btn));
       const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" })));
-      if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
+      if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
       btn.addEventListener("click", () => {
         const now = btn.getAttribute("aria-expanded") === "true";
         for (const other of body.querySelectorAll(".open-btn")) other.setAttribute("aria-expanded", "false");
@@ -539,7 +548,7 @@
         btn.setAttribute("aria-expanded", "true");
         drill.hidden = false;
         PL.setQuery({ scenario: id });
-        PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success }).then((sheet) => {
+        PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => {
           if (sheet && btn.getAttribute("aria-expanded") === "true") drill.querySelector(".in").replaceChildren(sheet);
           PL.applyStopped();
         });
@@ -1385,7 +1394,7 @@
         stats ? statsTable(chosenDetail, id, pairs, success) : null] : null);
 
     // 3. where its conversations ended: the funnel
-    const funnel = chosenDetail ? await PL.funnelSheet(ctx, { s, comparison: chosenDetail, scenario: id, pairs, success }) : null;
+    const funnel = chosenDetail ? await PL.funnelSheet(ctx, { s, comparison: chosenDetail, scenario: id, pairs, success, failures: failuresOf(setup) }) : null;
     if (!ctx.alive) return;
 
     // 4. the conversations that did not resolve

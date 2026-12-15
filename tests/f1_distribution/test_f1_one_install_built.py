@@ -353,6 +353,10 @@ def test_f1_32_the_readme_says_how_to_remove_the_lab_and_names_both_folders(lab:
     for said in ("pip uninstall poisson-labs", "uv tool uninstall poisson-labs", "~/.poisson/lab",
                  "~/.local/state/poisson-labs", "$XDG_STATE_HOME"):  # fmt: skip
         assert said in section, f"the section on removing the lab does not say {said}"
+    # What each of the two holds, and the folders the tools the lab runs keep beside them.
+    for said in ("`~/.poisson/lab` holds", "`~/.local/state/poisson-labs` holds", "~/.cache/poisson-prove",
+                 "~/.cache/poisson-trace", "`.poisson/`", "`prove-runs/`"):  # fmt: skip
+        assert said in section, f"the section on removing the lab does not say {said}"
     # A demo folder the person laid down is theirs to delete, and the section says so.
     assert s.word_pattern("demo").search(section), "the section does not speak of a demo folder"
 

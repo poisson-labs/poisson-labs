@@ -336,4 +336,4 @@ def test_f2b_8_with_no_setup_file_the_lines_about_it_are_left_out_at_stage_5(box
     assert labels == ["poisson labs", "python", "poisson-graph", "poisson-prove", "poisson-trace", "poisson-tasks",
                       "poisson-break", "the demo", "mcp sdk", "git", "local server", "this folder", "poisson.toml",
                       "coding agents"]  # fmt: skip
-    assert "claude-code: installed (.mcp.json)" in value(screen, "coding agents")
+    assert "claude-code: poisson added (.mcp.json)" in value(screen, "coding agents")

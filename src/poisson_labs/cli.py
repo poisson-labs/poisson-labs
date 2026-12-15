@@ -550,9 +550,9 @@ READY = 'ready  ask your coding agent: "what\'s downstream of the file I just ch
 NEXT = {
     "graph": "poisson-graph with its downstream package is needed. run: {graph}",
     "sdk": "the mcp sdk at version 2 is needed. run: {sdk}",
-    # The line names `poisson init`, which sets a repo up.
+    # The line names both ways on: the demo, which needs no setup, and setting this repo up.
     "not_found": (
-        "no poisson.toml here. run poisson init to set this repo up. "
+        "no poisson.toml here. run poisson look --demo to see the lab on a recorded demo, or poisson init to set this repo up. "
         'the README\'s section "What it reads, and what it never does" says what it is'
     ),
     "unreadable": "poisson.toml could not be read as TOML. put it right, then run poisson doctor again",
@@ -945,7 +945,8 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
         if client in more["broken_agents"]:
             agents.append(f"{client}: could not be read ({file})")
         else:
-            agents.append(f"{client}: installed ({file})" if has else f"{client}: not installed")
+            # What was looked at is the agent's config in this folder, never the agent itself.
+            agents.append(f"{client}: poisson added ({file})" if has else f"{client}: poisson not added here")
     line("coding agents", "   ".join(agents))
     lines.append("")
 

@@ -35,6 +35,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   both now say the repo `poisson.toml` puts the agent in, and that `--here NAME` records another.
   The doctor said "no repo name yet" straight after the install had named the checkout.
   `poisson doctor --json` is unchanged: `here` is the recorded name, or null.
+- **The chat's banner names every tool the install brings.** It kept its own list of four and left
+  out Graph. It now reads the list `poisson doctor` reads, so the two cannot differ. In a window
+  too narrow for the line beside the fish, the line stands whole under it.
+- **The chat says that the server it starts stays.** The line about the local server now says it
+  keeps running after the chat closes, and that `poisson down` stops it. `poisson init` said so
+  already.
+- **`poisson doctor` in a folder with no `poisson.toml` offers two next steps**: `poisson look
+  --demo`, which needs no setup, and `poisson init`. It named only the second.
+- **`poisson doctor` says what it checked of each coding agent**: whether `poisson` is added to
+  the agent's config in this folder (`claude-code: poisson added (.mcp.json)`, or `poisson not
+  added here`). It said "not installed", which read as if the coding agent itself were missing.
+  `poisson doctor --json` is unchanged.
 - **The doctor's fix for Tasks' tokenizer is `poisson tasks doctor --fix --yes`**, which works
   however the lab was installed (`uv tool install` puts only `poisson` on PATH), and the line
   says that only `poisson tasks` needs the tokenizer.
@@ -49,6 +61,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- **A scenario's page says when Trace was not asked, or gave no answer, and why.** Trace is asked
+  about a side of a change only when a conversation of it ended in a failure, and to compare the
+  two sides only at a hazard ratio you give. The page said nothing of the second, and for a side
+  with no failures it said that the installed Trace prints no step counts, which was not the
+  reason.
+- **The README's "Removing it" says what each folder holds**, and names the ones it left out: the
+  caches Prove and Trace keep, and `.poisson/` and `prove-runs/` in each repo you set up.
 - **The MCP `plan` tool names its own arguments, never a flag.** With no size it said "Give it
   in points with --detect", and with the old code unknown, "Name it with --base". A coding agent
   cannot pass a flag: the answers now name `max_mde` (a fraction written as text) and `base`, in

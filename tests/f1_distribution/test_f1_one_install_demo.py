@@ -36,9 +36,11 @@ from f1_support import Lab
 
 pytest_plugins = ("f1_one_install_start",)
 
-FOUR = ("prove", "trace", "tasks", "break")
+#: The tools the install brings, in the banner's order.
+BROUGHT = ("prove", "trace", "tasks", "break", "graph")
 FIRST_RUN = "Poisson tells you whether a change made your system better or worse, and how sure the measurement is."
 STARTED = re.compile(r"started the local server at localhost:(\d+)")
+STAYS = "it keeps running after the chat closes; poisson down stops it."
 MODEL_STEP = "setup 1 of 3 · the model"
 KEYS_STEP = "setup 2 of 3 · keys"
 REPO_STEP = "setup 3 of 3 · the repo"
@@ -205,20 +207,15 @@ def test_f1_34_step_17_starts_in_a_fresh_environment_with_no_key_and_every_pytho
     assert demo.acted.parent == demo.journey.folder, "the folder poisson is run in is not this journey's own"
 
 
-def test_f1_34_step_17_the_banner_names_the_four_tools_each_with_its_installed_version_and_not_graph(lab: Lab) -> None:
+def test_f1_34_step_17_the_banner_names_every_tool_the_install_brought_each_with_its_installed_version(lab: Lab) -> None:
     demo = the_demo(lab)
     seen = at_step(demo, "17")
     lines = [line.strip() for line in seen["lines"].splitlines() if line.strip()]
     name = f"poisson labs  {demo.versions[s.NAME]}"
     assert name in lines, f"no line is {name!r}:\n{seen['lines'][:2000]}"
-    tools = " · ".join(f"{word} {demo.versions[f'poisson-{word}']}" for word in FOUR)
+    tools = " · ".join(f"{word} {demo.versions[f'poisson-{word}']}" for word in BROUGHT)
     assert lines[lines.index(name) + 1] == tools, f"the line under the name is not {tools!r}:\n{seen['lines'][:2000]}"
-    # Graph is installed and is not on the banner; no line counts the tools.
-    assert s5.UPSTREAM in demo.versions
-    screen = seen["screen"]
-    ends = [at for at in (screen.find(FIRST_RUN), screen.find("started the local server"), screen.find(MODEL_STEP)) if at >= 0]
-    banner = screen[: min(ends) if ends else len(screen)]
-    assert not re.search(r"(?i)\bgraph\b", banner), banner
+    # No line counts the tools.
     for at, term in enumerate(demo.terms):
         assert not re.search(r"(?i)\b(four|five|4|5) tools\b", term.text), f"chat {at + 1} counts the tools:\n{term.text[:3000]}"
 
@@ -231,6 +228,8 @@ def test_f1_34_step_17_the_first_run_sentence_then_the_local_server_started_at_i
     started = STARTED.search(screen)
     assert started is not None, f"no line says the local server was started at localhost and a port:\n{seen['lines'][:3000]}"
     assert place(screen, f"poisson labs  {demo.versions[s.NAME]}".replace("  ", " ")) < sentence < started.start() < place(screen, MODEL_STEP)
+    # the line says the server outlives the chat, and what stops it
+    assert STAYS in screen[started.end() : started.end() + 120], screen[started.start() : started.end() + 120]
     # the server it names is this journey's own, and it answers
     assert seen["port"] is not None and int(started.group(1)) == seen["port"], (started.group(0), seen["port"])
     assert seen["health"] == 200, f"the local server did not answer its health call: {seen['health']}"
