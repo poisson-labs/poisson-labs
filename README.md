@@ -49,7 +49,7 @@ From the repo that holds your agent:
     poisson init
 
 `init` proposes a `poisson.toml`, the setup file that describes your agent's system, and writes
-it once you accept it. Then add the `downstream` tool to your coding agent (Claude Code, Codex,
+it once you accept it. Then add the lab's tools to your coding agent (Claude Code, Codex,
 Cursor or another MCP client):
 
     poisson mcp install --for claude-code
@@ -61,9 +61,31 @@ and ask it:
 The coding agent answers from your agent's system map: the parts a change can reach, the
 scenarios that pass through them, and what is not known.
 
+## What your coding agent can ask
+
+`poisson mcp install` gives your coding agent these tools. Ask in plain words and it picks the
+one that answers:
+
+- `downstream`: what a change can reach in your agent's system map: the parts, the scenarios, and what is not known.
+- `systems`: the systems on this machine, and whether each is set up, has a baseline, or has a measured change.
+- `verdict`: whether a measured change made the agent worse: Prove's verdict, the scenarios that moved, and the smallest change the run could have seen.
+- `where_runs_die`: the step most of the conversations that did not resolve ended at, counted by Trace.
+- `evidence`: the conversations behind an answer, each by its seed, with one conversation's text when you ask for it.
+- `setup`: whether `poisson.toml` is accepted and current with the repo, and a check of the file before a run.
+- `plan`: the plan for a run: how many conversations, the estimated cost and the cap, the smallest change it could catch, and how you approve it.
+- `job`: whether a run is waiting for you, queued, running or done, and what it found.
+- `fix_check`: what a fix check found: whether the conversations that did not resolve now do, and whether anything else moved.
+- `pin`: a pinned test made from one recorded conversation, with the command that copies it into your repo.
+- `pins`: the pinned tests made on this machine.
+
+None of them can start a run or spend. `plan` makes a plan and stops: the run starts only when
+you approve it, with `poisson approve NAME` in your terminal or Start on the plan's page in the
+dashboard. `poisson pin verify NAME` is yours to run too: it runs a pinned test on your code and
+on the code before your change, and says whether it tells the two apart.
+
 `poisson` alone opens the chat in your terminal. `poisson up` starts the lab's local server on
-this machine and prints a link to its dashboard. `poisson approve NAME` shows a plan and starts
-it only on a `y` you type. `poisson doctor` says what is installed and whether the folder is
+this machine and prints a link to its dashboard, where Start on a plan's page starts its run.
+`poisson approve NAME` shows a plan and starts it only on a `y` you type. `poisson doctor` says what is installed and whether the folder is
 ready; `poisson --help` lists every command.
 
 ## One install brings the tools
@@ -103,9 +125,11 @@ It reads `poisson.toml`, the setup file that describes your agent's system, and 
 recorded on this machine. For a question about uncommitted changes or a pull request it reads
 your local git clone. With no `poisson.toml` in the folder, `poisson init` proposes one.
 
-The `downstream` tool and `poisson look` run nothing, spend nothing and send nothing: they
-start no agent and no run, call no model, and open no connection. A run starts only when you
-type `y` at a plan in your own terminal, and nothing in the lab starts one on a flag. A run of
+The `downstream` tool and `poisson look` on a repo run nothing, spend nothing and send nothing: they
+start no agent and no run, call no model, and open no connection. A run starts in one of two
+ways, both yours: a `y` you type at a plan in your own terminal, or Start pressed on the plan's
+page in the dashboard. Nothing in the lab starts one on a flag, and no tool your coding agent
+calls can start one. A run of
 your own agent calls the model API you set up, with your key, and the plan shows its estimated
 cost first.
 

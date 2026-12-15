@@ -112,8 +112,11 @@ USAGE = (
 )
 HELP = f"""{USAGE}
 
-Adds the downstream tool to a coding agent for this repo, and records this checkout.
+Adds the lab's tools to a coding agent for this repo, and records this checkout.
 It writes only inside this repo.
+
+The tools your coding agent can then call: downstream, systems, verdict, where_runs_die,
+evidence, setup, plan, job, fix_check, pin and pins. None of them can start a run or spend.
 
   --for CLIENT        claude-code, codex or cursor: write that agent's config in this repo.
                       generic: print the command and the entry, and write no config.
