@@ -10,9 +10,10 @@ started. Each part is asked for through the environment, and does nothing when i
   and `import poisson_labs.model` the second: the stand-ins for F5 and F8.
 - `F4_F7`: a file with an `install(module)` function. When `poisson_labs.downstream` is first
   imported, the real one is loaded and then handed to it, so its `answer` can be recorded.
-- `F4_TOOLS`: a folder of made-up installed packages. The four tools' distributions
-  (`poisson-prove`, `poisson-trace`, `poisson-tasks`, `poisson-break`) are then found there and
-  nowhere else: what the folder holds is installed, what it does not hold is not.
+- `F4_TOOLS`: a folder of made-up installed packages. The five tools' distributions
+  (`poisson-prove`, `poisson-trace`, `poisson-tasks`, `poisson-break`, `poisson-graph`) are then
+  found there and nowhere else: what the folder holds is installed, what it does not hold is not.
+  Graph's own module stays this Python's: the downstream layer imports it.
 - `F4_AUDIT`: every file opened, every rename, removal and new folder, every program started and
   every network call attempted is written to that file, one JSON line each, before it happens.
   A network call is written with the address or the name it was for.
@@ -29,7 +30,7 @@ from __future__ import annotations
 import os
 import sys
 
-_TOOL_DISTRIBUTIONS = ("poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break")
+_TOOL_DISTRIBUTIONS = ("poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-graph")
 _TOOL_MODULES = ("poisson_prove", "poisson_trace", "poisson_tasks", "poisson_break")
 _F7 = "poisson_labs.downstream"
 
@@ -110,7 +111,7 @@ def _stand_ins(words: str | None, model: str | None, f7_hook: str | None) -> Non
     sys.meta_path.insert(0, _StandIns(files, f7_hook))
 
 
-# --- the four tools, installed or not -------------------------------------------------------------
+# --- the five tools, installed or not -------------------------------------------------------------
 
 
 def _name(distribution: object) -> str:
@@ -122,7 +123,7 @@ def _name(distribution: object) -> str:
 
 
 class _Gate:
-    """A finder of this Python's own, with the four tools taken out of its sight."""
+    """A finder of this Python's own, with the five tools taken out of its sight."""
 
     def __init__(self, inner: object) -> None:
         self._inner = inner

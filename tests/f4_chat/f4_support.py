@@ -148,7 +148,7 @@ FISH_COLOURS: dict[str, tuple[int, int, int] | None] = {
     "m": (245, 244, 240),
     ".": None,
 }
-TOOLS = ("prove", "trace", "tasks", "break")
+TOOLS = ("prove", "trace", "tasks", "break", "graph")
 _LEVELS = (0, 95, 135, 175, 215, 255)
 
 
@@ -557,7 +557,7 @@ class Box:
     # what is installed
 
     def tools(self, **versions: str) -> None:
-        """Make up which of Prove, Trace, Tasks and Break are installed, each at a version:
+        """Make up which of Prove, Trace, Tasks, Break and Graph are installed, each at a version:
         `box.tools(prove="0.5.0", trace="0.1.0")`. With none named, none is installed."""
         folder = self.harness / "tools"
         if folder.exists():
