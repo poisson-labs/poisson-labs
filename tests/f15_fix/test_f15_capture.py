@@ -21,7 +21,12 @@ import pytest
 
 FIRST = "first_conversation.json"
 VARIABLE = "POISSON_LABS_FIRST_CONVERSATION"
-SHIM = '''import json, os, sys
+#: The job's watcher sends SIGINT as soon as it reads the first conversation, so the shim blocks
+#: SIGINT and SIGTERM before it writes the file. A stop sent from then on stays pending through the
+#: exec, and the stand-in takes it once it has set its own handlers (`prove_cli.py`), however
+#: slowly it starts.
+SHIM = '''import json, os, signal, sys
+signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGINT, signal.SIGTERM}})
 path = os.environ.get("{variable}")
 seen = "{seen}"
 with open(seen, "a", encoding="utf-8") as f:
