@@ -367,10 +367,12 @@ def _one_call(bench: Any) -> Decimal:
 
 
 @pytest.mark.parametrize("mode", ("live", "record"))
-def test_f11_50_at_the_cap_the_gateway_answers_no_further_request(bench: Any, mode: str) -> None:
+def test_f11_50_at_the_cap_the_gateway_answers_no_further_request(bench: Any, mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """F11.50: a run that is not recorded goes through the gateway all the same;
     once the tally reaches the cap the provider receives no request, and the conversations
-    that had finished are kept. The same in a recording."""
+    that had finished are kept. The same in a recording. (The agent's model is one with no
+    known maximum output, so its calls leave under a cap of two calls' cost.)"""
+    s.no_known_maximum(monkeypatch)
     cap = _one_call(bench) * 2                                   # reached by the second call, exactly
     session = bench.gateway(mode, cap_usd=str(cap))
     ran = bench.sweep(session, ["order-status", "address-change", "sc-costly"])
