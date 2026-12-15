@@ -188,7 +188,10 @@ IN_ARGUMENTS: Mapping[tuple[str, str], str] = {
     ("fix", "old_commit_unknown"): OLD_COMMIT_UNKNOWN,
     ("pin", "no_scenario"): NO_PIN_SCENARIO,
 }
-NEXT_COMPARE_ALL = "plan, kind compare, all true"
+#: A chat plan step's flags that are arguments of this tool: the argument, and whether the flag
+#: is followed by a value.
+_STEP_ARGUMENTS: Mapping[str, tuple[str, bool]] = {"--all": ("all", False), "--cap": ("cap_usd", True)}
+_PLAN_STEP = re.compile(r"/plan (smoke|baseline|compare)((?: --[a-z-]+(?: [^\s-][^\s]*)?)+)")
 #: A baseline's size is no argument of this tool: the step is the person's, in the chat.
 BASELINE_SIZE_IS_THE_PERSONS = (" This tool cannot set a baseline's size. The person plans it in the poisson chat: a baseline "
                                 "of {replicates} conversations per scenario.")
@@ -204,13 +207,28 @@ def in_arguments(kind: Any, reason: Any, sentence: Any, step: Any) -> tuple[Any,
         sentence = IN_ARGUMENTS[(kind, reason)]
     if isinstance(step, str) and step.startswith("/") and _FLAG.search(step):
         sized = _BASELINE_AT.fullmatch(step)
-        if step == "/plan compare --all":
-            step = NEXT_COMPARE_ALL
-        else:
-            if sized is not None and isinstance(sentence, str):
-                sentence += BASELINE_SIZE_IS_THE_PERSONS.format(replicates=sized.group(1))
-            step = None
+        if sized is not None and isinstance(sentence, str):
+            sentence += BASELINE_SIZE_IS_THE_PERSONS.format(replicates=sized.group(1))
+        step = _as_a_call(step)
     return sentence, step
+
+
+def _as_a_call(step: str) -> str | None:
+    """A chat plan step as a call of this tool, "plan, kind compare, all true", when every flag
+    in it is one of the tool's arguments. `None` otherwise."""
+    held = _PLAN_STEP.fullmatch(step)
+    if held is None:
+        return None
+    said, words = [f"plan, kind {held.group(1)}"], held.group(2).split()
+    while words:
+        flag = words.pop(0)
+        if flag not in _STEP_ARGUMENTS:
+            return None
+        name, takes_value = _STEP_ARGUMENTS[flag]
+        if takes_value != bool(words and not words[0].startswith("--")):
+            return None
+        said.append(f"{name} {words.pop(0) if takes_value else 'true'}")
+    return ", ".join(said)
 
 
 def _written(value: str, text: str) -> str | None:
