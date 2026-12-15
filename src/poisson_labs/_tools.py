@@ -37,7 +37,9 @@ MARKER = 'python_version < "3.14"'
 #: Tasks' tokenizer among its installed files, and Tasks' own command that fetches it.
 TOKENIZER = ("poisson_tasks", "data", "o200k_base.tiktoken")
 TASKS = "poisson-tasks"
-TASKS_SET_UP = "poisson-tasks doctor --fix --yes"
+TASKS_SET_UP = "poisson tasks doctor --fix --yes"
+#: What waits on the tokenizer, so that a person can tell whether the step is theirs to take now.
+TASKS_NEEDS_IT = "only poisson tasks needs it: the demo, the dashboard and your coding agent's tools run without it"
 #: How long a tool's version command may take. A first start may import numeric libraries.
 START_SECONDS = 60
 #: What a version command is started with, each only if set, and `NO_COLOR=1`.
@@ -190,6 +192,17 @@ def installer() -> str:
     except Exception:  # noqa: BLE001 - no metadata names no installer
         said = ""
     return said if said in ("pip", "uv") else "other"
+
+
+def ephemeral(prefix: str | None = None) -> bool:
+    """Whether this environment is one `uvx` made to run a single command: it sits in uv's cache,
+    it is no installed tool, and the next command typed will not find `poisson` on PATH."""
+    import re
+
+    where = prefix or sys.prefix
+    if os.path.exists(os.path.join(where, "uv-receipt.toml")):
+        return False
+    return re.fullmatch(r"archive-v[0-9]+", os.path.basename(os.path.dirname(os.path.abspath(where)))) is not None
 
 
 def _lab_is_pre() -> bool:
@@ -489,7 +502,7 @@ def tools(lab: Lab, commands: Commands, folder: str) -> dict[str, Tool]:
         elif name == TASKS and not _tokenizer_there():
             tool.state = "not_set_up"
             tool.next = TASKS_SET_UP
-            tool.value = f"{tool.version} · its tokenizer is not fetched yet. run: {TASKS_SET_UP}"
+            tool.value = f"{tool.version} · its tokenizer is not fetched yet. {TASKS_NEEDS_IT}. run: {TASKS_SET_UP}"
         elif tool.tested is not None and version_key(tool.tested) is not None and version_key(tool.version) > version_key(tool.tested):  # type: ignore[operator]
             tool.state = "newer_than_tested"
             tool.value = f"{tool.version} · newer than this poisson-labs was tested with ({tool.tested})"

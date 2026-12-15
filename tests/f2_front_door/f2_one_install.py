@@ -85,7 +85,7 @@ TASKS_STATES = (*STATES[:6], NOT_SET_UP, *STATES[6:])
 READY_STATES = ("newer_than_tested", "ok")
 #: Tasks' tokenizer, among the files of its installed distribution, and Tasks' own command that fetches it.
 TOKENIZER = ("poisson_tasks", "data", "o200k_base.tiktoken")
-TASKS_SET_UP = "poisson-tasks doctor --fix --yes"
+TASKS_SET_UP = "poisson tasks doctor --fix --yes"
 DEMO_STATES = ("ok", "missing", "wrong_version", "unreadable", "incomplete")
 INSTALLERS = ("pip", "uv", "uv tool", "other")
 #: What `doctor --json` gains, after the 19 fields of `f2_support`, in this order.
@@ -501,7 +501,7 @@ def tool_value(state: str, name: str, *, found: str | None = None, floor: str = 
     if state == "too_old":
         return f"{found} · poisson-labs needs {floor} or later"
     if state == NOT_SET_UP:
-        return f"{found} · its tokenizer is not fetched yet. run: {TASKS_SET_UP}"
+        return f"{found} · its tokenizer is not fetched yet. only poisson tasks needs it: the demo, the dashboard and your coding agent's tools run without it. run: {TASKS_SET_UP}"
     if state == "no_fit":
         if other is None:
             return f"{found} · it needs {needs}, and {other_name} is not installed"

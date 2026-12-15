@@ -51,6 +51,14 @@ STARTED = "Started the local server at {address}."
 NOT_STARTED = "The local server did not start, so there is nothing to read yet."
 NOT_STARTED_NEXT = "poisson up --foreground"
 NOT_REGISTERED = "This folder's system is not on the local server yet."
+#: Said in a folder whose poisson.toml names a system that another folder already is: the line
+#: `poisson up` prints there, then what the tools do about it and what the person can do.
+NAME_TAKEN_LINE = "not registered    another folder is already a system under this poisson.toml's [system] name"
+NAME_TAKEN = (
+    f"{NAME_TAKEN_LINE}. The runs, plans and verdicts under that name are the other folder's, measured on its code, so "
+    "nothing is read or planned from here. Give this folder's poisson.toml a [system] name of its own and run poisson up "
+    "in it, or work in the folder that is registered."
+)
 NOT_REGISTERED_NEXT = "poisson up"
 FAILED = "The tool failed in a way it did not expect. Nothing was changed."
 
@@ -491,7 +499,7 @@ def _refs(f5: Any, kind: str) -> dict[str, str]:
 # --- systems --------------------------------------------------------------------------------------
 
 
-def _systems(asked: _Asked, first: client.Reply, listed: list[Any], brief: bool | None) -> Result:
+def _systems(asked: _Asked, first: client.Reply, listed: list[Any], brief: bool | None, *, none_here: bool = False) -> Result:
     f5 = words.systems({**first.doc, "items": listed}, names=False)
     refs = _refs(f5, "system")
     items = []
@@ -511,10 +519,18 @@ def _systems(asked: _Asked, first: client.Reply, listed: list[Any], brief: bool 
             "parts_changed": one.get("changed_parts"),
             "behind": one.get("setup_behind"),
         })
-    return Result("systems", "answered", brief=brief, answer=asked.answer(f5), lists={"systems": _capped(items)}, ran=None,
+    answer = asked.answer(f5)
+    if none_here:
+        answer["lines"].append({"about": "this_folder", "sentence": THIS_FOLDER_IS_NONE, "next": None})
+    return Result("systems", "answered", brief=brief, answer=answer, lists={"systems": _capped(items)}, ran=None,
                   text=_one_line(first.text), value=first.doc)
 
 
+#: `systems`' last line in a folder whose system name is another folder's.
+THIS_FOLDER_IS_NONE = (
+    f"This folder is none of them: {NAME_TAKEN_LINE}. The system of that name in this list is the other folder's. "
+    "Give this folder's poisson.toml a [system] name of its own and run poisson up in it, or work in the folder that is registered."
+)
 NEXT_PLAN_COMPARE = 'the plan tool, with kind "compare"'
 #: `verdict`'s last line when nothing is measured: with a baseline, and with none.
 NO_READING = (
@@ -930,6 +946,30 @@ def _evidence(asked: _Asked, given: Mapping[str, Any]) -> Result:
 # --- one call -------------------------------------------------------------------------------------
 
 
+def registered_elsewhere(name: str, folder: Any) -> bool:
+    """Whether the lab on this machine holds a system of this name whose folder is another one.
+    Read from the lab's own record of where each system is, which no call returns: the server
+    answers by name alone, so a second checkout with the same poisson.toml would otherwise be
+    answered from the first one's runs."""
+    import os
+
+    try:
+        with open(client.home_folder() / "systems" / f"{name}.json", encoding="utf-8") as handle:
+            held = json.load(handle)
+    except (OSError, ValueError):
+        return False
+    where = held.get("folder") if isinstance(held, dict) else None
+    if not isinstance(where, str) or not os.path.isabs(where):
+        return False
+    return os.path.realpath(where) != os.path.realpath(os.fspath(folder))
+
+
+def folder_not_registered(project: str, setup: str | None) -> bool:
+    """Whether this project folder's poisson.toml names a system that another folder already is."""
+    _, refusal = _system_of(project, setup)
+    return refusal is not None and refusal.get("reason") == "name_taken"
+
+
 def _system_of(project: str, setup: str | None) -> tuple[str | None, dict[str, Any] | None]:
     """The project folder's own system: the `[system].name` of the `poisson.toml` found as the
     downstream tool finds it. With none, or one that names no system, the downstream layer's own
@@ -944,6 +984,9 @@ def _system_of(project: str, setup: str | None) -> tuple[str | None, dict[str, A
         except (OSError, ValueError):
             name = None
     if isinstance(name, str) and name:
+        assert found is not None
+        if registered_elsewhere(name, found.parent):
+            return None, _refusal("not_here", "name_taken", NAME_TAKEN, None)
         return name, None
     # No setup file, or one that cannot be read: said in the downstream layer's own words.
     refused = f7.answer(project=project, setup=setup, question=f7.Question(ask="working_tree", node=None, change_kind=None, files=(),
@@ -974,7 +1017,7 @@ def answer(tool: str, given: Any, *, project: str, setup: str | None) -> Result:
     try:
         first, listed, system = reads.system_named(api, name) if tool != "systems" else (*api.all_systems(), None)
         if tool == "systems":
-            return _systems(asked, reads.need(first), listed, asked_for.get("brief"))
+            return _systems(asked, reads.need(first), listed, asked_for.get("brief"), none_here=folder_not_registered(project, setup))
         if system is None:
             if asked_for.get("system") is not None:
                 raise reads.not_found()

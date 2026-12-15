@@ -208,3 +208,15 @@ def test_a_fix_check_on_the_demo_says_the_demo_cannot_show_one(world: Any) -> No
     said = plan["not_ready"]["sentence"]
     assert said.startswith("The demo cannot show a fix check as it is laid down") and "no commit for the old code" in said, said
     assert "--base" not in said
+
+
+def test_the_mcp_plan_tool_says_the_same_of_a_fix_check_on_the_demo(world: Any) -> None:
+    """A coding agent that asks the `plan` tool for a fix check on the demo is told the same:
+    the demo cannot show one. It is not told to name a commit, which would not help."""
+    s.lab(s.DEMO)
+    world.lay()
+    world.done("baseline")
+    world.done("compare")
+    text, _ = world.mcp("plan", {"kind": "fix", "max_mde": "0.20", "cap_usd": "5.00"})
+    assert "The demo cannot show a fix check as it is laid down" in text, text[:1500]
+    assert "Name it with base" not in text

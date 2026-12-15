@@ -112,8 +112,11 @@ USAGE = (
 )
 HELP = f"""{USAGE}
 
-Adds the downstream tool to a coding agent for this repo, and records this checkout.
+Adds the lab's tools to a coding agent for this repo, and records this checkout.
 It writes only inside this repo.
+
+The tools your coding agent can then call: downstream, systems, verdict, where_runs_die,
+evidence, setup, plan, job, fix_check, pin and pins. None of them can start a run or spend.
 
   --for CLIENT        claude-code, codex or cursor: write that agent's config in this repo.
                       generic: print the command and the entry, and write no config.
@@ -472,10 +475,9 @@ def _refused_by_f7(refused: Any) -> tuple[int, str]:
     return (1 if refused.error == "refused" else 2), said
 
 
-def _checkout_lines(setup: str, start: str, now: datetime, others: Sequence[str]) -> list[str]:
-    """The checkout line, from the downstream layer's answer and not from the lab's own reasoning:
-    the downstream layer is asked where the setup file itself lies, and `asked.home` is read from
-    its document."""
+def _asked_of_checkout(setup: str, start: str, now: datetime) -> Any:
+    """The downstream layer's answer to where the setup file itself lies: its document's `asked`
+    holds the name it gives this checkout. The answer as it is when it is a refusal."""
     question = f7.Question(
         ask="files",
         node=None,
@@ -486,7 +488,30 @@ def _checkout_lines(setup: str, start: str, now: datetime, others: Sequence[str]
         head=None,
         repo=None,
     )
-    found = f7.answer(project=start, setup=setup, question=question, now=now)
+    return f7.answer(project=start, setup=setup, question=question, now=now)
+
+
+def checkout_name(setup: str, start: str, now: datetime) -> tuple[str, str | None] | None:
+    """The name this checkout is known by, and where the name is from: `repos` or `home` when the
+    lab's record of the checkout gives it, `agent_repo` when no record does and it is the repo
+    poisson.toml puts the agent in. `None` when the checkout has no name, or cannot be asked.
+    `poisson mcp install` and `poisson doctor` both say this name."""
+    try:
+        found = _asked_of_checkout(setup, start, now)
+        if not isinstance(found, f7.Answered):
+            return None
+        asked = json.loads(found.envelope)["asked"]
+        home, home_from = asked["home"], asked.get("home_from")
+    except Exception:  # noqa: BLE001 - whatever stops the question, there is no name to say
+        return None
+    return (home, home_from if isinstance(home_from, str) else None) if isinstance(home, str) else None
+
+
+def _checkout_lines(setup: str, start: str, now: datetime, others: Sequence[str]) -> list[str]:
+    """The checkout line, from the downstream layer's answer and not from the lab's own reasoning:
+    the downstream layer is asked where the setup file itself lies, and `asked.home` is read from
+    its document."""
+    found = _asked_of_checkout(setup, start, now)
     if not isinstance(found, f7.Answered):
         said = [f"    the downstream tool will say this until it is put right: {found.sentence}"]
         if found.next is not None:
@@ -501,6 +526,9 @@ def _checkout_lines(setup: str, start: str, now: datetime, others: Sequence[str]
     if not isinstance(home, str):
         return [NO_NAME]
     line = f"    this checkout is {home}."
+    if asked.get("home_from") == "agent_repo":
+        # No record names it: said, so that the doctor's line and this one are read the same way.
+        line += " no record names it: it is the repo poisson.toml puts the agent in. --here NAME records another."
     if declared and declared[0] is False:
         line += f" {home} is not a repo poisson.toml names, so files here will read 'not known'."
     names = sorted(name for name in others if name != home)

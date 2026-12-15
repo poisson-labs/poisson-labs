@@ -6,8 +6,65 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ## Unreleased
 
+### Changed
+
+- **The keyless demo stays.** `poisson look --demo` now lays the demo down in a folder of its
+  own, `airline-support`, inside the folder you run it in, and leaves it there with the runs made
+  in it, registered with the lab on your machine. Before, it ran in a temporary folder and
+  removed everything when it ended, so `poisson up`, the dashboard and `poisson mcp install` had
+  nothing to act on afterwards. The command says where the folder is, what to run in it next, and
+  that deleting the folder removes it. It is still $0: recorded replies, no key read, and each
+  run asks for a `y` first. Run again, it goes on from where the folder is: a baseline already
+  recorded is kept, and a demo that has been run through says so. A demo whose folder was
+  deleted starts clean. A second copy in another folder is refused, naming the first.
+  `poisson look --demo --work FOLDER` is the throwaway it was: everything inside `FOLDER`,
+  removed at the end.
+- **The demo's last lines no longer tell an installed lab to install itself.** The install line
+  is printed only when the demo ran through `uvx`. Without a terminal, the line that says a
+  person must type `y` now names the command to run: `poisson look --demo`.
+- **`poisson` asks the first-run question again.** The chat's "try the demo, or set up this
+  repo" question said what any other answer does, and is asked again each time `poisson` opens
+  in a folder with no `poisson.toml`.
+- **The MCP tools refuse in a second checkout of a system's repo.** A folder whose
+  `poisson.toml` names a system that another folder already is, is not registered: `poisson up`
+  said so, and the tools answered from the other folder's runs and made plans under its system.
+  Now `verdict`, `where_runs_die`, `evidence`, `setup`, `plan`, `job`, `fix_check`, `pin` and
+  `pins` refuse there with the line `poisson up` prints and what to do, and `systems` says that
+  this folder is none of the systems it lists. A system asked for by name is answered as before.
+- **`poisson doctor` says the checkout name `poisson mcp install` says.** With no name recorded,
+  both now say the repo `poisson.toml` puts the agent in, and that `--here NAME` records another.
+  The doctor said "no repo name yet" straight after the install had named the checkout.
+  `poisson doctor --json` is unchanged: `here` is the recorded name, or null.
+- **The doctor's fix for Tasks' tokenizer is `poisson tasks doctor --fix --yes`**, which works
+  however the lab was installed (`uv tool install` puts only `poisson` on PATH), and the line
+  says that only `poisson tasks` needs the tokenizer.
+- **A call with no output limit to a model with a large maximum output needs room for it
+  under the cap.** A `gpt-5.2` call with no output limit is held at about $1.80 (128,000 output
+  tokens), so a run of such calls under a smaller cap stops before the first call is sent, and
+  says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
+  call's worst case above what the run is expected to spend.
+
+### Added
+
+- **The README lists every tool a coding agent gets**, one line each, under "What your coding
+  agent can ask", and `poisson --help` and `poisson mcp install --help` name them. They named
+  one of eleven.
+- **`poisson pin verify` is in `poisson --help`**, has its own `--help`, and `pin` is in the
+  list of commands printed for a word that is not one.
+
 ### Fixed
 
+- **The MCP `plan` tool names its own arguments, never a flag.** With no size it said "Give it
+  in points with --detect", and with the old code unknown, "Name it with --base". A coding agent
+  cannot pass a flag: the answers now name `max_mde` (a fraction written as text) and `base`, in
+  the answer's lines, in `not_ready` and in the plan document the result carries. A pin plan
+  with no scenario names `scenario` in `pin_of`. A next step that was a chat command with a flag
+  is given as a call of the tool, or left to the person where the tool has no argument for it.
+  The command line and the chat say what they said.
+- **The README says both ways a run starts**: a `y` typed at a plan in a terminal, or Start on
+  the plan's page in the dashboard. It said a typed `y` was the only one. It also says what the
+  plain `poisson mcp install --for claude-code` writes: the coding agent's config file, and
+  nothing else.
 - **A live run of an agent that sends several calls at once, with no output limit, no longer
   stops "at its cap" after one call.** The gateway holds each call's worst case against the cap
   before the call is sent. A call that named no output limit held all that was left of the cap
@@ -43,13 +100,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   committed, so there is no commit for the old code; the plan now says that, in place of asking
   for `--base`.
 
-### Changed
-
-- **A call with no output limit to a model with a large maximum output needs room for it
-  under the cap.** A `gpt-5.2` call with no output limit is held at about $1.80 (128,000 output
-  tokens), so a run of such calls under a smaller cap stops before the first call is sent, and
-  says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
-  call's worst case above what the run is expected to spend.
 
 ## 0.1.1 — 2026-12-14
 

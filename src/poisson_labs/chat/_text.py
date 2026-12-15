@@ -270,6 +270,9 @@ KEYS_NOT_READ = "The lab's local server could not be reached, so no keys were re
 #: The first run's last step, in a folder with no poisson.toml: which repo to start on.
 REPO_CHOICES = ("1 Use the demo repo    an airline support system with recorded model replies: no key, $0",
                 "2 Use this repo")
+#: The step's question. The answer is read from the next line typed, and from no later one.
+REPO_QUESTION = ("Type 1 or 2 and press Enter. Anything else skips this for now: it is asked again each time poisson opens in a "
+                 "folder with no poisson.toml.")
 REPO_DEMO_AT = "The demo repo is at {folder}"
 REPO_NO_SERVER = "The lab's local server could not be reached, so the demo repo was not laid down."
 REPO_NOT_READ = "The lab's local server could not be reached, so this repo was not read. Run poisson up, then poisson init here."

@@ -61,6 +61,8 @@ NOT_PRICED = "not priced"
 WHERE: Mapping[str, str] = {"this_machine": "this machine", "own_cloud": "your own cloud"}
 OLD_CODE = "{short}, the commit {selecting} ran on (exported, read only)"
 OLD_CODE_BASE = "{short}, the commit you named with --base (exported, read only)"
+#: The same in the reference form, which a tool says: its argument is `base`, and it has no flag.
+OLD_CODE_BASE_REF = "{short}, the commit given as base (exported, read only)"
 RE_RUNS = "{scenarios} that did not resolve in {selecting}, on the old code and on your change, on the baseline's seeds"
 NOT_THOSE_SEEDS = ", not the seeds those conversations ran on"
 AND = "every scenario on your change, against {baseline}"
@@ -225,7 +227,7 @@ def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - public nam
     ours = _commit_sha_of(get(block, "old_commit"))
     if ours is not None:
         if get(get(block, "old_commit"), "from") == "base" or selecting is None:
-            rows.append(Row(label="old code", values=(OLD_CODE_BASE.format(short=short(ours)),)))
+            rows.append(Row(label="old code", values=((OLD_CODE_BASE if names else OLD_CODE_BASE_REF).format(short=short(ours)),)))
         else:
             rows.append(Row(label="old code", values=(OLD_CODE.format(short=short(ours), selecting=write.run(selecting)),)))
     if selecting is not None:

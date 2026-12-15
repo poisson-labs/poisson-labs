@@ -56,6 +56,13 @@ FIRST_NAME = "first_conversation.json"
 NO_AGENT_STEP = "no_agent_step"
 
 
+def _made_since(created_at: Any, since: float | None) -> bool:
+    """Whether a record was made at or after a moment of the server's own time. With no moment,
+    or no time on the record, it counts."""
+    at = wire.parse_utc(created_at)
+    return since is None or at is None or at.timestamp() >= int(since)
+
+
 def first_name(side: str) -> str:
     """The file a later side of a two-sided job writes its first conversation down in. The
     job's first side keeps `first_conversation.json`; each side runs its own code, so each
@@ -609,8 +616,11 @@ class Worker:
             demos = importlib.import_module("poisson_labs.demo")
             if demos.of(folder) is None:
                 return
+            # A baseline of a copy of the demo that was deleted and laid again is no baseline of
+            # this copy: only those made since this one was registered count.
+            since = files.pointer_moment(lab.home, slug)
             earlier = [h for h in lab.jobs_of(slug) if h["job"].get("kind") == "baseline" and h["job"].get("status") == "done"
-                       and h["job"].get("name") != name]
+                       and h["job"].get("name") != name and _made_since(h["job"].get("created_at"), since)]
             said = demos.after_baseline(folder, first=not earlier, stamp=lab.stamp())
         except Exception:  # noqa: BLE001 - the baseline is done whatever became of the edit
             return
