@@ -134,7 +134,7 @@ def test_f2_23_stage_1s_lines_keep_their_words(box: Box) -> None:
     assert value(ran.out, "poisson.toml") == "found · system cs-agents"
     assert value(ran.out, "this checkout") == "cs-agents · other repos here: booking-service, pricing-service"
     assert value(ran.out, "recorded runs").startswith("found")
-    assert value(ran.out, "coding agents").startswith("claude-code: installed (.mcp.json)")
+    assert value(ran.out, "coding agents").startswith("claude-code: poisson added (.mcp.json)")
 
 
 @not_on_3_14

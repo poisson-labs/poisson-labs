@@ -298,7 +298,7 @@ def test_f2b_5_a_coding_agents_config_that_cannot_be_parsed_is_not_ready(box: Bo
         agents = value(screen, "coding agents")
         assert f"{client}: could not be read ({name})" in agents
         for other in others:
-            assert f"{other}: installed ({CLIENTS[other][0]})" in agents
+            assert f"{other}: poisson added ({CLIENTS[other][0]})" in agents
         assert box.facts()["coding_agents"] == {client: False, **{other: True for other in others}}
         assert box.picture() == before
 
@@ -363,7 +363,8 @@ def test_f2b_6_the_not_ready_lines(box: Box) -> None:
     assert "poisson-graph with its downstream package is needed" in last_line(box.doctor().out)
     box.world()
     assert last_line(box.doctor().out) == (
-        f'not ready  no poisson.toml here. run poisson init to set this repo up. the README\'s section "{README_SECTION}" says what it is'
+        "not ready  no poisson.toml here. run poisson look --demo to see the lab on a recorded demo, or poisson init to set this "
+        f'repo up. the README\'s section "{README_SECTION}" says what it is'
     )
     box.setup("[system\n")
     assert last_line(box.doctor().out) == (
@@ -488,7 +489,7 @@ def test_f2b_8_with_no_setup_file_the_lines_about_it_are_left_out(box: Box) -> N
     screen = box.doctor().out
     labels = [line.split("  ")[0] for line in screen.splitlines() if line and not line.startswith(NOT_READY)]
     assert labels == ["poisson labs", "python", "poisson-graph", "mcp sdk", "git", "local server", "this folder", "poisson.toml", "coding agents"]
-    assert "claude-code: installed (.mcp.json)" in value(screen, "coding agents")
+    assert "claude-code: poisson added (.mcp.json)" in value(screen, "coding agents")
 
 
 def test_f2b_8_from_a_subfolder_the_coding_agents_config_is_the_checkouts(box: Box) -> None:

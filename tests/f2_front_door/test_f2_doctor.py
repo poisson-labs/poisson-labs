@@ -129,9 +129,9 @@ def test_f2_12_the_screen_holds_its_eleven_lines_in_order_and_ends_ready(box: Bo
     assert value(ran.out, "this checkout") == "cs-agents · other repos here: booking-service, pricing-service"
     assert value(ran.out, "accepted") == f"{ACCEPTED_ON_SCREEN} · {UNCHANGED}"
     assert parts(value(ran.out, "coding agents")) == [
-        "claude-code: installed (.mcp.json)",
-        "cursor: installed (.cursor/mcp.json)",
-        "codex: installed (.codex/config.toml)",
+        "claude-code: poisson added (.mcp.json)",
+        "cursor: poisson added (.cursor/mcp.json)",
+        "codex: poisson added (.codex/config.toml)",
     ]
     assert lines[-1] == READY
     assert ran.err == ""
@@ -318,10 +318,18 @@ def test_f2_12_each_coding_agent_installed_or_not(box: Box, claude: bool, cursor
     ran = box.doctor()
     assert ran.code == 0, ran.said
     assert parts(value(ran.out, "coding agents")) == [
-        f"{client}: installed ({CLIENTS[client][0]})" if installed else f"{client}: not installed"
+        f"{client}: poisson added ({CLIENTS[client][0]})" if installed else f"{client}: poisson not added here"
         for client, installed in held.items()
     ]
     assert box.facts()["coding_agents"] == held
+
+
+def test_f2_12_a_coding_agent_on_this_machine_is_never_said_to_be_missing(box: Box) -> None:
+    """`doctor` looks for a `poisson` server in this project's own config files. It does not look
+    for the coding agents themselves, so no word of its line says that one is not installed."""
+    said = value(box.doctor().out, "coding agents")
+    assert parts(said) == [f"{client}: poisson not added here" for client in CLIENTS]
+    assert "installed" not in said
 
 
 @pytest.mark.parametrize("client", list(CLIENTS))
@@ -329,7 +337,7 @@ def test_f2_12_a_config_file_holding_only_another_server_is_not_installed(box: B
     box.setup()
     box.client(client, poisson=False)
     ran = box.doctor()
-    assert f"{client}: not installed" in parts(value(ran.out, "coding agents"))
+    assert f"{client}: poisson not added here" in parts(value(ran.out, "coding agents"))
     assert box.facts()["coding_agents"] == {name: False for name in CLIENTS}
 
 
@@ -688,7 +696,7 @@ def test_f2_16_the_document_and_the_screen_say_the_same(box: Box, scene: str) ->
         for repo in doc["repos"]:
             assert repo["name"] in value(screen, "this checkout")
         agents = parts(value(screen, "coding agents"))
-        assert [not part.endswith(": not installed") for part in agents] == [doc["coding_agents"][c] for c in CLIENTS]
+        assert [not part.endswith(": poisson not added here") for part in agents] == [doc["coding_agents"][c] for c in CLIENTS]
 
 
 # --- F2.17 ----------------------------------------------------------------------------------------
