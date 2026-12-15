@@ -392,3 +392,17 @@ def test_pt_66_plan_pin_production_plans_and_starts_nothing(world: Any, tmp_path
     assert f"decides {text.DECIDES}" in flat and f"sends {text.SENDS_MASKED}" in flat
     assert text.REASONS["no_scenario"] in flat
     assert tap.named("O24") == [] and world.calls() == []      # a trial is a call
+
+
+@pytest.mark.parametrize("success", ["completed", "order_placed"])
+def test_pin_fix_takes_the_recording_that_ended_in_the_declared_success(worlds: Any, tmp_path: Path, success: str) -> None:
+    """`[outcomes] success` in the setup names the outcome a recording must have ended in."""
+    world, tap = with_fix(worlds, tmp_path, FIXED, NOT_RESOLVED)
+    fix = fix_record(world, [FIXED, NOT_RESOLVED])
+    for one in fix["recorded"]:
+        one["outcome"] = success if one["outcome"] == "resolved" else one["outcome"]
+    tap.standins[("GET", f"/fixes/{FIX}")] = fix
+    tap.standins[("GET", "/systems/cs-agents/setup")] = {"schema": "poisson.api.setup/1", "parsed": {"outcomes": {"success": success}}}
+    f17.chat(world, tap, tmp_path, f"/pin {FIX}")
+    [asked] = tap.named("O51")
+    assert asked.json == {"from": FIX, "scenario": SCENARIO, "seed": SEED}, asked.json

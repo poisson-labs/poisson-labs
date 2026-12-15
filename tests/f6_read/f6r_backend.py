@@ -32,7 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "f5_words"))
 
 import f5_documents as d  # noqa: E402
 
-READ_CALLS = ("O1", "O2", "O6", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44")
+#: O9 is the setup file as the server reads it: a run on its own names no success outcome, the setup does.
+READ_CALLS = ("O1", "O2", "O6", "O9", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44")
 NOT_FOUND = "There is no record of that name."
 NO_BASELINE = "This system has no baseline yet."
 TEXT_SETTING = "[capture] text"
@@ -64,6 +65,8 @@ class World:
         #: Runs none of whose conversations failed: the server does not ask Trace of them and serves
         #: `where: null` beside its own per-step counts (counted from 0).
         self.untraced: set[str] = set()
+        #: `[outcomes] success` in the system's setup file.
+        self.success = "resolved"
 
     # ---- building
 
@@ -227,6 +230,11 @@ class Backend(fake.FakeBackend):
 
     def _O6(self, s: Any, m: Any, b: Any) -> Any:
         return d.paged("system", copy.deepcopy(self.world.systems))
+
+    def _O9(self, s: Any, m: Any, b: Any) -> Any:
+        if self._system(m["system"]) is None:
+            return self._not_found()
+        return {"schema": "poisson.api.setup/1", "parsed": {"outcomes": {"success": self.world.success}}}
 
     def _system(self, key: str) -> str | None:  # type: ignore[override]
         return next((one["name"] for one in self.world.systems if key in (one["name"], one["id"])), None)
