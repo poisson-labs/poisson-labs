@@ -29,8 +29,6 @@ from typing import Any
 from urllib.parse import quote
 
 from poisson_labs import __version__, client, mcp_read, reads, words
-from poisson_labs.words import _experiment as experiment_words
-from poisson_labs.words import _fix as fix_words
 from poisson_labs.words import _measure as measures
 from poisson_labs.words._plan import (
     APPROVAL,
@@ -173,8 +171,73 @@ _TEXT = {"type": "string"}
 _TEXT_OR_NULL = {"type": ["string", "null"]}
 _NAME = {"type": "string", "minLength": 1, "maxLength": 200}
 #: The keys of the `plan` tool that are a fix check's alone.
-NO_DETECTABLE_CHANGE = experiment_words.REASONS["no_detectable_change"]
-NO_SIZE_FOR_A_FIX = fix_words.REASONS["no_detectable_change"]
+# A coding agent calls this tool with arguments, never with a flag. Where the lab's own sentence
+# for a reason names a flag of the command line or of the chat, the tool says the same thing in
+# its own arguments, and the same for a next step.
+HOW_TO_GIVE_SIZE = ('Give it as max_mde, a fraction above 0 and at most 1 written as text: "0.10" is 10 points. '
+                    "Only the size the person said: there is no default.")
+NO_DETECTABLE_CHANGE = f"An experiment needs the size of change it has to be able to see. {HOW_TO_GIVE_SIZE}"
+NO_SIZE_FOR_A_FIX = f"A fix check needs the size of change it has to be able to see. {HOW_TO_GIVE_SIZE}"
+OLD_COMMIT_UNKNOWN = ("The run that found these conversations did not run on a commit, so the old code is not known. "
+                      "Name it with base, the commit that holds the old code.")
+NO_PIN_SCENARIO = "Name the scenario whose outcome rule decides this conversation, as scenario in pin_of."
+#: (the plan's kind, the reason word): the sentence in the tool's arguments.
+IN_ARGUMENTS: Mapping[tuple[str, str], str] = {
+    ("experiment", "no_detectable_change"): NO_DETECTABLE_CHANGE,
+    ("fix", "no_detectable_change"): NO_SIZE_FOR_A_FIX,
+    ("fix", "old_commit_unknown"): OLD_COMMIT_UNKNOWN,
+    ("pin", "no_scenario"): NO_PIN_SCENARIO,
+}
+NEXT_COMPARE_ALL = "plan, kind compare, all true"
+#: A baseline's size is no argument of this tool: the step is the person's, in the chat.
+BASELINE_SIZE_IS_THE_PERSONS = (" This tool cannot set a baseline's size. The person plans it in the poisson chat: a baseline "
+                                "of {replicates} conversations per scenario.")
+_FLAG = re.compile(r"(?<![\w-])--[a-z]")
+_BASELINE_AT = re.compile(r"/plan baseline --replicates ([0-9]+)")
+
+
+def in_arguments(kind: Any, reason: Any, sentence: Any, step: Any) -> tuple[Any, Any]:
+    """A reason's sentence and next step as this tool says them: neither names a flag. A step
+    typed in the chat that holds a flag is said in the tool's arguments where they can say it,
+    in the sentence where the step is the person's, and is left out otherwise."""
+    if isinstance(kind, str) and isinstance(reason, str) and (kind, reason) in IN_ARGUMENTS:
+        sentence = IN_ARGUMENTS[(kind, reason)]
+    if isinstance(step, str) and step.startswith("/") and _FLAG.search(step):
+        sized = _BASELINE_AT.fullmatch(step)
+        if step == "/plan compare --all":
+            step = NEXT_COMPARE_ALL
+        else:
+            if sized is not None and isinstance(sentence, str):
+                sentence += BASELINE_SIZE_IS_THE_PERSONS.format(replicates=sized.group(1))
+            step = None
+    return sentence, step
+
+
+def _written(value: str, text: str) -> str | None:
+    """`value` as the JSON text `text` writes it, or None when it is not there."""
+    for form in (json.dumps(value, ensure_ascii=False), json.dumps(value)):
+        if form in text:
+            return form
+    return None
+
+
+def _in_tool_terms(plan: Mapping[str, Any], text: str) -> tuple[Mapping[str, Any], str]:
+    """A plan that is not ready, with its reason's sentence and next step as this tool says them,
+    in the document and in its text alike. Any other plan as it is."""
+    not_ready = plan.get("not_ready")
+    if not isinstance(not_ready, Mapping):
+        return plan, text
+    sentence, step = in_arguments(plan.get("kind"), not_ready.get("reason"), not_ready.get("sentence"), not_ready.get("next"))
+    if sentence == not_ready.get("sentence") and step == not_ready.get("next"):
+        return plan, text
+    for key, new in (("sentence", sentence), ("next", step)):
+        old = not_ready.get(key)
+        if old == new or not isinstance(old, str):
+            continue
+        was = _written(old, text)
+        if was is not None and text.count(was) == 1:
+            text = text.replace(was, "null" if new is None else json.dumps(new, ensure_ascii=False))
+    return {**plan, "not_ready": {**not_ready, "sentence": sentence, "next": step}}, text
 FIX_KEYS = ("failing_from", "base", "old_replicates")
 #: The keys that are an experiment's alone. `max_mde` is a fix check's and an experiment's.
 EXPERIMENT_KEYS = ("arms", "question")
@@ -850,6 +913,7 @@ def _experiment_result(plan: Mapping[str, Any], text: str) -> Result:
 
 
 def _plan_result(plan: Mapping[str, Any], text: str, asked: Mapping[str, Any]) -> Result:
+    plan, text = _in_tool_terms(plan, text)
     if plan.get("kind") == "pin":
         return _pin_result(plan, text)
     if plan.get("kind") == "fix":
