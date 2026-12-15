@@ -375,13 +375,6 @@ FISH_COLOURS: dict[str, tuple[int, int, int] | None] = {
     "m": (245, 244, 240),
     ".": None,
 }
-#: The four tools, in the banner's order, each with the distribution its version is read from.
-TOOLS: tuple[tuple[str, str], ...] = (
-    ("prove", "poisson-prove"),
-    ("trace", "poisson-trace"),
-    ("tasks", "poisson-tasks"),
-    ("break", "poisson-break"),
-)
 _CUBE = (0, 95, 135, 175, 215, 255)
 
 
