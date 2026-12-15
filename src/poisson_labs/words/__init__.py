@@ -72,6 +72,7 @@ __all__ = [
     "GLOSSARY",
     "HOW_SURE",
     "LEARN",
+    "RESOLVED",
     "SCHEMAS",
     "Allowed",
     "Answer",
