@@ -66,6 +66,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- **The verdict counts the outcome your setup declares as its success, whatever its name.** The
+  verdict, the statistics, an experiment's answer, the commit status and the check's summary read
+  the outcome named `resolved`, and for a system with another name in `[outcomes] success` they
+  read the first outcome Prove lists, which is `app_error`. A change that broke six of nine
+  scenarios was reported as "0 of 9 scenarios got worse". They now read the outcome whose `kind`
+  Prove gives as `success`. So do the seeds and conversations that `evidence`, `where_runs_die`,
+  `/where` and `/pin` say resolved, the conversations kept in a check's result file, and the
+  limits on the dashboard's pages. For a run on its own, which Prove gives no such document, the
+  setup file is read. If a document declares no success, the answer says so and names the outcome
+  it counts; `app_error` is never counted in its place.
+- **A verdict no longer says "0 of 9 scenarios got worse" when another outcome got worse.** Prove's
+  word covers every outcome it compared, and the count is of the success alone. When the success
+  got no worse, the line with the 0 is left out of the verdict, the experiment and the commit
+  status. The check's summary and the where answer say which outcome no scenario moved on, and
+  the dashboard names the outcome beside a word that is not about the success.
 - **A scenario's page says when Trace was not asked, or gave no answer, and why.** Trace is asked
   about a side of a change only when a conversation of it ended in a failure, and to compare the
   two sides only at a hazard ratio you give. The page said nothing of the second, and for a side

@@ -12,7 +12,10 @@ answer.
 - **Which scenario.** On a change with none named: the first cell in Prove's order whose verdict
   is `worse`; with none, the first that moved; with none, the whole run.
 - **The conversation worth opening.** The first by seed of the run's rows that ended at the step
-  without resolving. "Not resolved" is any outcome that is not `resolved`.
+  without resolving.
+- **Which outcome counts as resolved.** The one the setup declares, `[outcomes] success`, whatever
+  its name; "not resolved" is any other. A comparison's Prove document names it. A run alone has
+  no such document, and the setup is asked.
 """
 
 from __future__ import annotations
@@ -81,8 +84,22 @@ def is_number(change: str) -> int | None:
     return int(found[1]) if found else None
 
 
-def _resolved(half: Any) -> bool:
-    return isinstance(half, Mapping) and half.get("outcome") == "resolved"
+def setup_success(setup: Any) -> str | None:
+    """`[outcomes] success` in the server's answer for a system's setup."""
+    for key in ("parsed", "outcomes", "success"):
+        setup = setup.get(key) if isinstance(setup, Mapping) else None
+    return setup if isinstance(setup, str) and setup else None
+
+
+def success_outcome(api: Api, system: str, comparison: Any = None) -> str:
+    """The outcome that counts as resolved: the one the comparison's Prove document declares, or
+    the setup's where there is no comparison or its document declares none; `resolved` when the
+    setup cannot be read or names none."""
+    declared = words.success_of(comparison.get("prove")) if isinstance(comparison, Mapping) else None
+    if declared is None:
+        reply = api.setup(system)
+        declared = setup_success(reply.doc) if reply is not None and reply.ok else None
+    return declared or words.RESOLVED
 
 
 # --- which system ---------------------------------------------------------------------------------
@@ -135,15 +152,18 @@ def baseline_of(api: Api, system: str) -> Reply | None:
 class Fix:
     """What a fix check's answer is worded from: the fix's record, and the document of the fix's
     own comparison, `None` when the job made none or the server no longer lists it. With no fix
-    check on the system, `fix` is `None`."""
+    check on the system, `fix` is `None`. `success` is the setup's success outcome, read where
+    there is no comparison to name it."""
 
     fix: Reply | None = None
     comparison: Reply | None = None
+    success: str | None = None
 
 
 def fix_check(api: Api, system: str, name: str | None = None) -> Fix:
     """A fix check by its name or id, or, with none named, the newest the server lists.
-    It asks the system's fix list, the fix's record and its comparison, and nothing else."""
+    It asks the system's fix list, the fix's record and its comparison, and, for a fix that made
+    recordings and no comparison, the setup."""
     if name is None:
         listed = need(api.fixes(system))
         items = listed.get("items") if isinstance(listed.get("items"), list) else []
@@ -154,7 +174,10 @@ def fix_check(api: Api, system: str, name: str | None = None) -> Fix:
     fix = need(api.fix(name))
     comparison = fix.get("comparison")
     held = api.comparison(comparison) if isinstance(comparison, str) and comparison else None
-    return Fix(fix, held if held is not None and held.ok else None)
+    made = Fix(fix, held if held is not None and held.ok else None)
+    if made.comparison is None and fix.get("recorded"):
+        made.success = success_outcome(api, system)
+    return made
 
 
 # --- a verdict ------------------------------------------------------------------------------------
@@ -307,7 +330,8 @@ def where(api: Api, system: str, *, scenario: str | None = None, change: str | N
         return made
     # The server's own step filter counts from 0, and Trace from 1.
     _, rows = api.rows(after_run, scenario=made.scenario, step=step - 1)
-    ended = [row for row in rows if isinstance(row, Mapping) and isinstance(row.get("seed"), int) and not _resolved(row)]
+    success = success_outcome(api, system, None if made.comparison is None else made.comparison.doc)
+    ended = [row for row in rows if isinstance(row, Mapping) and isinstance(row.get("seed"), int) and row.get("outcome") != success]
     if not ended:
         return made
     row = min(ended, key=lambda one: one["seed"])

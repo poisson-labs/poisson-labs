@@ -19,6 +19,7 @@ from ._clean import clean
 from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
+from ._refs import event_of, success_of
 
 #: The lab's bound on a status description.
 LIMIT = 140
@@ -26,6 +27,9 @@ LIMIT = 140
 BRACKET_NAME = 40
 COMPARISON = "poisson.api.comparison/1"
 DIFF = "poisson-prove.diff/1"
+
+#: The end of a line whose comparison declares no success outcome.
+NO_SUCCESS = "; no success outcome declared"
 
 BASELINE_COMMAND = "gh workflow run poisson.yml -f run=baseline"
 
@@ -160,17 +164,6 @@ def cut(line: str) -> str:
 # --- a verdict ------------------------------------------------------------------------------------
 
 
-def _panel(prove: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any]]:
-    by_event = get(prove, "by_event")
-    if not isinstance(by_event, Mapping):
-        return None, {}
-    events = [name for name in by_event if isinstance(name, str) and not name.startswith("_") and isinstance(by_event[name], Mapping)]
-    if not events:
-        return None, {}
-    event = "resolved" if "resolved" in events else events[0]
-    return event, by_event[event]
-
-
 def _not_run(comparison: Mapping[str, Any]) -> int:
     held = get(get(comparison, "tested"), "not_run")
     if isinstance(held, (list, tuple)):
@@ -197,9 +190,11 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     word = get(comparison, "verdict")
     if word not in text.PROVE_VERDICTS or get(prove, "verdict") not in (None, word):
         return None
-    event, panel = _panel(prove)
+    event, panel = event_of(prove)
+    # With no success declared the line says so, unless it names the event it counts.
+    undeclared = NO_SUCCESS if success_of(prove) is None and word not in text.NAMES_ITS_EVENT else ""
     if event is None:
-        return None
+        return f"{word}{NO_SUCCESS}" if get(prove, "by_event") else None  # only `app_error` is held
     # Prove says what the event is with `kind`: `failure`, `success`, or null for an event that
     # is neither. Every panel carries `n_safer` and `n_worse`, null when there is no kind, so
     # their presence says nothing. A document with no `kind` at all is read by those counts.
@@ -236,14 +231,21 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
             a, b, n_b = (fmt("count", one) for one in figures)  # type: ignore[arg-type]
             moved = f"{' '.join(clean(scenario).split())} {a} → {b} of {n_b}"
     k = _not_run(comparison)
-    tail = f"; {fmt('count', k)} not run" if k else ""
+    tail = (f"; {fmt('count', k)} not run" if k else "") + undeclared
+    worse, safer = count(panel.get("n_worse")), count(panel.get("n_safer"))
 
     def line(bracket: str | None, name: str | None) -> str:
         b = f" ({bracket})" if bracket else ""
+        # Prove's word is for every outcome it compared and the counts are one outcome's: a count
+        # of 0 of what the word says happened is left out.
+        if (word == "worse" and worse == 0) or (word == "safer" and safer == 0) or (word == "trade" and worse == 0):
+            return f"{word}{end}{tail}"
         if word == "worse":
             return f"worse: {c['n_worse']} of {n} scenarios{b}{end}{tail}"
         if word == "safer":
             return f"safer: {c['n_safer']} of {n} scenarios{b}{end}{tail}"
+        if word == "trade" and safer == 0:
+            return f"trade: {c['n_worse']} worse of {n} scenarios{end}{tail}"
         if word == "trade":
             return f"trade: {c['n_worse']} worse and {c['n_safer']} safer of {n} scenarios{end}{tail}"
         if word == "no significant change":

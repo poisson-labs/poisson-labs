@@ -10,7 +10,7 @@ from typing import Any
 from . import _text as text
 from ._objects import Answer, Line
 from ._read import count, get, newer_version, reads
-from ._refs import CONTENT, LIST, Names, allowed, change_number, change_route, change_words, items, mappings, scenario_route, string, things
+from ._refs import CONTENT, LIST, Names, allowed, change_number, change_route, change_words, items, mappings, scenario_route, string, success_of, things
 from ._verdict import COMPARISON, unreadable
 
 
@@ -52,11 +52,6 @@ def systems(doc: Any, *, names: bool = True) -> Answer:
                   allowed=allowed(lines, names=held_names, words=said_words), refs=write.refs)  # fmt: skip
 
 
-def _resolved(half: Any) -> bool:
-    """Any outcome that is not `resolved` counts as not resolved."""
-    return get(half, "outcome") == text.RESOLVED
-
-
 def _ending(half: Any) -> str:
     """The step one side of a conversation ended at, said only where the row holds its number:
     a step's name is data, and is in no line."""
@@ -70,7 +65,11 @@ def evidence(rows: Any, *, scenario: str, outcome: str = "not resolved", step: i
     `comparison` (the side read is the change's), or a run's rows. With `step`, the rows given
     are those that ended there, and `total` is the scenario's conversations before that
     narrowing. With `seed`, one conversation on both sides. `content` is the content answers
-    asked, one per side: the line says where the text is, and never holds it."""
+    asked, one per side: the line says where the text is, and never holds it.
+
+    A conversation resolved when it ended in the success outcome, and in any other did not.
+    The caller gives that outcome's name as `success` beside the rows, as it must for a run alone;
+    on a change it is otherwise the one Prove's document declares, and `resolved` where none does."""
     if not reads(rows, LIST):
         return newer_version()
     on_change = comparison is not None
@@ -80,6 +79,11 @@ def evidence(rows: Any, *, scenario: str, outcome: str = "not resolved", step: i
     if asked is not None and any(not reads(one, CONTENT) for one in asked):
         return newer_version()
     write = Names(names)
+    success = string(get(rows, "success")) or success_of(get(comparison, "prove")) or text.RESOLVED
+
+    def _resolved(half: Any) -> bool:
+        return get(half, "outcome") == success
+
     where = change_words(comparison) if on_change else text.THIS_RUN
     held_names: list[Any] = [scenario]
     number = change_number(get(comparison, "name")) if on_change else None

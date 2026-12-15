@@ -20,6 +20,7 @@ from ._clean import clean, slot
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
+from ._refs import cells_of, event_of, moved_elsewhere
 from ._status import BASELINE_COMMAND
 from ._verdict import verdict
 
@@ -182,13 +183,8 @@ def _names_of(comparison: Mapping[str, Any]) -> list[str]:
 
 
 def _cells(comparison: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], str | None]:
-    prove = get(comparison, "prove")
-    by_event = get(prove, "by_event")
-    if not isinstance(by_event, Mapping) or not by_event:
-        return [], None
-    event = "resolved" if "resolved" in by_event else next(iter(by_event))
-    cells = get(by_event[event], "cells")
-    return [cell for cell in cells if isinstance(cell, Mapping)] if isinstance(cells, list) else [], event
+    event, panel = event_of(get(comparison, "prove"))
+    return cells_of(panel), event
 
 
 def summary(report: Mapping[str, Any]) -> str:
@@ -337,7 +333,8 @@ def summary(report: Mapping[str, Any]) -> str:
     if moved:
         out.table(("scenario", "before", "after", "how sure"), [_cell_row(cell) for cell in moved])
     elif told is not None and told.word in text.PROVE_VERDICTS:
-        out.line("No scenario moved significantly.")
+        on = f" on {code(event)}" if event is not None and moved_elsewhere(get(comparison, "prove")) else ""
+        out.line(f"No scenario moved significantly{on}.")
         out.gap()
     else:
         out.line("A baseline has no verdict: it is what a change is measured against." if report.get("kind") == "baseline"

@@ -523,7 +523,7 @@ class Results:
         fix = made.fix.doc
         comparison = made.comparison.doc if made.comparison is not None else None
         words = session.words
-        answer = words.fix_check(fix, comparison)
+        answer = words.fix_check(fix, comparison, success=made.success)
         # Each part leads with its tool's own word: Trace's for the first, Prove's for the second.
         theirs = words.verdict(comparison) if isinstance(comparison, Mapping) else None
         stopped = answer.word == "stopped"

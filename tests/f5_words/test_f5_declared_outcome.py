@@ -97,10 +97,10 @@ def test_the_statistics_are_of_the_declared_success(success: str, prove: str) ->
 
 @each_name
 def test_where_gives_the_declared_successes_figure_and_its_pair(success: str) -> None:
-    before, after = d.worse_where()
+    doc = d.worse_where()
     worth = {"row": d.row(f"{d.SYSTEM}-arm-3", SCENARIO, 4, 105, "timeout"),
              "pair": d.pair(d.row(f"{d.SYSTEM}-base-1", SCENARIO, 4, 105, success), d.row(f"{d.SYSTEM}-arm-3", SCENARIO, 4, 105, "timeout"))}
-    lines = said(t.lab().where(d.o37(before, after), comparison=d.comparison(document(success, "worse")), chosen="worse", worth=worth,
+    lines = said(t.lab().where(doc, comparison=d.comparison(document(success, "worse")), chosen="worse", worth=worth,
                                scenario=SCENARIO))
     assert f"{SCENARIO}: {success} fell from 11 of 12 to 4 of 12. How sure: very sure." in lines, lines
     assert not any("did not resolve either" in line for line in lines), lines
@@ -108,11 +108,11 @@ def test_where_gives_the_declared_successes_figure_and_its_pair(success: str) ->
 
 @each_name
 def test_where_never_says_no_scenario_moved_when_another_outcome_did(success: str) -> None:
-    before, after = d.worse_where()
-    quiet = said(t.lab().where(d.o37(before, after), comparison=d.comparison(document(success, "unchanged")), chosen="none_moved"))
+    doc = d.worse_where()
+    quiet = said(t.lab().where(doc, comparison=d.comparison(document(success, "unchanged")), chosen="none_moved"))
     assert quiet[0] == "No scenario moved in change #3, so this is the whole run."
     held = d.comparison(document(success, "unchanged", verdict="worse", timeout="worse"))
-    lines = said(t.lab().where(d.o37(before, after), comparison=held, chosen="none_moved"))
+    lines = said(t.lab().where(doc, comparison=held, chosen="none_moved"))
     assert lines[0] == f"No scenario moved on {success} in change #3, so this is the whole run."
 
 
@@ -185,5 +185,5 @@ def test_the_evidence_counts_the_declared_success_as_resolved(success: str) -> N
         "On the same seeds, 3 of those 3 resolved in the baseline.", "They are listed by seed."]
     assert said(lab.evidence(d.pairs(before, after), scenario=SCENARIO, outcome="resolved", comparison=held))[0] == (
         "1 of 4 conversations in refund_request resolved in change #3.")
-    alone = said(lab.evidence(d.rows(*after), scenario=SCENARIO, success=success))
+    alone = said(lab.evidence({**d.rows(*after), "success": success}, scenario=SCENARIO))
     assert alone[0] == "3 of 4 conversations in refund_request did not resolve in this run."

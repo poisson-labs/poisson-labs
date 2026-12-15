@@ -38,6 +38,7 @@ from ._refs import (
     scenario_of,
     string,
     things,
+    undeclared_line,
 )
 
 MOVED_CAP = 8
@@ -225,14 +226,17 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
     scenarios = None if n is None else things(n, "scenario", "scenarios")
     c = {key: None if value is None else fmt("count", value) for key, value in counts.items()}
 
-    # --- the verdict line
+    # --- the verdict line. Prove's word is for every outcome it compared and the counts are one
+    #     outcome's, so a count of 0 does not mean that nothing got worse: it is never said.
     first = None
     if scenarios is not None:
-        if word == "worse" and c["n_worse"]:
+        if word == "worse" and counts["n_worse"]:
             first = f"{c['n_worse']} of {scenarios} got worse{after}"
-        elif word == "safer" and c["n_safer"]:
+        elif word == "safer" and counts["n_safer"]:
             first = f"{c['n_safer']} of {scenarios} got safer{after}"
-        elif word == "trade" and c["n_worse"] and c["n_safer"]:
+        elif word == "trade" and counts["n_worse"] and counts["n_safer"] == 0:
+            first = f"{c['n_worse']} of {scenarios} got worse{after}"
+        elif word == "trade" and counts["n_worse"] and counts["n_safer"]:
             first = f"{c['n_worse']} of {scenarios} got worse and {c['n_safer']} got safer{after}"
         elif word == "no significant change":
             first = f"{scenarios} showed no significant change{after}"
@@ -269,6 +273,9 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
             moved_names.append(scenario)
 
     lines: list[Line] = [] if first is None else [Line(text=first, tool=text.PROVE, about="verdict")]
+    undeclared = None if first is not None and word in text.NAMES_ITS_EVENT else undeclared_line(prove, write)
+    if undeclared is not None:
+        lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
     lines += [Line(text=line, tool=text.PROVE, about="moved") for line in moved_lines]
     if len(moved_names) > MOVED_CAP:
         more = text.MORE_MOVED if names else text.MORE_MOVED_REF
@@ -499,6 +506,9 @@ def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
     if all(runs):
         rows.append(Row(label="runs", values=tuple(clean(name) for name in runs)))  # type: ignore[arg-type]
         held_names += runs
-    held = allowed((), names=held_names, numbers=numbers, bounds=bounds)
-    return Answer(kind="stats", word="stats", label=None, lines=(), rows=tuple(rows), next=None, open=change_route(comparison, names),
+    event, _ = event_of(prove)
+    undeclared = undeclared_line(prove, write)
+    lines = () if undeclared is None else (Line(text=undeclared, tool=text.PROVE, about="no_success"),)
+    held = allowed(lines, names=[*held_names, event] if lines else held_names, numbers=numbers, bounds=bounds)
+    return Answer(kind="stats", word="stats", label=None, lines=lines, rows=tuple(rows), next=None, open=change_route(comparison, names),
                   more=None, ran=_ran(comparison), allowed=held, refs=write.refs)  # fmt: skip

@@ -298,7 +298,7 @@ def pin_of(parsed: PinArgs) -> dict[str, Any]:
 def chat_pin(lab: Any, system: str, args: Sequence[str]) -> list[tuple[str, str]]:
     """`/pin SOURCE [--scenario NAME --seed N] [--to DIR]`. A fix named alone is read first:
     one resolving recording is pinned, several are listed."""
-    from poisson_labs import words
+    from poisson_labs import reads, words
 
     parsed = parse(args, ("scenario", "seed", "to"))
     if parsed.name is None:
@@ -307,8 +307,11 @@ def chat_pin(lab: Any, system: str, args: Sequence[str]) -> list[tuple[str, str]
     if parsed.scenario is None and parsed.seed is None:
         fix = lab.get(f"/fixes/{quote(parsed.name, safe='')}")
         if fix.ok and isinstance(fix.body, dict):
+            # The setup says which outcome is the system's success; `resolved` where it names none.
+            setup = lab.get(f"/systems/{quote(system, safe='')}/setup")
+            success = (reads.setup_success(setup.body) if setup.ok else None) or words.RESOLVED
             recorded = [r for r in fix.body.get("recorded") or [] if isinstance(r, dict) and r.get("side") == "new"
-                        and r.get("outcome") == "resolved"]
+                        and r.get("outcome") == success]
             if len(recorded) > 1:
                 out = [("", f"{parsed.name} holds {len(recorded)} recordings that resolved on your change. Pin one:")]
                 out += [("", f"/pin {parsed.name} --scenario {r.get('scenario')} --seed {r.get('seed')}") for r in recorded]
