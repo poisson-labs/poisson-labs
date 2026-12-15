@@ -430,3 +430,8 @@ now tested with. Two values moved: each document's `prove.version`, now 0.7.1, a
 comparison's `failure_taxonomy_diff.taxonomy_sha256`, which Trace 0.5.0 computes differently for
 the same failure rules (`same_rules` is still true). `harness/test_real_trace.py` holds the kept
 documents to a fresh run of the real tools, byte for byte.
+
+**Version 1.2.18 (2026-12-14) is contract 1.2 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.5.1 and poisson-prove
+0.7.1, the versions the lab is now tested with. Trace 0.5.1 writes one key more in each, `trace`
+with its own `version` (0.5.1), after `prove`; no other key or value moved.

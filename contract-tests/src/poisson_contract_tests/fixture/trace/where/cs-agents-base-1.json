@@ -6,6 +6,9 @@
     "version": "0.7.1",
     "store": "store"
   },
+  "trace": {
+    "version": "0.5.1"
+  },
   "run": {
     "run_id": "prove-run-base-1",
     "run_name": "cs-agents-base-1",

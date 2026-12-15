@@ -17,7 +17,7 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.0, the first final release. Until 1.0 a new minor version may change commands,
+This is 0.1.1. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
@@ -128,7 +128,7 @@ This release's tests ran against exactly these versions.
 | requests | 2.34.2 |
 | openai | 3.68.0 |
 | poisson-prove | 0.7.1 |
-| poisson-trace | 0.5.0 |
+| poisson-trace | 0.5.1 |
 | poisson-tasks | 0.4.6 |
 | poisson-break | 0.3.4 |
 | poisson-labs-demo | 0.1.0 |

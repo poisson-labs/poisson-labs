@@ -57,16 +57,10 @@ RECORDS = HERE / "records"
 NAME = "poisson-labs"
 FILE_NAME = "poisson_labs"
 PACKAGE = "poisson_labs"
-#: F1.1. Each release changes this line and adds its row to `f1_releases.json`.
-VERSION = "0.1.0"
-# Once the letter L of `f1_versions.json` is filled in, it is the version.
-try:
-    _RULED = json.loads(
-        Path(os.environ.get("POISSON_LABS_LETTERS", "").strip() or HERE / "f1_versions.json").read_text(encoding="utf-8")
-    )["letters"]["L"]
-except (OSError, ValueError, KeyError, TypeError):
-    _RULED = None
-VERSION = _RULED or VERSION
+#: F1.1. Each release changes this line and adds its row to `f1_releases.json`. The letter L of
+#: `f1_versions.json` is not read here: it is the newest release already final on PyPI, so while
+#: a release is being made it is still the one before it.
+VERSION = "0.1.1"
 SCRIPT = "poisson"
 ENTRY_POINT = "poisson_labs.cli:main"
 PYTHONS = ("3.11", "3.12", "3.13")
