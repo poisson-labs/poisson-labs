@@ -17,6 +17,8 @@
   const { h, enc, ranRow } = PL;
 
   const NO_STEP_COUNTS = "The installed Trace does not print step counts. poisson doctor shows its version.";
+  const COMPARE_NOT_ASKED = "Trace was not asked whether the two sides end at different steps; that needs the hazard ratio worth catching.";
+  const COMPARE_REFUSED = "Trace could not compare where this scenario's conversations end on the two sides.";
 
   // ------------------------------------------------------------------ the funnel
 
@@ -54,13 +56,28 @@
     return steps;
   }
 
-  /** The funnel sheet of one scenario of one change: drawn, not captured, no step counts, or none failing. */
+  /** Why a side that captured steps carries no document of Trace's. The server asks Trace about a
+   * side only when a conversation of it ended in one of the setup's failures, so the outcomes of
+   * its conversations say which it was: not asked, or asked and refused. `null` when the setup's
+   * failures are not known. `who` is the side in words, `start` the same at a sentence's start. */
+  function noDocument(outcomes, failures, who, start) {
+    if (!outcomes.length) return { state: "not-asked", text: `${start} ran no conversation of this scenario, so Trace was not asked where they end.` };
+    if (!failures) return null;
+    if (outcomes.some((word) => failures.includes(word))) {
+      return { state: "trace-refused", text: `Trace was asked where this scenario's conversations in ${who} end, and gave no answer for them.` };
+    }
+    const named = failures.length > 1 ? `${failures.slice(0, -1).join(", ")} or ${failures[failures.length - 1]}` : failures[0];
+    return { state: "not-asked", text: `No conversation of this scenario in ${who} ended in a failure (${named}), so Trace was not asked where they end.` };
+  }
+
+  /** The funnel sheet of one scenario of one change: drawn, not captured, no step counts, none
+   * failing, or Trace not asked or refusing. */
   async function funnelSheet(ctx, opts) {
-    const { s, comparison, scenario, pairs, success } = opts;
+    const { s, comparison, scenario, pairs, success, failures } = opts;
     const sheet = (st, ...children) => h("div", { "data-piece": "funnel-sheet", "data-state": st }, children);
     const ran = (pairs || []).filter((p) => p.after);
     if (ran.length && ran.every((p) => p.after.outcome === success)) {
-      return sheet("none-failing", h("p", { class: "soft" }, `None of its conversations in this change ended other than ${success}, so there is no funnel to draw.`));
+      return sheet("none-failing", h("p", { class: "soft" }, `None of its conversations in this change ended other than ${success}, so Trace was not asked where they end and there is no funnel to draw.`));
     }
     let doc;
     try {
@@ -90,10 +107,21 @@
       return sheet("not-captured", h("p", { class: "soft" }, "Unknown: steps were not captured for this run. ",
         setting ? ["Capture is turned on by ", h("code", {}, setting), " in poisson.toml."] : null), doc.ran ? ranRow(doc.ran, "Trace ran") : null);
     }
-    const trace = compare && typeof compare === "object" ? compare : change && change.where;
-    const baseTrace = compare && typeof compare === "object" ? compare : baseline && baseline.where;
+    const compared = compare !== null && typeof compare === "object";
+    const outcomesOf = (side) => (pairs || []).filter((p) => p[side]).map((p) => p[side].outcome);
+    if (!compared && change && !change.where) {
+      const why = noDocument(outcomesOf("after"), failures, "this change", "This change");
+      return sheet(why ? why.state : "not-captured",
+        h("p", { class: "soft" }, why ? why.text : "Unknown: Trace holds no steps for this scenario in this change."),
+        doc.ran ? ranRow(doc.ran, "Trace ran") : null);
+    }
+    const noBaseline = !compared && baseline && !baseline.where ? noDocument(outcomesOf("before"), failures, "the baseline", "The baseline") : null;
+    const notCompared = compared || !baseline ? null
+      : doc.compare_not_read && doc.compare_not_read.reason === "trace_refused" ? COMPARE_REFUSED : COMPARE_NOT_ASKED;
+    const trace = compared ? compare : change && change.where;
+    const baseTrace = compared ? compare : baseline && baseline.where;
     const mine = stepsOf(trace, "b");
-    const theirs = compare && typeof compare === "object" ? stepsOf(compare, "a") : stepsOf(baseTrace, "a");
+    const theirs = stepsOf(baseTrace, "a");
     if (mine === undefined) {
       return sheet("no-step-counts", h("p", { class: "soft" }, NO_STEP_COUNTS), doc.ran ? ranRow(doc.ran, "Trace ran") : null);
     }
@@ -112,6 +140,8 @@
         h("thead", {}, h("tr", {}, ["Step", "", "Reached", "Ended here", "The baseline", ""].map((t) => h("th", {}, t)))), body)),
       h("div", { class: "under" },
         excluded > 0 ? h("p", { "data-piece": "excluded" }, `${excluded === 1 ? "1 conversation is" : excluded + " conversations are"} not on Trace's step clock and ${excluded === 1 ? "is" : "are"} not counted here.`) : null,
+        noBaseline ? h("p", { "data-piece": "trace-baseline" }, noBaseline.text) : null,
+        notCompared ? h("p", { "data-piece": "trace-compare" }, notCompared) : null,
         // Trace's sentences say what it cannot say without saying that they do: one line of the
         // page's own stands above them.
         cannot.length ? h("p", { class: "k", "data-piece": "cannot-say-heading" }, "What Trace cannot say") : null,
