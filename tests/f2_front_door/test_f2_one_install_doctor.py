@@ -315,12 +315,12 @@ def test_f2_24_the_first_state_that_applies_wins(box: Box, which: str) -> None:
 def test_f2_24_tasks_with_no_tokenizer_file_is_not_set_up(box: Box) -> None:
     box.world(tokenizer=False)
     said = s5.tool_value(s5.NOT_SET_UP, TASKS, found=VERSIONS[TASKS])
-    assert said == f"{VERSIONS[TASKS]} · its tokenizer is not fetched yet. run: poisson-tasks doctor --fix --yes"
+    assert said == f"{VERSIONS[TASKS]} · its tokenizer is not fetched yet. only poisson tasks needs it: the demo, the dashboard and your coding agent's tools run without it. run: poisson tasks doctor --fix --yes"
     ran = box.doctor()
     assert value(ran.out, TASKS) == said and ran.code == 0, ran.said
     held = facts(box)["tools"][TASKS]
     assert held == s5.tool_entry(VERSIONS[TASKS], FLOORS[TASKS], VERSIONS[TASKS], s5.NOT_SET_UP,
-                                 next="poisson-tasks doctor --fix --yes")  # fmt: skip
+                                 next="poisson tasks doctor --fix --yes")  # fmt: skip
     assert s5.TASKS_STATES.index(s5.NOT_SET_UP) == s5.TASKS_STATES.index("no_start") + 1
     assert s5.TASKS_STATES.index(s5.NOT_SET_UP) + 1 == s5.TASKS_STATES.index("newer_than_tested")
 
@@ -329,7 +329,7 @@ def test_f2_24_tasks_with_no_tokenizer_file_is_not_set_up(box: Box) -> None:
 def test_f2_24_the_spec_s_own_not_set_up_line(box: Box) -> None:
     box.world(tools={TASKS: "0.4.4"}, floors={TASKS: "0.4.4"}, tokenizer=False)
     line = [one for one in box.doctor().out.splitlines() if one.startswith("poisson-tasks")]
-    assert line == ["poisson-tasks     0.4.4 · its tokenizer is not fetched yet. run: poisson-tasks doctor --fix --yes"]
+    assert line == ["poisson-tasks     0.4.4 · its tokenizer is not fetched yet. only poisson tasks needs it: the demo, the dashboard and your coding agent's tools run without it. run: poisson tasks doctor --fix --yes"]
 
 
 @not_on_3_14
@@ -596,7 +596,7 @@ def test_f2_26_not_set_up_in_an_empty_folder_leaves_the_folders_own_step(box: Bo
     ran = box.doctor()
     assert ran.code == with_it.code == 0, ran.said
     assert last_line(ran.out) == last_line(with_it.out) and last_line(ran.out).startswith(NOT_READY)
-    assert "poisson-tasks doctor" not in last_line(ran.out)
+    assert "poisson tasks doctor" not in last_line(ran.out) and "poisson-tasks doctor" not in last_line(ran.out)
     assert value(ran.out, TASKS) == s5.tool_value(s5.NOT_SET_UP, TASKS, found=VERSIONS[TASKS])
     assert [a for a, b in zip(ran.out.splitlines(), with_it.out.splitlines(), strict=True) if a != b] == [
         f"{'poisson-tasks':<18}" + s5.tool_value(s5.NOT_SET_UP, TASKS, found=VERSIONS[TASKS])]  # fmt: skip
