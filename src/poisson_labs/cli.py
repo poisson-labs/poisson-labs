@@ -730,7 +730,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
     import hashlib
     import platform
     import tomllib
-    from datetime import UTC
+    from datetime import UTC, datetime
 
     from poisson_labs import _tools
 
@@ -779,6 +779,17 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
     record = None if setup is None else _record(setup, f7)
     held: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
+    # With no name recorded, the name `poisson mcp install` says this checkout has: the one the
+    # downstream layer gives it from poisson.toml.
+    unrecorded = None
+    if setup is not None and f7 is not None and not isinstance(record, str) and held.get("here") is None:
+        try:
+            from poisson_labs import mcp_install
+
+            named = mcp_install.checkout_name(setup, start, datetime.now(UTC))
+            unrecorded = named[0] if named is not None and named[1] == "agent_repo" else None
+        except Exception:  # noqa: BLE001, S110 - doctor still answers without it
+            pass
     at = held.get("accepted_at")
     changed = None
     if at is not None:
@@ -845,6 +856,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "in_the_way": in_the_way,
         "above": above,
         "record": record,
+        "unrecorded_name": unrecorded,
         "accepted_on": None if at is None else at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "broken_agents": broken,
         "lab_unreadable": not lab.readable,
@@ -916,7 +928,9 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
                 for repo in doc["repos"]
                 if repo["name"] != doc["here"]
             )
-            name = doc["here"] or "no repo name yet · poisson mcp install --here NAME"
+            name = doc["here"] or (
+                f"{more['unrecorded_name']} · the repo poisson.toml puts the agent in · poisson mcp install --here NAME records another"
+                if more["unrecorded_name"] else "no repo name yet · poisson mcp install --here NAME")
             line("this checkout", name + (f" · other repos here: {others}" if others else ""))
         if isinstance(more["record"], str):
             line("accepted", "not known")

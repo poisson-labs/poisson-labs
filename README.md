@@ -133,8 +133,11 @@ calls can start one. A run of
 your own agent calls the model API you set up, with your key, and the plan shows its estimated
 cost first.
 
-`poisson mcp install` writes your coding agent's config file in the project, and the lab's own
-record of the checkout under `.poisson/lab/` beside `poisson.toml`.
+`poisson mcp install --for claude-code` writes your coding agent's config file in the project
+(`.mcp.json` for Claude Code) and nothing else. With `--here`, `--repo` or `--accept` it also
+writes the lab's own record of the checkout under `.poisson/lab/` beside `poisson.toml`. Until
+`--here NAME` records a name, the checkout goes by the repo `poisson.toml` puts the agent in, and
+`poisson doctor` says the same name.
 
 ## What it needs
 
