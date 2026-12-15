@@ -67,7 +67,9 @@ def test_f4_14_each_listed_command_runs_when_it_is_the_first_word_exactly(box: B
     ran = box.script("/help", "/learn", "/doctor", "/model", "/downstream", "/exit", "/help")
     assert ran.code == 0, ran.said
     in_order(squeeze(ran.out), ["/exit leave the chat", "coding agents", squeeze(MODEL_LINES[0]), squeeze(HEADLINE)])
-    assert len(box.f7_asked()) == 1 and len(box.model_asked("command")) == 1
+    # /doctor asks the downstream layer once what this checkout is called, when no name is recorded.
+    assert len(box.f7_asked()) == 2 and len(box.model_asked("command")) == 1
+    assert [one["question"]["ask"] for one in box.f7_asked()] == ["files", "working_tree"]
     assert ran.out.count(ONE_LINES["/exit"]) == 1, "the chat went on after /exit"
 
 
@@ -547,7 +549,8 @@ def test_f4_19_a_slash_command_never_makes_a_model_call(box: Box, how: str) -> N
         assert ran.code == 0, ran.said
         text = ran.out
     assert box.model_asked("route") == [] and box.model_asked("word") == []
-    assert len(box.f7_asked()) == 6
+    # /doctor asks the downstream layer once what this checkout is called, when no name is recorded.
+    assert len(box.f7_asked()) == 7
     assert MARK not in text and "worded by" not in text
 
 

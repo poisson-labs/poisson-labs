@@ -79,7 +79,11 @@ def test_ex_24_with_no_size_of_change_the_tool_invents_none(tmp_path: Path, back
     for seen in backend.plans_sent():
         assert seen.json.get("max_mde") is None, "the tool put a size of change in the request"
     assert backend.made == {}, "a plan was made"
-    assert text.SENTENCES["no_detectable_change"] in json.dumps(made), made
+    # The tool's own sentence: its argument, max_mde, and the form it takes. The flag is the
+    # command line's and the chat's.
+    assert ("An experiment needs the size of change it has to be able to see. Give it as max_mde, a fraction above 0 and at most 1 "
+            "written as text:") in made["refusal"]["sentence"], made
+    assert text.SENTENCES["no_detectable_change"] not in json.dumps(made), made
     assert text.NO_MAX_MDE not in json.dumps(made), "the tool printed the server's own line, not the one that says what to give"
     assert made.get("started") in (False, None) and asked_to_start(backend) == []
 

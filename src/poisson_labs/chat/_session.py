@@ -224,12 +224,15 @@ class Session:
             self._ask_keys()
             self.out.emit([BLANK])
             # The last step: the demo repo, or the folder the chat was started in.
-            self.out.emit([Item(text=text.setup_header("the repo")), *(Item(prefix="  ", text=choice) for choice in text.REPO_CHOICES), BLANK])
-            self._repo_choice = True
+            self._ask_repo(text.setup_header("the repo"))
         if first:
             self.files.write_first_run(__version__)
         folder = self._lab("folder", folder=_shown(self.folder), system=system) if system else self._lab("folder", folder=_shown(self.folder))
         self.out.emit([as_given(folder), as_given(self._f8("home_line")), BLANK])
+        if not first and not found and not self.out.script:
+            # A later opening in a folder with no setup file asks the repo question again: it is
+            # the one way to the demo repo, and a first run that skipped it is not the last chance.
+            self._ask_repo(text.setup_header("the repo", ("the repo",)))
         if found:
             self._setup_look()
         self._choose()
@@ -241,6 +244,12 @@ class Session:
             self.results.probe()
             # A job of this folder's system already going is followed from the first prompt on.
             self.runs.look()
+
+    def _ask_repo(self, header: str) -> None:
+        """The repo step: its two choices and its question. The next line typed answers it."""
+        self.out.emit([Item(text=header), *(Item(prefix="  ", text=choice) for choice in text.REPO_CHOICES),
+                       Item(text=text.REPO_QUESTION, style="dim"), BLANK])
+        self._repo_choice = True
 
     def _first_server(self) -> None:
         """The first run starts the lab's local server when it is down, and says so in one dim

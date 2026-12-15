@@ -332,7 +332,7 @@ def test_f1_33_after_the_upgrade_version_and_doctor_show_every_tool(lab: Lab, tm
     states = {name: held["state"] for name, held in document["tools"].items()}
     assert states == {name: "not_set_up" if name == s5.TASKS else "ok" for name in s5.TOOLS}
     assert {name: held["ready"] for name, held in document["tools"].items()} == {name: name != s5.TASKS for name in s5.TOOLS}
-    assert document["tools"][s5.TASKS]["next"] == "poisson-tasks doctor --fix --yes"
+    assert document["tools"][s5.TASKS]["next"] == "poisson tasks doctor --fix --yes"
     assert document["demo"]["state"] == "ok"
     assert ran.err == ""
 

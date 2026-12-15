@@ -73,7 +73,7 @@ def wrong(ran: object) -> None:
 
 def test_f2_1_the_tree_is_version_doctor_mcp_and_mcp_install_with_section_3s_flags() -> None:
     assert COMMANDS == (("version",), ("doctor",), ("up",), ("down",), ("init",), ("setup",), ("approve",), ("github", "setup"), ("github", "run"),
-                        ("open",), ("look",), ("mcp",), ("mcp", "install"))
+                        ("open",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))
     assert TREE == {
         (): {"--help", "-h", "--version"},
         ("version",): {"--json"},
@@ -87,11 +87,12 @@ def test_f2_1_the_tree_is_version_doctor_mcp_and_mcp_install_with_section_3s_fla
         ("github", "run"): set(),
         ("open",): set(),
         ("look",): {"--demo", "--work"},
+        ("pin", "verify"): {"--path"},
         ("mcp",): {"--dir", "--setup"},
         ("mcp", "install"): {"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"},
     }
     assert tuple(sorted({command[0] for command in COMMANDS})) == FIRST_WORDS
-    assert [command for command in COMMANDS if len(command) > 1] == [("github", "setup"), ("github", "run"), ("mcp", "install")]
+    assert [command for command in COMMANDS if len(command) > 1] == [("github", "setup"), ("github", "run"), ("pin", "verify"), ("mcp", "install")]
 
 
 @pytest.mark.parametrize("command", list(TREE), ids=[line_id(c) for c in TREE])

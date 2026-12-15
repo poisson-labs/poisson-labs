@@ -52,12 +52,13 @@ TREE: dict[Command, frozenset[str]] = {
     ("github", "run"): frozenset(),
     ("open",): frozenset(),
     ("look",): frozenset({"--demo", "--work"}),          # the keyless demo's build: a read through a copy
+    ("pin", "verify"): frozenset({"--path"}),            # a pinned test, run on both codes
     ("mcp",): frozenset({"--dir", "--setup"}),
     ("mcp", "install"): frozenset({"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"}),
 }
 COMMANDS: tuple[Command, ...] = tuple(c for c in TREE if c)
 #: The first words, as the line for a word outside the tree lists them.
-FIRST_WORDS = ("approve", "doctor", "down", "github", "init", "look", "mcp", "open", "setup", "up", "version")
+FIRST_WORDS = ("approve", "doctor", "down", "github", "init", "look", "mcp", "open", "pin", "setup", "up", "version")
 #: `--help` and `-h` work after any command.
 HELP_FLAGS = frozenset({"--help", "-h"})
 FOR_WORDS = ("claude-code", "codex", "cursor", "generic")
@@ -125,7 +126,7 @@ def reserved_in_spec() -> tuple[set[str], dict[str, Command | None]]:
 
 BARS = "▁▃▆██▆▄▂▁▁▁▁"
 ALONE_COMMANDS = (
-    "  poisson mcp install --for claude-code    add the downstream tool to your coding agent",
+    "  poisson mcp install --for claude-code    add the lab's tools to your coding agent",
     "  poisson doctor                           what is installed, and whether this folder is ready",
     "  poisson version                          the versions",
     "  poisson --help",
@@ -133,11 +134,11 @@ ALONE_COMMANDS = (
 VERSION_KEYS = ("schema", "poisson_labs", "poisson_graph", "mcp", "python")
 VERSION_SCHEMA = "poisson.cli.version/1"
 
-NO_SUCH = "poisson: no such command. the commands are: approve, doctor, down, github, init, look, mcp, open, setup, up, version"
+NO_SUCH = "poisson: no such command. the commands are: approve, doctor, down, github, init, look, mcp, open, pin, setup, up, version"
 
 
 def no_command(word: str) -> str:
-    return f'poisson: no command "{word}" in this version. the commands are: approve, doctor, down, github, init, look, mcp, open, setup, up, version'
+    return f'poisson: no command "{word}" in this version. the commands are: approve, doctor, down, github, init, look, mcp, open, pin, setup, up, version'
 
 
 #: Words outside the tree that that line shows: 1 to 32 lowercase letters, digits or hyphens.

@@ -171,7 +171,8 @@ def test_f4_2_with_input_not_a_terminal_each_line_is_one_turn_answered_in_plain_
     assert ran.err == ""
     assert controls(ran.out) == [], "an escape sequence or a control character was written"
     facts_hold(ran.out)
-    assert len(box.f7_asked()) == 1, "one line was not one turn"
+    # /doctor asks the downstream layer once what this checkout is called, when no name is recorded.
+    assert len(box.f7_asked()) == 2, "one line was not one turn"
 
 
 @pytest.mark.parametrize("form", ["call", "script", "module"])
@@ -234,7 +235,7 @@ def test_f4_2_script_mode_is_never_the_first_run(new: Box) -> None:
 
 #: The front door's command lines (F2), and the line the chat adds.
 ALONE_COMMANDS = (
-    "  poisson mcp install --for claude-code    add the downstream tool to your coding agent",
+    "  poisson mcp install --for claude-code    add the lab's tools to your coding agent",
     "  poisson doctor                           what is installed, and whether this folder is ready",
     "  poisson version                          the versions",
     "  poisson --help",
@@ -383,7 +384,9 @@ def test_f4_4_a_stage_2_session_connects_to_nothing_but_this_machine(box: Box, s
     box.file("agent/tools.py")
     ran = box.script(*EVERY_FORM, "/exit")
     assert ran.code == 0, ran.said
-    assert len(box.f7_asked()) == 8, "not every form of /downstream was asked"
+    # /doctor asks the downstream layer once what this checkout is called, when there is a setup
+    # file and no name is recorded.
+    assert len(box.f7_asked()) == 8 + (1 if setup else 0), "not every form of /downstream was asked"
     assert away(box) == []
 
 

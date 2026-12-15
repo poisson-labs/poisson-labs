@@ -56,7 +56,9 @@ def test_f1_21_each_tool_has_one_floor_and_nothing_else(lab: Lab, name: str) -> 
 
 
 def test_f1_21_plain_tasks_and_plain_prove_never_an_extra_of_either(lab: Lab) -> None:
-    # So Prove's `[agent]` (`openai<3`) never meets the lab's `[openai]`.
+    # Each tool is asked for plain. An extra would bring that tool's own optional pins into every
+    # install of the lab: Prove's `[agent]` pins openai (`>=2.20,<4` as released), and the lab pins
+    # openai for itself.
     for required in lab.wheel.requires:
         assert not required.extras, f"an extra of a requirement is asked for: {required}"
 
