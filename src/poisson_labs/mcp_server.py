@@ -712,6 +712,11 @@ def _say(ask: str | None, result: str, size: int) -> None:
     _write_line(f"{_now()} downstream ask={ask or '-'} result={result} bytes={size}\n")
 
 
+def tool_names() -> tuple[str, ...]:
+    """Every tool this version serves, in the order the server lists them."""
+    return (TOOL_NAME, *mcp_read.TOOLS, *mcp_plan.TOOLS, *mcp_fix.TOOLS, *mcp_pin.served())
+
+
 def _server(project: str, setup: str | None) -> Server[Any]:
     """The server for one project folder. Both paths are absolute, and each call hands them to
     the downstream layer afresh: nothing read from the project is kept between calls."""

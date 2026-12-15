@@ -346,12 +346,18 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
     held = lab.folders()
     for slug, known in held.items():
         if os.path.realpath(known) == os.path.realpath(folder):
+            if made:
+                # Laid again where an earlier copy was deleted: the pointer's time says when this
+                # copy began, so its first baseline is told from the deleted copy's.
+                files.write_pointer(lab.home, slug, known, lab.now().timestamp())
             return 200, lab.system_record(slug, known)
     name = found.system
-    if name in held:
+    if name in held and (not made or held[name].is_dir()):
         if made:
             shutil.rmtree(folder, ignore_errors=True)
         raise wire.Refuse("refused", "name_taken")
+    # A name whose folder is gone was an earlier copy of the demo, since deleted: the name goes
+    # to the copy laid now.
     files.write_pointer(lab.home, name, folder, lab.now().timestamp())
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "system", "name": name, "made": lab.clock()}

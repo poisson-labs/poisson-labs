@@ -50,6 +50,7 @@ poisson github run
 poisson open FILE
 poisson look [--work FOLDER] [DIR]
 poisson look --demo [--work FOLDER]
+poisson pin verify NAME [--path DIR]
 poisson mcp [--dir FOLDER] [--setup FILE]
 poisson mcp install --for claude-code | codex | cursor | generic
                     [--here NAME] [--repo NAME=FOLDER ...] [--accept] [--repair] [--skill] [--dir FOLDER]
@@ -66,9 +67,13 @@ poisson prove | trace | tasks | break | graph ...
   github run    the Poisson workflow's one step, on your own runner. It runs nowhere else.
   open          opens a pull request check's result file on this machine.
   look          reads a repo through a copy and shows its map and a dry-run plan. It writes nothing there.
-  look --demo   runs the keyless airline demo on recorded replies. Each run asks first.
-  mcp           serves the downstream tool to a coding agent. A coding agent starts it.
-  mcp install   adds the downstream tool to a coding agent for this repo.
+  look --demo   lays the keyless airline demo down in a folder that stays, and runs it on recorded
+                replies. Each run asks first.
+  pin verify    runs a pinned test on your code and on the code before your change, and says
+                whether it tells the two apart.
+  mcp           serves the lab's tools to a coding agent. A coding agent starts it.
+  mcp install   adds the lab's tools to a coding agent for this repo: downstream, systems, verdict,
+                where_runs_die, evidence, setup, plan, job, fix_check, pin and pins.
 
   poisson prove …      Prove's own commands (poisson-prove)
   poisson trace …      Trace's own commands (poisson-trace)
@@ -80,7 +85,7 @@ poisson prove | trace | tasks | break | graph ...
   --version     the same as poisson version.
 
   poisson                                  open the chat
-  poisson mcp install --for claude-code    add the downstream tool to your coding agent
+  poisson mcp install --for claude-code    add the lab's tools to your coding agent
   poisson doctor                           what is installed, and whether this folder is ready
   poisson version                          the versions
   poisson --help
@@ -93,6 +98,7 @@ USAGE = {
     "down": "poisson down",
     "github": "poisson github setup | poisson github run",
     "open": "poisson open FILE",
+    "pin": "poisson pin verify NAME [--path DIR]",
 }
 HELPS = {
     "version": f"""{USAGE["version"]}
@@ -144,6 +150,14 @@ Opens a pull request check's result file (poisson-result.zip, from the workflow 
 in the lab's local server on this machine, and prints the link to its page. It starts the server
 when it is down. Nothing is sent anywhere.
 """,
+    "pin": f"""{USAGE["pin"]}
+
+Runs a pinned test, by its name, on your code and on the code before your change, and says
+whether it tells the two apart. It exits 0 only when it does. It starts the lab's local server
+when it is down.
+
+  --path DIR   the folder of your repo the pin was copied to, in place of tests/poisson.
+""",
     "down": f"""{USAGE["down"]}
 
 Stops the lab's local server. A run in progress is stopped as Ctrl-C would stop it, and what
@@ -151,7 +165,7 @@ had finished is kept. Plans, runs and every system's files are left as they are.
 """,
 }
 
-COMMANDS = "approve, break, doctor, down, github, graph, init, look, mcp, open, prove, setup, tasks, trace, up, version"
+COMMANDS = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, setup, tasks, trace, up, version"
 #: A tool's word, and the tool's own script it stands for.
 TOOL_WORDS = {"prove": "poisson-prove", "trace": "poisson-trace", "tasks": "poisson-tasks",
               "break": "poisson-break", "graph": "poisson-graph"}  # fmt: skip
@@ -314,6 +328,9 @@ def _own(args: list[str]) -> int:
         # production traces answers the one line for the second, whatever follows the word.
         from poisson_labs import pin_cli
 
+        if word == "pin" and wants_help:
+            _say(HELPS[word])
+            return 0
         if word == "production" and not pin_cli.production_available():
             raise _WrongLine(PRODUCTION_NOT_YET)
 
@@ -713,7 +730,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
     import hashlib
     import platform
     import tomllib
-    from datetime import UTC
+    from datetime import UTC, datetime
 
     from poisson_labs import _tools
 
@@ -762,6 +779,17 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
     record = None if setup is None else _record(setup, f7)
     held: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
+    # With no name recorded, the name `poisson mcp install` says this checkout has: the one the
+    # downstream layer gives it from poisson.toml.
+    unrecorded = None
+    if setup is not None and f7 is not None and not isinstance(record, str) and held.get("here") is None:
+        try:
+            from poisson_labs import mcp_install
+
+            named = mcp_install.checkout_name(setup, start, datetime.now(UTC))
+            unrecorded = named[0] if named is not None and named[1] == "agent_repo" else None
+        except Exception:  # noqa: BLE001, S110 - doctor still answers without it
+            pass
     at = held.get("accepted_at")
     changed = None
     if at is not None:
@@ -828,6 +856,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "in_the_way": in_the_way,
         "above": above,
         "record": record,
+        "unrecorded_name": unrecorded,
         "accepted_on": None if at is None else at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "broken_agents": broken,
         "lab_unreadable": not lab.readable,
@@ -899,7 +928,9 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
                 for repo in doc["repos"]
                 if repo["name"] != doc["here"]
             )
-            name = doc["here"] or "no repo name yet · poisson mcp install --here NAME"
+            name = doc["here"] or (
+                f"{more['unrecorded_name']} · the repo poisson.toml puts the agent in · poisson mcp install --here NAME records another"
+                if more["unrecorded_name"] else "no repo name yet · poisson mcp install --here NAME")
             line("this checkout", name + (f" · other repos here: {others}" if others else ""))
         if isinstance(more["record"], str):
             line("accepted", "not known")

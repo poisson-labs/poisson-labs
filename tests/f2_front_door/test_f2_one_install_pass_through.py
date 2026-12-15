@@ -422,9 +422,9 @@ def test_f2_45_the_line_for_an_unknown_word_lists_the_tool_words_with_the_others
 
 @not_on_3_14
 def test_f2_45_on_main_today_the_line_is_the_specs(tools: Box) -> None:
-    # The line as this version prints it, written out whole: the lab's eleven first words and the
+    # The line as this version prints it, written out whole: the lab's twelve first words and the
     # five tool words, in alphabetical order.
-    wanted = "approve, break, doctor, down, github, graph, init, look, mcp, open, prove, setup, tasks, trace, up, version"
+    wanted = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, setup, tasks, trace, up, version"
     assert wanted == ", ".join(sorted([*{command[0] for command in TREE if command}, "break", "graph", "prove", "tasks", "trace"]))
     assert tools.run("proove").err == f'poisson: no command "proove" in this version. the commands are: {wanted}\n'
     assert NO_SUCH == f"poisson: no such command. the commands are: {wanted}"

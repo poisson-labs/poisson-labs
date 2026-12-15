@@ -32,7 +32,8 @@ NO_SETUP = "no poisson.toml here"
 FOUR = ("prove", "trace", "tasks", "break")
 BARRED = str(s.CHILDREN / "f1_no_network")
 #: Tasks on a fresh install: its tokenizer is fetched by its own command and by no install.
-NOT_FETCHED = "its tokenizer is not fetched yet. run: poisson-tasks doctor --fix --yes"
+NOT_FETCHED = ("its tokenizer is not fetched yet. only poisson tasks needs it: the demo, the dashboard and your coding agent's tools run without it. "
+               "run: poisson tasks doctor --fix --yes")
 
 
 def clean(table: dict[str, Any], name: str) -> str:

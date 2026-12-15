@@ -38,7 +38,7 @@ MADE_EDIT = "The demo has now made one edit for you to measure: {label}, in {fil
 EDITED_BY_THE_DEMO = "edited by the demo"
 RUN_IT = "Run it? [y/N]"
 REMOVED = "Removed the look's temporary folder."
-NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Paste the command into your own terminal."
+NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Run poisson look --demo in your own terminal."
 RECORD_SCHEMA = "poisson.lab.demo/1"
 REPLAY_SCHEMA = "poisson.lab.replay/1"
 

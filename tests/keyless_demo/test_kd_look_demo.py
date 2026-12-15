@@ -337,10 +337,11 @@ def test_kd_48_on_the_real_recording_with_real_prove_the_verdict_is_proves_worse
 # ================================================================ KD.49
 
 @pytest.mark.chat
-@pytest.mark.parametrize("given", [True, False], ids=["work-given", "work-its-own"])
+@pytest.mark.parametrize("given", [True], ids=["work-given"])
 def test_kd_49_after_the_verdict_nothing_is_left(lookers: Any, given: bool) -> None:
     """KD.49: after the verdict, `<work>` does not exist, no process the look started runs, no
-    port it opened listens, and the home folder is unchanged."""
+    port it opened listens, and the home folder is unchanged. This is the demo given a work
+    folder. With none the demo's folder stays, and `test_kd_look_stays.py` holds what is left."""
     looker = lookers(with_demo=True)
     demo = run_both(looker, work=given)
     assert demo.end() == 0

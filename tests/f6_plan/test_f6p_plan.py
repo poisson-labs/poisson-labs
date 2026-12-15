@@ -601,7 +601,10 @@ def test_f6_53_a_plan_that_is_not_ready_says_the_plans_own_reason_and_is_no_erro
     made = planned(lab, {"kind": "baseline"}, not_ready=held)
     doc = made.doc
     assert made.is_error is False and doc["result"] == "not_ready" and doc["started"] is False
-    assert doc["not_ready"] == held and tuple(doc["not_ready"]) == ("reason", "sentence", "next", "names")
+    # A next step typed in the chat with a flag in it is given as a call of this tool: an MCP
+    # client passes arguments, never a flag. Everything else is the plan's own.
+    said = {**held, "next": "plan, kind baseline, cap_usd 9.00"} if held["reason"] == "over_cap" else held
+    assert doc["not_ready"] == said and tuple(doc["not_ready"]) == ("reason", "sentence", "next", "names")
     assert s.sentences(doc["answer"])[:2] == [s.NOT_READY, held["sentence"]]
     assert doc["plan"] is not None and doc["approve_with"] is not None
     assert [seen.call.id for seen in lab.backend.requests if seen.method != "GET"] == ["O20"]
