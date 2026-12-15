@@ -63,3 +63,27 @@ def test_a_handoff_is_left_out_of_tools_called_and_each_tool_call_is_kept(monkey
     assert row["tools_called"] == [names.tool("lookup_order"), names.tool("issue_refund")], row["tools_called"]
     assert names.tool(HANDOFF) not in row["tools_called"]
     assert row["span_kinds"] == {"agent": 2, "tool": 3}, row["span_kinds"]
+
+
+def test_the_record_the_row_and_the_runs_file_read_tool_calls_by_one_rule(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Which stored spans are tool calls is said in one place. The result record, a row's answer
+    and the runs file each give the same calls, and each follows when that one place changes."""
+    from poisson_labs.runs import _store as stores
+    from poisson_labs.server import _lab as labs
+    from poisson_labs.server import _result as results
+    from poisson_labs.server import _setup as setups
+    from poisson_labs.server import _tools as tools
+
+    monkeypatch.setattr(tools, "rows", lambda folder, run_id: [ROW])
+    setup = setups.Setup(SETUP)
+    run = {"name": "desk-base-1", "role": "baseline", "started": None, "captured": {"steps": False},
+           "prove": {"run_id": "run-1", "mode": "live", "model": "gpt-4.1", "pinned_date": None, "status": "complete", "tally": None}}
+    spans = ROW["meta"]["trace"]["spans"]
+
+    def read() -> list[list[str]]:
+        (held,) = results.run_part(_Lab(), tmp_path, setup, run, results.Names(setup))["rows"]
+        return [held["tools_called"], labs.Lab.row_record(_Lab(), "run-1", ROW)["tools_called"], list(stores.tools_of(spans))]
+
+    assert read() == [["lookup_order", "issue_refund"]] * 3
+    monkeypatch.setattr(stores, "tool_calls", lambda spans: [])
+    assert read() == [[], [], []]
