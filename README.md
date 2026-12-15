@@ -27,10 +27,15 @@ no key and costs $0:
 
     poisson look --demo
 
-It lays the agent down in a folder of its own and asks you to type `y` twice: once for the
-baseline and once for a comparison with a planted change. Then it prints Prove's verdict, with
-the smallest change the run could have caught. To try it without installing anything, run it
-through uvx:
+It lays the agent down in a folder of its own, `airline-support`, inside the folder you run it
+in, and asks you to type `y` twice: once for the baseline and once for a comparison with a
+planted change. Then it prints Prove's verdict, with the smallest change the run could have
+caught. The folder stays, with both runs recorded, and the command ends by saying where it is.
+From that folder, `poisson up` shows the two runs in the dashboard, and
+`poisson mcp install --for claude-code` lets your coding agent ask about the demo, as it would
+about your own agent (below). Delete the folder when you are done with it.
+
+To try it without installing anything, run it through uvx:
 
     uvx --from "poisson-labs==0.1.0" poisson look --demo
 

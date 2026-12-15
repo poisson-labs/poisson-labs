@@ -5,11 +5,16 @@ server on a home folder inside that work folder, and prints three parts: the sys
 downstream of the last change, and a baseline's dry-run plan. It writes nothing in the folder it
 looks at, imports none of its code, asks no question, reads no input and starts no run.
 
-`poisson look --demo [--work FOLDER]` lays the installed demo down inside the work folder and runs
-it on its recorded replies: a baseline, then a comparison of the demo's one edit. Each run starts
-only on a `y` typed at a terminal.
+`poisson look --demo` lays the installed demo down in a folder of its own inside the folder it is
+run in, and runs it on its recorded replies: a baseline, then a comparison of the demo's one edit.
+Each run starts only on a `y` typed at a terminal. The folder stays, registered with the lab on
+this machine and with its runs recorded, so `poisson up` and a coding agent have a system to act
+on; the command says where it is and that deleting it removes it.
 
-Either way the work folder is removed before the command ends, however it ends, and nothing it
+`poisson look --demo --work FOLDER` is the same demo as a throwaway: it is laid down inside the
+work folder, with a lab home of its own there, and nothing of it is kept.
+
+A work folder is removed before the command ends, however it ends, and nothing the command
 started is left running.
 
 Exit codes: 0 shown; 1 refused; 2 the command line is wrong; 3 an unexpected failure; 130 stopped
@@ -39,11 +44,14 @@ poisson look --demo [--work FOLDER]
   downstream of your last change, and a baseline's dry-run plan. Nothing in DIR is written, none
   of its code is run, no key is read and nothing is spent.
 
-  --demo         runs the keyless airline demo on recorded replies, in a folder of its own.
-                 Each run asks first, at a terminal.
+  --demo         lays the keyless airline demo down in a folder of its own inside this one and
+                 runs it on recorded replies. Each run asks first, at a terminal. The folder
+                 stays, with its runs, for poisson up and your coding agent: delete it when you
+                 are done with it.
   --work FOLDER  the folder the look keeps its copy and its files in. It must be outside DIR and
-                 empty or not there yet. It is removed before the command ends. Without it the
-                 look makes one under the system's temporary folder.
+                 empty or not there yet. It is removed before the command ends. Without it a
+                 look at a repo makes one under the system's temporary folder. With --demo it
+                 makes the demo a throwaway: laid down in FOLDER and removed with it.
   --help, -h     this text.
 
 usage: {USAGE}
@@ -65,7 +73,18 @@ THEN_A_COMPARISON = "A comparison of a change then runs the same {n} conversatio
 NOTHING_RUNS = "Nothing runs from a look. To run it, install and set up: the plan is built again on the file you accept."
 REMOVED = "Removed the look's temporary folder."
 RUN_IT = "Run it? [y/N] "
-NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Paste the command into your own terminal."
+NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Run poisson look --demo in your own terminal."
+#: The demo that stays: what is said of a folder found there already, and how the command ends.
+ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
+ALREADY_RUN = "The demo has already been run in this folder: its baseline and its comparison are recorded. Nothing more was run."
+BASELINE_KEPT = "The demo's baseline is already recorded in this folder, so this goes on from the comparison."
+NOT_THE_DEMOS = ("This folder holds changes that are not the demo's, so its recorded replies do not cover it. Delete the folder and run "
+                 "this again to start from the beginning.")
+NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. Nothing was written."
+STAYS = "The demo stays in its folder, with the runs made in it. It is yours: delete the folder when you are done with it."
+INSTALL_FIRST = "To go on from here, install Poisson Labs:"
+SEE_IT = "To see its runs in the dashboard, and to ask your coding agent about it:"
+OWN_AGENT = "To measure your own agent, set it up from its repo:"
 RESOLVED = "{k} of {n} conversations resolved."
 DID_NOT_FINISH = "The run did not finish, so there is nothing to show for it."
 NOT_READ = "The repo could not be read."
@@ -292,6 +311,11 @@ class _Look:
         #: The person's own environment, as git on their folder is run in it.
         self.theirs = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
         self.child: subprocess.Popen[bytes] | None = None
+        #: The demo's folder, once laid down to stay; whether the server it runs on was found
+        #: running, and so is not this command's to stop; and the job being waited for.
+        self.kept: Path | None = None
+        self.borrowed = False
+        self.job: str | None = None
 
     # ---- the end: in a `finally`, however the command ends
 
@@ -303,6 +327,13 @@ class _Look:
             if child is not None and child.poll() is None:
                 child.kill()
                 child.wait(10)
+            if self.borrowed and self.job is not None:
+                # A run started on a server that was already up is not ended with this command:
+                # it is stopped by name, as `poisson down` stops one.
+                try:
+                    self.lab.post(f"/jobs/{quote(self.job, safe='')}/stop", self.lab.decided_by())
+                except Exception:  # noqa: BLE001, S110 - the server may be gone; there is then no run to stop
+                    pass
             if self.running is not None:
                 # Whatever a call to the server was waiting on is ended first: the call holds the
                 # server's lock until its tool ends. Then a run in hand is stopped as `poisson down`
@@ -316,6 +347,9 @@ class _Look:
                 _removed(self.work)
                 _say(REMOVED)
                 sys.stdout.write(_handoff())
+                sys.stdout.flush()
+            elif self.kept is not None:
+                sys.stdout.write(_stays(self.kept))
                 sys.stdout.flush()
         finally:
             signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -667,36 +701,54 @@ class _Look:
         from poisson_labs import demo as demos
         from poisson_labs import words
 
-        work = self._take_work(work_given, None)
-        lab = self._serve()
-        laid = lab.post("/systems", {"demo": True, "dir": str(work)})
-        if not laid.ok or not isinstance(laid.body, dict):
-            raise _Refused(laid.sentence())
-        system = str(laid.body["name"])
-        name = quote(system, safe="")
-        folder = work / system
-        _data("demo", folder)
+        if work_given is None:
+            lab, name, folder, begin = self._lay_to_stay()
+        else:
+            work = self._take_work(work_given, None)
+            lab = self._serve()
+            laid = lab.post("/systems", {"demo": True, "dir": str(work)})
+            if not laid.ok or not isinstance(laid.body, dict):
+                raise _Refused(laid.sentence())
+            system = str(laid.body["name"])
+            name = quote(system, safe="")
+            folder = work / system
+            _data("demo", folder)
+            begin = "baseline"
+        if begin is None:
+            return 0
 
-        plan = self._demo_plan(lab, name, "baseline")
-        if not sys.stdin.isatty():
+        if begin == "baseline":
+            plan = self._demo_plan(lab, name, "baseline")
+            if not sys.stdin.isatty():
+                _say(NEEDS_A_TERMINAL)
+                return 0
+            ended = self._ask_and_run(lab, plan)
+            if ended is None:
+                return 0
+            if ended.get("status") != "done":
+                raise _Refused(DID_NOT_FINISH)
+            run = ended["result"].get("name") if isinstance(ended.get("result"), dict) else None
+            counted = self._resolved(lab, run, folder) if isinstance(run, str) else None
+            if counted is not None:
+                _say(RESOLVED.format(k=counted[0], n=counted[1]))
+            if self.kept is not None:
+                # The folder is at hand, and its own record says whether the edit was made: what
+                # the server says of it also counts runs of a copy deleted since.
+                found, held = demos.of(folder), demos.record(folder) or {}
+                edited = ({"label": found.label, "file": found.file}
+                          if found is not None and held.get("change_applied_at") and demos.side_of(folder, found) == "change" else None)
+                apply = {"command": found.apply_command()} if found is not None and edited is None else None
+            else:
+                shown = lab.get(f"/systems/{name}")
+                said = (shown.body.get("demo") or {}) if shown.ok and isinstance(shown.body, dict) else {}
+                edited, apply = said.get("edited"), said.get("apply")
+            if isinstance(edited, dict):
+                _say(demos.MADE_EDIT.format(label=edited.get("label"), file=edited.get("file")))
+            elif isinstance(apply, dict):
+                _say(demos.NOT_MADE.format(command=apply.get("command")))
+                return 0
+        elif not sys.stdin.isatty():
             _say(NEEDS_A_TERMINAL)
-            return 0
-        ended = self._ask_and_run(lab, plan)
-        if ended is None:
-            return 0
-        if ended.get("status") != "done":
-            raise _Refused(DID_NOT_FINISH)
-        run = ended["result"].get("name") if isinstance(ended.get("result"), dict) else None
-        counted = self._resolved(lab, run, folder) if isinstance(run, str) else None
-        if counted is not None:
-            _say(RESOLVED.format(k=counted[0], n=counted[1]))
-        shown = lab.get(f"/systems/{name}")
-        said = (shown.body.get("demo") or {}) if shown.ok and isinstance(shown.body, dict) else {}
-        edited, apply = said.get("edited"), said.get("apply")
-        if isinstance(edited, dict):
-            _say(demos.MADE_EDIT.format(label=edited.get("label"), file=edited.get("file")))
-        elif isinstance(apply, dict):
-            _say(demos.NOT_MADE.format(command=apply.get("command")))
             return 0
 
         plan = self._demo_plan(lab, name, "compare")
@@ -724,6 +776,63 @@ class _Look:
         _say()
         return 0
 
+    def _lay_to_stay(self) -> tuple[Any, str, Path, str | None]:
+        """The demo laid down to stay, in a folder named for its system inside the folder the
+        command runs in, and registered with the lab on this machine. A copy already there is
+        used as it is. Gives the server, the system's name for a path, the folder, and where the
+        demo goes on from: its baseline, its comparison, or `None` when both are recorded."""
+        from poisson_labs import demo as demos
+
+        here = Path(os.path.abspath(os.getcwd()))
+        if demos.of(here) is not None and (here / demos.SETUP_NAME).is_file():
+            here = here.parent                  # run again from inside the demo's own folder
+        lab = self._serve_home()
+        laid = lab.post("/systems", {"demo": True, "dir": str(here)})
+        if not laid.ok or not isinstance(laid.body, dict) or not isinstance(laid.body.get("name"), str):
+            found = demos.installed()
+            other = lab.folders().get(found.system) if found is not None and laid.status == 409 else None
+            if other is not None and other.is_dir():
+                raise _Refused(ELSEWHERE, f"  {'demo':<9} {other}")
+            raise _Refused(laid.sentence())
+        system = str(laid.body["name"])
+        folder = lab.folders().get(system) or here / system
+        self.kept = folder
+        _data("demo", folder)
+        found, held = demos.of(folder), demos.record(folder) or {}
+        side = demos.side_of(folder, found) if found is not None else None
+        applied = held.get("change_applied_at")
+        if applied is None and side == "base":
+            return lab, quote(system, safe=""), folder, "baseline"
+        if applied is None or side != "change":
+            raise _Refused(NOT_THE_DEMOS)
+        latest = laid.body.get("latest") if isinstance(laid.body.get("latest"), dict) else {}
+        if isinstance(latest.get("created_at"), str) and latest["created_at"] >= applied:
+            _say(ALREADY_RUN)
+            return lab, quote(system, safe=""), folder, None
+        _say(BASELINE_KEPT)
+        return lab, quote(system, safe=""), folder, "compare"
+
+    def _serve_home(self) -> Any:
+        """The lab's local server on the person's own lab home: the one that is running, or one
+        served by this command for as long as it runs."""
+        from poisson_labs import server
+        from poisson_labs.server import _files as files
+        from poisson_labs.server import client, command
+
+        found = client.find("cli")
+        if found is not None:
+            self.lab, self.borrowed = found, True
+            return found
+        home = client.home_folder()
+        try:
+            files.make_home(home)
+            command.bind_engines()
+            self.running = server.serve(home=home, port=0, clock=_clock)
+        except OSError:
+            raise _Refused(NO_SERVER) from None
+        self.lab = client.Lab(self.running.port, files.read_token(home) or "", files.ensure_install(home), "cli", home)
+        return self.lab
+
     def _demo_plan(self, lab: Any, name: str, kind: str) -> dict[str, Any]:
         made = lab.post(f"/systems/{name}/plans", {"kind": kind, "where": "this_machine"})
         if made.status != 201 or not isinstance(made.body, dict):
@@ -749,7 +858,10 @@ class _Look:
         started = lab.post(f"/plans/{quote(str(plan['name']), safe='')}/start", lab.decided_by())
         if started.status != 202 or not isinstance(started.body, dict):
             raise _Refused(started.sentence())
-        return self._job(str(started.body["name"]), progress=True)
+        self.job = str(started.body["name"])
+        ended = self._job(self.job, progress=True)
+        self.job = None
+        return ended
 
     def _resolved(self, lab: Any, run: str, folder: Path) -> tuple[int, int] | None:
         """How many of a run's conversations ended in the outcome the demo's setup file counts as
@@ -779,10 +891,43 @@ class _Look:
 # --- words shared by the two forms ----------------------------------------------------------------
 
 
-def _handoff() -> str:
+#: The hand-off's two lines that tell a person to install the lab, and what an installed lab says
+#: in their place.
+_INSTALL_AND = "To measure your own agent, install Poisson Labs and set it up:"
+_INSTALL_LINE = "    pip install poisson-labs\n"
+
+
+def _handoff(installed: bool | None = None) -> str:
+    """The hand-off. Run through uvx, with nothing installed, it is the text a coding agent
+    quotes, which says to install the lab. A lab that is installed does not tell the person to
+    install it: the same text without that line."""
     from importlib import resources
 
-    return (resources.files("poisson_labs.for_agents") / "HANDOFF.txt").read_text(encoding="utf-8")
+    from poisson_labs import _tools
+
+    text = (resources.files("poisson_labs.for_agents") / "HANDOFF.txt").read_text(encoding="utf-8")
+    if installed is None:
+        installed = not _tools.ephemeral()
+    if not installed:
+        return text
+    return text.replace(_INSTALL_AND, OWN_AGENT).replace(_INSTALL_LINE, "")
+
+
+def _stays(folder: Path, installed: bool | None = None) -> str:
+    """How a demo that stays ends: where it is, that it is the person's to delete, and the next
+    commands, each as it is typed."""
+    import shlex
+
+    from poisson_labs import _tools
+
+    if installed is None:
+        installed = not _tools.ephemeral()
+    lines = ["", STAYS, f"  {'demo':<9} {folder}", ""]
+    if not installed:
+        lines += [INSTALL_FIRST, "", "    pip install poisson-labs", ""]
+    lines += [SEE_IT, "", f"    cd {shlex.quote(str(folder))}", "    poisson up", "    poisson mcp install --for claude-code", "",
+              OWN_AGENT, "", "    poisson init", ""]
+    return "\n".join(lines) + "\n"
 
 
 def _last_line(err: str) -> list[str]:

@@ -192,6 +192,17 @@ def installer() -> str:
     return said if said in ("pip", "uv") else "other"
 
 
+def ephemeral(prefix: str | None = None) -> bool:
+    """Whether this environment is one `uvx` made to run a single command: it sits in uv's cache,
+    it is no installed tool, and the next command typed will not find `poisson` on PATH."""
+    import re
+
+    where = prefix or sys.prefix
+    if os.path.exists(os.path.join(where, "uv-receipt.toml")):
+        return False
+    return re.fullmatch(r"archive-v[0-9]+", os.path.basename(os.path.dirname(os.path.abspath(where)))) is not None
+
+
 def _lab_is_pre() -> bool:
     import poisson_labs
 

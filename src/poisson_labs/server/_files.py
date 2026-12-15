@@ -242,6 +242,14 @@ def write_pointer(home: Path, slug: str, folder: Path, moment: float) -> None:
     os.utime(file, (moment, moment))
 
 
+def pointer_moment(home: Path, slug: str) -> float | None:
+    """When a system's pointer was last written, in the server's own time."""
+    try:
+        return os.stat(home / "systems" / f"{slug}.json").st_mtime
+    except OSError:
+        return None
+
+
 # --- the lab's own folder beside a setup file -----------------------------------------------------
 
 
