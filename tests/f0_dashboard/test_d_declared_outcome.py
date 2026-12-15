@@ -99,3 +99,26 @@ def test_a_word_from_another_outcome_says_which(dash: Dash, standin: Standin) ->
     page = dash.open(ROUTES["P2"], ready="P2")
     row = page.locator(f'main tr[data-row="{d.SCENARIO}"]').first
     assert "worse on app_error" in " ".join(d.text_of(row).split()), d.text_of(row)
+
+
+@pytest.mark.parametrize("success", NAMES)
+@pytest.mark.parametrize("word", ["safer", "unchanged", "worse"])
+def test_a_scenario_that_got_worse_on_another_outcome_says_so(dash: Dash, standin: Standin, success: str, word: str) -> None:
+    """`app_error` rose in every scenario. Whatever the success did, each table that gives the
+    scenario's word says what got worse; a scenario that is worse already says it once."""
+    relay(standin, success)
+
+    def both(record: dict) -> None:
+        if isinstance(record.get("prove"), dict):
+            for event, held in ((success, word), ("app_error", "worse")):
+                for cell in record["prove"]["by_event"][event]["cells"]:
+                    cell["verdict"] = held
+
+    d.everywhere(standin, SWAP, both)
+    expected = {"safer": ("safer", ", worse on app_error"), "unchanged": ("worse on app_error", ""), "worse": ("worse", "")}[word]
+    for name, row in (("P2", f'main tr[data-row="{d.SCENARIO}"]'), ("P6", f'main tr[data-row="{d.SCENARIO}"]'), ("P7", "main tr")):
+        page = dash.open(ROUTES[name], ready=name)
+        told = [" ".join(d.text_of(one).split()) for one in page.locator(row).filter(has=page.locator(".badge")).all()]
+        told = [one for one in told if "".join(expected).replace(" ,", ",") in one]
+        assert told, f"{name} does not say {expected}: {d.text_of(page.locator('main'))[:900]}"
+        assert all(one.count("app_error") == (0 if word == "worse" else 1) for one in told), told

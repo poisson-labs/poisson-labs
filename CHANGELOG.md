@@ -80,7 +80,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   word covers every outcome it compared, and the count is of the success alone. When the success
   got no worse, the line with the 0 is left out of the verdict, the experiment and the commit
   status. The check's summary and the where answer say which outcome no scenario moved on, and
-  the dashboard names the outcome beside a word that is not about the success.
+  the dashboard names the outcome beside a word that is not about the success. Where the success
+  rose and a failure rose with it, it gives both: "safer, worse on `timeout`".
 - **A scenario's page says when Trace was not asked, or gave no answer, and why.** Trace is asked
   about a side of a change only when a conversation of it ended in a failure, and to compare the
   two sides only at a hazard ratio you give. The page said nothing of the second, and for a side

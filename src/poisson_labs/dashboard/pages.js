@@ -76,10 +76,19 @@
   /** Prove's own word for one scenario of a comparison. */
   function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
 
-  /** The outcome a scenario's word is about, where it is not the success the counts beside it are of. */
+  /** What stands beside a scenario's word: the outcome it is about, where that is not the success
+   * the counts beside it are of; and, for a word other than `worse`, each other outcome the
+   * scenario got worse on, so a success that rose never hides a failure that rose with it. */
   function onOther(comparison, scenario) {
     const move = cellMove(comparison, scenario);
-    return move && move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null;
+    if (!move) return null;
+    const { prove } = comparison;
+    const worse = move.word === "worse" ? [] : eventsOf(prove).filter((event) => event !== move.event
+      && (prove.by_event[event].cells || []).some((cell) => cell && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
+    return [
+      move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
+      worse.map((event) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, event))),
+    ];
   }
 
   function ranScenario(comparison, scenario) {
@@ -1286,7 +1295,7 @@
             h("td", {}, scenarioChip(s, id)),
             h("td", {}, mine.length ? PL.runCells(s, mine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
             h("td", {}, !latest ? h("span", { class: "mut" }, "no change measured") : !ranLatest ? h("span", { class: "mut" }, "not run")
-              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? [badge(word, toneOf(word)), onOther(latest, id)] : h("span", { class: "small" }, "steady"))),
+              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, "steady"))),
             h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length}` : "", ranLatest && latestMine.length ? ` → ${resolvedOf(latestMine, "after", success)}` : ""),
             h("td", {}, PL.acrossBars(bars)),
             h("td", { class: "wrap" }, captured === false ? h("span", { class: "mut", title: "Its runs captured no steps. [capture] instrument in poisson.toml turns capture on." }, "unknown")
