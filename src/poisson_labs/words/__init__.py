@@ -27,6 +27,7 @@ from . import _demo
 from . import _experiment
 from . import _fix
 from ._demo import let_through
+from ._stop import all_errored, host_refused, refused_call
 from ._experiment import experiment
 from ._fix import fix_check, fix_stats
 from ._guard import guard, guard_no_numbers
@@ -58,6 +59,9 @@ def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one na
 
 
 __all__ = [
+    "all_errored",
+    "host_refused",
+    "refused_call",
     "pin_check",
     "pin_plan",
     "pinned",

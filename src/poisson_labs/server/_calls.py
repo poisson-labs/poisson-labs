@@ -785,7 +785,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     # What the sweep runs: the plan's own choice, or the comparison's reach when it chose.
     picked = covers if default and whole else scenarios
     # A demo system's one conversation at setup is the one its manifest names.
-    one = jobs.demo_smoke(folder, kind, scenarios)
+    # A demo folder whose tree is the person's own edit is run live when its keys are found.
+    live = runs.live_edit(folder, arm["kind"] if kind == "compare" or (kind == "smoke" and arm is not None) else None,
+                          lambda name: key_report(folder, setup, [name])[0]["found"])
+    one = jobs.demo_smoke(folder, kind, scenarios, live=live)
     if one is not None and one in setup.scenarios:
         covers = picked = [one]
     elif kind == "smoke" and scenarios is None and setup.scenarios:
@@ -817,10 +820,14 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # A comparison runs the baseline's replicates; any other run, the setup's own.
         # A smoke is one conversation of each scenario, whatever the setup's replicates.
         replicates = 1 if one is not None or kind == "smoke" else asked_replicates if asked_replicates is not None else \
-            jobs.replicates_of(lab, folder, baseline if kind == "compare" else None)
-        demo = runs.demo_of(folder, arm["kind"] if has_arm else None)
+            jobs.replicates_of(lab, folder, baseline if kind == "compare" else None, live=live)
+        demo = runs.demo_of(folder, arm["kind"] if has_arm else None, live=live)
         found = runs.look(lab, slug, folder, kind=kind, arm=arm if has_arm else None, record=bool(to_record),
-                          recording=recording, scenarios=picked, replicates=replicates, environ=os.environ)
+                          recording=recording, scenarios=picked, replicates=replicates, environ=os.environ, live=live)
+        if live and kind == "compare" and baseline is not None:
+            before = (lab.plans.get(baseline.get("plan")) or {}).get("plan")
+            if isinstance(before, dict) and runs.REPLAY_LINE in (before.get("says") or []):
+                found.says.append(runs.DEMO_BASELINE_LINE)
         if found.harness is not None:
             keys = key_report(folder, setup, found.key_names)
         # The order: the server's own problems and its not-accepted check, then

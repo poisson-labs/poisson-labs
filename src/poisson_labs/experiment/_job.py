@@ -256,7 +256,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             return "stopped", {"stop_reason": "person"}, "Stopped. Prove kept the conversations that had finished."
         # The side's whole cap spent is the cap reached, whoever noticed it first.
         if why == "cap" or printed.get("stopped_by") == STOPPED_BY_COST or ran[side]["spent"] >= Decimal(cap_text):
-            return "stopped", {"stop_reason": "cap"}, AT_THE_CAP
+            return jobs.refused_stop(session, cap_text) or ("stopped", {"stop_reason": "cap"}, AT_THE_CAP)
         if why is not None:
             failed = _failed(worker, held, "cannot_price", f"A call to the model {unpriced} could not be priced, so the run was stopped.")
             with lab.lock:

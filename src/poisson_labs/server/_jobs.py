@@ -146,7 +146,7 @@ def sweep_words(plan: dict[str, Any], run_name: str) -> list[str]:
     return ["sweep", "--yes", "--name", run_name]
 
 
-def replicates_of(lab: Any, folder: Path, baseline: dict[str, Any] | None) -> int:
+def replicates_of(lab: Any, folder: Path, baseline: dict[str, Any] | None, *, live: bool = False) -> int:
     """The replicates a plan's sweep runs: for a comparison the baseline's own, read
     back from the spec the baseline's job ran on; for any other run, and for a baseline made
     before jobs wrote a spec, the setup's `[sweep] replicates`; on a demo system, the count its
@@ -160,7 +160,7 @@ def replicates_of(lab: Any, folder: Path, baseline: dict[str, Any] | None) -> in
         written = specs.written_replicates(runs.spec_folder(lab, baseline["job"]["name"]))
         if written is not None:
             return written
-    demo = runs.demo_of(folder, None)
+    demo = runs.demo_of(folder, None, live=live)
     if demo is not None and demo.replicates is not None:
         # A demo system runs the conversations its recording holds: the demo's own count a
         # scenario a side, whatever the laid-down setup file's `[sweep] replicates` says.
@@ -196,12 +196,13 @@ def ran_replicates(folder: Path, baseline: dict[str, Any]) -> int | None:
     return max(held.values()) if held else None
 
 
-def demo_smoke(folder: Path, kind: Any, scenarios: Any) -> str | None:
+def demo_smoke(folder: Path, kind: Any, scenarios: Any, *, live: bool = False) -> str | None:
     """The scenario of a demo system's one conversation at setup, as the demo's manifest names
-    it; `None` for any other system, any other kind of run, and a plan that names its own."""
+    it; `None` for any other system, any other kind of run, a plan that names its own, and a
+    demo folder's run that is made live."""
     if kind != "smoke" or scenarios is not None:
         return None
-    demo = runs.demo_of(folder, None)
+    demo = runs.demo_of(folder, None, live=live)
     return demo.smoke if demo is not None else None
 
 
@@ -693,7 +694,9 @@ class Worker:
         store = Path(tools.store_of(folder))
         arm_kind = arm.get("kind")
         # A demo system's own tree runs on the demo's recorded replies: the side its tree is.
-        demo = runs.demo_of(folder, arm_kind) if export is None else None
+        # A job follows its plan: only a plan made live runs a demo folder's tree live.
+        live = runs.planned_live(plan)
+        demo = runs.demo_of(folder, arm_kind, live=live) if export is None else None
         demo_tapes: Path | None = None
         if demo is not None:
             demos = importlib.import_module("poisson_labs.demo")
@@ -719,7 +722,8 @@ class Worker:
         one = demo_smoke(folder, kind, plan.get("scenarios")) if demo is not None else None
         # A smoke is one conversation of each scenario, whatever the setup's replicates.
         asked = lab.plans.get(held["plan"], {}).get("replicates") if kind == "baseline" else None
-        replicates = 1 if one is not None or kind == "smoke" else asked if isinstance(asked, int) else replicates_of(lab, folder, baseline)
+        replicates = 1 if one is not None or kind == "smoke" else asked if isinstance(asked, int) else \
+            replicates_of(lab, folder, baseline, live=live)
         cost = plan_cost(plan, replay)
         spec = runs.write_spec(lab, name, setup=setup_file, code=code, scenarios=[one] if one is not None else run_scenarios(plan),
                                replicates=replicates, cost=cost)
@@ -849,11 +853,19 @@ class Worker:
         if looked_at and (why == NO_AGENT_STEP or (why is None and uncaptured(first))):
             # The first conversation is kept as it came out; nothing after it was paid for.
             status, fields, line = self._failed(held, NO_AGENT_STEP, no_agent_step_line(doc, progress["spent_usd"]), 1)
+            refused_by_host = importlib.import_module("poisson_labs.words").host_refused(getattr(session, "rejected", None))
+            if refused_by_host is not None:
+                line = f"{line} {refused_by_host}"
         elif why == "person":
             status, fields, line = "stopped", {"stop_reason": "person"}, "Stopped. Prove kept the conversations that had finished."
         elif why == "cap" or sweep.get("stopped_by") == STOPPED_BY_COST:
             # The gateway's tally reached the cap. Prove is given no cap of its own.
             status, fields, line = "stopped", {"stop_reason": "cap"}, "Stopped at the cap, with no verdict."
+            refused = refused_call(session, plan.get("cap_usd"))
+            if refused is not None:
+                # The tally was under the cap: a call's hold did not fit what was left. The job
+                # says which call, and what to set.
+                fields["refused_call"], line = refused
         elif why is not None:
             status, fields, line = self._failed(held, "cannot_price", f"A call to the model {unpriced} could not be priced, so the run was stopped.", 1)
         elif code_ == 130:
@@ -865,8 +877,17 @@ class Worker:
         elif code_ == 0 and run_id is not None and sweep.get("schema") != runs.SWEEP_SCHEMA:
             reason, said = tools.unread(sweep.get("schema"), runs.SWEEP_SCHEMA)
             status, fields, line = self._failed(held, reason, said or "Prove printed a sweep document this version of the lab does not know.")
+        elif code_ == 0 and run_id is not None and kind == "smoke" and (errored := all_errored(rows)) is not None:
+            # A smoke asks whether the system runs, and it did not: every conversation ended
+            # in the system's own error.
+            said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1])
+            status, fields, line = self._failed(held, "all_errored", said, errored[0])
         elif code_ == 0 and run_id is not None:
             status, fields, line = "done", {}, "Prove's sweep finished."
+            if kind == "baseline" and (errored := all_errored(rows)) is not None:
+                # A baseline of a system that errors every time is still a baseline a fix can
+                # be measured against: it is done, and its last line says what it holds.
+                line = f"{line} {importlib.import_module('poisson_labs.words').all_errored(errored[0], getattr(session, 'rejected', None), errored[1], fix=False)}"
         elif code_ in (1, 3):
             status, fields, line = self._failed(held, "prove_failed", self._last_line(err, setup, folder=folder, names=names))
         else:
@@ -1075,6 +1096,40 @@ def pin_date(doc: dict[str, Any], now: datetime) -> str:
     if hasattr(held, "isoformat"):
         return str(held.isoformat())
     return now.astimezone(wire.UTC).date().isoformat()
+
+
+def refused_call(session: Any, cap: Any, after: str = "There is no verdict.") -> tuple[dict[str, Any], str] | None:
+    """The call a job's gateway refused before it was sent while the tally was under the cap,
+    and the job's last line for it, ending with `after`; `None` when the tally reached the cap,
+    which is then what stopped the job."""
+    refused = getattr(session, "refused_call", None)
+    if not isinstance(refused, dict):
+        return None
+    try:
+        if Decimal(str(getattr(session, "spent_usd", None) or "0")) >= Decimal(str(cap)):
+            return None
+    except ArithmeticError:
+        return None
+    said = importlib.import_module("poisson_labs.words").refused_call(refused, wire.money(cap))
+    return None if said is None else (dict(refused), f"{said} {after}".strip())
+
+
+def refused_stop(session: Any, cap: Any, after: str = "There is no verdict.") -> tuple[str, dict[str, Any], str] | None:
+    """A job's stopped end for a call refused before it was sent, as `refused_call` finds it."""
+    refused = refused_call(session, cap, after)
+    return None if refused is None else ("stopped", {"stop_reason": "cap", "refused_call": refused[0]}, refused[1])
+
+
+def all_errored(rows: list[dict[str, Any]] | None) -> tuple[int, str | None] | None:
+    """For a run whose every conversation ended in the system's own error: how many there were
+    and the kind of the first error; `None` for any other run, and for one with no rows."""
+    if not rows or any(row.get("outcome") != runs.APP_ERROR for row in rows):
+        return None
+    meta = rows[0].get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    error = lab.get("error") if isinstance(lab, dict) else None
+    kind = error.get("type") if isinstance(error, dict) else None
+    return len(rows), kind if isinstance(kind, str) else None
 
 
 def spent(session: Any, sweep: Any = None) -> str | None:

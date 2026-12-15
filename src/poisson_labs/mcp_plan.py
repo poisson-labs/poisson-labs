@@ -152,6 +152,7 @@ DONE_RUN = "The run is done and its record is kept on this machine."
 DONE_COMPARISON = "The run is done. Prove's verdict: {word}."
 CAP_STOP = "The run stopped at its cap of {cap}, so it has no verdict."
 CAP_STOP_NO_CAP = "The run stopped at its cap, so it has no verdict."
+REFUSED_CALL_STOP = "{said} The run has no verdict."
 PERSON_STOP = "The run was stopped before it finished, so it has no verdict."
 OTHER_STOP = "The run stopped before it finished, so it has no verdict."
 FAILED = "The run failed before it finished, so it has no verdict. Ask again with log true for its last lines."
@@ -1002,6 +1003,11 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         if job.get("stop_reason") == "cap":
             cap = _get(progress, "cap_usd")
             said = CAP_STOP.format(cap=_money(cap)) if isinstance(cap, str) else CAP_STOP_NO_CAP
+            # A call refused before it was sent, with the tally under the cap: the sentence says
+            # which call and what to set. The model's name is data, in the job's own document.
+            refused = words.refused_call(job.get("refused_call"), cap if isinstance(cap, str) else None, names=False)
+            if refused is not None:
+                said = REFUSED_CALL_STOP.format(said=refused)
         else:
             said = PERSON_STOP if job.get("stop_reason") == "person" else OTHER_STOP
         finding = {"kind": kind, "name": name, "verdict": None, "sentence": said, "limit": None} if result is not None else None

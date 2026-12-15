@@ -568,7 +568,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     if base is None:
         held_back("no_baseline", next_=said.NEXT_BASELINE)
     if old_commit is None:
-        held_back("old_commit_unknown")
+        # On a demo system the reason is the demo's own: its planted change is never committed.
+        on_demo = runs.demo_of(folder, None) is not None
+        held_back("old_commit_unknown", said.REASONS["old_commit_unknown_demo"] if on_demo else None)
     elif setup_changed(folder, old_commit["sha"]):
         held_back("setup_changed")
     elif old_entry_outside(lab, folder, name, old_commit["sha"]):
