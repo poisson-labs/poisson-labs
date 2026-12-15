@@ -109,7 +109,10 @@ def test_the_baselines_side_missing_under_a_drawn_funnel_is_explained(dash: Dash
         outcomes(standin, "before", word)
     sheet = sheet_of(dash, address)
     assert sheet.get_attribute("data-state") == "drawn"
-    assert d.text_of(d.part(dash.page, "trace-baseline", sheet)) == said
+    line = d.part(dash.page, "trace-baseline", sheet)
+    assert d.text_of(line) == said
+    # it stands above the funnel, whose every row says that the baseline is not given
+    assert d.box(line)["y"] < d.box(d.part(dash.page, "funnel", sheet))["y"]
 
 
 def test_a_scenario_where_all_resolved_says_trace_was_not_asked(dash: Dash, standin: Standin) -> None:

@@ -136,11 +136,12 @@
     const run = compare && compare.runs ? compare.runs.b : change && change.where ? change.where.run : null;
     const excluded = placementExcluded(run);
     return sheet("drawn",
+      // above the funnel, whose every row says that the baseline is not given
+      noBaseline ? h("p", { class: "soft", "data-piece": "trace-baseline" }, noBaseline.text) : null,
       h("div", { class: "scroll" }, h("table", { class: "funnel", "data-piece": "funnel" },
         h("thead", {}, h("tr", {}, ["Step", "", "Reached", "Ended here", "The baseline", ""].map((t) => h("th", {}, t)))), body)),
       h("div", { class: "under" },
         excluded > 0 ? h("p", { "data-piece": "excluded" }, `${excluded === 1 ? "1 conversation is" : excluded + " conversations are"} not on Trace's step clock and ${excluded === 1 ? "is" : "are"} not counted here.`) : null,
-        noBaseline ? h("p", { "data-piece": "trace-baseline" }, noBaseline.text) : null,
         notCompared ? h("p", { "data-piece": "trace-compare" }, notCompared) : null,
         // Trace's sentences say what it cannot say without saying that they do: one line of the
         // page's own stands above them.
