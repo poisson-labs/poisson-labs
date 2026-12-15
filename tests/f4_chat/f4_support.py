@@ -89,6 +89,8 @@ REPO_HEADER = "setup 3 of 3 · the repo"
 SETUP_HEADERS = (SETUP_HEADER, KEYS_HEADER, REPO_HEADER)
 #: The dim line a first run prints when it started the lab's local server.
 SERVER_STARTED = re.compile(r"started the local server at localhost:\d+")
+#: What the same line goes on to say: the server outlives the chat, and what stops it.
+SERVER_STAYS = "it keeps running after the chat closes; poisson down stops it."
 
 
 def no_command(word: str) -> str:

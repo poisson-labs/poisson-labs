@@ -40,6 +40,7 @@ pytest_plugins = ("f1_one_install_start",)
 BROUGHT = ("prove", "trace", "tasks", "break", "graph")
 FIRST_RUN = "Poisson tells you whether a change made your system better or worse, and how sure the measurement is."
 STARTED = re.compile(r"started the local server at localhost:(\d+)")
+STAYS = "it keeps running after the chat closes; poisson down stops it."
 MODEL_STEP = "setup 1 of 3 · the model"
 KEYS_STEP = "setup 2 of 3 · keys"
 REPO_STEP = "setup 3 of 3 · the repo"
@@ -227,6 +228,8 @@ def test_f1_34_step_17_the_first_run_sentence_then_the_local_server_started_at_i
     started = STARTED.search(screen)
     assert started is not None, f"no line says the local server was started at localhost and a port:\n{seen['lines'][:3000]}"
     assert place(screen, f"poisson labs  {demo.versions[s.NAME]}".replace("  ", " ")) < sentence < started.start() < place(screen, MODEL_STEP)
+    # the line says the server outlives the chat, and what stops it
+    assert STAYS in screen[started.end() : started.end() + 120], screen[started.start() : started.end() + 120]
     # the server it names is this journey's own, and it answers
     assert seen["port"] is not None and int(started.group(1)) == seen["port"], (started.group(0), seen["port"])
     assert seen["health"] == 200, f"the local server did not answer its health call: {seen['health']}"

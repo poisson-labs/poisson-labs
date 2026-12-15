@@ -18,6 +18,7 @@ from f4_support import (
     KEYS_HEADER,
     REPO_HEADER,
     SERVER_STARTED,
+    SERVER_STAYS,
     SETUP_HEADER,
     SETUP_HEADERS,
     Box,
@@ -199,6 +200,8 @@ def test_f4_6_the_first_run_says_the_sentence_the_server_and_three_steps_and_nev
     if how in ("terminal", "plain"):
         started = SERVER_STARTED.search(flat)
         assert started is not None, "the first run does not say it started the local server:\n" + text
+        # the server outlives the chat, and the line that says it started says so, and what stops it
+        assert flat[started.end() :].lstrip(". ").startswith(SERVER_STAYS), flat[started.start() : started.end() + 120]
         in_order(flat, ["better or worse, and how sure the measurement is.", started.group(0), SETUP_HEADER, KEYS_HEADER, REPO_HEADER,
                         "1 Use the demo repo", "2 Use this repo", "this folder"])
         assert "your system" in flat and "your agent" not in flat
