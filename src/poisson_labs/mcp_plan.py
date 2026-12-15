@@ -1292,6 +1292,8 @@ def setup_answer(given: Any, *, project: str, setup: str | None) -> Result:
         if on_disk is None and (check is True or (check is None and "system" not in asked)):
             raise _Said("not_here", _refusal("not_here", "no_setup", NO_FILE, "poisson init"))
         own = _toml_name(on_disk)
+        if "system" not in asked and mcp_read.folder_not_registered(project, setup):
+            raise _Said("not_here", _refusal("not_here", "name_taken", mcp_read.NAME_TAKEN, None))
         name = asked.get("system") or own or _toml_name(check if isinstance(check, str) else None) or _system_name(project, setup, asked)
         api = _connect(project)
         system = _system(api, name, required=check is None)
