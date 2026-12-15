@@ -81,6 +81,9 @@ def test_a_step_typed_in_the_chat_is_said_as_a_call_or_left_to_the_person() -> N
     assert mcp_plan.in_arguments("compare", "reaches_none", said, "/plan compare --all") == (said, "plan, kind compare, all true")
     sentence, step = mcp_plan.in_arguments("fix", "baseline_too_small", said, "/plan baseline --replicates 40")
     assert step is None and sentence.startswith(said) and "40 conversations per scenario" in sentence and not FLAG.search(sentence)
+    assert mcp_plan.in_arguments("baseline", "over_cap", said, "/plan baseline --cap 9.00") == (said, "plan, kind baseline, cap_usd 9.00")
+    assert mcp_plan.in_arguments("compare", "x", said, "/plan compare --all --cap 2.50") == (said, "plan, kind compare, all true, cap_usd 2.50")
+    assert mcp_plan.in_arguments("compare", "x", said, "/plan compare --cap") == (said, None)
     # A chat step with a flag this tool has no words for is left out, never passed on.
     assert mcp_plan.in_arguments("fix", "other", said, "/plan fix --from x --detect 10") == (said, None)
     # A step with no flag, and a command for a terminal, are passed on as they are.
