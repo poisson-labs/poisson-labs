@@ -52,6 +52,10 @@ SENTENCES = {
     "no_scenario": "Name the scenario whose outcome rule decides this conversation, with --scenario.",
     "trace_changed": "A trace file has changed since it was read. Read it again before you pick a conversation.",
     "not_pinnable": "Break will not pin this finding, so no pinned test is made from it.",
+    "no_estimate": "Prove's dry run of this conversation did not finish, so the plan has no estimate to hold to its cap.",
+    "no_estimate_line": ("Prove's dry run of this conversation stopped with an error, so the plan has no estimate to hold to "
+                         "its cap. Its last line: {line}"),
+    "no_estimate_unpriced": "Prove's dry run of this conversation printed no cost, so the plan has no estimate to hold to its cap.",
 }
 #: The reasons a setup file itself gives, said in the plan call's own words.
 SETUP_STATES = ("setup_invalid", "no_cap", "setup_unaccepted")
@@ -204,10 +208,13 @@ def records(folder: Path) -> tuple[bool, str | None]:
     return (True, None) if can else (False, reason if isinstance(reason, str) and reason else "cannot_record")
 
 
-def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: Any) -> tuple[Any, str | None]:
+def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: Any,
+            failed: list[dict[str, Any]] | None = None) -> tuple[Any, str | None]:
     """Prove's dry run of one side's one conversation, on the spec its job would run, declaring
     `cost` as a rollout's cost (`None` declares none). The spec is written under the job's name
-    and taken away once Prove has read it."""
+    and taken away once Prove has read it. A dry run that gave no document adds to `failed`
+    why the plan is then not ready: `{reason, sentence, next, names}`, with Prove's own line
+    under `line` when it refused."""
     from poisson_labs.runs import _spec as specs
     from . import _runs as runs
 
@@ -215,6 +222,7 @@ def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: A
     try:
         spec = specs.write(spec_folder, setup=folder / files.SETUP_NAME, code=folder, scenarios=[scenario], replicates_=1, cost=cost)
         if spec is None:
+            _no_estimate(failed, None)
             return None, None
         # One conversation is below any power gate, so the gate is set wide open. Prove is
         # never given a cap: the job's gateway holds it.
@@ -223,13 +231,22 @@ def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: A
         try:
             ran = tools.run(tools.PROVE, args, folder)
         except wire.Refuse:
+            _no_estimate(failed, None)
             return None, None
+        if ran.code == 1 and failed is not None:
+            # Prove's refusal, said as every plan says it: its own `error:` line.
+            line, said = runs.refused(ran.err)
+            failed.append({"reason": "prove_refused", "sentence": said, "next": None, "names": None, "line": line})
+        elif ran.code != 0:
+            _no_estimate(failed, runs.last_line(ran.err))
         if ran.code != 0:
             return None, runs.shown(args, spec)
         try:
             doc = wire.loads_exact(ran.out)
         except ValueError:
             doc = None
+        if not isinstance(doc, dict):
+            _no_estimate(failed, None)
         return doc, runs.shown(args, spec)
     finally:
         import shutil
@@ -239,6 +256,13 @@ def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: A
             lab.job_folder(name).rmdir()
         except OSError:
             pass
+
+
+def _no_estimate(failed: list[dict[str, Any]] | None, line: str | None) -> None:
+    """Why a pin plan whose dry run gave no document is not ready, added to `failed`."""
+    if failed is not None:
+        said = SENTENCES["no_estimate"] if line is None else SENTENCES["no_estimate_line"].format(line=line)
+        failed.append({"reason": "no_estimate", "sentence": said, "next": None, "names": None})
 
 
 def replayed_tape(tapes: Path | None, scenario: Any, seed: Any) -> Path | None:
@@ -395,6 +419,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     dry: dict[str, Any] | None = None
     ran: list[str] | None = None
     estimate, source = None, None
+    unpriced: list[dict[str, Any]] = []
     if scenario is not None:
         if not replay:
             # Each live side is measured on its own, by the one scenario its job runs; a side
@@ -406,7 +431,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         dry, ran = {}, []
         for side in sides:
             cost = specs.Cost(Decimal(0)) if replay else runs.measured_cost(measure[side]) if measure is not None else None
-            dry[side], shown = dry_run(lab, name, folder, scenario, does["seed"], cost)
+            dry[side], shown = dry_run(lab, name, folder, scenario, does["seed"], cost, unpriced)
             if shown is not None:
                 ran.append(shown)
         printed = [doc.get("cost") if isinstance(doc, dict) and isinstance(doc.get("cost"), dict) else {} for doc in dry.values()]
@@ -428,11 +453,24 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         not_ready, told = "not_measured", {
             "reason": "not_measured", "sentence": runs.NOT_MEASURED.format(u=1, k=1),
             "next": runs.measuring_smoke(unmeasured), "names": unmeasured}
+    if not_ready is None and unpriced:
+        # A side's dry run gave no document: nothing priced the plan, and nothing starts on it.
+        not_ready, told = unpriced[0]["reason"], unpriced[0]
+    elif not_ready is None and scenario is not None and estimate is None:
+        # Every dry run ran and none gave a cost: a plan with no estimate is held to no cap.
+        not_ready, told = "no_estimate", {"reason": "no_estimate", "sentence": SENTENCES["no_estimate_unpriced"], "next": None,
+                                          "names": None}
     if not_ready is None and missing_key is not None:
         not_ready, names = "key_missing", [missing_key]
     if not_ready is None and calls.over_cap(estimate, cap):
         not_ready, told = "over_cap", {"reason": "over_cap", "sentence": calls.over_cap_sentence(estimate, cap),
                                        "next": f"poisson approve {name} --cap <amount>", "names": None}
+    if not_ready is None and not replay and scenario is not None:
+        # A live side under a cap that cannot hold one call stops before its first call.
+        agent = [runs.side_models(folder, None)[0]]
+        held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name)
+        if held_under is not None:
+            not_ready, told = "cap_under_hold", held_under
 
     record = lab.record("poisson.api.plan/1", wire.new_id("pln", lab.clock()), name, stamp, lab.by(None, req.client))
     record.update(
@@ -672,11 +710,13 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             lab.log(name, "The conversation on the code before started, recorded." if side == "old"
                     else "The conversation on your working tree started, recorded.")
         out, err, code_, started = b"", b"", None, False
+        # The job's spend is read from this side's gateway while it runs, and a stop reaches it.
+        worker.follow(name, session, spent_all)
         try:
             env.update({key: str(value) for key, value in dict(session.environ).items()})
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
-                child = subprocess.Popen(command, cwd=str(code), preexec_fn=tools.default_interrupt,  # noqa: S603
+                child = subprocess.Popen(command, cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          env=jobs.child_environment(env, setup))
             except OSError:
@@ -688,8 +728,10 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
                     stop_now = name in worker.stopping
                 if stop_now:
                     worker._interrupt(child)
-                out, err = child.communicate()
+                out, err, left_running = tools.read_to_end(child)
                 code_ = child.returncode
+                if left_running:
+                    lab.log(name, left_running)
         finally:
             report = _close(session)
             with worker.wake:
@@ -727,6 +769,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             held["sides"] = [*(held.get("sides") or []), {"name": f"{name}-{side}", "role": side, "commit": commit,
                                                            "arm": "working_tree" if side == "new" else "ref",
                                                            "replayed": replayed}]
+            # Kept as each side ends: what the job has spent so far is on disk before the next side starts.
+            lab.save_job(name)
         with worker.wake:
             why = worker.stopping.get(name)
             unpriced = worker.unpriced.get(name)

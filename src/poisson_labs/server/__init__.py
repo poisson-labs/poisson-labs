@@ -7,9 +7,13 @@
 `poisson up` and `poisson down` are the two commands that start and stop it
 (`poisson_labs.server.command`). Importing this module starts nothing: no thread, no socket, no
 file. Everything it serves is read from the user's files and the tools' documents when a call
-asks; every number is a tool's. It keeps ten kinds of file and no others,
-opens no connection to anywhere, and needs nothing beyond the standard library, the tools it
-reads and the lab's own modules. It answers contract 1.2.
+asks; every number is a tool's. It keeps the ten kinds of file the contract's calls need and
+two of its own, listed in `_files`: the wordings a person asked a model for (`wording/`) and
+`server.log`, written when a wording fails. It serves on the loopback address only. It opens
+a connection in two places and no others: a job's gateway sends the system's calls to the
+hosts the setup file names, and the wording call asks the wording model, an API model only
+when a person asks for it. It needs nothing beyond the standard library, the tools it reads
+and the lab's own modules. It answers contract 1.2.
 
 The engines that are other modules' are in `poisson_labs.server.engines`.
 """

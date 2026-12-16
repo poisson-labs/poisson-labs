@@ -280,8 +280,12 @@ def test_pp_33_an_estimate_equal_to_the_cap_is_ready_and_starts(pair: Any, monke
 
 
 def test_pp_33_an_unmeasured_smoke_has_nothing_to_be_over(pair: Any) -> None:
-    """PP.33: a plan with no estimate is not over its cap, however small the cap."""
+    """PP.33: a plan with no estimate is not over its cap, however small the cap. A cap that
+    small cannot hold one call, which is another reason (`cap_under_hold`) and never `over_cap`;
+    under the smallest cap that holds one call the unmeasured smoke is ready."""
     plan = pair.planned(kind="smoke", scenarios=[pp.A], cap_usd="0.000001")
+    assert plan["estimate_usd"] is None and plan["not_ready"]["reason"] == "cap_under_hold", plan["not_ready"]
+    plan = pair.planned(kind="smoke", scenarios=[pp.A], cap_usd=plan["not_ready"]["fits_usd"])
     assert plan["ready"] is True and plan["estimate_usd"] is None, plan["not_ready"]
 
 

@@ -99,10 +99,19 @@ def test_mpt_20_a_revise_takes_the_setup_files_lowered_cap(worlds: Any) -> None:
 
 
 def test_mpt_21_a_zero_cap_ends_the_job_stopped_at_the_cap_and_sends_nothing(worlds: Any) -> None:
-    """MPT.21: a plan capped at `"0"` starts; its first model call is refused at the gateway,
-    which is the cap stop: the job ends `stopped`, `cap`, having spent `"0"`, and no request
-    reached the provider."""
+    """MPT.21: a plan capped at `"0"` starts nothing that spends. With nothing known of the
+    agent's output limit the plan is held back before it starts: a zero cap cannot hold one
+    call (`cap_under_hold`), and no request reaches the provider. Where the agent's finished
+    calls show a zero cap holds one (a limit of no tokens), the plan starts; its first model
+    call is refused at the gateway, which is the cap stop: the job ends `stopped`, `cap`,
+    having spent `"0"`, and no request reached the provider."""
     world = worlds(system_options={"scenarios": pp.scenarios(pp.A)})
+    held_back = world.planned(kind="smoke", cap_usd="0")
+    assert held_back["ready"] is False and held_back["not_ready"]["reason"] == "cap_under_hold", held_back["not_ready"]
+    assert world.start(held_back["name"]).status == 409
+    with world.provider._lock:
+        assert not list(world.provider.got)
+    world.names_a_limit(0)
     plan = world.planned(kind="smoke", cap_usd="0")
     assert plan["ready"] is True, plan["not_ready"]
     job = pp.ended(world, plan)

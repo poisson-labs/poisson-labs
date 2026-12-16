@@ -77,6 +77,9 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "tape_refused": (422, "poisson_labs_tape_refused"),
 }
 
+#: What a stopped job's gateway says to every request but the close of an open conversation.
+STOPPED = "The run was stopped; no further request is answered."
+
 _PROC = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _HOP = frozenset({"host", "content-length", "transfer-encoding", "connection", "keep-alive", "proxy-authenticate",
                   "proxy-authorization", "proxy-connection", "te", "trailer", "upgrade", "accept-encoding", "expect"})
@@ -297,8 +300,9 @@ class Session:
     `environ` holds exactly the two variables to add to the environment of the process the system
     runs in; `port` is the gateway's port; `spent_usd` the tally so far, a money string;
     `pinned_date` the date every conversation of the side is opened on; `dropped` the count of
-    tapes the key check deleted. `close()` writes the side's files, stops the gateway, and
-    returns the played script's report, or `None` when no script was given.
+    tapes the key check deleted. `stop()` ends what the side may spend: from then on no
+    conversation is opened and no call is answered or sent. `close()` writes the side's files,
+    stops the gateway, and returns the played script's report, or `None` when no script was given.
     """
 
     def __init__(self, *, mode: str, folder: Path | None, side: str, scenarios: Any, environ: Mapping[str, str],
@@ -370,6 +374,7 @@ class Session:
         self._cap_called = False
         self._fault_called = False
         self._closed = False
+        self._stopped = False
         self._result: Any = None
         self._misses: list[dict[str, Any]] = []
         self._unconsumed: list[dict[str, Any]] = []
@@ -399,6 +404,16 @@ class Session:
         """The tally so far: the sum of the side's ledger lines, as a money string."""
         with self._lock:
             return prices.money(self._spent)
+
+    def stop(self) -> None:
+        """The job was stopped: from now on no conversation is opened and no model or tool call
+        is answered, sent or held for, so nothing more is spent. A call that waits for room
+        under the cap is refused now. A call already on its way keeps its answer and its line
+        in the ledger, and a conversation that is open can still be closed, so what it spent
+        is kept. The gateway stays up until `close()`."""
+        with self._lock:
+            self._stopped = True
+            self._settled.notify_all()
 
     def close(self) -> Any:
         """Stop the gateway and write the side's files. A second call returns what the first did
@@ -484,6 +499,8 @@ class Session:
             return _refusal("bad_request", "call_cap is a whole number or null.")
         scenario = asked.get("scenario")
         with self._lock:
+            if self._stopped:
+                return _refusal("closed", STOPPED)
             if proc in self._episodes:
                 return _refusal("episode_open", "This process already has an episode open.")
             episode = _Episode(config_hash=config_hash, seed=seed, scenario=scenario, call_cap=call_cap,
@@ -573,6 +590,8 @@ class Session:
         """The open episode a request belongs to, or the refusal it gets: no episode, the cap
         reached, or the agent's call past the episode's call cap."""
         episode = self._episodes.get(proc)
+        if self._stopped:
+            return None, _refusal("closed", STOPPED)
         if episode is None:
             return None, _refusal("no_episode", "This process has no episode open.")
         if self.mode != "replay" and self._cap is not None and self._spent >= self._cap:
@@ -607,12 +626,7 @@ class Session:
         does not fit with none on its way, or after `WAIT_SECONDS`. Nothing is sent and nothing
         is held for a call that waits. Called with the lock held."""
         assert self._cap is not None
-        limit = None
-        if isinstance(doc, Mapping):
-            for name in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
-                held = doc.get(name)
-                if isinstance(held, int) and not isinstance(held, bool) and held >= 0:
-                    limit = held if limit is None else max(limit, held)
+        limit = prices.output_limit(doc)
         most = prices.max_output(row)
         ceiling = limit if limit is not None else most
         wanted = None if ceiling is None else prices.worst_case(request_bytes, ceiling, row, retention)
@@ -620,6 +634,9 @@ class Session:
         waited = False
         while True:
             left = self._cap - self._spent - self._reserved
+            if self._stopped:
+                # The job was stopped while this call waited for room: it is not sent.
+                return None, _refusal("closed", STOPPED)
             if left > 0 and (wanted is None or wanted <= left):
                 break
             remaining = until - time.monotonic()
@@ -767,7 +784,10 @@ class Session:
             held["output_tokens"] += tokens[2]
             # A call the local model server answered is marked: it cost nothing, and no price row names its model.
             # A call that asked for 12-hour retention says so, so its line is priced as it was billed.
-            episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage, **({"local": True} if local else {}),
+            # The output limit the request named (`null` for none) is kept with the call: a later
+            # plan reads it to know what one call of this agent holds against a cap.
+            episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage,
+                                        "output_limit": prices.output_limit(doc if is_json else None), **({"local": True} if local else {}),
                                         **({"cache_retention": "12h"} if retention == "12h" else {}),
                                         **({"usage": None, "counted_usd": prices.money(cost)} if counted_whole else {})})
             if not local:

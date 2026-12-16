@@ -224,7 +224,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
-                child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.default_interrupt,  # noqa: S603
+                child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          env=jobs.child_environment(env, setup))
             except (OSError, wire.Refuse):
@@ -240,10 +240,12 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                 worker._interrupt(child)
             if looked_at:
                 threading.Thread(target=worker.watch_the_first, args=(name, first, watched), daemon=True).start()
-            out, err = child.communicate()
+            out, err, left_running = tools.read_to_end(child)
             code_ = child.returncode
             session_close(session)
             closed = True
+            if left_running:
+                lab.log(name, left_running)
         finally:
             watched.set()
             if not closed:
@@ -278,6 +280,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             if run_id is not None:
                 held["runs"] = [*(held.get("runs") or []),
                                 {"name": run_name, "role": side, "prove_run": str(run_id), "commit": commit, "core_sha256": core_sha,
+                                 # What this side's own gateway tallied: the run is listed at it.
+                                 "spent_usd": side_spent,
                                  "arm": "ref" if side == "old" else "working_tree"}]
         if out.strip():
             files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it

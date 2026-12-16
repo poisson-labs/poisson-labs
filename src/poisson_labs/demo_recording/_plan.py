@@ -262,7 +262,7 @@ def total_usd(doc: Any) -> Decimal | None:
 
 #: The reasons a plan is held back for while it still carries its sides' figures: it was sized
 #: and measured, and what holds it back is its cap or its measure.
-CARRIES_FIGURES = ("no_cap", "not_measured", "over_cap")
+CARRIES_FIGURES = ("no_cap", "not_measured", "over_cap", "cap_under_hold")
 
 
 def sweep_words(*, dry_run: bool, spec: Path, replicates: int, max_mde: str, salt: str | None = None, pair_with: str | None = None,
@@ -500,6 +500,11 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("key_missing", calls.not_ready_sentence("key_missing", missing), names=[missing])
             if calls.over_cap(estimate, asked["cap_usd"]):
                 held_back("over_cap", calls.over_cap_sentence(estimate, asked["cap_usd"]), f"poisson approve {name} --cap <amount>")
+            # A live side under a cap that cannot hold one call stops before its first call.
+            agents = [runs.side_models(into / side)[0] for side in SIDES]
+            held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name)
+            if held_under is not None:
+                held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
         elif not_ready is None:
             held_back("setup_invalid", next_=calls.not_ready_next("setup_invalid", name))
     finally:

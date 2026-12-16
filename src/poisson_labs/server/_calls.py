@@ -3,8 +3,14 @@
 
 Each function answers one call from the user's files and the tools' documents. Every number in
 an answer is a tool's, carried as printed; the server's own numbers are counts of records, costs
-and times. A call that reads writes nothing, but for the read of a system's setup changes,
-which applies a citation that only moved.
+and times. A call that reads writes nothing, but for two: the read of a system's setup changes,
+which applies a citation that only moved, and the wording call. The wording call asks the
+wording model model access picked to say a verdict's fixed lines in a sentence: the model on
+this machine on every call, an API model only when the call asks for it (`ask`), since that
+costs money. It keeps what an API model said under `wording/` in the lab's home, so it is paid
+for once, and writes one line to `server.log` there when the model fails. The `mcp` client and
+the pull request check's client (`action`) are given the tool's fixed lines and nothing else:
+for them no model is called and nothing is written.
 """
 
 from __future__ import annotations
@@ -906,6 +912,13 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             # Only a priced plan has an estimate to hold against its cap, so this is looked at last.
             not_ready, told = "over_cap", {"reason": "over_cap", "sentence": over_cap_sentence(estimate, cap),
                                            "next": f"poisson approve {name} --cap <amount>", "names": None}
+        elif not found.replay and not (has_arm and arm["kind"] == "local"):
+            # A live run under a cap that cannot hold one call's worst case stops before its
+            # first call: said here, before anyone approves the plan.
+            agent = [runs.side_models(folder, arm if has_arm else None)[0]]
+            held_under = cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, made_at), name)
+            if held_under is not None:
+                not_ready, told = "cap_under_hold", held_under
 
     stamp = made_at if made_at is not None else lab.stamp()
     record = lab.record("poisson.api.plan/1", wire.new_id("pln", lab.clock()), name, stamp, lab.by(None, req.client))
@@ -991,6 +1004,52 @@ def over_cap_sentence(estimate: Any, cap: Any) -> str:
     from poisson_labs.words import _plan as said
 
     return said.OVER_CAP.format(cost=words.fmt("money", estimate), cap=cap)
+
+
+#: What a live plan says when its cap is below what the gateway holds for one call.
+HOLD_NO_LIMIT = ("The cap ${cap} cannot hold one call to {model}: a call that names no output limit is held at {hold} before it "
+                 "is sent, the cost of the model's maximum output ({tokens:,} tokens). A cap of ${fits} would fit this plan. Or set "
+                 "an output limit on the agent's calls: once a conversation whose calls name one has finished, a plan is held to "
+                 "that limit. Nothing was started.")
+HOLD_LIMIT = ("The cap ${cap} cannot hold one call to {model}: the agent's calls name an output limit of up to {tokens:,} tokens, "
+              "and {hold} is held for such a call before it is sent. A cap of ${fits} would fit this plan, or lower that limit. "
+              "Nothing was started.")
+
+
+def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str) -> dict[str, Any] | None:
+    """Why a live plan whose cap cannot hold one call is not ready, or `None` when it can.
+
+    The job's gateway holds each call's worst case against the cap before it sends it: the
+    call's output limit, or for a call that names none the most its model can answer, at the
+    row's output rate. A run under a cap below that is stopped before its first call, so the
+    plan says so before anyone approves it. `models` are the agent's models of the plan's live
+    sides, and `limits` the output limit each one's finished calls are known to name
+    (`runs.named_limits`); with none known a call is counted at the model's maximum. The first
+    model whose one call does not fit is named, with what is held for it and a cap that would
+    fit: the hold and the plan's estimate, to the cent above. A model with no price row, or
+    whose row gives no maximum, holds nothing here: the plan cannot know its hold."""
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    try:
+        held_to = Decimal(str(cap))
+        planned = Decimal(str(estimate)) if estimate is not None else Decimal(0)
+    except ArithmeticError:
+        return None
+    if cap is None or not held_to.is_finite():
+        return None
+    cent = Decimal("0.01")
+    for model in dict.fromkeys(one for one in models or () if isinstance(one, str) and one):
+        row = prices.price_row(model)
+        limit = (limits or {}).get(model)
+        tokens = limit if limit is not None else prices.max_output(row)
+        hold = prices.worst_case(0, tokens, row) if row is not None and tokens is not None else None
+        if hold is None or held_to >= hold:
+            continue
+        fits = (hold + (planned if planned.is_finite() and planned > 0 else Decimal(0))).quantize(cent, rounding="ROUND_CEILING")
+        shown = f"${hold.quantize(cent, rounding='ROUND_CEILING')}"
+        sentence = (HOLD_LIMIT if limit is not None else HOLD_NO_LIMIT).format(cap=cap, model=model, hold=shown, tokens=tokens, fits=fits)
+        return {"reason": "cap_under_hold", "sentence": sentence, "next": f"poisson approve {name} --cap <amount>", "names": [model],
+                "held_usd": prices.money(hold), "fits_usd": str(fits), "output_limit": limit}
+    return None
 
 
 def not_ready_next(reason: str, name: str) -> str | None:
@@ -1152,8 +1211,9 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         spec.update({key: held for key, held in wire.plain(importlib.import_module("poisson_labs.demo_recording").revised(old["plan"])).items()
                      if held is not None})
     if old["plan"].get("kind") == PIN:
-        # A pin plan is made again from its own `pin_of`.
-        spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of")}
+        # A pin plan is made again from its own `pin_of`, on the recording it named: a plan
+        # that replays at $0 stays a replay when it is revised, and never becomes a live run.
+        spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of", "recording")}
     if spec.get("cap_usd") is None or old.get("cap_from") == "file":
         # The plan had no cap, or its cap was the file's: the new one takes the file's as it
         # stands now, so a cap lowered in the file is never outlived by the one a plan carried.
@@ -1945,6 +2005,10 @@ def tape_money(amount: Decimal) -> str:
     return importlib.import_module("poisson_labs.tape").money(amount)
 
 
+#: The clients the wording call words nothing for: they get the tool's fixed lines only.
+WORDED_BY_NO_MODEL = ("mcp", runner.ACTION)
+
+
 def o41(lab: labs.Lab, req: Request) -> Any:
     data = req.fields(("record", "part", "ask"), ("record", "part"))
     if not isinstance(data["record"], str) or not isinstance(data["part"], str) or not isinstance(data.get("ask", False), bool):
@@ -1964,8 +2028,10 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         answer["lines"] = [line.text for line in told.lines]
     except Exception:  # noqa: BLE001 - with no words layer there are no fixed lines and no sentence check
         words, told = None, None
-    # The tool's lines are the whole answer for the `mcp` client, whose own model words them.
-    if req.client == "mcp":
+    # The tool's lines are the whole answer for the `mcp` client, whose own model words them,
+    # and for the pull request check's client, whose runs are held to a month's cap that a
+    # wording call is no part of: neither is worded by a model, asked for or not.
+    if req.client in WORDED_BY_NO_MODEL:
         return 200, answer
     model = wording_model(lab)
     chosen = api_wording_choice(model)
