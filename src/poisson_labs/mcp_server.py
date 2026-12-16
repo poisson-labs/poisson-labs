@@ -51,6 +51,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
 
+from poisson_labs import _git as gits
 from poisson_labs import __version__, mcp_fix, mcp_install, mcp_pin, mcp_plan, mcp_read, setup_skill
 from poisson_labs import downstream as f7
 
@@ -564,11 +565,7 @@ def _install_files_untracked(project: str) -> int:
     checkout: each counts as a change in a working-tree ask until it is committed.
     Git is asked to list, never to fetch or write; no checkout, or no git, is none."""
     try:
-        done = subprocess.run(  # noqa: S603
-            ["git", "-C", project, "-c", "core.fsmonitor=false", "ls-files", "-z", "--others",  # noqa: S607
-             "--exclude-standard", "--", *install_paths()],
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False,
-        )
+        done = gits.run(["-C", project, "ls-files", "-z", "--others", "--exclude-standard", "--", *install_paths()], timeout=30)
     except (OSError, subprocess.SubprocessError):
         return 0
     if done.returncode != 0:

@@ -22,6 +22,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _git as gits
+
 from . import _workflow as workflow
 
 SETUP = "poisson.toml"
@@ -67,7 +69,7 @@ def _ask(question: str) -> str:
 
 def _git(folder: Path, *args: str) -> str | None:
     try:
-        done = subprocess.run(["git", *args], cwd=str(folder), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        done = gits.run(args, cwd=folder, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 else None

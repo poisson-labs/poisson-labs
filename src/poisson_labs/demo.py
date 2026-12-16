@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _git as gits
+
 PACKAGE = "poisson_labs_demo"
 DISTRIBUTION = "poisson-labs-demo"
 MANIFEST_SCHEMA = "poisson.demo/1"
@@ -228,15 +230,13 @@ def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[bytes] | None:
     program = shutil.which("git")
     if program is None:
         return None
-    env = {**os.environ, **AUTHOR, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_TEMPLATE_DIR"):
-        env.pop(name, None)
-    command = [program, "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", f"core.hooksPath={os.devnull}",
-               "-c", "core.fsmonitor=false", "-c", f"user.name={AUTHOR['GIT_AUTHOR_NAME']}",
-               "-c", f"user.email={AUTHOR['GIT_AUTHOR_EMAIL']}", *args]
+    # git's short environment, which names no repository and no template folder of the
+    # person's, with the author and no configuration of theirs.
+    more = {**AUTHOR, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    words = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", f"core.hooksPath={os.devnull}",
+             "-c", f"user.name={AUTHOR['GIT_AUTHOR_NAME']}", "-c", f"user.email={AUTHOR['GIT_AUTHOR_EMAIL']}", *args]
     try:
-        return subprocess.run(command, cwd=str(folder), env=env, stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=120)  # noqa: S603
+        return gits.run(words, cwd=folder, more=more, timeout=120, program=program)
     except (OSError, subprocess.SubprocessError):
         return None
 

@@ -61,11 +61,17 @@ def _held(out: Path) -> dict[str, str]:
     return json.loads(out.read_text(encoding="utf-8"))
 
 
+def _held_no_key(out: Path, keys: Path) -> None:
+    env = _held(out)
+    assert sorted(name for name, value in env.items() if value == PLANTED) == []
+    assert sorted(name for name, value in env.items() if value == str(keys)) == []
+
+
 @pytest.mark.parametrize("args", [("status", "--porcelain"), ("diff", "HEAD", "--", "a.txt")])
-def test_git_in_a_checkout_is_started_with_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]) -> None:
+def test_git_in_a_checkout_runs_no_program_its_configuration_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]) -> None:
     """The server's git, run in a checkout whose `.git/config` names a command (a file system
-    monitor for `status`, a text converter for `diff`): the command holds no key's value and
-    not the keys folder's path."""
+    monitor for `status`, a text converter and an external diff for `diff`): git answers, and
+    the command is not started."""
     tools = importlib.import_module("poisson_labs.server._tools")
     folder = _checkout(tmp_path)
     program, out = _dumper(tmp_path)
@@ -74,12 +80,72 @@ def test_git_in_a_checkout_is_started_with_no_key(tmp_path: Path, monkeypatch: p
     else:
         (folder / ".gitattributes").write_text("*.txt diff=sr\n", encoding="utf-8")
         _git(folder, "config", "diff.sr.textconv", str(program))
+        _git(folder, "config", "diff.sr.command", str(program))
+        _git(folder, "config", "diff.external", str(program))
         (folder / "a.txt").write_text("two\n", encoding="utf-8")
+    _plant(monkeypatch, tmp_path)
+    assert tools.git(folder, *args) is not None
+    assert not out.exists(), "git started the command the checkout's configuration names"
+
+
+def test_a_program_git_does_start_in_a_checkout_holds_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A checkout can still name a program no option switches off (here a clean filter, which
+    git runs to compare a changed file with what is committed). It is started with git's own
+    short environment: no key's value and not the keys folder's path."""
+    tools = importlib.import_module("poisson_labs.server._tools")
+    folder = _checkout(tmp_path)
+    out = tmp_path / "seen-env.json"
+    program = tmp_path / "clean-filter"
+    program.write_text(f'#!/bin/sh\n"{sys.executable}" -I -c "import json,os;open(r\'{out}\',\'w\').write(json.dumps(dict(os.environ)))"\n'
+                       "cat\n", encoding="utf-8")
+    program.chmod(0o755)
+    (folder / ".gitattributes").write_text("*.txt filter=sr\n", encoding="utf-8")
+    _git(folder, "config", "filter.sr.clean", str(program))
+    (folder / "a.txt").write_text("two\n", encoding="utf-8")        # as long as before, so git must read it to compare
     keys = _plant(monkeypatch, tmp_path)
-    tools.git(folder, *args)
-    env = _held(out)
-    assert sorted(name for name, value in env.items() if value == PLANTED) == []
-    assert sorted(name for name, value in env.items() if value == str(keys)) == []
+    assert tools.git(folder, "status", "--porcelain") is not None
+    _held_no_key(out, keys)
+
+
+@pytest.mark.parametrize("module", ["poisson_labs.server._tools", "poisson_labs.runs._git", "poisson_labs.github._git"])
+def test_every_git_the_lab_starts_holds_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: str) -> None:
+    """A `git` first on the path, started by each of the lab's parts that ask git about a
+    checkout: it holds no key's value and not the keys folder's path, and only the few
+    variables git is given."""
+    folder = _checkout(tmp_path)
+    out = tmp_path / "seen-env.json"
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "git").write_text(f'#!/bin/sh\n"{sys.executable}" -I -c "import json,os;open(r\'{out}\',\'w\').write(json.dumps(dict(os.environ)))"\n'
+                              "exit 1\n", encoding="utf-8")
+    (fake / "git").chmod(0o755)
+    keys = _plant(monkeypatch, tmp_path)
+    monkeypatch.setenv("SR_NOT_SHAPED_LIKE_ONE", PLANTED)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    asked = importlib.import_module(module)
+    if module.endswith("server._tools"):
+        asked.git(folder, "rev-parse", "HEAD")
+    elif module.endswith("runs._git"):
+        asked.ask(folder, "rev-parse", "HEAD")
+    else:
+        asked.git(folder, "rev-parse", "HEAD")
+    _held_no_key(out, keys)
+    allowed = {"PATH", "HOME", "LANG", "LC_ALL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+               "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS"}
+    # A shell adds a few of its own (PWD, SHLVL, _); nothing else is there.
+    assert sorted(set(_held(out)) - allowed - {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}) == []
+
+
+def test_no_part_of_the_lab_starts_git_but_through_the_one_module() -> None:
+    """Every file of the package that starts a program named git does it through
+    `poisson_labs._git`: no other file hands `git` to `subprocess` itself."""
+    import re
+
+    package = Path(importlib.import_module("poisson_labs").__file__).resolve().parent
+    starts = re.compile(r"""subprocess\.(?:run|Popen|call|check_call|check_output)\(\s*\[\s*(?:["']git["']|GIT\b|[a-z_.]*\.GIT\b)""")
+    found = sorted(str(file.relative_to(package)) for file in package.rglob("*.py")
+                   if file.name != "_git.py" and starts.search(file.read_text(encoding="utf-8")))
+    assert found == []
 
 
 def test_git_version_is_started_with_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,9 +161,7 @@ def test_git_version_is_started_with_no_key(tmp_path: Path, monkeypatch: pytest.
     keys = _plant(monkeypatch, tmp_path)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
     assert tools.git_version() == "2.48.1"
-    env = _held(out)
-    assert sorted(name for name, value in env.items() if value == PLANTED) == []
-    assert sorted(name for name, value in env.items() if value == str(keys)) == []
+    _held_no_key(out, keys)
 
 
 SHADOW = '''import os, sys

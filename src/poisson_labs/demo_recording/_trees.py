@@ -17,6 +17,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _git as gits
 from poisson_labs import scenario_files
 from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _git as git
@@ -52,12 +53,10 @@ def apply(tree: Path, patch: str) -> bool:
     """Apply one unified diff to an exported tree with `git apply`, the tree as its working
     folder. git is told to look no higher for a repository than the tree's own parent, so the
     patch is applied to the files of the tree and to no index. `False` when git refuses it."""
-    env = {**git.environment(), "GIT_CEILING_DIRECTORIES": str(tree.parent)}
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        env.pop(name, None)
     try:
-        done = subprocess.run([git.GIT, "apply", "--whitespace=nowarn", "-"], cwd=str(tree), input=patch.encode("utf-8"),  # noqa: S603
-                              capture_output=True, timeout=APPLY_TIMEOUT, env=env)
+        # git's short environment names no repository of its own, so only the ceiling is added.
+        done = gits.run(["apply", "--whitespace=nowarn", "-"], cwd=tree, input=patch.encode("utf-8"), timeout=APPLY_TIMEOUT,
+                        more={"GIT_CEILING_DIRECTORIES": str(tree.parent)})
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
