@@ -505,7 +505,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("over_cap", calls.over_cap_sentence(estimate, asked["cap_usd"]), f"poisson approve {name} --cap <amount>")
             # A live side under a cap that cannot hold one call stops before its first call.
             agents = [runs.side_models(into / side)[0] for side in SIDES]
-            held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name)
+            held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name,
+                                              runs.request_sizes(lab, slug, agents, made_at))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
         elif not_ready is None:

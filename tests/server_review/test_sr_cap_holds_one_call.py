@@ -16,9 +16,12 @@ PRICES = "poisson_labs.tape._prices"
 
 
 def hold_of(limit: int | None = None) -> Decimal:
+    """What a plan counts as held for one call: its output limit (the model's maximum with
+    none), and a request of the size a plan allows for where it knows none of the agent's."""
     prices = importlib.import_module(PRICES)
     row = prices.price_row(system.MODEL)
-    return prices.worst_case(0, limit if limit is not None else prices.max_output(row), row)
+    tokens = limit if limit is not None else prices.max_output(row)
+    return max(prices.worst_case(prices.REQUEST_ALLOWANCE_BYTES, tokens, row, kept) for kept in (None, "30m", "12h"))
 
 
 def test_a_live_plan_whose_cap_is_below_one_calls_hold_is_not_ready_and_says_what_would_fit(world: Any) -> None:
@@ -28,13 +31,13 @@ def test_a_live_plan_whose_cap_is_below_one_calls_hold_is_not_ready_and_says_wha
     that would fit, and says an output limit on the agent's calls lowers the hold. Starting it
     starts nothing and sends nothing."""
     hold = hold_of()
-    assert Decimal("0.05") < hold < Decimal("0.06"), hold
+    assert Decimal("0.06") < hold < Decimal("0.07"), hold
     since = world.provider.count()
     plan = world.planned(kind="smoke", cap_usd="0.05")
     told = plan["not_ready"] or {}
     assert plan["ready"] is False and told.get("reason") == "cap_under_hold", (plan["ready"], told)
     sentence = told["sentence"]
-    for part in (system.MODEL, "$0.06", "32,768", "output limit", "$0.05"):
+    for part in (system.MODEL, "$0.07", "32,768", "output limit", "$0.05"):
         assert part in sentence, (part, sentence)
     assert told["names"] == [system.MODEL] and Decimal(told["held_usd"]) == hold and told["output_limit"] is None, told
     assert Decimal(told["fits_usd"]) >= hold and f"${told['fits_usd']}" in sentence, told

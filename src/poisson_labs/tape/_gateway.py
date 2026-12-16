@@ -630,23 +630,26 @@ class Session:
         return () if self._on_cap is None else (self._on_cap,)
 
     def _reserve(self, episode: _Episode, namespace: str, model: str | None, request_bytes: int, doc: Any,
-                 row: Mapping[str, Any], retention: str | None = None) -> tuple[Decimal | None, _Answer | None]:
+                 row: Mapping[str, Any], retention: str | None = None,
+                 path: str = prices.CHAT_COMPLETIONS) -> tuple[Decimal | None, _Answer | None]:
         """Hold a call's worst case against the cap before it is sent, or refuse it: every byte
         of the request as an input token and its output limit as output, at the row's dearest
-        rates (for an OpenAI call, its cache-write rate for `retention` among them). A call that
-        names no output limit is held at the most its model can answer, the row's
-        `max_output_tokens`; on a row without one it holds all that is left, so no other call
-        leaves while it is on its way.
+        rates (for an OpenAI call, its cache-write rate for `retention` among them). The limit
+        is read from the fields the call's own endpoint (`path`) takes, and counts once for
+        each answer the request asks for. A call that names no output limit is held at the most
+        its model can answer, the row's `max_output_tokens`; on a row without one it holds all
+        that is left, so no other call leaves while it is on its way. An image, a file or a
+        document in the request is held at the most it can be billed, whatever its bytes
+        (`prices.call_hold`).
 
         A call whose hold does not fit what is left waits while other calls of the session are
         on their way, and is looked at again each time one settles. It is refused only when it
         does not fit with none on its way, or after `WAIT_SECONDS`. Nothing is sent and nothing
         is held for a call that waits. Called with the lock held."""
         assert self._cap is not None
-        limit = prices.output_limit(doc)
+        limit = prices.output_limit(doc, path)
         most = prices.max_output(row)
-        ceiling = limit if limit is not None else most
-        wanted = None if ceiling is None else prices.worst_case(request_bytes, ceiling, row, retention)
+        wanted = prices.call_hold(request_bytes, doc, path, row, retention)
         until = time.monotonic() + WAIT_SECONDS
         waited = False
         while True:
@@ -760,7 +763,7 @@ class Session:
         reserved: Decimal | None = None
         if not local:
             with self._lock:
-                reserved, refused = self._reserve(episode, namespace, model, len(recorded), doc if is_json else None, row, retention)  # type: ignore[arg-type]
+                reserved, refused = self._reserve(episode, namespace, model, len(recorded), doc if is_json else None, row, retention, path)  # type: ignore[arg-type]
             if reserved is None:
                 del sent_headers, sent_body, url, pieces
                 return refused  # type: ignore[return-value]
@@ -801,10 +804,14 @@ class Session:
             held["output_tokens"] += tokens[2]
             # A call the local model server answered is marked: it cost nothing, and no price row names its model.
             # A call that asked for 12-hour retention says so, so its line is priced as it was billed.
-            # The output limit the request named (`null` for none) is kept with the call: a later
-            # plan reads it to know what one call of this agent holds against a cap.
+            # The output limit the request named (`null` for none) is kept with the call, and
+            # the input tokens it was held at (its bytes, and what its images and other
+            # unsized parts are held at): a later plan reads both to know what one call of
+            # this agent holds against a cap.
             episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage,
-                                        "output_limit": prices.output_limit(doc if is_json else None), **({"local": True} if local else {}),
+                                        "output_limit": prices.output_limit(doc if is_json else None, path),
+                                        "input_held": len(recorded) + prices.media_tokens(*prices.media_parts(doc if is_json else None), row),
+                                        **({"local": True} if local else {}),
                                         **({"cache_retention": "12h"} if retention == "12h" else {}),
                                         **({"usage": None, "counted_usd": prices.money(cost)} if counted_whole else {})})
             if not local:

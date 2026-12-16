@@ -30,6 +30,24 @@
 #                                             is not known: such a call holds all that is left
 #                                             of the cap while it is out
 #
+#   max_input_tokens                          the model's context window: the most input
+#   max_input_as_of, max_input_source         tokens one request can be billed, read from the
+#                                             provider's own model page on that date. A part of
+#                                             a request whose size its bytes do not bound (a
+#                                             file or document, given inline or by URL or id,
+#                                             or a part of a kind the lab does not know) is
+#                                             held against the cap at this many input tokens
+#   max_image_tokens                          the most input tokens one image can be billed at
+#   max_image_as_of, max_image_source         the largest size and detail the model takes: the
+#                                             figure the provider's vision guide gives, or the
+#                                             one its sizing rule comes to at the largest image
+#                                             (the base and tile, or the patch budget times the
+#                                             model's multiplier, rounded up). Each image of a
+#                                             request is held at this many input tokens beside
+#                                             its bytes. A row without it is a model the guide
+#                                             gives no figure for: its images are held at
+#                                             `max_input_tokens`
+#
 # A row without one of the optional rates bills those tokens at its input price. A model with
 # no row gets its token counts and no dollar figure. A release updates this file.
 
@@ -46,6 +64,12 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 1000000
+max_input_as_of = 2026-12-16
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 4784
+max_image_as_of = 2026-12-16
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
 
 [[price]]
 provider = "anthropic"
@@ -60,6 +84,12 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 1000000
+max_input_as_of = 2026-12-16
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 4784
+max_image_as_of = 2026-12-16
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
 
 [[price]]
 provider = "anthropic"
@@ -74,6 +104,12 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 1000000
+max_input_as_of = 2026-12-16
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 4784
+max_image_as_of = 2026-12-16
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
 
 [[price]]
 provider = "anthropic"
@@ -94,6 +130,12 @@ source = "https://platform.claude.com/docs/en/about-claude/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 1000000
+max_input_as_of = 2026-12-16
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 4784
+max_image_as_of = 2026-12-16
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
 
 [[price]]
 provider = "openai"
@@ -114,6 +156,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
 
 [[price]]
 provider = "openai"
@@ -134,6 +179,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
 
 [[price]]
 provider = "openai"
@@ -154,6 +202,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-astra"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6-astra"
+max_image_tokens = 36000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -174,6 +228,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
 
 [[price]]
 provider = "openai"
@@ -194,6 +251,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
 
 [[price]]
 provider = "openai"
@@ -214,6 +274,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-luna"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6-luna"
 
 [[price]]
 provider = "openai"
@@ -234,6 +297,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-6-sol"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-6-sol"
 
 [[price]]
 provider = "openai"
@@ -254,6 +320,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
+max_image_tokens = 36000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -274,6 +346,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-terra"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.6-terra"
+max_image_tokens = 36000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -294,6 +372,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.6-luna"
+max_image_tokens = 36000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -310,6 +394,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.5"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.5"
+max_image_tokens = 12000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 # gpt-5.5-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -327,6 +417,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.5-pro"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.5-pro"
 
 [[price]]
 provider = "openai"
@@ -343,6 +436,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.4"
+max_image_tokens = 12000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 # gpt-5.4-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -360,6 +459,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-pro"
+max_input_tokens = 1050000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.4-pro"
 
 [[price]]
 provider = "openai"
@@ -372,6 +474,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+max_input_tokens = 400000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+max_image_tokens = 12000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -384,6 +492,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.4-nano"
+max_input_tokens = 400000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.4-nano"
+max_image_tokens = 12000
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -396,6 +510,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.2"
+max_input_tokens = 400000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.2"
+max_image_tokens = 7373
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 # gpt-5.2-pro: no cached-input price is published: cached input is billed as input.
 [[price]]
@@ -409,6 +529,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.2-pro"
+max_input_tokens = 400000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.2-pro"
 
 [[price]]
 provider = "openai"
@@ -421,6 +544,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 128000
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-5.1"
+max_input_tokens = 400000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-5.1"
+max_image_tokens = 1190
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -433,6 +562,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 32768
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-4.1"
+max_input_tokens = 1047576
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-4.1"
+max_image_tokens = 1445
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -445,6 +580,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 32768
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
+max_input_tokens = 1047576
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
+max_image_tokens = 9954
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -457,6 +598,12 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 16384
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-4o"
+max_input_tokens = 128000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-4o"
+max_image_tokens = 1445
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
 
 [[price]]
 provider = "openai"
@@ -469,3 +616,9 @@ source = "https://developers.openai.com/api/docs/pricing"
 max_output_tokens = 16384
 max_output_as_of = 2026-12-15
 max_output_source = "https://developers.openai.com/api/docs/models/gpt-4o-mini"
+max_input_tokens = 128000
+max_input_as_of = 2026-12-16
+max_input_source = "https://developers.openai.com/api/docs/models/gpt-4o-mini"
+max_image_tokens = 48169
+max_image_as_of = 2026-12-16
+max_image_source = "https://developers.openai.com/api/docs/guides/images-vision"
