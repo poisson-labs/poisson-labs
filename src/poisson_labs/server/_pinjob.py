@@ -672,11 +672,13 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             lab.log(name, "The conversation on the code before started, recorded." if side == "old"
                     else "The conversation on your working tree started, recorded.")
         out, err, code_, started = b"", b"", None, False
+        # The job's spend is read from this side's gateway while it runs, and a stop reaches it.
+        worker.follow(name, session, spent_all)
         try:
             env.update({key: str(value) for key, value in dict(session.environ).items()})
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
-                child = subprocess.Popen(command, cwd=str(code), preexec_fn=tools.default_interrupt,  # noqa: S603
+                child = subprocess.Popen(command, cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          env=jobs.child_environment(env, setup))
             except OSError:
@@ -688,8 +690,10 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
                     stop_now = name in worker.stopping
                 if stop_now:
                     worker._interrupt(child)
-                out, err = child.communicate()
+                out, err, left_running = tools.read_to_end(child)
                 code_ = child.returncode
+                if left_running:
+                    lab.log(name, left_running)
         finally:
             report = _close(session)
             with worker.wake:
@@ -727,6 +731,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             held["sides"] = [*(held.get("sides") or []), {"name": f"{name}-{side}", "role": side, "commit": commit,
                                                            "arm": "working_tree" if side == "new" else "ref",
                                                            "replayed": replayed}]
+            # Kept as each side ends: what the job has spent so far is on disk before the next side starts.
+            lab.save_job(name)
         with worker.wake:
             why = worker.stopping.get(name)
             unpriced = worker.unpriced.get(name)

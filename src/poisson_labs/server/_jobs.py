@@ -354,24 +354,31 @@ class Worker:
                 return
             self.stopping.setdefault(name, "person")
             child = self.child if self.now == name else None
+            followed = self.spending.get(name) if self.now == name else None
+        if followed is not None:
+            # The stop ends the job's spending now, not when Prove has wound down: the gateway
+            # answers no further call, whatever process of the run asks.
+            refuse = getattr(followed[0], "stop", None)
+            if callable(refuse):
+                refuse()
         if child is not None:
             self._interrupt(child)
 
     def _interrupt(self, child: subprocess.Popen[bytes]) -> None:
-        try:
-            child.send_signal(signal.SIGINT)
-        except (OSError, ValueError):
+        """Interrupt a job's Prove and every process of its group, as Ctrl-C at a terminal
+        would, and see them end: after `PATIENCE` the group is asked to end, and then made to."""
+        if not tools.signal_group(child, signal.SIGINT):
             return
 
         def see_it_end() -> None:
             try:
                 child.wait(PATIENCE)
             except subprocess.TimeoutExpired:
-                child.terminate()
+                tools.signal_group(child, signal.SIGTERM)
                 try:
                     child.wait(5)
                 except subprocess.TimeoutExpired:
-                    child.kill()
+                    tools.signal_group(child, getattr(signal, "SIGKILL", signal.SIGTERM))
 
         threading.Thread(target=see_it_end, name="poisson-lab-stop", daemon=True).start()
 
@@ -431,12 +438,18 @@ class Worker:
                         found[ours] = detail[theirs]
         return found
 
-    def follow(self, name: str, session: Any) -> None:
+    def follow(self, name: str, session: Any, before: Any = None) -> None:
         """Read a running job's spend from its gateway as the sweep goes: what the job had spent
-        before this sweep, and the gateway's tally since."""
-        before = wire.money(self.lab.jobs[name]["job"]["progress"].get("spent_usd"))
+        before this sweep (`before`, else what its progress says), and the gateway's tally
+        since. A job that was already asked to stop has its gateway stopped here, before any
+        call can pass it."""
+        if before is None:
+            before = wire.money(self.lab.jobs[name]["job"]["progress"].get("spent_usd"))
         with self.wake:
-            self.spending[name] = (session, Decimal(before) if before is not None else Decimal(0))
+            self.spending[name] = (session, Decimal(str(before)) if before is not None else Decimal(0))
+            stopped = self.stopping.get(name) == "person"
+        if stopped and callable(getattr(session, "stop", None)):
+            session.stop()
 
     def live_spend(self, name: str) -> str | None:
         """The running job's spend so far, or `None` when it is not followed."""
@@ -503,20 +516,22 @@ class Worker:
             job = held["job"]
             if job["status"] in ("done", "stopped", "failed"):
                 return
-            progress = job.get("progress")
-            if held.get("plan") is not None and isinstance(progress, dict) and progress.get("spent_usd") is None:
-                # A plan's job that ends with no tally handed over (an error nobody expected,
-                # an end before its gateway started) has spent what its ledger says.
-                job["progress"] = {**progress, "spent_usd": ledger_spent(self.lab.job_folder(name))}
             self._ended(name, job, {"status": status, **fields}, line)
 
     def _ended(self, name: str, job: dict[str, Any], fields: dict[str, Any], line: str | None) -> None:
-        """End a job, under the lab's lock. Its last line and its file are written first, and
+        """End a job, under the lab's lock: the one place a job's end is written, whoever ends
+        it. Its last line and its file are written first, and
         only then is it served as ended: a read takes no lock, so whoever sees a job ended must
         find its log line there and no write of its folder still under way."""
         if line:
             self.lab.log(name, line)
         fields = dict(fields)
+        progress = fields.get("progress", job.get("progress"))
+        if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict) and progress.get("spent_usd") is None:
+            # Every end of a plan's job writes what it spent. One that ends with no tally handed
+            # over (stopped while it waited, an error nobody expected, an end before its gateway
+            # started) has spent what its ledger says: "0" when it made no call.
+            fields["progress"] = {**progress, "spent_usd": ledger_spent(self.lab.job_folder(name))}
         ended = {**job, "ended_at": fields.pop("ended_at", None) or self.lab.stamp(), **fields}
         self.lab.save_job(name, ended)
         job.update(ended)
@@ -787,7 +802,7 @@ class Worker:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
-                child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.default_interrupt,  # noqa: S603
+                child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
                                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                          env=child_environment(env, setup))
             except (OSError, wire.Refuse):
@@ -801,10 +816,12 @@ class Worker:
                 self._interrupt(child)
             if looked_at:
                 threading.Thread(target=self.watch_the_first, args=(name, first, ended), daemon=True).start()
-            out, err = child.communicate()
+            out, err, left_running = tools.read_to_end(child)
             code_ = child.returncode
             session.close()
             closed = True
+            if left_running:
+                lab.log(name, left_running)
         finally:
             ended.set()
             if not closed:
