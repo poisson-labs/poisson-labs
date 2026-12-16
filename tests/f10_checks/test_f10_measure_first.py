@@ -74,8 +74,8 @@ def test_the_month_counts_the_smoke_and_the_baseline(unmeasured: Any) -> None:
 def test_a_smoke_stopped_at_the_cap_ends_the_step_and_no_baseline_starts(unmeasured: Any) -> None:
     """The cap holds one call to the model and no more than one conversation: the measuring
     smoke starts, is stopped at the cap, and the step ends there."""
-    world = unmeasured(workflow=s.workflow_text(cap="0.30", month="5.00"))
-    world.prove(each=None, cost_each="0.30")         # a dry run prices nothing; each conversation costs the whole cap
+    world = unmeasured(workflow=s.workflow_text(cap="0.40", month="5.00"))
+    world.prove(each=None, cost_each="0.40")         # a dry run prices nothing; each conversation costs the whole cap
     done = world.baseline()
     last = done.last(s.BASELINE_CONTEXT)
     assert last["state"] == "pending" and last["description"].startswith("stopped at the cap"), last
