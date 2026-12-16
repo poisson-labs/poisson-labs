@@ -262,8 +262,9 @@ def test_an_agreement_alone_changes_nothing_in_the_checkout(worlds: Any) -> None
 
 def test_an_agreement_is_kept_where_the_checkout_cannot_take_the_labs_files(worlds: Any) -> None:
     """A checkout whose `.poisson/lab/` is not the lab's to write (a team container's, laid by
-    someone else): an accept of the file itself is refused there, as it was, and the yes to its
-    rows is kept all the same, since it is not the checkout's to hold."""
+    someone else): an accept that would change the file is refused there, as it was. An accept
+    of the file as it stands, and the yes to its rows, are kept all the same, in the home,
+    since neither is the checkout's to hold; nothing in the checkout is written."""
     world = worlds(system_options={"scenarios": pp.scenarios(pp.A)})
     lab_hosts.forget(world.home, world.folder)
     (world.folder / ".poisson" / "lab" / ".gitignore").unlink()
@@ -271,9 +272,10 @@ def test_an_agreement_is_kept_where_the_checkout_cannot_take_the_labs_files(worl
     asked = plan["not_ready"]["hosts"]
     assert plan["not_ready"]["reason"] == "hosts_unagreed", plan["not_ready"]
     text = world.api.get(f"/systems/{world.sys}/setup").must_be(200).json["text"]
-    refused = world.api.put(f"/systems/{world.sys}/setup", {"text": text})
-    assert refused.status == 409 and refused.json["reason"] == "lab_folder_not_own", (refused.status, refused.json)
     before = _files(world.folder)
+    world.api.put(f"/systems/{world.sys}/setup", {"text": text}).must_be(200)
+    assert _files(world.folder) == before, "the accept of the file as it stands wrote in the checkout"
+    assert world.planned(kind="smoke")["not_ready"]["reason"] == "hosts_unagreed", "an accept with no rows agreed to them"
     world.api.put(f"/systems/{world.sys}/setup", {"text": text, "agreed_hosts": asked}).must_be(200)
     assert _files(world.folder) == before
     assert world.planned(kind="smoke")["ready"] is True

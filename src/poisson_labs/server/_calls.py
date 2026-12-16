@@ -539,15 +539,21 @@ def o12(lab: labs.Lab, req: Request, system: str) -> Any:
     # An accept that only agrees to rows of a file already accepted as it stands changes
     # nothing in the checkout: the agreement is the home's to keep, so it is kept also where
     # the checkout cannot be written (a team container's, mounted for reading).
-    stands = bool(agreed) and setup_digest(folder) == new.sha256 and not setups.is_unaccepted(new, record)
-    if not stands:
-        if not files.lab_folder_is_own(folder):
-            raise wire.Refuse("refused", "lab_folder_not_own")
+    as_it_stands = setup_digest(folder) == new.sha256
+    stands = bool(agreed) and as_it_stands and not setups.is_unaccepted(new, record)
+    if not stands and files.lab_folder_is_own(folder):
         files.write_atomic(folder / files.SETUP_NAME, new.data)
         lab.keep_registration(folder, setups.read_registration_or_none(folder), setup_sha256=new.sha256, accepted=lab.stamp())
         # After the file's rename: the accepted text, and every decision key's basis.
         setups.write_accepted(folder, new.data)
         lab.move_basis(folder, None)
+    elif not stands and as_it_stands:
+        # The file as it stands, accepted where `.poisson/lab/` is not the lab's to write (a
+        # team container's checkout): nothing of the checkout changes, and the acceptance is
+        # the home's to keep, which is where it is read.
+        setups.write_setup_accepted(lab.home, folder, new.sha256, lab.stamp())
+    elif not stands:
+        raise wire.Refuse("refused", "lab_folder_not_own")
     if agreed:
         # Kept in the lab's home, beside what still stands for this text's rows.
         stands = setups.hosts_agreed_now(new, setups.read_hosts_agreed(lab.home, folder))

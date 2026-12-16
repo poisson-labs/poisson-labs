@@ -185,3 +185,24 @@ def test_on_a_runner_a_file_changed_since_its_commit_has_no_row_agreed(worlds: A
     action = world.api.with_(client="action")
     assert action.post("/systems", {"dir": str(world.folder)}).status == 200
     assert _reason(_plan(action, world.sys)) == "hosts_unagreed"
+
+
+def test_a_folder_the_lab_cannot_write_in_is_accepted_in_the_home_alone(worlds: Any, tmp_path: Path) -> None:
+    """A team container's checkout: it arrives with a record of its own in a `.poisson/lab/`
+    that is not the lab's to write. Registered, it is unaccepted like any other. A person's
+    accept of the file as it stands is kept in the home and writes nothing in the checkout; an
+    accept that would change the file is refused there."""
+    world = _world(worlds)
+    folder = _another(world, tmp_path, "mounted")
+    (folder / ".poisson" / "lab" / ".gitignore").unlink()
+    slug = world.api.post("/systems", {"dir": str(folder)}).must_be(201).json["name"]
+    assert _reason(_plan(world.api, slug)) == "setup_unaccepted"
+    text = (folder / "poisson.toml").read_text(encoding="utf-8")
+    before = {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix()}
+    world.api.put(f"/systems/{slug}/setup", {"text": text + "\n# changed\n"}).must_be_error(409, "refused", "lab_folder_not_own")
+    world.api.put(f"/systems/{slug}/setup", {"text": text, "agreed_hosts": lab_hosts.asks(text)}).must_be(200)
+    after = {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file() and ".git/" not in path.as_posix()}
+    assert after == before, sorted(set(before) ^ set(after))
+    assert _reason(_plan(world.api, slug)) not in ("setup_unaccepted", "hosts_unagreed")
+    world.backend.restart()
+    assert _reason(_plan(world.api, slug)) not in ("setup_unaccepted", "hosts_unagreed")
