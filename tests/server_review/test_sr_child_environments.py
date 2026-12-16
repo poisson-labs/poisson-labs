@@ -136,6 +136,25 @@ def test_every_git_the_lab_starts_holds_no_key(tmp_path: Path, monkeypatch: pyte
     assert sorted(set(_held(out)) - allowed - {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}) == []
 
 
+def test_the_team_containers_read_of_a_checkout_starts_git_with_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The team container's deploy reads a checkout with git too: the `git` it starts holds no
+    key's value and not the keys folder's path."""
+    team = Path(__file__).resolve().parents[2] / "team" / "src"
+    monkeypatch.syspath_prepend(str(team))
+    deploy = importlib.import_module("poisson_team.deploy")
+    folder = _checkout(tmp_path)
+    out = tmp_path / "seen-env.json"
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "git").write_text(f'#!/bin/sh\n"{sys.executable}" -I -c "import json,os;open(r\'{out}\',\'w\').write(json.dumps(dict(os.environ)))"\n'
+                              "exit 1\n", encoding="utf-8")
+    (fake / "git").chmod(0o755)
+    keys = _plant(monkeypatch, tmp_path)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    deploy.read_checkout(str(folder))
+    _held_no_key(out, keys)
+
+
 def test_no_part_of_the_lab_starts_git_but_through_the_one_module() -> None:
     """Every file of the package that starts a program named git does it through
     `poisson_labs._git`: no other file hands `git` to `subprocess` itself."""
