@@ -147,6 +147,7 @@ jobs:
           - priced_plans
           - repo_text
           - server_review
+          - server_review_pins
           - shared-contract
           - contract-harness
         exclude:
