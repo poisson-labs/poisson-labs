@@ -137,6 +137,18 @@ def read_current(folder: Path) -> Current:
 # ---------------------------------------------------------------- reading a checkout
 
 
+def _git_environment() -> dict[str, str]:
+    """What git is started with to read a checkout: the short environment every git of the lab's
+    is given, which holds no key, and no system configuration. Where the lab's package is not
+    installed beside this one (`--files-only` on a machine without it), the same few variables."""
+    try:
+        from poisson_labs import _git as gits
+    except ImportError:
+        env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG", "LC_ALL") if name in os.environ}
+        return {**env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    return gits.environment({"GIT_CONFIG_NOSYSTEM": "1"})
+
+
 def read_checkout(path: str) -> dict[str, Any]:
     """What deploy reads of a checkout: `poisson.toml`, the folder's owner, and git's
     `rev-parse` and `rev-parse --is-shallow-repository`, and nothing else. Run in a container
@@ -147,7 +159,7 @@ def read_checkout(path: str) -> dict[str, Any]:
     info = os.stat(path)
     found["owner"] = [info.st_uid, info.st_gid]
     git = ["git", "-c", f"safe.directory={path}", "-c", f"safe.directory={os.path.realpath(path)}", "-C", path]
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0"}
+    env = _git_environment()
     top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=60, env=env)
     found["top"] = top.returncode == 0 and os.path.realpath(top.stdout.strip()) == os.path.realpath(path)
     shallow = subprocess.run([*git, "rev-parse", "--is-shallow-repository"], capture_output=True, text=True, timeout=60, env=env)

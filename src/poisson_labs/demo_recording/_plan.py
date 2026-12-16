@@ -409,7 +409,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             # 3. The setup is the commit's: it validates, loads under the harness's loader, can be
             #    recorded, and is the text a person accepted.
             try:
-                registration = setups.read_registration(folder)
+                registration = lab.registration(folder)
             except wire.Refuse:
                 registration = None
             look = runs.look(lab, slug, into / trees.BASE, kind="baseline", arm=None, record=True, recording=None,
@@ -420,6 +420,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back(look.reason, look.sentence, **{"names": None, **look.data})
             elif setups.is_unaccepted(setup, registration):
                 held_back("setup_unaccepted", next_=calls.not_ready_next("setup_unaccepted", name))
+            elif (hosts := calls.hosts_held_back(lab, folder, setup, name)) is not None:
+                # The recording runs live: a key would go where no person has agreed it may.
+                held_back("hosts_unagreed", hosts["sentence"], hosts["next"], names=hosts["names"], hosts=hosts["hosts"])
             if look.harness is not None:
                 keys = calls.key_report(folder, setup, look.key_names)
             # 4. The patch applies to the export and changes exactly one file.

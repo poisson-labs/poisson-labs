@@ -242,7 +242,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
     setup = setups.read(base_tree)
     doc = specs.read(base_tree / files.SETUP_NAME) or {}
     try:
-        registration = setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     if setup is None or setup.problems(slug):

@@ -440,6 +440,8 @@ def lower_the_files_cap(lab: ExLab, usd: str) -> None:
     git checkout has the change committed."""
     import hashlib
 
+    import lab_hosts
+
     setup = lab.folder / "poisson.toml"
     held = setup.read_text(encoding="utf-8")
     found = re.search(r"(?m)^(\[cap\]\n(?:[^\[\n].*\n)*?)usd = [^\n]*$", held)
@@ -452,6 +454,7 @@ def lower_the_files_cap(lab: ExLab, usd: str) -> None:
     record = json.loads(registration.read_text(encoding="utf-8"))
     record["setup_sha256"] = hashlib.sha256(setup.read_bytes()).hexdigest()
     registration.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    lab_hosts.accept(lab.home, lab.folder)      # where the lab reads acceptance: its home
 
 
 def test_an_experiment_plan_revised_after_the_files_cap_is_lowered_takes_the_lowered_cap(lab: ExLab) -> None:

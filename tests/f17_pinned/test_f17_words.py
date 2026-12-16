@@ -86,7 +86,7 @@ def test_pt_11_the_specs_own_answer_for_a_pin() -> None:
     flat = said(record)
     assert flat.startswith("pinned cs-agents-pin-1: irregular_ops, seed 3, as it resolved on your change"), flat
     assert text.CONTENT in flat
-    wanted = 'mkdir -p tests/poisson && cp -R "/path/to/home/.poisson/lab/pins/cs-agents-pin-1/tests/poisson/." tests/poisson/'
+    wanted = 'mkdir -p -- tests/poisson && cp -R -- "/path/to/home/.poisson/lab/pins/cs-agents-pin-1/tests/poisson/." tests/poisson/'
     assert wanted in flat and flat.index(text.CONTENT) < flat.index(wanted)
     assert "poisson pin verify cs-agents-pin-1" in flat and "run it on your code and on a1b2c3d" in flat
     assert text.PLAYED_AGAIN not in flat, "an ordinary pin is said to be a production conversation"

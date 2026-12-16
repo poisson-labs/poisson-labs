@@ -262,6 +262,8 @@ def sweep_environment(setup: setups.Setup) -> dict[str, str] | None:
 
 
 key_shaped = tools.key_shaped
+#: The variable a job's gateway reads the agreed `[[hosts]]` rows from (`poisson_labs.tape`).
+AGREED_VARIABLE = "POISSON_LABS_HOSTS_AGREED"
 
 
 def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> dict[str, str]:
@@ -275,7 +277,7 @@ def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> di
     never = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env")) if name}
     wanted = getattr(setup, "agent_env", None)
     kept = [name for name in [*(wanted() if callable(wanted) else ()), *(declared or ())] if name not in never]
-    return tools.without_keys(env, [*never, *host_keys(setup)], kept)
+    return tools.without_keys(env, [*never, *host_keys(setup), AGREED_VARIABLE], kept)
 
 
 def ledger_spent(job_folder: Path, side: str | None = None) -> str:
@@ -455,7 +457,9 @@ class Worker:
             session.stop()
 
     def live_spend(self, name: str) -> str | None:
-        """The running job's spend so far, or `None` when it is not followed."""
+        """The running job's spend so far, or `None` when it is not followed. It is read with
+        no lock, beside the worker: a read that still holds a gateway the worker has just let
+        go asks a closed gateway for its tally, which is the job's last, and keeps nothing."""
         held = self.spending.get(name)
         if held is None:
             return None
@@ -512,6 +516,9 @@ class Worker:
                     self.stopping.pop(name, None)
                     self.unpriced.pop(name, None)
                     self.earlier.pop(name, None)
+                    # The job's gateway, and with it the environment its keys were read into,
+                    # is let go here, when the job ends, whether or not anyone read the job.
+                    self.spending.pop(name, None)
 
     def _end(self, name: str, status: str, *, line: str | None = None, **fields: Any) -> None:
         with self.lab.lock:
@@ -670,6 +677,9 @@ class Worker:
                 value = files.read_keychain(key)
             if value is not None:
                 env[key] = value
+        # The rows a person agreed may be sent a key, for this job's gateway: it starts no run
+        # that could send on a file with a row that asks and is not among them.
+        env[AGREED_VARIABLE] = setups.agreed_variable(setups.read_hosts_agreed(self.lab.home, folder))
         return env
 
     def watch_the_first(self, name: str, path: Path, ended: threading.Event) -> None:

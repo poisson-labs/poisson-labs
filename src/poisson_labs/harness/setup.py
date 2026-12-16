@@ -21,7 +21,8 @@ its own module name, before anything on the path is tried.
 
 Every refusal is a `SetupError` (a `ValueError`): one line naming the table and the key and
 saying what to do. Nothing of the system's code is imported to load a file, and this module
-imports the standard library alone.
+imports the standard library alone, but for the lab's one module for git, whose environment
+the one `git rev-parse HEAD` here is started with.
 """
 
 from __future__ import annotations
@@ -1118,11 +1119,17 @@ def head_commit(repo: Path) -> str | None:
     """`git rev-parse HEAD` in `repo`: the commit a run records, read when the rollout is
     built; `None` when `repo` is not a git work tree or has no commit yet."""
     try:
+        from poisson_labs import _git as gits
+
+        # Written out here, the one program this module starts, and given the short environment
+        # every git of the lab's is started with. `rev-parse` reads no working tree, so it runs
+        # no program a checkout's configuration names.
         done = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             check=False,
+            env=gits.environment(),
         )
     except OSError:
         return None

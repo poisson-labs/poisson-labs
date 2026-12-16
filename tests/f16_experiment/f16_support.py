@@ -35,6 +35,7 @@ for _p in (str(HERE), str(TESTS / "f0_server"), str(TESTS / "f4_chat")):
         sys.path.insert(0, _p)
 
 import f0_support  # noqa: E402
+import lab_hosts  # noqa: E402 - beside the loader (tests/contract), on the path once f0_support is
 import f16_documents as documents  # noqa: E402
 import f16_text as text  # noqa: E402
 from f0_support import Lab, loads_exact, moved, q, same_document, shared_support, stamp, value_of, wait  # noqa: E402,F401
@@ -153,6 +154,7 @@ class ExLab(Lab):
         accepted = json.loads(registration.read_text(encoding="utf-8"))
         accepted["setup_sha256"] = hashlib.sha256(file.read_bytes()).hexdigest()
         registration.write_text(json.dumps(accepted, indent=2) + "\n", encoding="utf-8")
+        lab_hosts.accept(self.home, self.folder)      # where the lab reads acceptance: its home
         self.prove(replicates=n)
 
     def diff(self, doc: Mapping[str, Any] | None = None, check: Mapping[str, Any] | None = None) -> tuple[bytes, bytes]:

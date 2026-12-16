@@ -3,6 +3,11 @@
 Emails, phone numbers, card numbers, bank account numbers, IP addresses, key-shaped text and
 other long numbers become fixed stand-ins, the same value always the same stand-in within one
 case. Names and anything else written in words are not found. Everything happens in memory.
+
+A value is masked wherever it stands: in a turn, in a field's value, and where it names a field.
+A whole number that is masked stays a whole number of its length, so a JSON field keeps its type.
+Every stand-in is a value of its kind: an address is an address, a card number and a bank account
+number hold their own checks.
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])")
 _CARD = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 _IPV4 = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)(?!\.\d)")
-_IPV6 = re.compile(r"(?<![0-9A-Fa-f:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![0-9A-Fa-f:])")
+_IPV6 = re.compile(r"(?<![A-Za-z0-9_:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![A-Za-z0-9_:])")
 _KEY_RUN = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])")
 _KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9_-])(?:sk-|xox[a-z]?-|ghp_|AKIA)[A-Za-z0-9_-]{4,}")
 _PHONE = re.compile(r"(?<![\d+])(?:\+\d|\(?\d)[\d ().-]{5,}\d(?!\d)")
@@ -57,11 +62,14 @@ def _is_ipv4(text: str) -> bool:
 
 
 def _is_ipv6(text: str) -> bool:
+    """An IPv6 address as a person's machine has one: at least three groups of digits. Two
+    groups about a double colon (`1::2`, `a::b`) are a slice or a qualified name in code far
+    more often than an address, and are left as written."""
     try:
         ipaddress.IPv6Address(text)
     except ValueError:
         return False
-    return True
+    return len([group for group in text.split(":") if group]) >= 3
 
 
 def _is_key_run(text: str) -> bool:
@@ -90,6 +98,9 @@ DETECTORS: tuple[tuple[str, str, re.Pattern[str], Any, Any], ...] = (
 KEYS_ONLY = ("key_shaped",)
 
 
+_IPV4_BLOCKS = ("192.0.2", "198.51.100", "203.0.113")
+
+
 def stand_in(counter: str, n: int, found: str) -> str:
     """The stand-in for the `n`th different value of a kind."""
     if counter == "email":
@@ -101,11 +112,18 @@ def stand_in(counter: str, n: int, found: str) -> str:
         check = next(str(d) for d in range(10) if luhn_ok(body + str(d)))
         return body + check
     if counter == "iban":
-        return f"XX00{n:012d}"
+        body = f"{n:012d}"
+        check = 98 - int(body + "".join(str(int(char, 36)) for char in "XX00")) % 97
+        return f"XX{check:02d}{body}"
     if counter == "ipv4":
-        return f"192.0.2.{n}"
+        # The three blocks kept for documentation, 254 hosts each, then private addresses.
+        block, host = divmod(n - 1, 254)
+        if block < len(_IPV4_BLOCKS):
+            return f"{_IPV4_BLOCKS[block]}.{host + 1}"
+        rest = n - 1 - 254 * len(_IPV4_BLOCKS)
+        return f"10.{rest // 65536 % 256}.{rest // 256 % 256}.{rest % 256}"
     if counter == "ipv6":
-        return f"2001:db8::{n:x}"
+        return f"2001:db8::{n:x}" if n <= 0xFFFF else f"2001:db8::{n >> 16:x}:{n & 0xFFFF:x}"
     if counter == "key":
         return KEY_REMOVED
     return f"{n:0{len(found)}d}"
@@ -120,6 +138,7 @@ class Masker:
         self.kinds = KEYS_ONLY if keep else KINDS
         self.seen: dict[tuple[str, str], str] = {}
         self.numbers: dict[str, int] = {}
+        self.whole: dict[str, int] = {}
         self.values: dict[str, set[str]] = {kind: set() for kind in KINDS}
 
     def counts(self) -> dict[str, int]:
@@ -157,20 +176,50 @@ class Masker:
             at = end
         return "".join(out) + text[at:]
 
+    def number(self, value: int) -> int:
+        """A whole number, masked when its digits are one of the kinds: its stand-in is a whole
+        number with as many digits and the same sign, the same number always the same stand-in,
+        and never the number itself."""
+        digits = str(abs(value))
+        if self.text(digits) == digits:
+            return value
+        if digits not in self.whole:
+            taken = set(self.whole.values())
+            n = len(taken) + 1
+            while True:
+                put = 10 ** (len(digits) - 1) + n % (9 * 10 ** (len(digits) - 1))
+                if put not in taken and put != abs(value):
+                    break
+                n += 1
+            self.whole[digits] = put
+        return -self.whole[digits] if value < 0 else self.whole[digits]
+
     def value(self, value: Any) -> Any:
-        """A JSON value, masked: every string in it, and a whole number long enough to be one of
-        the kinds."""
+        """A JSON value, masked: every string in it, a field's name as its value is, and a whole
+        number long enough to be one of the kinds. Every value keeps its JSON type."""
         if isinstance(value, str):
             return self.text(value)
         if isinstance(value, bool) or value is None:
             return value
         if isinstance(value, int):
-            masked = self.text(str(value))
-            return int(masked) if masked.isdigit() else masked
+            return self.number(value)
+        if isinstance(value, float):
+            # A whole number written with a point is masked as the whole number it is.
+            if value.is_integer() and abs(value) < 2 ** 53:
+                return float(self.number(int(value)))
+            return value
         if isinstance(value, list):
             return [self.value(one) for one in value]
         if isinstance(value, dict):
-            return {str(key): self.value(held) for key, held in value.items()}
+            masked: dict[str, Any] = {}
+            for key, held in value.items():
+                name = base = self.text(str(key))
+                again = 1
+                while name in masked:       # two names with one stand-in: both fields are kept
+                    again += 1
+                    name = f"{base} ({again})"
+                masked[name] = self.value(held)
+            return masked
         return value
 
 

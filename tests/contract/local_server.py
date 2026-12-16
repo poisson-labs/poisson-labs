@@ -42,6 +42,7 @@ for _p in (str(HERE), str(STANDINS)):
         sys.path.insert(0, _p)
 
 import family_runs  # noqa: E402
+import lab_hosts  # noqa: E402
 import family_versions  # noqa: E402
 import measured  # noqa: E402
 import provider as provider_standin  # noqa: E402
@@ -256,7 +257,13 @@ def _written() -> dict[str, list[str]]:
         "registration": ["*/.poisson/lab/registration.json", "*/.poisson/lab/skipped.json", "*/.poisson/lab/consent.jsonl",
                          "*/.poisson/lab/.gitignore", "home/systems/*.json",
                          # Setup: the accepted text and each decision key's basis.
-                         "*/.poisson/lab/accepted.toml", "*/.poisson/lab/basis.json"],
+                         "*/.poisson/lab/accepted.toml", "*/.poisson/lab/basis.json",
+                         # What a person agreed about a system's `[[hosts]]` rows: part of its
+                         # registration, kept in the home beside its pointer, one file a folder.
+                         "home/hosts/*.json",
+                         # That a person accepted a system's setup file: kept in the home too,
+                         # one file a folder, so that no checkout can bring its own.
+                         "home/accepted/*.json"],
         "run_layer": ["*/.poisson/upstream/*"],
         # Contract 1.2: four more kinds, ten in all (LT11). `imports` is what O42's job keeps of a
         # result file; `pins`, `production` and `tags` are the families' (`FAMILIES`).
@@ -336,6 +343,11 @@ class Backend:
         if self._options["register"]:
             (self.home / "systems").mkdir()
             self._write(self.home / "systems" / f"{self.system}.json", {"schema": POINTER_SCHEMA, "folder": str(self.folder)})
+        # The fixture's file is one a person accepted, and with it where its `[[hosts]]` rows
+        # send their keys: every address here is a stand-in on this machine, never a provider's
+        # own, so each row is one a person is asked about. A test of the question takes the
+        # agreement away again (`lab_hosts.forget`).
+        lab_hosts.agree(self.home, self.folder)
         self.tools.make()
         data, m = self.tools.data, self.manifest
         hashes = translate.config_hashes(self.fixture)

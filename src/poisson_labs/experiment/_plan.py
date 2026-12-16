@@ -126,7 +126,7 @@ def reach(lab: labs.Lab, folder: Path, setup: setups.Setup, part: str) -> dict[s
     for the scenario, whatever the map's edges say. A refusal of the library's is the request's."""
     dwn1, _ = tools.library()
     try:
-        registration = setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     call = tools.downstream_call(folder, registration, dwn1.AskNode(name=part, change_kind=None), lab.core_changed_at(folder, setup))
@@ -252,7 +252,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         scenarios = list(setup.scenarios)
 
     try:
-        registration = calls.setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     setup_state = "setup_invalid" if setup.problems(slug) else "setup_unaccepted" if calls.setups.is_unaccepted(setup, registration) else None
@@ -267,7 +267,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
 
     def held_back(reason: str, sentence: str | None = None, next_: Any = None, names: list[str] | None = None, **data: Any) -> None:
         nonlocal not_ready, sized
-        sized = sized and (reason == "no_cap" or (reason == "setup_unaccepted" and cap is None))
+        sized = sized and (reason in ("no_cap", "hosts_unagreed") or (reason == "setup_unaccepted" and cap is None))
         if not_ready is None:
             not_ready = {"reason": reason, "sentence": sentence or said.REASONS.get(reason) or calls.not_ready_sentence(reason, None),
                          "next": next_, "names": names, **data}
@@ -282,6 +282,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         held_back("no_recording", ON_THE_DEMO)
     if setup_state is not None:
         held_back(setup_state, next_=calls.not_ready_next(setup_state, name))
+    elif (asked := calls.hosts_held_back(lab, folder, setup, name)) is not None:
+        # Every side runs live: a key would go where no person has agreed it may.
+        held_back("hosts_unagreed", asked["sentence"], asked["next"], names=asked["names"], hosts=asked["hosts"])
     elif where == "own_cloud":
         held_back("where_not_here")
 
@@ -389,7 +392,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         approve_with={"command": f"poisson approve {name}", "url": f"{lab.origin()}/{slug}/runs/{name}"},
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran,
         made_by_name=made_by_name, setup_behind=behind, same_conversations=None,
-        sides=sides, measure=measure,
+        sides=sides, measure=measure, **({"says": lines} if (lines := calls.live_lines(lab, folder, setup, keys)) else {}),
         experiment={"arms": arms, "scenarios": list(scenarios), "max_mde": max_mde, "question": question, "replicates": replicates,
                     "commits": commits},
     )

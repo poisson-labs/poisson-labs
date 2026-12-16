@@ -63,7 +63,11 @@ def test_f0_20_no_file_outside_the_six_kinds(labs: Any, scene: str) -> None:
             stray.append(rel)
     assert stray == [], f"files outside the six kinds: {stray}"
     home = sorted(p.name for p in lab.home.iterdir())
-    assert set(home) <= {"service.token", "service.address", "install", "plans", "jobs", "systems", "planted-key-file"}, home
+    # `hosts` holds the `[[hosts]]` rows a person agreed may be sent a key, one file for each
+    # system's folder: the home keeps it so that no checkout can bring its own.
+    # `accepted` holds that a person accepted a system's setup file, kept the same way.
+    assert set(home) <= {"service.token", "service.address", "install", "plans", "jobs", "systems", "hosts", "accepted",
+                         "planted-key-file"}, home
 
 
 def test_f0_20_a_jobs_folder_holds_only_its_named_files(lab: Lab) -> None:
@@ -245,7 +249,11 @@ def test_f0_25_with_a_drift_check_only_o13_writes(labs: Any) -> None:
     assert moved(before, stamp(lab.root)) == [], "a GET other than O13 wrote a file"
     lab.api.get(f"/systems/{lab.s}/setup/changes").must_be(200)
     wrote = moved(before, stamp(lab.root))
-    assert "repo/poisson.toml" in wrote and set(wrote) <= {"repo/poisson.toml", "repo/.poisson/lab/registration.json"}, wrote
+    # The digest of the accepted file moves in both places that hold it: the checkout's record,
+    # and the home's, which is the one a plan reads.
+    in_home = {name for name in wrote if fnmatch.fnmatch(name, "home/accepted/*.json")}
+    assert "repo/poisson.toml" in wrote and set(wrote) - in_home <= {"repo/poisson.toml", "repo/.poisson/lab/registration.json"}, wrote
+    assert len(in_home) == 1, wrote
     assert registration(lab)["setup_sha256"] == hashlib.sha256((lab.folder / "poisson.toml").read_bytes()).hexdigest()
     assert registration(lab)["accepted_at"] == lab.fx.accepted_at, "a citation-only change moved the accept time"
     after = stamp(lab.root)

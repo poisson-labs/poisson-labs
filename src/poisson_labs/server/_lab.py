@@ -49,6 +49,13 @@ JOB_BLOCKS = ("demo_recording",)
 #: the side as its role (`poisson_labs.fix`, `poisson_labs.experiment`).
 TWO_SIDES = {"fix": ("old", "new"), "experiment": ("a", "b")}
 STOPPED_UNDER = "The server stopped under this job."
+#: Beside a record whose own file is not the lab's alone (a pin's files are copied into a repo, a
+#: production case's file is served whole): the `Idempotency-Key` that made it, the digest of the
+#: body and the call, so the key is held across a restart as a plan's and a job's are.
+MADE_NAME = "made.json"
+MADE_SCHEMA = "poisson.lab.made/1"
+#: The folders whose records keep a `made.json`, by the kind of record.
+MADE_IN = {"pin": ("pins",), "production_case": ("production", "cases")}
 LOCAL_BY_ID = "local"
 ACTION = "action"
 
@@ -118,6 +125,13 @@ class Lab:
     def _load(self) -> None:
         """Read every plan and job file, and close each job a server left open: one found
         `running` or `queued` with no process behind it is `failed`, with one line saying why."""
+        # A system registered before the home kept acceptance: its checkout's record is read
+        # here, once, and kept in the home. Done at start so that no read writes a file.
+        for folder in self.folders().values():
+            try:
+                setups.move_setup_accepted(self.home, folder)
+            except OSError:
+                continue
         for file in sorted((self.home / "plans").glob("*.json")):
             try:
                 held = files.read_json(file)
@@ -163,7 +177,57 @@ class Lab:
             for name, held in held_by_name.items():
                 key, made = held.get("idempotency_key"), wire.parse_utc(held[kind].get("created_at"))
                 if isinstance(key, str) and made is not None:
-                    self.keys[key] = {"digest": held.get("body_sha256"), "kind": kind, "name": name, "made": made}
+                    call = held.get("call") if isinstance(held.get("call"), str) else self._call_of(kind, name, held)
+                    self.keys[key] = {"digest": held.get("body_sha256"), "kind": kind, "name": name, "made": made, "call": call}
+        for kind, under in MADE_IN.items():
+            for file in sorted(self.home.joinpath(*under).glob(f"*/{MADE_NAME}")):
+                try:
+                    held = files.read_json(file)
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(held, dict) or held.get("schema") != MADE_SCHEMA:
+                    continue
+                key, made = held.get("idempotency_key"), wire.parse_utc(held.get("made_at"))
+                if isinstance(key, str) and made is not None and isinstance(held.get("call"), str):
+                    self.keys[key] = {"digest": held.get("body_sha256"), "kind": kind, "name": file.parent.name, "made": made,
+                                      "status": 201, "call": held["call"], "now": self._made_now(kind, file.parent.name)}
+
+    def _call_of(self, kind: str, name: str, held: dict[str, Any]) -> str | None:
+        """The call that made a plan or a job whose file was written before files held it, where
+        the record itself says: a job with a plan was that plan's start, and a plan was made on
+        its system's plans or by revising the plan that names it. `None` where it does not say,
+        and such a key answers no call."""
+        api = "/api/v1"
+        if kind == "job":
+            return f"{api}/plans/{held['plan']}/start" if isinstance(held.get("plan"), str) else None
+        for old, other in self.plans.items():
+            if other["plan"].get("replaced_by") == name:
+                return f"{api}/plans/{old}/revise"
+        system = held["plan"].get("system")
+        return f"{api}/systems/{system}/plans" if isinstance(system, str) else None
+
+    def _made_now(self, kind: str, name: str) -> Callable[[], Any]:
+        """How a pin or a production case stands now, for a replay of the key that made it."""
+        def now() -> Any:
+            if kind == "pin":
+                from . import _pins as pins
+
+                return pins.pin_record(self, pins.find_pin(self, name))
+            from . import _production as production
+
+            return production.case_record(self, production.find_case(self, name))
+        return now
+
+    def keep_made(self, folder: Path, kind: str, name: str, req: Any) -> None:
+        """Hold the key that made a pin or a production case: in memory, and in `made.json` in
+        the record's own folder under the home, so the same key and body after a restart answers
+        the record it made and makes no second one."""
+        if req.key is None:
+            return
+        files.write_json(folder / MADE_NAME, {"schema": MADE_SCHEMA, "idempotency_key": req.key, "body_sha256": req.digest,
+                                              "call": req.call, "made_at": self.stamp()}, mode=0o600)
+        self.keys[req.key] = {"digest": req.digest, "kind": kind, "name": name, "made": self.clock(), "status": 201,
+                              "call": req.call, "now": self._made_now(kind, name)}
 
     def save_plan(self, name: str) -> None:
         held = self.plans[name]
@@ -172,7 +236,7 @@ class Lab:
         files.write_json(folder / f"{name}.json", {"schema": files.PLAN_FILE_SCHEMA, "plan": held["plan"],
                                                    "idempotency_key": held.get("idempotency_key"),
                                                    "body_sha256": held.get("body_sha256"),
-                                                   **{key: held[key] for key in ("setup_sha256", "cap_from", "replicates") if key in held}})
+                                                   **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
 
     def job_folder(self, name: str) -> Path:
         return self.home / "jobs" / name
@@ -196,6 +260,8 @@ class Lab:
         if "idempotency_key" in held:
             document["idempotency_key"] = held.get("idempotency_key")
             document["body_sha256"] = held.get("body_sha256")
+            if isinstance(held.get("call"), str):
+                document["call"] = held["call"]          # the call the key was taken on
         files.write_json(folder / "job.json", document)
 
     def read_log(self, name: str) -> list[dict[str, Any]]:
@@ -312,6 +378,32 @@ class Lab:
     def folders(self) -> dict[str, Path]:
         return files.pointers(self.home)
 
+    def registration(self, folder: Path) -> dict[str, Any] | None:
+        """A system's registration as the server reads it: the checkout's record for what the
+        checkout says of itself (`here`, `repos`), and the home's for whether a person accepted
+        the setup file (`setup_sha256`, `accepted_at`). A record that cannot be read is refused,
+        as `read_registration` refuses it."""
+        record = setups.read_registration(folder)
+        accepted = setups.read_setup_accepted(self.home, folder)
+        if accepted is setups.NOT_KEPT:
+            # A pointer laid since the server started, by something other than a registration
+            # call: read as it will be moved at the next start, and nothing is written here.
+            return record
+        return setups.with_setup_accepted(record, accepted)
+
+    def keep_registration(self, folder: Path, record: dict[str, Any] | None, *, setup_sha256: str, accepted: Any = setups._KEEP
+) -> None:
+        """Move the registration's digest, and its accept time when one is given: in the home,
+        which is what is read, and in the checkout's record, which the downstream layer and the
+        commands read. With no accept time given the digest follows only a file that is accepted."""
+        setups.write_registration(folder, record, setup_sha256=setup_sha256, accepted=accepted)
+        if accepted is not setups._KEEP:
+            setups.write_setup_accepted(self.home, folder, setup_sha256, accepted)
+            return
+        held = setups.read_setup_accepted(self.home, folder)
+        if isinstance(held, dict):
+            setups.write_setup_accepted(self.home, folder, setup_sha256, held["accepted_at"])
+
     def system(self, key: str) -> tuple[str, Path]:
         """A system by its name or its id."""
         held = self.folders()
@@ -392,7 +484,7 @@ class Lab:
         if engine is None:
             return None
         setup = self.setup_of(folder)
-        record = setups.read_registration(folder)
+        record = self.registration(folder)
         try:
             found = list(engine(str(folder), None if record is None else record.get("setup_sha256")))
         except Exception as error:  # noqa: BLE001 - whatever stops the engine, the answer is not known
@@ -440,7 +532,7 @@ class Lab:
                 # The accepted text and the basis of the keys written move with it, after the
                 # rename.
                 if record is not None and record.get("setup_sha256") == setup.sha256:
-                    setups.write_registration(folder, record, setup_sha256=wire.sha256_hex(data))
+                    self.keep_registration(folder, record, setup_sha256=wire.sha256_hex(data))
                     setups.write_accepted(folder, data, only_if_kept=True)
                 self.move_basis(folder, [held["key"] for held in applied], only_if_kept=True)
                 text = after

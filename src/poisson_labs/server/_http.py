@@ -1,7 +1,9 @@
 """Serving: the loopback socket, and what is checked on every request, in order.
 
     1. `Host`: the server's own loopback address and port, or 400 before anything else is read.
-    2. The path: a path that is no call answers `not_in_this_version`, a live cloud call 402.
+    2. The path: one that begins with two slashes or a slash and a backslash is 400, since a
+       browser reads such a path in a `Location` as another site's address. A path that is no
+       call answers `not_in_this_version`, a live cloud call 402.
     3. The two headers every call carries: without `X-Poisson-Client` or `X-Poisson-Contract`
        the request cannot be read, and answers 400. A call that carries the dashboard's session
        cookie and no client word is the dashboard's. Both forms of `GET /results/format`, the
@@ -11,9 +13,10 @@
     6. The headers a `POST` that makes something needs.
     7. Only then the query and the body.
 
-The standard library serves HTTP. Serving opens no connection to anywhere; of the calls it
-hands a request to, the wording call may ask the wording model, and a started job's gateway
-sends the system's calls to the hosts its setup file names.
+Every redirect is to a path of this server, written by `_own_path`. The standard library
+serves HTTP. Serving opens no connection to anywhere; of the calls it hands a request to, the
+wording call may ask the wording model, and a started job's gateway sends the system's calls
+to the hosts its setup file names.
 """
 
 from __future__ import annotations
@@ -98,6 +101,28 @@ def _document() -> bytes:
         return pages.DOCUMENT
 
 
+#: What a path may hold in a `Location` as written. Every other character goes in its percent
+#: form: a backslash, a control character, a byte above ASCII.
+_PATH_SAFE = "/%-._~!$&'()*+,;=:@"
+
+
+def _leaves(path: str) -> bool:
+    """Whether a browser would read this path, in a `Location`, as the address of another site:
+    `//host` and `/\\host` both name a host."""
+    return path[:1] in ("/", "\\") and path[1:2] in ("/", "\\")
+
+
+def _own_path(path: str) -> str:
+    """A path of this server as a `Location` carries it: exactly one leading slash, so it is read
+    on this origin whatever the request wrote, and nothing but a path's own characters, so no
+    header holds a character a request wrote raw."""
+    rest = path.lstrip("/\\")
+    try:
+        return "/" + urllib.parse.quote(rest, safe=_PATH_SAFE, encoding="latin-1")
+    except UnicodeEncodeError:
+        return "/" + urllib.parse.quote(rest, safe=_PATH_SAFE)
+
+
 def _cookie(headers: Any) -> str | None:
     """The session cookie's value as sent, or `None` when the request carries none by that name."""
     for part in (headers.get("Cookie") or "").split(";"):
@@ -122,7 +147,14 @@ class App:
             if headers.get("Host") not in self.hosts():
                 raise wire.Refuse("bad_request", "host")
             method = "GET" if method == "HEAD" else method     # the same answer, sent without its body
+            # The target as the request wrote it, and its path once an address in front of it
+            # is taken off: neither may name another host. This is checked here, whatever the
+            # HTTP layer under this one does with leading slashes.
+            if _leaves(target):
+                raise wire.Refuse("bad_request")
             split = urllib.parse.urlsplit(target)
+            if _leaves(split.path):
+                raise wire.Refuse("bad_request")
             query = urllib.parse.parse_qs(split.query, keep_blank_values=True)
             if split.path == API or split.path.startswith(API + "/"):
                 return self.api(method, split.path[len(API):], query, headers, raw)
@@ -214,6 +246,9 @@ class App:
             raise wire.Refuse("unknown_field")
 
         request = calls.Request(method, API + rest, parts, query, headers, raw, word, key)
+        # One way of writing the call, from the parts it was routed by: a trailing slash, or a
+        # character in its percent form, is the same call.
+        request.call = API + "".join("/" + urllib.parse.quote(part, safe="") for part in parts)
         more: dict[str, str] = {}
         if not changes:
             # A call that only reads takes no lock, so a slow one never keeps `GET /health`, or
@@ -228,8 +263,9 @@ class App:
                 if made is not None:
                     # A key is the tenant's across every call. The
                     # same key on another call, or with another body, is `key_reused`; with the
-                    # same call and body it answers the record it made, as that stands now.
-                    if made["digest"] != request.digest or made.get("call", request.path) != request.path:
+                    # same call and body it answers the record it made, as that stands now. A
+                    # key whose call is not known answers no call.
+                    if made["digest"] != request.digest or made.get("call") != request.call:
                         raise wire.Refuse("refused", "key_reused")
                     status, document = calls.replay(lab, made)
                     more["Idempotent-Replayed"] = "true"
@@ -237,7 +273,7 @@ class App:
                     status, document = function(lab, request, *taken)
                     held = lab.keys.get(key or "")
                     if creating and held is not None:
-                        held.setdefault("call", request.path)
+                        held.setdefault("call", request.call)
         if isinstance(document, calls.Text):
             return status, {"Content-Type": f"{document.type}; charset=utf-8", "X-Poisson-Contract": wire.CONTRACT,
                             "Cache-Control": "no-store"}, document.text.encode("utf-8")
@@ -282,7 +318,7 @@ class App:
         has_session = lab.good_cookie(_cookie(headers))
         if codes:
             rest = urllib.parse.urlencode([(name, value) for name, value in pairs if name != "code"])
-            where = path + ("?" + rest if rest else "")
+            where = _own_path(path) + ("?" + rest if rest else "")
             if lab.use_code(codes[0]):
                 cookie = f"{labs.COOKIE_NAME}={lab.new_cookie()}; Path=/; Max-Age={labs.SESSION_SECONDS}; HttpOnly; SameSite=Strict"
                 return _html(b"", 302, {"Location": where, "Set-Cookie": cookie})
@@ -321,12 +357,27 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         status, headers, body = app.answer(self.command, self.path, self.headers, raw)
         self._send(status, headers, body)
 
+    def _head(self, status: int, headers: dict[str, str], length: int) -> None:
+        """The status line and the headers, held until `end_headers`. A header that holds a line
+        break, or a character a header cannot carry, is a `ValueError` and nothing of it is
+        sent."""
+        self.send_response(status)
+        for name, value in headers.items():
+            if any(char in text for text in (name, value) for char in "\r\n\x00"):
+                raise ValueError("a header holds a line break")
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(length))
+
     def _send(self, status: int, headers: dict[str, str], body: bytes) -> None:
         try:
-            self.send_response(status)
-            for name, value in headers.items():
-                self.send_header(name, value)
-            self.send_header("Content-Length", str(len(body)))
+            try:
+                self._head(status, headers, len(body))
+            except ValueError:
+                # No answer of this server's should reach here. If one does, the request is
+                # still answered, with the fixed sentence and none of that answer's headers.
+                self._headers_buffer = []
+                status, headers, body = _refused(wire.Refuse("unavailable"))
+                self._head(status, headers, len(body))
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)

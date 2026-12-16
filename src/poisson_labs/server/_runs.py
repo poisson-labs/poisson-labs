@@ -595,6 +595,8 @@ def named_limits(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, in
 CAP_LINE = "The cap counts model calls; your agent's own tool hosts are not counted."
 #: What a plan says when the setup names key-shaped variables its agent needs.
 AGENT_ENV_LINE = "The agent's processes are given {names} from this machine's environment."
+#: What a plan says of a key it found in the system's `.env`: the file and the line, never the value.
+ENV_FILE_LINE = "{name} is read from .env, line {line}."
 
 
 def measured_cost(block: Any) -> Any:

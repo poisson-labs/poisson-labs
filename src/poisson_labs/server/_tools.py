@@ -26,6 +26,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _git as gits
+
 from . import _wire as wire
 
 PROVE, TRACE, GIT = "poisson-prove", "poisson-trace", "git"
@@ -565,8 +567,9 @@ def git(folder: Path, *args: str) -> str | None:
     if shutil.which(GIT) is None or not folder.is_dir():
         return None
     try:
-        done = subprocess.run([GIT, *GIT_READS_ONLY, *args], cwd=str(folder), stdin=subprocess.DEVNULL, capture_output=True,  # noqa: S603, S607
-                              timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"})
+        # Started with no key in reach, and told to run no program the checkout's own
+        # configuration names: a registered checkout's `.git/config` is not the server's.
+        done = gits.run([*GIT_READS_ONLY, *args], cwd=folder, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
@@ -612,14 +615,8 @@ def branch(folder: Path) -> str | None:
 
 
 def git_version() -> str | None:
-    if shutil.which(GIT) is None:
-        return None
-    try:
-        done = subprocess.run([GIT, "version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)  # noqa: S603, S607
-    except (OSError, subprocess.SubprocessError):
-        return None
-    words = done.stdout.decode("utf-8", "replace").split()
-    return words[2] if done.returncode == 0 and len(words) >= 3 and words[:2] == ["git", "version"] else None
+    """git's version for the tools list, from a git started with no key in its environment."""
+    return gits.version()
 
 
 # --- the change library ---------------------------------------------------------------------------

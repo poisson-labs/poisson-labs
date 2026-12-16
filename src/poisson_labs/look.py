@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from poisson_labs import _git as gits
+
 USAGE = "poisson look [--work FOLDER] [DIR] | poisson look --demo [--work FOLDER]"
 HELP = f"""poisson look [--work FOLDER] [DIR]
 poisson look --demo [--work FOLDER]
@@ -308,8 +310,9 @@ class _Look:
         self.work: Path | None = None
         self.running: Any = None
         self.lab: Any = None
-        #: The person's own environment, as git on their folder is run in it.
-        self.theirs = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        #: What git on the person's folder is given beyond the short environment every git of
+        #: the lab's is started with: nothing. No key of the shell reaches it.
+        self.theirs: dict[str, str] = {}
         self.child: subprocess.Popen[bytes] | None = None
         #: The demo's folder, once laid down to stay; whether the server it runs on was found
         #: running, and so is not this command's to stop; and the job being waited for.
@@ -357,10 +360,10 @@ class _Look:
     # ---- git
 
     def _git(self, args: Sequence[str], *, cwd: Path, env: Mapping[str, str]) -> tuple[int, str, str]:
-        """One git command, run to its end. When the look is stopped while it runs, it is ended."""
+        """One git command, run to its end, in git's short environment with `env` added. When
+        the look is stopped while it runs, it is ended."""
         try:
-            self.child = subprocess.Popen(["git", *args], cwd=str(cwd), env=dict(env), stdin=subprocess.DEVNULL,  # noqa: S603, S607
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.child = gits.start(args, cwd=cwd, more=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError:
             return 127, "", ""
         child = self.child
@@ -382,7 +385,8 @@ class _Look:
         return code, out
 
     def _copy_env(self) -> dict[str, str]:
-        return {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+        """What git in the copy is given beyond the short environment: no setting of the person's git."""
+        return {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
     # ---- the work folder
 

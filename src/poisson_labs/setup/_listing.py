@@ -15,6 +15,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from poisson_labs import _git as gits
+
 LIMIT = 20_000
 MAX_BYTES = 1_000_000
 #: Folders never read: git's own, virtual environments, packages, caches, the lab's own folder and
@@ -54,8 +56,7 @@ def _in_checkout(folder: Path) -> bool:
 def _from_git(folder: Path) -> list[str] | None:
     try:
         # Listing files runs no program a person's git settings name: no fsmonitor hook.
-        done = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", "ls-files", "-z", "-c", "-o", "--exclude-standard"],  # noqa: S603, S607
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False)
+        done = gits.run(["-C", str(folder), "ls-files", "-z", "-c", "-o", "--exclude-standard"], timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode != 0:

@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from poisson_labs import _git as gits
+
 GIT = "git"
 #: git is only asked to read. These keep it from refreshing its own index as a side effect.
 READS_ONLY = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
@@ -27,7 +29,8 @@ def _checked(args: tuple[str, ...]) -> None:
 
 
 def environment() -> dict[str, str]:
-    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+    """What a run's git is started with: the lab's short environment for git, with no key."""
+    return gits.environment()
 
 
 def ask(folder: Path, *args: str) -> str | None:
@@ -37,8 +40,7 @@ def ask(folder: Path, *args: str) -> str | None:
     if shutil.which(GIT) is None or not folder.is_dir():
         return None
     try:
-        done = subprocess.run([GIT, *READS_ONLY, *args], cwd=str(folder), stdin=subprocess.DEVNULL, capture_output=True,  # noqa: S603
-                              timeout=TIMEOUT, env=environment())
+        done = gits.run([*READS_ONLY, *args], cwd=folder, timeout=TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
@@ -53,5 +55,4 @@ def is_checkout(folder: Path) -> bool:
 def stream(folder: Path, *args: str) -> subprocess.Popen[bytes]:
     """One of the five, started with its output left to be read as it comes (an archive)."""
     _checked(args)
-    return subprocess.Popen([GIT, *READS_ONLY, *args], cwd=str(folder), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,  # noqa: S603
-                            stderr=subprocess.DEVNULL, env=environment())
+    return gits.start([*READS_ONLY, *args], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
