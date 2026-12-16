@@ -72,13 +72,28 @@ def test_the_month_counts_the_smoke_and_the_baseline(unmeasured: Any) -> None:
 
 
 def test_a_smoke_stopped_at_the_cap_ends_the_step_and_no_baseline_starts(unmeasured: Any) -> None:
-    world = unmeasured(workflow=s.workflow_text(cap="0.01", month="5.00"))
-    world.prove(each=None, cost_each="0.01")         # a dry run prices nothing; each conversation costs a cent
+    """The cap holds one call to the model and no more than one conversation: the measuring
+    smoke starts, is stopped at the cap, and the step ends there."""
+    world = unmeasured(workflow=s.workflow_text(cap="0.30", month="5.00"))
+    world.prove(each=None, cost_each="0.30")         # a dry run prices nothing; each conversation costs the whole cap
     done = world.baseline()
     last = done.last(s.BASELINE_CONTEXT)
     assert last["state"] == "pending" and last["description"].startswith("stopped at the cap"), last
     assert [j["status"] for j in world.made("smoke")] == ["stopped"]
     assert world.made("baseline") == []
+
+
+def test_a_cap_that_cannot_hold_one_call_starts_no_smoke_and_says_so(unmeasured: Any) -> None:
+    """On a runner where nothing has run, a workflow cap below what is held for one call to the
+    model: the measuring smoke's plan is not ready, so no smoke and no baseline is started and
+    nothing is spent. The status says the lab's own sentence: the cap, the model and what one
+    call holds."""
+    world = unmeasured(workflow=s.workflow_text(cap="0.01", month="5.00"))
+    world.prove(each=None, cost_each="0.01")
+    done = world.baseline()
+    last = done.last(s.BASELINE_CONTEXT)
+    assert last["state"] == "error" and "cannot hold one call" in last["description"], last
+    assert world.made("smoke") == [] and world.made("baseline") == []
 
 
 def test_it_measures_once_and_a_later_baseline_does_not_measure_again(unmeasured: Any) -> None:

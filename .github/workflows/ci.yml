@@ -148,6 +148,7 @@ jobs:
           - repo_text
           - server_review
           - server_review_pins
+          - server_review_sides
           - shared-contract
           - contract-harness
         exclude:

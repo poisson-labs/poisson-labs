@@ -14,7 +14,9 @@
     7. Only then the query and the body.
 
 Every redirect is to a path of this server, written by `_own_path`. The standard library
-serves HTTP. Nothing here opens a connection to anywhere.
+serves HTTP. Serving opens no connection to anywhere; of the calls it hands a request to, the
+wording call may ask the wording model, and a started job's gateway sends the system's calls
+to the hosts its setup file names.
 """
 
 from __future__ import annotations

@@ -48,8 +48,11 @@ def test_a_stop_by_a_refused_call_says_which_call_and_what_to_set(worlds: Any) -
     """A system whose agent calls a model with no output limit, where the model's maximum
     output costs more than the plan's cap: the first call is refused before it is sent, and the
     job ends stopped with nothing spent. Its last line says a call was not sent, names the model,
-    what was held and what was left, and says what to set. It does not say the cap was reached."""
+    what was held and what was left, and says what to set. It does not say the cap was reached.
+    The plan says the same before it starts (`cap_under_hold`) unless the agent's finished calls
+    named an output limit the cap holds; here they did, and the agent now sends a call with none."""
     world = worlds(system_options={"model": LARGE})
+    world.names_a_limit(256)
     plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0.50")
     assert plan["ready"] is True, plan["not_ready"]
     job = world.wait(world.start(plan["name"]).must_be(202).json["name"])
@@ -66,6 +69,16 @@ def test_a_stop_by_a_refused_call_says_which_call_and_what_to_set(worlds: Any) -
     shown = chat_line(job)
     assert shown.startswith("Stopped before a call was sent") and LARGE in shown and "Stopped at its cap" not in shown, shown
     assert shown.endswith("finished and are kept. There is no verdict."), shown
+
+
+def test_the_plan_says_before_it_starts_that_the_cap_cannot_hold_one_call(worlds: Any) -> None:
+    """The same system with nothing known of its agent's output limit: the plan under the
+    $0.50 cap is not ready, `cap_under_hold`, and names the model and its maximum output."""
+    world = worlds(system_options={"model": LARGE})
+    plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0.50")
+    told = plan["not_ready"] or {}
+    assert plan["ready"] is False and told.get("reason") == "cap_under_hold", told
+    assert LARGE in told["sentence"] and "128,000 tokens" in told["sentence"] and "$1.80" in told["sentence"], told["sentence"]
 
 
 def test_the_same_system_runs_when_the_cap_holds_its_calls(worlds: Any) -> None:
@@ -94,8 +107,11 @@ def test_a_stop_at_the_cap_still_says_the_cap(world: Any) -> None:
 
 
 def test_a_zero_cap_is_a_stop_at_the_cap(world: Any) -> None:
-    """With nothing to spend the stop is the cap's own: no call's hold is blamed."""
+    """With nothing to spend the stop is the cap's own: no call's hold is blamed. (The plan is
+    ready under a zero cap only where the agent's finished calls show one call holds nothing.)"""
+    world.names_a_limit(0)
     plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0")
+    assert plan["ready"] is True, plan["not_ready"]
     job = world.wait(world.start(plan["name"]).must_be(202).json["name"])
     assert (job["status"], job["stop_reason"]) == ("stopped", "cap"), world.log(job["name"])
     assert "refused_call" not in job

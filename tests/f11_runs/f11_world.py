@@ -72,6 +72,7 @@ class World:
         self._watch_store()
         #: The world's own measuring job, and what has been laid in it (`measure`).
         self.measuring: str | None = None
+        self.limit: Any = ...                 # the output limit laid conversations' agent calls carry; `...` for no key
         self.laid: set[str] = set()
         if measured and fresh and self.api is not None:
             self.measuring = f"{self.sys}-measured-1"
@@ -100,8 +101,18 @@ class World:
         if now not in self.laid:
             measure.lay(home=self.home, store=self.tools.store, folder=self.folder, job=self.measuring, at=self.backend.clock(),
                         usage=measure.FREE, scenarios=list(named) if isinstance(named, list) else None, agent_model=model,
-                        local=arm.get("kind") == "local")
+                        local=arm.get("kind") == "local", output_limit=self.limit)
             self.laid.add(now)
+
+    def names_a_limit(self, limit: int | None) -> None:
+        """The agent's finished calls named this output limit: one finished conversation of
+        each scenario is laid whose agent call carries it, and every conversation laid after
+        carries it too. A plan then counts one call's hold at that limit, whatever the agent
+        sends when the job runs."""
+        assert self.measuring is not None, "a world made with measured=False has no job to lay lines in"
+        self.limit = limit
+        measure.lay(home=self.home, store=self.tools.store, folder=self.folder, job=self.measuring, at=self.backend.clock(),
+                    usage=measure.FREE, output_limit=limit)
 
     def _watch_store(self) -> None:
         """Keep every open of a file inside Prove's store that this process makes outside
