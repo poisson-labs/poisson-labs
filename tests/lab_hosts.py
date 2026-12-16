@@ -24,6 +24,12 @@ def _setups() -> Any:
     return importlib.import_module("poisson_labs.server._setup")
 
 
+def asks(text: str) -> list[dict[str, str]]:
+    """The rows of a setup text that ask, as an accept takes them back in `agreed_hosts`: what a
+    fixture that accepts its file through the API sends with it, as `poisson approve` does."""
+    return list(_setups().Setup(text.encode("utf-8")).host_asks())
+
+
 def agree(home: Path, folder: Path, *, at: str = AT) -> list[dict[str, Any]]:
     """Agree to every row of the folder's setup file that asks, and give what is kept."""
     setups = _setups()

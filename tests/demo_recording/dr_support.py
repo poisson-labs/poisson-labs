@@ -41,6 +41,7 @@ import f11_format as fmt  # noqa: E402
 import kd_provider  # noqa: E402
 import kd_support as kd  # noqa: E402
 import kd_world  # noqa: E402
+import lab_hosts  # noqa: E402 - tests/, on the path once the loader is
 from f0_support import q  # noqa: E402
 
 PROVE = HERE / "standins" / "prove_cli.py"
@@ -215,7 +216,9 @@ class World(kd_world.World):
             (self.folder / ".env").write_text(f"AIRLINE_SECRET_TOKEN={DOTENV_MARKER}\n", encoding="utf-8")      # ignored by the fork
             (self.home.parent / "key-file.txt").write_text(KEY_FILE_MARKER + "\n", encoding="utf-8")
         record = self.api.post("/systems", {"dir": str(self.folder)}).must_be(201).json
-        self.api.put(f"/systems/{q(record['name'])}/setup", {"text": text, "by": "A. Tester"}).must_be(200)
+        # Accepted with where its one host row sends the key: a stand-in on this machine, which
+        # is not the provider's own address, so it is a row a person agrees to.
+        self.api.put(f"/systems/{q(record['name'])}/setup", {"text": text, "by": "A. Tester", "agreed_hosts": lab_hosts.asks(text)}).must_be(200)
         self.sys = q(record["name"])
         self.commit = kd.git(self.folder, "rev-parse", "HEAD").strip()
         assert kd.git(self.folder, "status", "--porcelain") == "", "the fork is not a clean checkout once registered"

@@ -63,7 +63,9 @@ def test_f0_20_no_file_outside_the_six_kinds(labs: Any, scene: str) -> None:
             stray.append(rel)
     assert stray == [], f"files outside the six kinds: {stray}"
     home = sorted(p.name for p in lab.home.iterdir())
-    assert set(home) <= {"service.token", "service.address", "install", "plans", "jobs", "systems", "planted-key-file"}, home
+    # `hosts` holds the `[[hosts]]` rows a person agreed may be sent a key, one file for each
+    # system's folder: the home keeps it so that no checkout can bring its own.
+    assert set(home) <= {"service.token", "service.address", "install", "plans", "jobs", "systems", "hosts", "planted-key-file"}, home
 
 
 def test_f0_20_a_jobs_folder_holds_only_its_named_files(lab: Lab) -> None:

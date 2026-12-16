@@ -157,14 +157,18 @@ def test_the_team_containers_read_of_a_checkout_starts_git_with_no_key(tmp_path:
 
 def test_no_part_of_the_lab_starts_git_but_through_the_one_module() -> None:
     """Every file of the package that starts a program named git does it through
-    `poisson_labs._git`: no other file hands `git` to `subprocess` itself."""
+    `poisson_labs._git`: no other file hands `git` to `subprocess` itself. The one exception is
+    the open harness's `git rev-parse HEAD`, which stays written out in its own file, where it
+    can be read as the only program the harness starts, and takes that module's environment."""
     import re
 
     package = Path(importlib.import_module("poisson_labs").__file__).resolve().parent
+    harness = (package / "harness" / "setup.py").read_text(encoding="utf-8")
+    assert harness.count("subprocess.run(") == 1 and "env=gits.environment()," in harness.split("subprocess.run(", 1)[1].split(")\n", 1)[0]
     starts = re.compile(r"""subprocess\.(?:run|Popen|call|check_call|check_output)\(\s*\[\s*(?:["']git["']|GIT\b|[a-z_.]*\.GIT\b)""")
     found = sorted(str(file.relative_to(package)) for file in package.rglob("*.py")
                    if file.name != "_git.py" and starts.search(file.read_text(encoding="utf-8")))
-    assert found == []
+    assert found == ["harness/setup.py"]
 
 
 def test_git_version_is_started_with_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

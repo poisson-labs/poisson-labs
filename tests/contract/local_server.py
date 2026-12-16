@@ -259,7 +259,10 @@ def _written() -> dict[str, list[str]]:
         "registration": ["*/.poisson/lab/registration.json", "*/.poisson/lab/skipped.json", "*/.poisson/lab/consent.jsonl",
                          "*/.poisson/lab/.gitignore", "home/systems/*.json",
                          # Setup: the accepted text and each decision key's basis.
-                         "*/.poisson/lab/accepted.toml", "*/.poisson/lab/basis.json"],
+                         "*/.poisson/lab/accepted.toml", "*/.poisson/lab/basis.json",
+                         # What a person agreed about a system's `[[hosts]]` rows: part of its
+                         # registration, kept in the home beside its pointer, one file a folder.
+                         "home/hosts/*.json"],
         "run_layer": ["*/.poisson/upstream/*"],
         # Contract 1.2: four more kinds, ten in all (LT11). `imports` is what O42's job keeps of a
         # result file; `pins`, `production` and `tags` are the families' (`FAMILIES`).
