@@ -8,18 +8,18 @@ failure.
 """
 
 TESTED = {
-    "poisson-graph": "0.1.2",
+    "poisson-graph": "0.2.1",
     "mcp": "2.3.0",
     "opentelemetry-api": "1.46.1",
     "opentelemetry-sdk": "1.46.1",
     "httpx": "0.29.0",
     "requests": "2.34.2",
-    "openai": "3.68.0",
-    "poisson-prove": "0.7.1",
-    "poisson-trace": "0.5.1",
-    "poisson-tasks": "0.4.6",
-    "poisson-break": "0.3.4",
+    "openai": "3.71.0",
+    "poisson-prove": "0.7.2",
+    "poisson-trace": "0.5.2",
+    "poisson-tasks": "0.4.7",
+    "poisson-break": "0.3.5",
     "poisson-labs-demo": "0.1.0",
-    "anthropic": "2.20.0",
+    "anthropic": "2.22.0",
     "python": ("3.11", "3.12", "3.13"),
 }
