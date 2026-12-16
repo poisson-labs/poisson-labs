@@ -795,9 +795,10 @@ class Run:
         where = lab.get(f"/comparisons/{c}/where")
         if where.ok:
             system.files["where.json"] = where.raw
+        success = words.success_of(comparison.get("prove")) or words.RESOLVED
         for pair in pairs:
             sides = {side: pair.get(side) for side in ("before", "after")} if isinstance(pair, dict) else {}
-            if all(isinstance(one, dict) and one.get("outcome") == "resolved" for one in sides.values()):
+            if all(isinstance(one, dict) and one.get("outcome") == success for one in sides.values()):
                 continue
             for side, one in sides.items():
                 if isinstance(one, dict) and isinstance(one.get("row"), str) and isinstance(names.get(side), str):

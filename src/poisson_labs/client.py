@@ -182,6 +182,9 @@ class Api:
     def systems(self) -> Reply | None:
         return self.get("/systems")
 
+    def setup(self, system: str) -> Reply | None:
+        return self.get(_path("/systems/", system, "/setup"))
+
     def baseline(self, system: str) -> Reply | None:
         return self.get(_path("/systems/", system, "/baseline"))
 
@@ -203,7 +206,7 @@ class Api:
 
     def rows(self, run: str, *, scenario: str | None = None, step: int | None = None) -> tuple[Reply | None, list[Any]]:
         """A run's rows, every page. No outcome is asked: the server's filter is exact, and "not
-        resolved" is any outcome that is not `resolved`."""
+        resolved" is any outcome that is not the setup's success."""
         route, query = _path("/runs/", run, "/rows"), {"scenario": scenario, "step": step}
         first = self.get(route, query)
         return first, (self.more(first, route, query) if first is not None and first.ok else [])

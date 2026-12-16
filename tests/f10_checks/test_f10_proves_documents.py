@@ -91,11 +91,13 @@ def test_a_word_about_no_movement_on_an_event_with_no_kind(word: str) -> None:
 @pytest.mark.parametrize("kind", ["failure", "success"])
 def test_an_event_with_a_kind_is_counted_by_n_safer_and_n_worse(kind: str) -> None:
     """A kinded panel also carries `n_higher` and `n_lower`; the scenarios are counted once, by
-    `n_safer`, `n_worse` and `n_unchanged`."""
+    `n_safer`, `n_worse` and `n_unchanged`. A document whose one event is a failure declares no
+    success, and the line ends by saying so."""
     held = panel(kind, [cell("irregular_ops", "worse", 23, 13), cell("seat_change", "unchanged", 9, 9), cell("refund", "unchanged", 7, 8)])
     held["n_higher" if kind == "failure" else "n_lower"] = 1  # the same scenario, by direction
     line = words().status_line(comparison("worse", held))
-    assert line == "worse: 1 of 3 scenarios (irregular_ops 23 → 13 of 24); could not have seen under 16.9 pts"
+    undeclared = "; no success outcome declared" if kind == "failure" else ""
+    assert line == "worse: 1 of 3 scenarios (irregular_ops 23 → 13 of 24); could not have seen under 16.9 pts" + undeclared
 
 
 @pytest.mark.unit

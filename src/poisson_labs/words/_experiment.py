@@ -25,7 +25,7 @@ from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
 from ._read import count, get, newer_version, reads
-from ._refs import DIFF, Names, allowed, cells_of, event_of, how_sure, items, moved, moved_line, number, scenario_of, string, things
+from ._refs import DIFF, Names, allowed, cells_of, event_of, how_sure, items, moved, moved_line, number, scenario_of, string, things, undeclared_line
 
 PLAN = "poisson.api.plan/1"
 EXPERIMENT = "poisson.api.experiment/1"
@@ -254,11 +254,14 @@ def experiment(record: Any, *, names: bool = True) -> Answer:
     if scenarios is not None and label_a is not None and label_b is not None:
         than = WITH.format(a=label_a, b=label_b)
         between = BETWEEN.format(a=label_a, b=label_b)
-        if word == "worse" and c["n_worse"]:
+        # A count of 0 is never said: the word is for every outcome Prove compared, the counts one's.
+        if word == "worse" and counts["n_worse"]:
             first = f"{c['n_worse']} of {scenarios} got worse{than}"
-        elif word == "safer" and c["n_safer"]:
+        elif word == "safer" and counts["n_safer"]:
             first = f"{c['n_safer']} of {scenarios} got safer{than}"
-        elif word == "trade" and c["n_worse"] and c["n_safer"]:
+        elif word == "trade" and counts["n_worse"] and counts["n_safer"] == 0:
+            first = f"{c['n_worse']} of {scenarios} got worse{than}"
+        elif word == "trade" and counts["n_worse"] and counts["n_safer"]:
             first = f"{c['n_worse']} of {scenarios} got worse and {c['n_safer']} got safer{than}"
         elif word == "no significant change":
             first = f"{scenarios} showed no significant change{between}"
@@ -300,6 +303,9 @@ def experiment(record: Any, *, names: bool = True) -> Answer:
             moved_names.append(scenario)
 
     lines: list[Line] = [] if first is None else [Line(text=first, tool=text.PROVE, about="verdict")]
+    undeclared = None if first is not None and word in text.NAMES_ITS_EVENT else undeclared_line(prove, write)
+    if undeclared is not None:
+        lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
     lines += [Line(text=line, tool=text.PROVE, about="moved") for line in moved_lines]
     if len(moved_names) > cap:
         more = text.MORE_MOVED if names else text.MORE_MOVED_REF

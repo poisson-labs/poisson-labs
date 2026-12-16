@@ -168,7 +168,7 @@ def _answered(asked: Any, made: reads.Fix) -> Result:
     assert made.fix is not None
     fix = made.fix.doc
     comparison = made.comparison.doc if made.comparison is not None else None
-    f5 = words.fix_check(fix, comparison, names=False)
+    f5 = words.fix_check(fix, comparison, success=made.success, names=False)
     lists = {
         "names": _names(f5),
         "fix": {"name": fix.get("name"), "plan": fix.get("plan"), "stopped": fix.get("stopped"), "not_read": fix.get("not_read")},

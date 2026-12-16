@@ -103,7 +103,7 @@ SOURCE_FLAGS = ("--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false
 STOPPED_BY_SIGNAL = 143
 #: The lines of a comparison's answer the demo prints: Prove's word and counts, and the limit.
 #: When it was measured and on which commit differ from one run to the next, and are left out.
-SHOWN = frozenset({"verdict", "moved", "more_moved", "others", "limit", "let_through", "not_run", "not_compared", "stopped"})
+SHOWN = frozenset({"verdict", "no_success", "moved", "more_moved", "others", "limit", "let_through", "not_run", "not_compared", "stopped"})
 
 
 class _WrongLine(Exception):

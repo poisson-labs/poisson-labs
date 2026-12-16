@@ -562,3 +562,16 @@ def test_the_reference_form_holds_no_name(document: str) -> None:
         re.findall(r"\d[\d,]*(?:\.\d+)?", flat(texts(chat, "Trace")).replace(SELECTING, "")), "the numbers differ between the two forms"
     assert any(r.name == SELECTING and r.ref in said for r in ref.refs), "the selecting run is not a reference with its name in refs"
     assert chat.refs == ()
+
+
+@pytest.mark.parametrize("success", ["resolved", "completed", "order_placed"])
+def test_a_recording_that_ended_in_the_declared_success_is_the_one_to_pin(success: str) -> None:
+    """The success outcome is the one Prove's document of the job's comparison declares, whatever its
+    name; with no comparison, the one the caller read from the setup."""
+    recorded = [{**one, "outcome": success if one["outcome"] == "resolved" else one["outcome"]} for one in RESOLVED_ON_NEW]
+    held = comparison()
+    by_event = held["prove"]["by_event"]
+    panel = {**by_event.pop("resolved"), "event": success, "kind": "success"}
+    held["prove"].update(events=["app_error", success], by_event={"app_error": {**panel, "event": "app_error", "kind": "failure"}, success: panel})
+    assert words().fix_check(docs.fix_record(recorded=recorded), held).next == f"/pin {FIX}"
+    assert words().fix_check(docs.fix_record(recorded=recorded), None, success=success).next == f"/pin {FIX}"

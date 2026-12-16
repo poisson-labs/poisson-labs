@@ -23,7 +23,7 @@ from ._clean import clean
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Answer, Line, Ref, Row
 from ._read import count, get, newer_version, reads
-from ._refs import Names, allowed, items, mappings, number, string, things
+from ._refs import Names, allowed, items, mappings, number, string, success_of, things
 from ._verdict import verdict
 
 PLAN = "poisson.api.plan/1"
@@ -348,7 +348,7 @@ def _scenario_ref(scenario: str, write: _Write, theirs: Answer | None) -> str:
     return held
 
 
-def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: bool) -> str | None:
+def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: bool, success: str) -> str | None:
     """What comes next: a pinned test after a change that resolved more often, the plan
     revised with Trace's number after *too small to tell*, else where the new side's runs end."""
     word, direction = get(fix, "verdict"), get(fix, "direction")
@@ -357,7 +357,7 @@ def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: b
     scenarios = [one for one in items(get(fix, "scenarios")) if isinstance(one, str)]
     points = points_asked(get(fix, "max_mde"))
     if word == "different" and direction == "failed less in new" and name is not None:
-        resolved = any(get(one, "side") == "new" and get(one, "outcome") == text.RESOLVED for one in mappings(get(fix, "recorded")))
+        resolved = any(get(one, "side") == "new" and get(one, "outcome") == success for one in mappings(get(fix, "recorded")))
         if resolved:
             return NEXT_PIN.format(fix=clean(name)) if names else NEXT_PIN_REF.format(fix=write.fix(name))
         if not names:
@@ -376,11 +376,12 @@ def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: b
     return text.NEXT_WHERE.format(scenario=clean(scenarios[0])) if run is None else NEXT_WHERE_RUN.format(scenario=clean(scenarios[0]), run=clean(run))
 
 
-def fix_check(fix: Any, comparison: Any, *, names: bool = True) -> Answer:
+def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: bool = True) -> Answer:
     """The answer of a fix check, in two parts, each marked with its tool. `fix` is the fix's
     record and `comparison` the comparison document for the job's comparison, or `None` when the
-    job made none. With `names=False` every name slot is a reference and the names are in
-    `refs`.
+    job made none. `success` is the setup's success outcome where the caller read it; otherwise
+    it is the one the comparison declares, and `resolved` where none does. With `names=False`
+    every name slot is a reference and the names are in `refs`.
 
     A record in a schema this version does not read gives the newer-version line. A record
     whose Trace document the server did not read out has no word and no lead; its comparison is
@@ -418,7 +419,7 @@ def fix_check(fix: Any, comparison: Any, *, names: bool = True) -> Answer:
         first = [_not_read_line(get(fix, "not_read"))]
     second, theirs = _second_part(fix, comparison, write, names)
     lines = [*first, *second]
-    next_ = _next(fix, write, theirs, names) if word is not None else None
+    next_ = _next(fix, write, theirs, names, success or success_of(get(comparison, "prove")) or text.RESOLVED) if word is not None else None
     held = allowed(lines, names=held_names)
     return Answer(kind="fix_check", word=word, label=None, lines=tuple(lines), rows=(), next=next_, open=None,
                   more=text.MORE_STATS if names else None, ran=said_ran,

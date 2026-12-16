@@ -34,12 +34,15 @@ from ._refs import (
     items,
     mappings,
     moved,
+    moved_elsewhere,
     moved_line,
     number,
     scenario_of,
     scenario_route,
     string,
+    success_of,
     things,
+    undeclared_line,
 )
 from ._verdict import catch_text, readable, unreadable
 
@@ -119,11 +122,11 @@ def _worth_line(item: Any, why: str | None, seed: int) -> str | None:
     return line
 
 
-def _pair_line(pair: Any) -> str:
+def _pair_line(pair: Any, success: str) -> str:
     before = get(pair, "before")
     if not isinstance(before, Mapping):
         return text.PAIR_NONE
-    if get(before, "outcome") == text.RESOLVED:
+    if get(before, "outcome") == success:
         return text.PAIR_RESOLVED
     # A row holds the name of the step it ended at. The step is said only where the row holds
     # its number: a name is never put in the line.
@@ -176,7 +179,12 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
 
     # 1. The choice, only when the caller chose by rule.
     if chosen in CHOSEN and (scenario is not None or chosen in ("none_moved", "baseline")):
-        lines.append(Line(text=text.CHOSEN[chosen].format(scenario=who(), change=change_words(comparison)), tool=None, about="chosen"))
+        said = text.CHOSEN[chosen].format(scenario=who(), change=change_words(comparison))
+        event = event_of(get(comparison, "prove"))[0]
+        if chosen == "none_moved" and event is not None and moved_elsewhere(get(comparison, "prove")):
+            said = text.NONE_MOVED_ON.format(event=write.outcome(event), change=change_words(comparison))
+            held_names.append(event)
+        lines.append(Line(text=said, tool=None, about="chosen"))
 
     def done() -> Answer:
         if comparison is not None:
@@ -250,6 +258,10 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
                 if figure is None:
                     figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
                 lines.append(Line(text=figure, tool=text.PROVE, about="figure"))
+        undeclared = undeclared_line(get(comparison, "prove"), write)
+        if undeclared is not None:
+            lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
+            held_names.append(event)
     elif scenario is not None:
         lines.append(Line(text=catch_text(None, scenario=write.scenario(scenario), event=""), tool=text.PROVE, about="figure"))
 
@@ -270,7 +282,7 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
         if worth_line is not None:
             lines.append(Line(text=worth_line, tool=text.TRACE, about="worth"))
             if on_change:
-                lines.append(Line(text=_pair_line(get(worth, "pair")), tool=None, about="pair"))
+                lines.append(Line(text=_pair_line(get(worth, "pair"), success_of(get(comparison, "prove")) or text.RESOLVED), tool=None, about="pair"))
         if names:
             rows = (Row(label=text.WORTH_ROW, values=(f"seed {seed}",)),)
         elif scenario is not None:

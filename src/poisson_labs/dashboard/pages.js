@@ -31,18 +31,64 @@
 
   function setupIds(setup) { return ((((setup || {}).parsed || {}).scenarios || {}).ids) || []; }
 
-  /** Prove's own word for one scenario of a comparison: the word a cell of it carries, as the
-   * words layer reads it. */
-  function cellWord(comparison, scenario) {
+  /** The outcomes of a `diff/1` that have figures, in the order Prove lists them. */
+  function eventsOf(prove) {
+    const held = (prove && prove.by_event) || {};
+    const names = Object.keys(held).filter((name) => !name.startsWith("_") && held[name] && typeof held[name] === "object");
+    return [...new Set([...((prove && prove.events) || []).filter((name) => names.includes(name)), ...names])];
+  }
+
+  /** The outcome the setup declared as its success: the one whose figures Prove gives the `kind`
+   * `success`. Where it gives none that kind, `resolved` when it is held and is not a failure;
+   * otherwise `null`. The words layer's `success_of` is the same rule, and a test holds them to
+   * the same answer. */
+  function successEvent(prove) {
+    const events = eventsOf(prove);
+    const declared = events.find((name) => prove.by_event[name].kind === "success");
+    if (declared) return declared;
+    return events.includes("resolved") && prove.by_event.resolved.kind !== "failure" ? "resolved" : null;
+  }
+
+  /** The outcome a comparison is about: its declared success, else the first Prove lists that is
+   * not `app_error`, else `null`. The words layer's `event_of`. */
+  function eventOf(prove) { return successEvent(prove) || eventsOf(prove).find((name) => name !== "app_error") || null; }
+
+  PL.eventOf = eventOf;
+  PL.successEvent = successEvent;
+
+  /** Where a scenario of a comparison moved: Prove's word for it and the outcome it is about. The
+   * outcome the comparison is about is read first, then the others in Prove's order. */
+  function cellMove(comparison, scenario) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
-    for (const event of Object.values(prove.by_event)) {
-      for (const cell of (event && event.cells) || []) {
+    const main = eventOf(prove);
+    for (const event of new Set([...(main ? [main] : []), ...eventsOf(prove)])) {
+      for (const cell of prove.by_event[event].cells || []) {
         // Prove gives every cell a word; `unchanged` is its word for a cell it flagged no change in.
-        if (cell && cell.config && cell.config.scenario === scenario && typeof cell.verdict === "string" && cell.verdict && cell.verdict !== "unchanged") return cell.verdict;
+        if (cell && cell.config && cell.config.scenario === scenario && typeof cell.verdict === "string" && cell.verdict && cell.verdict !== "unchanged") {
+          return { word: cell.verdict, event, other: event !== successEvent(prove) };
+        }
       }
     }
     return null;
+  }
+
+  /** Prove's own word for one scenario of a comparison. */
+  function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
+
+  /** What stands beside a scenario's word: the outcome it is about, where that is not the success
+   * the counts beside it are of; and, for a word other than `worse`, each other outcome the
+   * scenario got worse on, so a success that rose never hides a failure that rose with it. */
+  function onOther(comparison, scenario) {
+    const move = cellMove(comparison, scenario);
+    if (!move) return null;
+    const { prove } = comparison;
+    const worse = move.word === "worse" ? [] : eventsOf(prove).filter((event) => event !== move.event
+      && (prove.by_event[event].cells || []).some((cell) => cell && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
+    return [
+      move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
+      worse.map((event) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, event))),
+    ];
   }
 
   function ranScenario(comparison, scenario) {
@@ -58,12 +104,11 @@
     return `${+(rate * 100).toFixed(4)} points`;
   }
 
-  /** The smallest change Prove could catch, from a `diff/1` document: the first event's `max_mde`. */
+  /** The smallest change Prove could catch, from a `diff/1` document: the `max_mde` of the outcome it is about. */
   function maxMde(comparison) {
     const prove = comparison && comparison.prove;
     if (!prove || !prove.by_event) return null;
-    const first = (prove.events && prove.events[0]) || Object.keys(prove.by_event)[0];
-    const event = prove.by_event[first];
+    const event = prove.by_event[eventOf(prove)];
     return event && typeof event.max_mde === "number" ? event.max_mde : null;
   }
 
@@ -536,7 +581,7 @@
           h("div", { class: "k" }, "Baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
           h("div", { class: "k" }, "This change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
         h("td", {}, movedOf(mine, success)),
-        h("td", { class: "small" }, word ? badge(word, toneOf(word)) : "no word for this scenario"),
+        h("td", { class: "small" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : "no word for this scenario"),
         h("td", {}, btn));
       const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" })));
       if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
@@ -1160,7 +1205,7 @@
     }
     // In the order the conversations are listed, then any scenario Prove holds a cell for and no conversation is listed of.
     const scenarios = [...byScenario.keys(), ...ran.filter((id) => !byScenario.has(id))];
-    const figureCells = after && newest && readable(newest) ? (newest.prove.by_event[(newest.prove.events || [])[0]] || Object.values(newest.prove.by_event)[0] || {}).cells || [] : [];
+    const figureCells = after && newest && readable(newest) ? (newest.prove.by_event[eventOf(newest.prove)] || {}).cells || [] : [];
     const all = rows.items || [];
     const resolved = all.filter((x) => x.outcome === success).length;
     const fig = (cell, k) => typeof cell[k] === "number" ? points(cell[k]) : cell[k + "_note"] || "none detectable";
@@ -1250,7 +1295,7 @@
             h("td", {}, scenarioChip(s, id)),
             h("td", {}, mine.length ? PL.runCells(s, mine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
             h("td", {}, !latest ? h("span", { class: "mut" }, "no change measured") : !ranLatest ? h("span", { class: "mut" }, "not run")
-              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? badge(word, toneOf(word)) : h("span", { class: "small" }, "steady"))),
+              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, "steady"))),
             h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length}` : "", ranLatest && latestMine.length ? ` → ${resolvedOf(latestMine, "after", success)}` : ""),
             h("td", {}, PL.acrossBars(bars)),
             h("td", { class: "wrap" }, captured === false ? h("span", { class: "mut", title: "Its runs captured no steps. [capture] instrument in poisson.toml turns capture on." }, "unknown")
@@ -1382,7 +1427,7 @@
         h("td", {}, mine.length ? cellsOf(s, mine, "after", success, run) : h("span", { class: "mut" }, "not run")),
         h("td", {}, mine.length ? resolvedOf(mine, "after", success) : ""),
         h("td", {}, mine.length ? movedOf(mine, success) : ""),
-        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? badge(`moved it: ${w}`, toneOf(w)) : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "steady in it"),
+        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? [badge(`moved it: ${w}`, toneOf(w)), onOther(d, id)] : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "steady in it"),
         h("td", {}, when(c.created_at)),
         h("td", {}, chosen && c.name === chosen.name ? h("span", { class: "mut" }, "its funnel is below") : h("a", { class: "lnk", href: `${routes.scenario(s, id)}?change=${numberOf(c.name)}` }, "Read its funnel"))));
     });
@@ -1425,12 +1470,11 @@
       notResolved);
   });
 
-  /** Prove's cell for one scenario of a comparison, in its first event. */
+  /** Prove's cell for one scenario of a comparison, for the outcome it is about. */
   function cellOf(comparison, scenario) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
-    const first = (prove.events && prove.events[0]) || Object.keys(prove.by_event)[0];
-    const held = prove.by_event[first];
+    const held = prove.by_event[eventOf(prove)];
     return ((held && held.cells) || []).find((c) => c.config && c.config.scenario === scenario) || null;
   }
 

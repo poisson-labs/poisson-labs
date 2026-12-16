@@ -36,10 +36,10 @@ from ._more import evidence, systems
 from ._numbers import fmt, points_up
 from ._pinned import pin_check, pin_plan, pinned, production_case, production_list, production_read
 from ._objects import Allowed, Answer, Guarded, Line, Ref, Row, Worded
-from ._refs import change_number, event_of, how_sure, how_sure_label
+from ._refs import change_number, event_of, how_sure, how_sure_label, success_of
 from ._status import status_line, status_note
 from ._summary import summary
-from ._text import FORBIDDEN, GLOSSARY, HOW_SURE, LEARN, SCHEMAS
+from ._text import FORBIDDEN, GLOSSARY, HOW_SURE, LEARN, RESOLVED, SCHEMAS
 from ._verdict import baseline, catch_line, not_measured, started_line, stats, verdict
 from ._where import where, where_not_ready
 
@@ -72,6 +72,7 @@ __all__ = [
     "GLOSSARY",
     "HOW_SURE",
     "LEARN",
+    "RESOLVED",
     "SCHEMAS",
     "Allowed",
     "Answer",
@@ -106,6 +107,7 @@ __all__ = [
     "stats",
     "status_line",
     "status_note",
+    "success_of",
     "summary",
     "systems",
     "unchanged_without_limit",

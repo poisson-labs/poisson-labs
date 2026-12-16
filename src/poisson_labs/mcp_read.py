@@ -604,6 +604,7 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     scenarios = []
     if read_out:
         _, panel = words.event_of(comparison.get("prove"))
+        success = words.success_of(comparison.get("prove"))
         for cell in panel.get("cells") or () if isinstance(panel.get("cells"), list) else ():
             name = _get(cell, "config", "scenario")
             if not isinstance(cell, Mapping) or not isinstance(name, str):
@@ -611,7 +612,7 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
             flipped = sorted(
                 one["seed"] for one in made.pair_items
                 if isinstance(one, Mapping) and one.get("scenario") == name and isinstance(one.get("seed"), int)
-                and _get(one, "before", "outcome") == "resolved" and isinstance(one.get("after"), Mapping) and _get(one, "after", "outcome") != "resolved")
+                and success is not None and _get(one, "before", "outcome") == success and isinstance(one.get("after"), Mapping) and _get(one, "after", "outcome") != success)
             scenarios.append({
                 "ref": scenario_refs.get(name), "scenario": name, "verdict": cell.get("verdict"),
                 "before": {"events": cell.get("events_a"), "n": cell.get("n_a")}, "after": {"events": cell.get("events_b"), "n": cell.get("n_b")},
@@ -905,16 +906,17 @@ def _evidence(asked: _Asked, given: Mapping[str, Any]) -> Result:
         _, there = api.rows(after_run, scenario=scenario, step=step - 1)
         ids = {one.get("id") for one in there if isinstance(one, Mapping)}
         mine = [one for one in mine if (_get(one, "after", "row") if on_change else one.get("id")) in ids]
-    f5_rows = {**first.doc, "items": mine}
 
     def after_of(one: Mapping[str, Any]) -> Any:
         return one.get("after") if on_change else {"row": one.get("id"), "outcome": one.get("outcome"), "ended_at": one.get("ended_at")}
 
+    success = reads.success_outcome(api, asked.name, None if comparison is None else comparison.doc)
+    f5_rows = {**first.doc, "items": mine, "success": success}
     if seed is not None:
         shown = [one for one in mine if one.get("seed") == seed]
     else:
         want = outcome == "resolved"
-        shown = [one for one in mine if (_get(after_of(one), "outcome") == "resolved") is want]
+        shown = [one for one in mine if (_get(after_of(one), "outcome") == success) is want]
     shown.sort(key=lambda one: one.get("seed") if isinstance(one.get("seed"), int) else 0)
     conversations = []
     for one in shown:

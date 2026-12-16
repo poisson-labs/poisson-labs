@@ -148,20 +148,50 @@ def how_sure_label(q: Any) -> str | None:
     return how_sure(q) or f"no label (q = {fmt('q', q)})"
 
 
-def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
-    """The event a comparison is about, and Prove's figures for it: `resolved` when
-    Prove's `by_event` has it; otherwise the first name in Prove's `events`."""
+def _panels(prove: Any) -> dict[str, Mapping[str, Any]]:
+    """Prove's figures for each event of a `diff/1`, in the order of its `events`."""
     by_event = get(prove, "by_event")
     if not isinstance(by_event, Mapping):
-        return None, {}
+        return {}
     held = [name for name in by_event if isinstance(name, str) and not name.startswith("_") and isinstance(by_event[name], Mapping)]
-    if not held:
-        return None, {}
-    if text.RESOLVED in held:
-        return text.RESOLVED, by_event[text.RESOLVED]
     listed = [name for name in items(get(prove, "events")) if isinstance(name, str) and name in held]
-    event = listed[0] if listed else held[0]
-    return event, by_event[event]
+    return {name: by_event[name] for name in (*listed, *held)}
+
+
+def success_of(prove: Any) -> str | None:
+    """The outcome a comparison's runs declared as their success, whatever its name: the event
+    whose panel Prove gives the `kind` `success`. A document that gives no event that kind and
+    holds one named `resolved`, not declared a failure, is read by that name. `None` when no
+    success is declared."""
+    panels = _panels(prove)
+    declared = next((name for name, panel in panels.items() if get(panel, "kind") == "success"), None)
+    if declared is not None:
+        return declared
+    return text.RESOLVED if text.RESOLVED in panels and get(panels[text.RESOLVED], "kind") != "failure" else None
+
+
+def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
+    """The event a comparison is about, and Prove's figures for it: the declared success. With
+    none declared, the first event Prove lists that is not `app_error`, and the answer says so
+    (`undeclared_line`); `app_error`, a crash of the system's own, never stands in for it."""
+    panels = _panels(prove)
+    event = success_of(prove) or next((name for name in panels if name != text.APP_ERROR), None)
+    return (None, {}) if event is None else (event, panels[event])
+
+
+def undeclared_line(prove: Any, write: Names) -> str | None:
+    """The line that says no success outcome is declared, and which outcome is counted in its
+    place. `None` when one is declared, and for a document that holds no event's figures."""
+    if success_of(prove) is not None or not _panels(prove):
+        return None
+    event, _ = event_of(prove)
+    return text.NO_SUCCESS_NONE if event is None else text.NO_SUCCESS.format(event=write.outcome(event))
+
+
+def moved_elsewhere(prove: Any) -> bool:
+    """Whether a scenario moved in an event other than the one the comparison is about."""
+    event, _ = event_of(prove)
+    return any(moved(cell) for name, panel in _panels(prove).items() if name != event for cell in cells_of(panel))
 
 
 def cells_of(panel: Any) -> list[Mapping[str, Any]]:
