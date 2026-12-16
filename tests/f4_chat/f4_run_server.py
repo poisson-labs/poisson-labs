@@ -166,6 +166,15 @@ class Stand:
 
     # --- the routes ----------------------------------------------------------------------------------
 
+    def _setup_document(self) -> dict[str, Any]:
+        """The setup read as the server gives it: the file as it stands, and the digest of the
+        file a person accepted. Here a file with an accept time is accepted as it stands."""
+        import hashlib
+
+        digest = hashlib.sha256((self.setup_text or "").encode("utf-8")).hexdigest()
+        return {"schema": "poisson.api.setup/1", "text": self.setup_text, "sha256": digest, "accepted_at": self.accepted_at,
+                "accepted_sha256": digest if self.accepted_at is not None else None}
+
     def route(self, method: str, path: str, query: str, body: Any) -> tuple[int, Any]:
         missing = (404, {"error": "not_found", "reason": None, "sentence": "There is no such thing here.", "next": None})
         if not path.startswith(API):
@@ -186,11 +195,11 @@ class Stand:
             self.next_plan = None
             return 201, copy.deepcopy(plan)
         if path == f"{system}/setup" and method == "GET":
-            return 200, {"schema": "poisson.api.setup/1", "text": self.setup_text, "accepted_at": self.accepted_at}
+            return 200, self._setup_document()
         if path == f"{system}/setup" and method == "PUT":
             self.setup_text = (body or {}).get("text")
             self.accepted_at = "2026-12-10T10:00:00Z"
-            return 200, {"schema": "poisson.api.setup/1", "text": self.setup_text, "accepted_at": self.accepted_at}
+            return 200, self._setup_document()
         if path == f"{system}/setup/changes" and method == "GET":
             return 200, {"items": copy.deepcopy(self.changes), "applied": [], "next_cursor": None}
         if len(parts) == 6 and parts[:4] == ["systems", SYSTEM, "setup", "changes"] and method == "POST":
