@@ -691,19 +691,21 @@ class Lab:
         on recorded replies cost nothing. It is never the total Prove printed or lists for the
         run, which is Prove's estimate. A record written before runs carried the figure is read
         as it can be: a job's one run cost what the job spent (`progress.spent_usd`); a run of
-        a job of several cost what the job's ledger holds for its side. Only a run no job of
+        a job of several cost what the job's ledger holds for its side, and nothing is said
+        of it where the job itself says no spend. Only a run no job of
         this lab made reads the `cost.total_usd` Prove lists it with; `None` where Prove gives
         none."""
         if known is not None:
-            if "spent_usd" in known:
+            if known.get("spent_usd") is not None:
                 return wire.money(known["spent_usd"])
             held = known["held"]
             progress = held["job"].get("progress")
-            if len(held.get("runs") or []) > 1:
+            spent = wire.money(progress.get("spent_usd")) if isinstance(progress, dict) else None
+            if spent is not None and len(held.get("runs") or []) > 1:
                 from . import _jobs as jobs
 
                 return wire.money(jobs.ledger_spent(self.job_folder(held["job"]["name"]), str(known.get("role"))))
-            return wire.money(progress.get("spent_usd")) if isinstance(progress, dict) else None
+            return spent
         cost = entry.get("cost") if isinstance(entry, dict) else None
         return wire.money(cost.get("total_usd")) if isinstance(cost, dict) else None
 

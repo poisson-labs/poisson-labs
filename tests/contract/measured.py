@@ -101,17 +101,21 @@ def standing(folder: Path) -> dict[str, str]:
 
 def lines(folder: Path, *, at: datetime, commit: str | None = None, side: str = SIDE, scenarios: list[str] | None = None,
           agent_model: str | None = None, hashes: Mapping[str, str] | None = None, seed: int = 1,
-          usage: Mapping[str, int] | None = None, local: bool = False) -> list[dict[str, Any]]:
+          usage: Mapping[str, int] | None = None, local: bool = False, output_limit: Any = ...) -> list[dict[str, Any]]:
     """One finished conversation's line for each scenario of the setup (or of those named), as a
     job's gateway writes it: one agent call, on the setup's models, closed at `at`. `usage` is
     what the call reported (`USAGE` when not given; `FREE` measures the scenario at $0).
-    `agent_model` and `local` are an arm's: another model, or one the local server answers."""
+    `agent_model` and `local` are an arm's: another model, or one the local server answers.
+    `output_limit` is the output limit the agent's call named, written on the call as the
+    gateway writes it (`None` for a call that named none); not given, the call carries no such
+    key, as a line written before the gateway kept it."""
     doc = tomllib.loads((folder / "poisson.toml").read_text(encoding="utf-8"))
     agent, user, judges = models(doc)
     agent = agent_model or agent
     held = digests(folder, doc)
     return [{"side": side, "scenario": scenario, "config_hash": (hashes or {}).get(scenario) or hashlib.sha256(scenario.encode()).hexdigest()[:16],
-             "seed": seed, "calls": [{"namespace": "agent", "model": agent, "usage": dict(USAGE if usage is None else usage), **({"local": True} if local else {})}],
+             "seed": seed, "calls": [{"namespace": "agent", "model": agent, "usage": dict(USAGE if usage is None else usage), **({"local": True} if local else {}),
+                        **({} if output_limit is ... else {"output_limit": output_limit})}],
              "agent_model": agent, "user_model": user, "judge_model": judges, "scenario_sha256": digest, "commit": commit,
              "at": at.strftime("%Y-%m-%dT%H:%M:%SZ")}
             for scenario, digest in held.items() if scenarios is None or scenario in scenarios]
@@ -139,13 +143,14 @@ def write(job_folder: Path, laid: list[dict[str, Any]]) -> None:
 
 def lay(*, home: Path, store: Path, folder: Path, job: str, at: datetime, hashes: Mapping[str, str] | None = None,
         usage: Mapping[str, int] | None = None, scenarios: list[str] | None = None, agent_model: str | None = None,
-        local: bool = False) -> bool:
+        local: bool = False, output_limit: Any = ...) -> bool:
     """Lay one finished conversation of each scenario (or of those named) in a job the home
     already holds: its lines in the job's folder, the rows of every line laid there as a run of
     their own in the store, and that run named by the job's record for the lines' side. `False`
     when the setup file cannot be read."""
     try:
-        laid = lines(folder, at=at, hashes=hashes, usage=usage, scenarios=scenarios, agent_model=agent_model, local=local)
+        laid = lines(folder, at=at, hashes=hashes, usage=usage, scenarios=scenarios, agent_model=agent_model, local=local,
+                     output_limit=output_limit)
         outcome = success(folder)
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError, AttributeError, TypeError):
         return False

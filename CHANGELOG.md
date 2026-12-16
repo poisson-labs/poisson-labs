@@ -66,6 +66,40 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
+  opens no conversation and answers no model or tool call, whichever of the run's processes
+  asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
+  gateway tallied.
+- **A stopped job ends, whatever it left running.** A job's Prove now runs in a process group
+  of its own and a stop interrupts the whole group, as Ctrl-C at a terminal would. The job
+  waits for Prove, not for its output pipes: a process the run started that outlives Prove is
+  ended a few seconds later and named in the job's log, so it no longer holds the job as
+  running with the queue behind it.
+- **Every end of a job says what it spent.** A job stopped while it waited has spent `0`, and
+  counts `0` against the month's cap of the pull request check. A pin job and a demo recording
+  show their spend while they run, as other jobs do.
+- **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is
+  still a $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no
+  cost, is not ready and says why.
+- **Each run of a fix or an experiment is listed at its own side's cost.** The two runs add up
+  to what the job spent, and a side that ran on recorded replies is listed at $0. Before, both
+  runs were listed at the whole job's spend.
+- **A replay plan with a tape missing is not ready.** A replay opens each conversation's tape
+  by its cell and seed, and the plan now counts tapes the same way: a comparison needs the
+  tape of every conversation of the baseline it is paired with. A plan missing one says how
+  many are missing. Before, tapes were counted by scenario, and such a plan ran and gave a
+  verdict from fewer conversations than planned.
+- **The pull request check is never worded by a model.** The wording call answers the check's
+  client with the tools' fixed lines only, as it answers a coding agent's: asked or not, no
+  model is called and nothing is kept. The check's model calls are its runs', under the
+  month's cap.
+- **A live plan whose cap cannot hold one call says so before you approve it.** The gateway
+  holds each call's worst case against the cap before sending it: the call's output limit, or
+  for a call that names none the most its model can answer (about $1.80 for `gpt-5.2`). A plan
+  under a cap below that is now not ready (`cap_under_hold`), and names the model, what is
+  held for one call and a cap that would fit. Before, the plan was ready and its job stopped
+  before its first call. When the agent's calls name an output limit, the lab reads it from
+  the system's finished conversations and counts one call at that limit.
 - **The verdict counts the outcome your setup declares as its success, whatever its name.** The
   verdict, the statistics, an experiment's answer, the commit status and the check's summary read
   the outcome named `resolved`, and for a system with another name in `[outcomes] success` they

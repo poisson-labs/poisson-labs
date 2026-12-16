@@ -262,7 +262,7 @@ def total_usd(doc: Any) -> Decimal | None:
 
 #: The reasons a plan is held back for while it still carries its sides' figures: it was sized
 #: and measured, and what holds it back is its cap or its measure.
-CARRIES_FIGURES = ("no_cap", "not_measured", "over_cap")
+CARRIES_FIGURES = ("no_cap", "not_measured", "over_cap", "cap_under_hold")
 
 
 def sweep_words(*, dry_run: bool, spec: Path, replicates: int, max_mde: str, salt: str | None = None, pair_with: str | None = None,

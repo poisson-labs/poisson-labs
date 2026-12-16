@@ -75,13 +75,18 @@ def _leave_one_running(world: Any, scenario: str) -> Path:
     return folder
 
 
-def _stopped_job(world: Any) -> tuple[Path, str, float]:
+def _stopped_job(world: Any, deaf: bool = False) -> tuple[Path, str, float]:
     """A smoke started and stopped by a person once its Prove runs, with the process left
-    beside it told the stop was asked: its folder, the job's name, and when the stop returned."""
+    beside it told the stop was asked: its folder, the job's name, and when the stop returned.
+    `deaf` makes the stand-in Prove take no interrupt, so it runs on after the stop."""
     world.how(delay_ms=4000)
     plan = world.planned(kind="smoke")
     assert plan["ready"] is True, plan["not_ready"]
     folder = _leave_one_running(world, plan["scenarios"][0] if plan.get("scenarios") else system.SCENARIOS[0])
+    if deaf:
+        shim = world.tools.bin / "poisson-prove"
+        head, _, tail = shim.read_text(encoding="utf-8").partition("\n")
+        shim.write_text(f"{head}\ntrap '' INT\n{tail}", encoding="utf-8")
     name = world.start(plan["name"]).must_be(202).json["name"]
     limit = time.monotonic() + 30
     while time.monotonic() < limit and not ((folder / "ready").is_file() and world.job(name)["status"] == "running"):
@@ -121,3 +126,43 @@ def test_a_stopped_job_ends_though_a_process_it_started_keeps_its_pipes(world: A
     waited = time.monotonic() - at
     assert status not in ("queued", "running"), (
         f"{waited:.0f} s after the stop the job still reads {status}: the process left beside Prove holds its pipes for {HOLD_SECONDS} s")
+
+
+def test_while_a_stopped_jobs_prove_still_runs_its_gateway_refuses_every_call(world: Any) -> None:
+    """A Prove that takes no interrupt runs on after the stop, and the job's gateway with it.
+    A process of the run that opens a conversation and calls the model then is refused both by
+    the gateway itself (503, the gateway is up), nothing is sent to the provider, and the job
+    is still running when it asks: the spending ends at the stop, not when Prove has gone."""
+    folder, name, _ = _stopped_job(world, deaf=True)
+    before = world.provider.count()
+    limit = time.monotonic() + 30
+    while time.monotonic() < limit and not (folder / "result.json").is_file():
+        time.sleep(0.05)
+    assert (folder / "result.json").is_file(), "the process left running never made its call"
+    status = world.job(name)["status"]
+    said = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+    sent = world.provider.count() - before
+    assert (said["open"], said["chat"], sent) == (503, 503, 0), (said, sent, status)
+    assert status == "running", f"the job read {status} when the call was refused: the refusal was the closed gateway's, not the stop's"
+    ended = world.wait(name, 60)
+    assert ended["status"] == "stopped" and ended["stop_reason"] == "person" and ended["progress"]["spent_usd"] is not None, ended
+
+
+def test_a_stopped_gateway_answers_no_open_no_model_call_and_no_tool_call(bench: Any) -> None:
+    """The gateway once stopped: a new conversation is not opened, a model call and a tool
+    call of an open conversation are refused and reach no host, and the open conversation can
+    still be closed, so its line is kept. The tally is what was spent before the stop."""
+    import f11_support as s
+
+    session = bench.gateway("live", cap_usd="5.00")
+    wire, late = s.Wire(session), s.Wire(session)
+    assert wire.open().status == 200 and wire.chat("agent", "before the stop").status == 200
+    spent, sent = session.spent_usd, bench.provider.count()
+    session.stop()
+    assert late.open(seed=8).status == 503
+    assert wire.chat("agent", "after the stop").status == 503
+    assert wire.tool("orders", "GET", "/orders/1").status == 503
+    assert bench.provider.count() == sent and session.spent_usd == spent, (bench.provider.count(), sent, session.spent_usd, spent)
+    assert wire.close().status == 200
+    bench.close(session)
+    assert len((bench.job / "conversations.jsonl").read_text(encoding="utf-8").splitlines()) == 1

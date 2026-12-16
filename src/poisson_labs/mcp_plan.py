@@ -955,7 +955,7 @@ def _plan_result(plan: Mapping[str, Any], text: str, asked: Mapping[str, Any]) -
     else:
         said = _get(not_ready, "sentence")
         figures: list[dict[str, Any]] = []
-        if _get(not_ready, "reason") in ("no_cap", "setup_unaccepted", "not_measured", "over_cap"):
+        if _get(not_ready, "reason") in ("no_cap", "setup_unaccepted", "not_measured", "over_cap", "cap_under_hold"):
             # A plan held back only because nobody has accepted the setup file still holds its
             # figures, and says them: its size, its cost and the smallest change it could catch.
             figures = [one for one in _plan_lines(plan, conversations, cost, catch, same, False)
