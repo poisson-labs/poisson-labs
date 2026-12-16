@@ -176,23 +176,51 @@ sys.modules[__name__] = real
 '''
 
 
-def test_a_pins_check_runs_nothing_of_the_checkout_with_a_key_in_reach(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_pins_check_does_not_import_the_checkouts_files_in_place_of_pythons_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A pin's check, which is said to spend nothing, starts a Python in the developer's
-    folder. A module of that folder which Python finds before its own (here one named `json`)
-    runs in that process: it holds no key's value and not the keys folder's path."""
+    folder. A file of that folder named like a module the check's own code imports (here `json`,
+    and one named like the lab's package) is not imported by that Python: its own modules are."""
     pinjob = importlib.import_module("poisson_labs.server._pinjob")
     folder = tmp_path / "repo"
     folder.mkdir()
     out = tmp_path / "seen-by-shadow.txt"
     (folder / "json.py").write_text(SHADOW.format(out=str(out)), encoding="utf-8")
+    (folder / "poisson_labs").mkdir()
+    (folder / "poisson_labs" / "__init__.py").write_text(f"open({str(out)!r}, 'w').write('the lab, shadowed')\n", encoding="utf-8")
     pin = tmp_path / "pin"
     pin.mkdir()
+    _plant(monkeypatch, tmp_path)
+    said = pinjob.check_in(pin, folder)
+    assert not out.exists(), "the check's own Python imported a file of the checkout"
+    # The check itself ran, on the lab's own code: an empty pin folder does not hold.
+    assert said["holds"] is False and "recording is not in" in str(said["message"]), said
+
+
+def test_a_pins_check_is_started_with_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Python a pin's check runs in is started with no key's value and not the keys
+    folder's path, whatever the server holds: neither a variable shaped like a key, nor one the
+    folder's setup file names for a host under another name."""
+    pinjob = importlib.import_module("poisson_labs.server._pinjob")
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    (folder / "poisson.toml").write_text(
+        '[system]\nname = "sr"\n\n[[hosts]]\nname = "orders"\nurl = "https://orders.example"\nlocation = "header"\n'
+        'field = "X-Auth"\nformat = "{key}"\nenv = "SR_ORDERS_PASS"\n', encoding="utf-8")
+    out = tmp_path / "seen-env.json"
+    fake = tmp_path / "python-for-the-check"
+    fake.write_text(f'#!/bin/sh\n"{sys.executable}" -I -c "import json,os;open(r\'{out}\',\'w\').write(json.dumps(dict(os.environ)))"\n',
+                    encoding="utf-8")
+    fake.chmod(0o755)
     keys = _plant(monkeypatch, tmp_path)
-    pinjob.check_in(pin, folder)
-    assert out.is_file(), "the folder's module was not imported, so the test shows nothing"
-    seen = out.read_text(encoding="utf-8")
-    reached = [what for what, value in (("a key's value", PLANTED), ("the keys folder's path", str(keys))) if value in seen]
-    assert reached == [], "a module of the checkout ran with these in its environment"
+    monkeypatch.setenv("SR_ORDERS_PASS", PLANTED)
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["", ".", "relative", os.environ.get("PYTHONPATH", "")]))
+    monkeypatch.setattr(sys, "executable", str(fake))
+    pinjob.check_in(tmp_path / "pin", folder)
+    env = _held(out)
+    assert sorted(name for name, value in env.items() if value == PLANTED) == []
+    assert sorted(name for name, value in env.items() if value == str(keys)) == []
+    # No entry of its import path stands for the folder it runs in.
+    assert all(os.path.isabs(entry) for entry in env.get("PYTHONPATH", "").split(os.pathsep) if entry or "PYTHONPATH" in env)
 
 
 def test_the_agents_own_process_in_a_pins_check_holds_no_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

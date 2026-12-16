@@ -798,13 +798,36 @@ else:
 COULD_NOT_RUN = "The pinned test could not be run on this code."
 
 
+def check_environment(cwd: Path) -> dict[str, str]:
+    """What a pin's check is started with: the server's environment without any key. Dropped
+    are every variable shaped like a key or a token, the keys folder's, and every variable the
+    folder's setup file names for a host, its model client or the cloud. A check replays a
+    recording and calls no host, so it needs none of them. Of `PYTHONPATH` only the absolute
+    folders are kept, so no entry stands for the folder the check runs in."""
+    setup = setups.read(cwd)
+    named: list[Any] = []
+    if setup is not None and setup.table is not None:
+        named = [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
+    env = tools.without_keys(os.environ, [name for name in named if isinstance(name, str)])
+    path = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if os.path.isabs(entry)]
+    if path:
+        env["PYTHONPATH"] = os.pathsep.join(path)
+    else:
+        env.pop("PYTHONPATH", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
 def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:
-    """`check` on the code in `cwd`, in a child Python started there, inheriting the server's
-    environment. The child writes no bytecode beside the developer's code."""
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    """`check` on the code in `cwd`, in a child Python started there with no key in its
+    environment (`check_environment`). The child is started with `-P`, so the folder it runs
+    in is not put on its import path: a file of the checkout named like a module of the
+    standard library, or of the lab, is not imported in its place. The agent's own code runs
+    one process further down, which `check` starts itself. The child writes no bytecode beside
+    the developer's code."""
     try:
-        done = subprocess.run([sys.executable, "-c", CHECK_SCRIPT, str(pin_folder)], cwd=str(cwd), env=env,  # noqa: S603
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
+        done = subprocess.run([sys.executable, "-P", "-c", CHECK_SCRIPT, str(pin_folder)], cwd=str(cwd),  # noqa: S603
+                              env=check_environment(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return {"holds": False, "message": COULD_NOT_RUN}
     for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
