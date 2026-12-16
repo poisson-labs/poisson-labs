@@ -518,13 +518,18 @@ def o12(lab: labs.Lab, req: Request, system: str) -> Any:
         if refused.reason != "record_damaged":
             raise
         record = None           # an accept is what replaces a record that cannot be read
-    if not files.lab_folder_is_own(folder):
-        raise wire.Refuse("refused", "lab_folder_not_own")
-    files.write_atomic(folder / files.SETUP_NAME, new.data)
-    setups.write_registration(folder, record, setup_sha256=new.sha256, accepted=lab.stamp())
-    # After the file's rename: the accepted text, and every decision key's basis.
-    setups.write_accepted(folder, new.data)
-    lab.move_basis(folder, None)
+    # An accept that only agrees to rows of a file already accepted as it stands changes
+    # nothing in the checkout: the agreement is the home's to keep, so it is kept also where
+    # the checkout cannot be written (a team container's, mounted for reading).
+    stands = bool(agreed) and setup_digest(folder) == new.sha256 and not setups.is_unaccepted(new, record)
+    if not stands:
+        if not files.lab_folder_is_own(folder):
+            raise wire.Refuse("refused", "lab_folder_not_own")
+        files.write_atomic(folder / files.SETUP_NAME, new.data)
+        setups.write_registration(folder, record, setup_sha256=new.sha256, accepted=lab.stamp())
+        # After the file's rename: the accepted text, and every decision key's basis.
+        setups.write_accepted(folder, new.data)
+        lab.move_basis(folder, None)
     if agreed:
         # Kept in the lab's home, beside what still stands for this text's rows.
         stands = setups.hosts_agreed_now(new, setups.read_hosts_agreed(lab.home, folder))

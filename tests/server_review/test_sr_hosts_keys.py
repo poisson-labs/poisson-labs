@@ -239,6 +239,49 @@ def test_an_agreement_is_given_with_the_accept_and_then_shown_on_the_plan(worlds
     assert _carried(world.provider, world.keys[system.KEY_ENV]), "the agreed run did not reach the stand-in provider with its key"
 
 
+def _files(folder: Path) -> dict[str, tuple[int, bytes]]:
+    return {str(path.relative_to(folder)): (path.stat().st_mtime_ns, path.read_bytes())
+            for path in sorted(folder.rglob("*")) if path.is_file() and ".git/" not in str(path.relative_to(folder)) + "/"}
+
+
+def test_an_agreement_alone_changes_nothing_in_the_checkout(worlds: Any) -> None:
+    """The yes to a file that is already accepted as it stands is kept in the lab's home and
+    nowhere else: no file of the checkout is written, the setup file and the record of its
+    accept among them."""
+    world = worlds(system_options={"scenarios": pp.scenarios(pp.A)})
+    lab_hosts.forget(world.home, world.folder)
+    asked = world.planned(kind="smoke")["not_ready"]["hosts"]
+    held = world.api.get(f"/systems/{world.sys}/setup").must_be(200).json
+    before = _files(world.folder)
+    world.api.put(f"/systems/{world.sys}/setup", {"text": held["text"], "agreed_hosts": asked}).must_be(200)
+    assert _files(world.folder) == before, "the accept that only agreed wrote in the checkout"
+    assert world.api.get(f"/systems/{world.sys}/setup").must_be(200).json["accepted_at"] == held["accepted_at"]
+    assert len(_setups().read_hosts_agreed(world.home, world.folder)) == len(asked)
+    assert world.planned(kind="smoke")["ready"] is True
+
+
+def test_an_agreement_is_kept_where_the_checkout_cannot_take_the_labs_files(worlds: Any) -> None:
+    """A checkout whose `.poisson/lab/` is not the lab's to write (a team container's, laid by
+    someone else): an accept of the file itself is refused there, as it was, and the yes to its
+    rows is kept all the same, since it is not the checkout's to hold."""
+    world = worlds(system_options={"scenarios": pp.scenarios(pp.A)})
+    lab_hosts.forget(world.home, world.folder)
+    (world.folder / ".poisson" / "lab" / ".gitignore").unlink()
+    plan = world.planned(kind="smoke")
+    asked = plan["not_ready"]["hosts"]
+    assert plan["not_ready"]["reason"] == "hosts_unagreed", plan["not_ready"]
+    text = world.api.get(f"/systems/{world.sys}/setup").must_be(200).json["text"]
+    refused = world.api.put(f"/systems/{world.sys}/setup", {"text": text})
+    assert refused.status == 409 and refused.json["reason"] == "lab_folder_not_own", (refused.status, refused.json)
+    before = _files(world.folder)
+    world.api.put(f"/systems/{world.sys}/setup", {"text": text, "agreed_hosts": asked}).must_be(200)
+    assert _files(world.folder) == before
+    assert world.planned(kind="smoke")["ready"] is True
+    # A changed text is still an accept of the file, and still refused there.
+    changed = world.api.put(f"/systems/{world.sys}/setup", {"text": text + "\n# a note\n", "agreed_hosts": asked})
+    assert changed.status == 409 and changed.json["reason"] == "lab_folder_not_own", (changed.status, changed.json)
+
+
 @pytest.mark.parametrize("wrong", [
     [{"name": "orders", "url": "https://elsewhere.example", "env": "F11_ORDERS_KEY"}],     # a row the file does not hold
     [{"name": "orders"}], ["orders"], "orders", {"name": "orders"},
