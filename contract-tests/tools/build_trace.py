@@ -1,6 +1,6 @@
 """Make `tools/trace/`: Trace's own `where/1` and `compare/1` documents for the fixture's captured runs.
 
-Run from `contract-tests/`, with `poisson-trace` (0.5.1) and the `poisson-prove` it needs (0.7.1)
+Run from `contract-tests/`, with `poisson-trace` (0.5.2) and the `poisson-prove` it needs (0.7.2)
 installed, after `tools/build_fixture.py` has written the capture rows:
 
     python tools/build_fixture.py
