@@ -379,7 +379,7 @@ def test_pt_14_a_findings_seed_is_never_the_labs_own(world: Any, tmp_path: Path)
     of the finding's file outside its hunt's folder carries no seed: the plan is not ready, and
     no seed of the lab's own is taken."""
     finding = world.lay_hunt()
-    copy = tmp_path / "elsewhere" / "3.toml"
+    copy = world.folder / "elsewhere" / "3.toml"
     copy.parent.mkdir()
     copy.write_bytes(finding.read_bytes())
     plan = world.planned({"finding": str(copy)})
@@ -434,7 +434,7 @@ def test_pt_14_a_pin_job_looks_at_its_conversation_by_the_capture_rule(world: An
 def test_pt_15_a_finding_the_users_check_judged_is_not_ready(world: Any, tmp_path: Path) -> None:
     """PT.15: a finding whose `judged_by` names the user's check gives `ready: false`,
     `decided_by_model` (`your check` is all Break's file says)."""
-    finding = docs.write_finding(tmp_path / "findings" / "1.toml", judged_by="your check")
+    finding = docs.write_finding(world.folder / "findings" / "1.toml", judged_by="your check")
     plan = world.planned({"finding": str(finding)})
     assert plan["kind"] == "pin" and plan["ready"] is False
     assert plan["not_ready"]["reason"] == "decided_by_model", plan["not_ready"]
@@ -445,7 +445,7 @@ def test_pt_15_a_finding_the_users_check_judged_is_not_ready(world: Any, tmp_pat
 
 def test_pt_15_a_finding_break_judged_is_not_refused_as_a_models(world: Any, tmp_path: Path) -> None:
     """PT.15: `judged_by = "break"` is never `decided_by_model`."""
-    finding = docs.write_finding(tmp_path / "findings" / "2.toml", judged_by="break")
+    finding = docs.write_finding(world.folder / "findings" / "2.toml", judged_by="break")
     plan = world.planned({"finding": str(finding)})
     assert plan["not_ready"] is None or plan["not_ready"]["reason"] != "decided_by_model", plan["not_ready"]
     assert world.commands("poisson-break") == [] and world.calls() == [], "a plan ran Break or a conversation"
@@ -454,7 +454,7 @@ def test_pt_15_a_finding_break_judged_is_not_refused_as_a_models(world: Any, tmp
 @pytest.mark.parametrize("problem", ["missing", "not_toml", "other_schema"])
 def test_pt_15_a_finding_file_that_cannot_be_read_makes_no_ready_plan(world: Any, tmp_path: Path, problem: str) -> None:
     """The finding's file is `poisson_break.finding/1`, TOML, read and never served whole."""
-    file = tmp_path / "findings" / "9.toml"
+    file = world.folder / "findings" / "9.toml"
     file.parent.mkdir(parents=True)
     if problem == "not_toml":
         file.write_text("this is { not toml", encoding="utf-8")
@@ -486,16 +486,16 @@ def test_pt_15_a_finding_break_will_not_pin_is_not_pinnable_with_its_reason(worl
 def test_pt_15_a_finding_with_no_seed_is_not_pinnable_no_seed(world: Any, tmp_path: Path) -> None:
     """A finding with no seed (a copy of the file outside its hunt's folder) gives
     `not_pinnable`, `names` `["no seed"]`; with `pinnable` false as well, Break's reason is said."""
-    plan = world.planned({"finding": str(docs.write_finding(tmp_path / "loose" / "3.toml", judged_by="break"))})
+    plan = world.planned({"finding": str(docs.write_finding(world.folder / "loose" / "3.toml", judged_by="break"))})
     assert plan["ready"] is False and plan["not_ready"]["reason"] == "not_pinnable", plan["not_ready"]
     assert plan["not_ready"]["names"] == ["no seed"], plan["not_ready"]
-    both = world.planned({"finding": str(docs.write_finding(tmp_path / "both" / "3.toml", condition="input:customer_text=empty"))})
+    both = world.planned({"finding": str(docs.write_finding(world.folder / "both" / "3.toml", condition="input:customer_text=empty"))})
     assert both["not_ready"]["reason"] == "not_pinnable" and both["not_ready"]["names"] == ["not a tool change"], both["not_ready"]
     assert world.calls() == []
 
 
 def test_pt_15_a_finding_the_users_check_judged_is_decided_by_model_before_not_pinnable(world: Any, tmp_path: Path) -> None:
     """`not_pinnable` is checked after `decided_by_model`."""
-    file = docs.write_finding(tmp_path / "loose" / "3.toml", judged_by="your check", condition="input:customer_text=empty")
+    file = docs.write_finding(world.folder / "loose" / "3.toml", judged_by="your check", condition="input:customer_text=empty")
     plan = world.planned({"finding": str(file)})
     assert plan["not_ready"]["reason"] == "decided_by_model", plan["not_ready"]
