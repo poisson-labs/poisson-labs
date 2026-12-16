@@ -420,6 +420,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back(look.reason, look.sentence, **{"names": None, **look.data})
             elif setups.is_unaccepted(setup, registration):
                 held_back("setup_unaccepted", next_=calls.not_ready_next("setup_unaccepted", name))
+            elif (asked := calls.hosts_held_back(lab, folder, setup, name)) is not None:
+                # The recording runs live: a key would go where no person has agreed it may.
+                held_back("hosts_unagreed", asked["sentence"], asked["next"], names=asked["names"], hosts=asked["hosts"])
             if look.harness is not None:
                 keys = calls.key_report(folder, setup, look.key_names)
             # 4. The patch applies to the export and changes exactly one file.

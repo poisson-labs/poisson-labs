@@ -57,6 +57,8 @@ REJECTED_CHARS = 300
 CLOSE_SECONDS = 10.0
 NOT_RECORDED = "demo_episode_not_recorded"
 MODEL_HOSTS = ("openai", "anthropic")
+#: What a gateway says of a row a person has not agreed to send a key to.
+NOT_AGREED = "[[hosts]] {name}: {env} is not sent to {url} until a person has agreed to it; plan the run again and approve it."
 #: Each provider's well-known key variable: its key wherever a setup's own row names another.
 PROVIDER_KEY_VARIABLES = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 
@@ -346,6 +348,18 @@ class Session:
         self._digests = {str(key): str(held) for key, held in dict(scenario_sha256 or {}).items()}
         self._rows = {row.name: _Row(row.name, None if mode == "replay" else str(row.url).rstrip("/"), row.location,
                                      row.field, row.format, row.env) for row in setup.hosts}
+        # The rows a person agreed may be sent their key, when the job that starts this gateway
+        # says which: a row that asks and is not among them is sent nothing, and a run that
+        # could send is not started on a file that holds one.
+        self._agreed = fmt.agreed_hosts(environ)
+        self._withheld: dict[str, tuple[str, str, str]] = {}
+        if self._agreed is not None and mode != "replay":
+            for row in setup.hosts:
+                ask = fmt.host_ask(row.name, str(row.url), row.env)
+                if ask is not None and ask not in self._agreed:
+                    self._withheld[row.name] = ask
+            if self._withheld:
+                raise ValueError(" ".join(NOT_AGREED.format(name=name, env=env, url=url) for name, url, env in self._withheld.values()))
         self._local: str | None = None
         if local is not None and mode != "replay":
             if urlsplit(str(local)).scheme != "http" or not _loopback(urlsplit(str(local)).hostname):
@@ -894,7 +908,7 @@ class Session:
         """A host row's credential as its `format` writes it, the key read from the run's
         environment now; `None` when the variable is not set, and for a row that names a key
         that is another host's to receive."""
-        if self._foreign(host):
+        if self._foreign(host) or host.name in self._withheld:
             return None
         value = self._environ.get(host.env)
         if not value:
@@ -906,6 +920,9 @@ class Session:
         key that is another host's. The variable is named, never a value."""
         if self._foreign(host):
             return self._fault("no_key", host.env, f"[[hosts]] {host.name}: a provider's key goes only to that provider's own host.")
+        if host.name in self._withheld:
+            name, url, env = self._withheld[host.name]
+            return self._fault("no_key", host.env, NOT_AGREED.format(name=name, env=env, url=url))
         return self._fault("no_key", host.env, f"The key variable {host.env} is not set in the run's environment.")
 
     @staticmethod

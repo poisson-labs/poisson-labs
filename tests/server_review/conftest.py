@@ -16,9 +16,10 @@ from typing import Any, Iterator
 import pytest
 
 HERE = Path(__file__).resolve().parent
-for folder in ("contract", "f0_server", "f11_runs", "priced_plans"):
+for folder in ("contract", "f0_server", "f11_runs", "priced_plans", "f6_mcp", "f6_plan"):
     sys.path.insert(0, str(HERE.parent / folder))
 sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE.parent))        # tests/, for the helpers every folder shares (lab_hosts)
 
 MODULES = ("poisson_labs.runs", "poisson_labs.tape", "poisson_labs.harness")
 

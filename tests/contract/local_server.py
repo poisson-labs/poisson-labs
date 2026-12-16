@@ -40,8 +40,11 @@ TRACE_LAYOUT = HERE / "trace_layout"
 for _p in (str(HERE), str(STANDINS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+if str(HERE.parent) not in sys.path:
+    sys.path.append(str(HERE.parent))         # tests/, for the helpers every folder shares
 
 import family_runs  # noqa: E402
+import lab_hosts  # noqa: E402
 import family_versions  # noqa: E402
 import measured  # noqa: E402
 import provider as provider_standin  # noqa: E402
@@ -336,6 +339,11 @@ class Backend:
         if self._options["register"]:
             (self.home / "systems").mkdir()
             self._write(self.home / "systems" / f"{self.system}.json", {"schema": POINTER_SCHEMA, "folder": str(self.folder)})
+        # The fixture's file is one a person accepted, and with it where its `[[hosts]]` rows
+        # send their keys: every address here is a stand-in on this machine, never a provider's
+        # own, so each row is one a person is asked about. A test of the question takes the
+        # agreement away again (`lab_hosts.forget`).
+        lab_hosts.agree(self.home, self.folder)
         self.tools.make()
         data, m = self.tools.data, self.manifest
         hashes = translate.config_hashes(self.fixture)

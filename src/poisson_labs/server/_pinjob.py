@@ -388,6 +388,9 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         not_ready, names, told = setup_state, None, None
 
     name = lab.next_name(slug, KIND)
+    if not_ready is None and not replay and (asked := calls.hosts_held_back(lab, folder, setup, name)) is not None:
+        # A live pin run would send a key where no person has agreed it may go.
+        not_ready, names, told = "hosts_unagreed", asked["names"], asked
     # A run on recorded replies uses no key.
     keys = calls.key_report(folder, setup, [] if replay else None)
     stamp = lab.stamp()
@@ -448,7 +451,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran or None,
         made_by_name=spec.get("made_by_name"), setup_behind=None, same_conversations=None,
         pin_of={key: value for key, value in of.items() if key != "kind"},
-        sides=dry, says=[runs.REPLAY_LINE] if replay else [], recording=recording,
+        sides=dry, says=[runs.REPLAY_LINE] if replay else calls.live_lines(lab, folder, setup, keys), recording=recording,
     )
     # Where the cap came from is kept beside the plan: a revise of a plan that took the file's
     # cap takes the file's cap as it stands then.

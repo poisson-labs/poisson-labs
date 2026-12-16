@@ -20,7 +20,6 @@ from typing import Any
 from poisson_labs import _git as gits
 from poisson_labs import scenario_files
 from poisson_labs.runs import _arms as arms
-from poisson_labs.runs import _git as git
 
 BASE, CHANGE = "base", "change"
 TREES = "trees"

@@ -27,6 +27,7 @@ import difflib
 import functools
 import importlib
 import json
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -69,6 +70,17 @@ _AT_LINE = re.compile(r"at line (\d+)")
 PROVIDER_KEY_VARIABLES = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
 PLAIN_HTTP = "[[hosts]] {name}: plain http goes only to this machine; use https."
 OTHERS_KEY = "[[hosts]] {name}: a provider's key goes only to that provider's own host."
+#: A `[[hosts]]` row that would send a key where nobody has agreed it may go: what a plan says
+#: of each such row, a provider's and a tool host's, and how the sentence ends.
+ASK_PROVIDER = "This run would send {env} to {url} as {provider}'s key, and that is not {provider}'s own address."
+ASK_TOOL = "This run would send {env} from this machine's environment to {url}, the tool host {name}."
+ASK_END = "Nothing is sent until you agree: {next}."
+#: What a plan says of each such row once a person has agreed.
+AGREED_PROVIDER = "{env} goes to {url}, which is not {provider}'s own address: agreed {day}."
+AGREED_TOOL = "{env} goes to the tool host {name} at {url}: agreed {day}."
+PROVIDER_NAMES = {"openai": "OpenAI", "anthropic": "Anthropic"}
+HOSTS_AGREED_SCHEMA = "poisson.lab.hosts_agreed/1"
+HOSTS_AGREED_FOLDER = "hosts"
 #: `[agent] env`: the key-shaped variables the agent's own processes are given.
 AGENT_ENV_NOT_NAMES = "[agent] env is a list of variable names."
 AGENT_ENV_PROVIDERS_KEY = "[agent] env: {name} is a provider's key; it stays with the gateway."
@@ -508,6 +520,24 @@ class Setup:
                 found.append({"line": self.line("hosts", "env", index) or self.line("hosts", "", index), "key": "hosts.env",
                               "sentence": OTHERS_KEY.format(name=name)})
         return found
+
+    def host_asks(self) -> list[dict[str, str]]:
+        """The `[[hosts]]` rows a person is asked about before a live run of this file sends
+        anything, in the file's order: `{name, url, env}`, the address as a plan's `hosts` shows
+        it. A provider's row at the provider's own address asks nothing. Every other row does:
+        a provider's row on another address would send the provider's key there, and a tool
+        host's row would send the variable it names."""
+        from poisson_labs.tape import _format as fmt
+
+        asks: list[dict[str, str]] = []
+        for row in self.host_rows():
+            name, url, env = row.get("name"), row.get("url"), row.get("env")
+            if not (isinstance(name, str) and isinstance(url, str) and isinstance(env, str)):
+                continue        # a row the loader refuses sends nothing
+            ask = fmt.host_ask(name, url, env)
+            if ask is not None and dict(zip(("name", "url", "env"), ask)) not in asks:
+                asks.append(dict(zip(("name", "url", "env"), ask)))
+        return asks
 
     def plan_hosts(self) -> list[dict[str, Any]]:
         """Every host a live run of this file calls, in the file's order: `{name, url, for}`,
@@ -1020,6 +1050,83 @@ def append_consent(folder: Path, line: dict[str, Any]) -> None:
     if before and not before.endswith("\n"):
         before += "\n"
     files.write_atomic(file, (before + json.dumps(line) + "\n").encode("utf-8"))
+
+
+# --- the hosts a person agreed may be sent a key ----------------------------------------------------
+#
+# Kept in the lab's own home, one file for each system's folder, and never under the system's
+# `.poisson/lab/`: a checkout is written by whoever wrote the repository, and a repository
+# must not be able to bring its own agreement.
+
+
+def _folder_digest(folder: Path) -> str:
+    return wire.sha256_hex(os.path.realpath(folder).encode("utf-8"))
+
+
+def hosts_agreed_path(home: Path, folder: Path) -> Path:
+    """The file for one system's folder, named by a digest of the folder's path: the path
+    itself is written nowhere in the home but in the system's pointer."""
+    return Path(home) / HOSTS_AGREED_FOLDER / (_folder_digest(folder)[:32] + ".json")
+
+
+def read_hosts_agreed(home: Path, folder: Path) -> list[dict[str, Any]]:
+    """The rows a person agreed to for the system in this folder: `{name, url, env, at, by}`
+    each, oldest first; none when nothing is kept or the file cannot be read. A file kept for
+    another folder agrees to nothing here."""
+    try:
+        held = files.read_json(hosts_agreed_path(home, folder))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(held, dict) or held.get("schema") != HOSTS_AGREED_SCHEMA or held.get("folder_sha256") != _folder_digest(folder):
+        return []
+    rows = held.get("agreed")
+    return [dict(one) for one in rows if isinstance(one, dict)
+            and all(isinstance(one.get(key), str) for key in ("name", "url", "env"))] if isinstance(rows, list) else []
+
+
+def write_hosts_agreed(home: Path, folder: Path, rows: list[dict[str, Any]]) -> None:
+    file = hosts_agreed_path(home, folder)
+    file.parent.mkdir(mode=0o700, exist_ok=True)
+    files.write_json(file, {"schema": HOSTS_AGREED_SCHEMA, "folder_sha256": _folder_digest(folder), "agreed": rows}, mode=0o600)
+
+
+def _same_row(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    return all(one.get(key) == other.get(key) for key in ("name", "url", "env"))
+
+
+def hosts_unagreed(setup: Setup, agreed: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The rows of this file a person is still to agree to, in the file's order."""
+    return [ask for ask in setup.host_asks() if not any(_same_row(ask, held) for held in agreed)]
+
+
+def hosts_agreed_now(setup: Setup, agreed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The agreements that stand for this file's rows, in the file's order."""
+    found = []
+    for ask in setup.host_asks():
+        held = next((held for held in reversed(agreed) if _same_row(ask, held)), None)
+        if held is not None:
+            found.append(held)
+    return found
+
+
+def ask_sentence(ask: dict[str, Any]) -> str:
+    provider = PROVIDER_NAMES.get(str(ask.get("name")))
+    if provider is not None:
+        return ASK_PROVIDER.format(env=ask["env"], url=ask["url"], provider=provider)
+    return ASK_TOOL.format(env=ask["env"], url=ask["url"], name=ask["name"])
+
+
+def agreed_sentence(held: dict[str, Any]) -> str:
+    provider = PROVIDER_NAMES.get(str(held.get("name")))
+    day = str(held.get("at") or "")[:10]
+    if provider is not None:
+        return AGREED_PROVIDER.format(env=held["env"], url=held["url"], provider=provider, day=day)
+    return AGREED_TOOL.format(env=held["env"], url=held["url"], name=held["name"], day=day)
+
+
+def agreed_variable(agreed: list[dict[str, Any]]) -> str:
+    """The agreements as a job hands them to its gateway: JSON, a list of `[name, url, env]`."""
+    return json.dumps([[held["name"], held["url"], held["env"]] for held in agreed])
 
 
 # --- keys: where each is, and never what it is ----------------------------------------------------
