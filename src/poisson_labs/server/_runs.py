@@ -152,10 +152,20 @@ def conversations(doc: dict[str, Any], scenarios: list[str] | None, replicates: 
     return cells * replicates
 
 
-def uncovered(tapes: Path | None, doc: dict[str, Any], scenarios: list[str] | None, replicates: int) -> int:
-    """How many of a plan's conversations have no tape in a recording's side folder. A
-    conversation is a cell and a replicate; a cell's tapes are those whose header names its
-    scenario, and each serves one replicate."""
+def uncovered(tapes: Path | None, doc: dict[str, Any], scenarios: list[str] | None, replicates: int,
+              paired: list[tuple[str, int, str]] | None = None) -> int:
+    """How many of a plan's conversations have no tape in a recording's side folder.
+
+    A replay finds a conversation's tape by its cell and its seed, the file's own name
+    (`<config_hash>-<seed>.jsonl.gz`), and by nothing else. So a tape is counted once, under the
+    cell and seed its header names, and only when it is the file a replay would open for them:
+    a file of another name serves no conversation, whatever scenario its header names.
+
+    `paired` is the conversations the plan's run is paired with, each `(config_hash, seed,
+    scenario)`: a comparison runs the baseline's own cells and seeds. Each of those of a planned
+    scenario needs the tape of its name. For a scenario `paired` holds nothing of, and with no
+    pairing at all, a cell's conversations are counted against the tapes of its scenario: a
+    conversation is a cell and a replicate, and each tape serves one."""
     from poisson_labs.runs import _spec as specs
 
     wanted = specs.scenario_ids(doc) if scenarios is None else list(scenarios)
@@ -164,18 +174,54 @@ def uncovered(tapes: Path | None, doc: dict[str, Any], scenarios: list[str] | No
     for name, axis in axes.items():
         if name != "scenario" and isinstance(axis, dict) and isinstance(axis.get("values"), list):
             others *= max(1, len(axis["values"]))
+    served: set[tuple[str, int]] = set()
     held: dict[str, int] = {}
     if tapes is not None and tapes.is_dir():
         tape = importlib.import_module("poisson_labs.tape")
+        fmt = importlib.import_module("poisson_labs.tape._format")
         for path in sorted(tapes.glob("*.jsonl.gz")):
             try:
                 header, _ = tape.read_tape(path)
             except Exception:  # noqa: BLE001 - a tape that cannot be read serves nothing
                 continue
-            scenario = header.get("scenario") if isinstance(header, dict) else None
+            cell, seed = (header.get("config_hash"), header.get("seed")) if isinstance(header, dict) else (None, None)
+            if not isinstance(cell, str) or isinstance(seed, bool) or not isinstance(seed, int) or path.name != fmt.tape_name(cell, seed):
+                continue                       # not the file a replay opens for the conversation it names
+            served.add((cell, seed))
+            scenario = header.get("scenario")
             if isinstance(scenario, str):
                 held[scenario] = held.get(scenario, 0) + 1
-    return sum(max(0, replicates * others - held.get(scenario, 0)) for scenario in wanted)
+    missing = 0
+    for scenario in wanted:
+        pairs = {(cell, seed) for cell, seed, of in paired or [] if of == scenario}
+        if pairs:
+            missing += sum(1 for pair in pairs if pair not in served)
+        else:
+            missing += max(0, replicates * others - held.get(scenario, 0))
+    return missing
+
+
+def paired_conversations(folder: Path, baseline: dict[str, Any] | None) -> list[tuple[str, int, str]] | None:
+    """The conversations a comparison is paired with: the cell, seed and scenario of each row
+    of the baseline's run, read through Prove's reader. `None` with no baseline, and when a row
+    cannot be read that way: then nothing is known of the seeds the run will open."""
+    from poisson_labs.runs import _store as stores
+
+    run_id = (baseline.get("runs") or [{}])[0].get("prove_run") if isinstance(baseline, dict) else None
+    if not isinstance(run_id, str):
+        return None
+    out: list[tuple[str, int, str]] = []
+    try:
+        for row in stores.rows(Path(tools.store_of(folder)), run_id):
+            cell, seed, scenario = row.get("config_hash"), row.get("seed"), stores.scenario_of(row)
+            if scenario is None:
+                continue
+            if not isinstance(cell, str) or isinstance(seed, bool) or not hasattr(seed, "__index__"):
+                return None
+            out.append((cell, int(seed), scenario))
+    except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
+        return None
+    return out
 
 
 def demo_of(folder: Path, arm_kind: Any, *, live: bool = False) -> Any:
@@ -350,7 +396,9 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
         held = lab.jobs.get(recording) if isinstance(recording, str) else None
         if held is not None and held["job"].get("system") == slug:
             found.tapes = lab.job_folder(recording) / "tapes" / SIDE
-        missing = uncovered(found.tapes, doc, scenarios, replicates)
+        # A comparison's run opens the baseline's own cells and seeds: each needs its tape.
+        paired = paired_conversations(folder, lab.baseline_job(slug)) if kind == "compare" else None
+        missing = uncovered(found.tapes, doc, scenarios, replicates, paired)
         if found.tapes is None:
             found.refuse("no_recording", SENTENCES["no_recording_named"].format(count=missing), count=missing)
         elif missing:
