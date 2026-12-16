@@ -439,7 +439,9 @@ class Worker:
             self.spending[name] = (session, Decimal(before) if before is not None else Decimal(0))
 
     def live_spend(self, name: str) -> str | None:
-        """The running job's spend so far, or `None` when it is not followed."""
+        """The running job's spend so far, or `None` when it is not followed. It is read with
+        no lock, beside the worker: a read that still holds a gateway the worker has just let
+        go asks a closed gateway for its tally, which is the job's last, and keeps nothing."""
         held = self.spending.get(name)
         if held is None:
             return None
@@ -496,6 +498,9 @@ class Worker:
                     self.stopping.pop(name, None)
                     self.unpriced.pop(name, None)
                     self.earlier.pop(name, None)
+                    # The job's gateway, and with it the environment its keys were read into,
+                    # is let go here, when the job ends, whether or not anyone read the job.
+                    self.spending.pop(name, None)
 
     def _end(self, name: str, status: str, *, line: str | None = None, **fields: Any) -> None:
         with self.lab.lock:

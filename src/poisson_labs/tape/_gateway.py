@@ -425,6 +425,9 @@ class Session:
             elif self._script is not None:
                 self._write_played()
                 self._result = self._script.report()
+            # A closed gateway forwards nothing more, so it keeps no key: whoever still holds
+            # the session holds none of the environment its keys were read from.
+            self._environ = {}
             return self._result
 
     # --- how it starts ------------------------------------------------------------------------------

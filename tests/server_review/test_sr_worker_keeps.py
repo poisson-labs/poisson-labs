@@ -35,3 +35,14 @@ def test_reading_the_ended_job_once_lets_it_go(world: Any) -> None:
     worker = world.backend._running.lab.worker
     world.job(job["name"])
     assert job["name"] not in worker.spending
+
+
+def test_a_closed_gateway_holds_none_of_the_environment_its_keys_were_in(bench: Any) -> None:
+    """A gateway that was closed forwards nothing more: its session keeps no variable of the
+    environment it was started with, so a reference to it that outlives the job holds no key."""
+    import f11_support as s
+
+    session = s.lab("poisson_labs.tape").gateway(mode="live", folder=bench.job, side="new", environ=bench.environ(), cap_usd="5.00")
+    assert any(KEYISH.search(name) for name in session._environ), "the bench gave the gateway no key, so the test shows nothing"
+    session.close()
+    assert dict(session._environ) == {}
