@@ -279,7 +279,7 @@ class Backend:
     def __init__(self, fixture: Path, work: Path, environ: Mapping[str, str], *, drift: Any = "scene",
                  wording: Any = "scene", engines: Mapping[str, Any] | None = None, script: Mapping | None = None,
                  sweep: str | None = None, file_records: bool = True, register: bool = True, serve: bool = True,
-                 families: bool = False, measured: bool = True):
+                 families: bool = False, measured: bool = True, measured_at: datetime | None = None):
         self.fixture = Path(fixture)
         self.root = Path(work)
         self.manifest = json.loads((self.fixture / "fixture.json").read_text(encoding="utf-8"))
@@ -294,7 +294,7 @@ class Backend:
         self._environ = dict(environ)
         self._options = {"drift": drift, "wording": wording, "engines": dict(engines or {}), "script": script,
                          "sweep": sweep, "file_records": file_records, "register": register, "families": families,
-                         "measured": measured}
+                         "measured": measured, "measured_at": measured_at}
         self._opened: list[str] = []
         self._hosts: list[str] = []
         self._undo: list[Callable[[], None]] = []
@@ -384,7 +384,7 @@ class Backend:
             if self._options["measured"]:
                 for model in (None, *sorted(_arm_models(self.manifest))):
                     measured.lay(home=self.home, store=self.tools.store, folder=self.folder, job=f"{self.system}-smoke-1",
-                                 at=self._now, hashes=hashes, agent_model=model)
+                                 at=self._options["measured_at"] or self._now, hashes=hashes, agent_model=model)
             if self._options["families"]:
                 for family in FAMILIES:
                     family.file(self)
@@ -722,6 +722,10 @@ def start_backend(fixture: Path, work: Path, environ: Mapping[str, str], **optio
     register      False leaves the home folder with no system
     serve         False loads everything and serves nothing: for the tests that start the
                   server themselves, with `poisson up`
+    measured_at   when the conversations laid on record closed: the fixture's clock when not
+                  given. A server started with `poisson up` reads the real clock, and a
+                  conversation measures its scenario for thirty days, so a test that serves the
+                  home that way and plans a live job passes the real time here
     families      True files the fixture's 1.2 additions for the open calls O47 to O67 (fixes,
                   experiments, a recording, agent versions, a tag, a board) and puts the
                   stand-ins for their engines in place, as the shared tests need them. The
