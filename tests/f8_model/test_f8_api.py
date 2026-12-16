@@ -853,7 +853,16 @@ def test_f8_14_the_shipped_price_table_is_dated_rows_with_their_source() -> None
         required = {"provider", "model", "input_usd_per_mtok", "output_usd_per_mtok", "as_of", "source"}
         # The most output tokens the model gives in one answer, with the page and the date it was read on.
         most = {"max_output_tokens", "max_output_as_of", "max_output_source"}
-        assert required <= set(row) <= required | optional | most | {"long_above_tokens"}, row
+        # The model's context window, and the most one image is billed where the provider gives it: what
+        # a part of a request that its bytes do not bound is held at. Each with its page and date.
+        window = {"max_input_tokens", "max_input_as_of", "max_input_source"}
+        image = {"max_image_tokens", "max_image_as_of", "max_image_source"}
+        assert required | window <= set(row) <= required | optional | most | window | image | {"long_above_tokens"}, row
+        assert not (image & set(row)) or image <= set(row), row
+        for group in (window, image):
+            if group <= set(row):
+                tokens, as_of, source = (row[key] for key in sorted(group, key=lambda key: ("tokens" not in key, "as_of" not in key)))
+                assert type(tokens) is int and tokens > 0 and source.startswith("https://") and hasattr(as_of, "isoformat"), row
         assert not (most & set(row)) or most <= set(row), row
         if most <= set(row):
             assert type(row["max_output_tokens"]) is int and row["max_output_tokens"] > 0, row

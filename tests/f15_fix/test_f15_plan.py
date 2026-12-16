@@ -576,9 +576,10 @@ def test_fp_16_an_estimate_equal_to_the_cap_is_ready(world: Any) -> None:
 
 
 def test_fp_16_an_estimate_at_the_cap_starts(worlds: Any) -> None:
-    world = worlds(control={"total_usd": {"old": 0.1, "new": 0.2}})
-    plan = world.planned(cap_usd="0.30")
-    assert plan["estimate_usd"] in ("0.3", "0.30")
+    # The cap is one that holds one call's worst case, its request counted: under $0.33 for this model.
+    world = worlds(control={"total_usd": {"old": 0.2, "new": 0.3}})
+    plan = world.planned(cap_usd="0.50")
+    assert plan["estimate_usd"] in ("0.5", "0.50")
     job = world.start(plan["name"]).must_be(202).json
     world.wait(job["name"])
 
