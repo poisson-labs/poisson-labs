@@ -181,7 +181,10 @@ def check(folder: Any, /) -> None:
 
 def _run(pin: dict[str, Any], folder: Path, here: Path, setup: Path, session: Any) -> tuple[dict[str, Any], list[bool], dict[str, Any]]:
     """One child for this call, the network shut in this process while
-    it runs, then the replayer closed for its report."""
+    it runs, then the replayer closed for its report. The child is started with `-P`, so the
+    folder it runs in is not on its import path when it starts: nothing of the folder is
+    imported before the child has shut its own network. The rollout puts the folder on the
+    path after that, when it loads the system's code."""
     import subprocess
     import sys
 
@@ -194,7 +197,7 @@ def _run(pin: dict[str, Any], folder: Path, here: Path, setup: Path, session: An
         env = _child_environ(session, setup)
         with only_port(int(session.port), lambda: PinnedConversationError(NETWORK)) as stopped:
             try:
-                done = subprocess.run([sys.executable, "-c", CHILD, json.dumps(args)], cwd=str(here), env=env,  # noqa: S603
+                done = subprocess.run([sys.executable, "-P", "-c", CHILD, json.dumps(args)], cwd=str(here), env=env,  # noqa: S603
                                       stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
             except subprocess.TimeoutExpired:
                 said = {"ended": False, "error": "TimeoutExpired"}
