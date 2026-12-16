@@ -10,6 +10,7 @@ a short environment that holds no key, and a read is told to start none of those
 - `core.fsmonitor` is off for every command, and `diff`, `show` and `log` run no external diff
   program and no text converter.
 - git never asks at the terminal and takes no optional lock.
+- `git version`, which reads no checkout, is given the four variables and nothing more.
 
 Nothing here decides which commands a caller may run; each caller keeps its own list.
 """
@@ -70,8 +71,6 @@ def command(args: Sequence[str], *, program: str = GIT) -> list[str]:
     after a command that can show a diff the two options that keep it from running a program."""
     words = [str(arg) for arg in args]
     at = verb_at(words)
-    if words == ["version"]:
-        return [program, *words]         # it reads no checkout
     if at is not None and words[at] in SHOWS_DIFFS:
         words[at + 1:at + 1] = NO_DIFF_PROGRAMS
     return [program, *NO_MONITOR, *words]
@@ -103,8 +102,11 @@ def version() -> str | None:
     something else."""
     if shutil.which(GIT) is None:
         return None
+    # It reads no checkout and no configuration, so it is given the four variables alone:
+    # enough to be found and to print one line.
+    bare = {name: os.environ[name] for name in HANDED_ON if name in os.environ}
     try:
-        done = run(["version"], timeout=10)
+        done = subprocess.run([GIT, "version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=bare, check=False)  # noqa: S603, S607
     except (OSError, subprocess.SubprocessError):
         return None
     said = _VERSION.match(done.stdout)
