@@ -146,6 +146,7 @@ jobs:
           - money_paths
           - priced_plans
           - repo_text
+          - server_review
           - shared-contract
           - contract-harness
         exclude:

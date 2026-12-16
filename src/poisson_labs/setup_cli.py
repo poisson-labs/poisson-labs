@@ -686,6 +686,10 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
+    # Where a key goes beyond a provider's own address, once agreed, and the file one is read from.
+    for said in plan.get("says") or []:
+        if isinstance(said, str) and (AGREED_LINE.search(said) or ENV_FILE_LINE.search(said)):
+            out.append(f"           keys      {said}")
     design = (plan.get("sweep") or {}).get("design_mde") if isinstance(plan.get("sweep"), dict) else None
     mde = design.get("mde") if isinstance(design, dict) else None
     if isinstance(mde, (int, float)) and not isinstance(mde, bool) and mde > 0:
@@ -800,6 +804,56 @@ def _unaccepted_system(lab: lab_client.Lab, system: Any) -> bool:
 
 
 UNACCEPTED_HEAD = "poisson.toml has not been accepted by a person as it stands. accept these first:"
+#: The plan's lines about keys, as the server writes them: an agreed `[[hosts]]` row, and the
+#: line of `.env` a key is read from.
+AGREED_LINE = re.compile(r": agreed \d{4}-\d{2}-\d{2}\.$")
+ENV_FILE_LINE = re.compile(r" is read from \.env, line \d+\.$")
+#: A plan held back for a `[[hosts]]` row no person has agreed to: what is shown, and the one
+#: question. Only `y` agrees.
+HOSTS_HEAD = "poisson.toml would send a key to an address nobody has agreed to:"
+SEND_THEM = "Send them? [y/N] "
+HOSTS_NOT_AT_TERMINAL = "nothing was agreed: an address a key is sent to is agreed to at a terminal. run poisson approve there."
+HOSTS_NOT_AGREED = "nothing was agreed and nothing was started."
+AGREED = "agreed  the plan below says where each key goes"
+
+
+def _agree_hosts(lab: lab_client.Lab, plan: dict[str, Any], *, terminal: bool) -> dict[str, Any] | None:
+    """A plan held back because its run would send a key where no person has agreed it may go:
+    each such row is shown, one question is asked, and on `y` the file is accepted as it stands
+    with those rows agreed, and the plan made again. Gives the new plan, or `None` when nothing
+    was agreed or the plan could not be made again (which is then said)."""
+    from poisson_labs.server import _setup as setups
+
+    held_back = plan.get("not_ready") or {}
+    rows = [row for row in held_back.get("hosts") or [] if isinstance(row, dict)]
+    _say()
+    _say(HOSTS_HEAD)
+    for row in rows:
+        _say(f"  {setups.ask_sentence(row)}")
+    if not terminal:
+        _say(HOSTS_NOT_AT_TERMINAL)
+        return None
+    sys.stdout.write(SEND_THEM)
+    sys.stdout.flush()
+    if key(None) != "y":
+        _say()
+        _say(HOSTS_NOT_AGREED)
+        return None
+    _say()
+    held = lab.get(f"/systems/{plan['system']}/setup")
+    if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
+        _say(f"poisson approve: {held.sentence()}")
+        return None
+    wrote = lab.put(f"/systems/{plan['system']}/setup", {"text": held.body["text"], "agreed_hosts": rows, **lab.decided_by()})
+    if not wrote.ok:
+        _say(f"poisson approve: {wrote.sentence()}")
+        return None
+    _say(AGREED)
+    revised = lab.post(f"/plans/{plan['name']}/revise", {})
+    if revised.status != 201:
+        _say(f"poisson approve: {revised.sentence()}")
+        return None
+    return revised.body  # type: ignore[no-any-return]
 #: Who planned it, for a plan another client than a coding agent made (`made_by`).
 PLANNED_BY = {"dashboard": "the dashboard", "chat": "the chat", "action": "the GitHub action"}
 
@@ -911,6 +965,18 @@ def approve(name: str) -> int:
         # it is shown as planned by whoever made the plan this command was given.
         shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
         plan = revised.body
+        _plan_lines(shown)
+    if (plan.get("not_ready") or {}).get("reason") == "hosts_unagreed" and plan.get("job") is None:
+        # The run would send a key where no person has agreed it may go: asked here, once, and
+        # the plan made again after a yes is the one shown and asked about below.
+        try:
+            agreed = _agree_hosts(lab, plan, terminal=terminal)
+        except Ended:
+            agreed = None
+        if agreed is None:
+            return 1
+        shown = {**agreed, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = agreed
         _plan_lines(shown)
     while True:
         if not plan.get("ready"):

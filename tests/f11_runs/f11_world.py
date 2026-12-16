@@ -28,6 +28,7 @@ import f11_system as system
 from f0_support import q, run_to_end, start, wait  # noqa: F401
 from f11_hosts import Provider, ToolHost
 
+import lab_hosts  # noqa: E402 - beside the loader (tests/contract), on the path once f0_support is
 import measured as measure  # noqa: E402 - the shared support's laid conversations (tests/contract, on the path once f0_support is)
 
 EXTRA_KEYS = {system.ANTHROPIC_ENV: s.KEYS[system.ANTHROPIC_ENV], system.ORDERS_ENV: s.KEYS[system.ORDERS_ENV]}
@@ -150,11 +151,15 @@ class World:
             doc["system"]["setup_sha256"] = digest
             manifest.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
-    def relay(self, commit: bool = True, **options: Any) -> Path:
-        """Write the system again in the served folder with other options, and accept the file."""
+    def relay(self, commit: bool = True, agree: bool = True, **options: Any) -> Path:
+        """Write the system again in the served folder with other options, and accept the file:
+        the file itself, and where its `[[hosts]]` rows send their keys, as a person would at
+        `poisson approve`. With `agree` false only the rows agreed before stay agreed."""
         self.system_options.update(options)
         file = system.lay(self.folder, provider=self.provider.url(), orders=self.orders_url, commit=commit, **self.system_options)
         self._accept(self.folder.parent, file)
+        if agree:
+            lab_hosts.agree(self.home, self.folder)
         return file
 
     def git(self, *args: str, check: bool = True) -> str:

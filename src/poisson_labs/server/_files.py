@@ -3,10 +3,14 @@
 Six kinds serve contract 1.1: the token and the address; the install id; plans; jobs (a
 propose job's `proposal.json` among a job's files); a system's registration, with its skipped
 changes, its consent lines, its setup's basis and accepted text (`basis.json`,
-`accepted.toml`), and the pointer that finds its folder again; and the run layer, which the
+`accepted.toml`), the pointer that finds its folder again, and the `[[hosts]]` rows a person
+agreed may be sent a key; and the run layer, which the
 downstream layer writes. Contract 1.2 adds four, each kept by the module that serves it: what
 the import call keeps of a result file (`_imports`), pins (`_pins`), production reads and cases
-(`_production`) and tags (`_versions`). No others.
+(`_production`) and tags (`_versions`). No others. Of a system's registration, the pointer and
+the agreed rows are kept in the home (`systems/`, `hosts/`) and the rest beside the setup file:
+a checkout is written by whoever wrote the repository, and must not be able to bring its own
+agreement.
 Every file arrives through a temporary file and one rename in the same folder, so a write that
 stops half way leaves the old file whole.
 """

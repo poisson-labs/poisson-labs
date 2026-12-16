@@ -29,6 +29,13 @@ MODEL_PATHS = ("v1/chat/completions", "v1/messages")
 GATEWAY_VARIABLE = "POISSON_LABS_GATEWAY"
 MODE_VARIABLE = "POISSON_LABS_MODE"
 SETUP_VARIABLE = "POISSON_LABS_SETUP"
+#: Set by a job for its gateway: the `[[hosts]]` rows a person has agreed may be sent their key,
+#: as JSON, a list of `[name, address, env]`. With it set, a row that needs an agreement and is
+#: not in the list is sent nothing. A gateway started without it takes the environment it was
+#: handed as its caller's own decision.
+AGREED_VARIABLE = "POISSON_LABS_HOSTS_AGREED"
+#: Each model provider's own address: the one host its key may be sent to with nobody asked.
+OWN_HOSTS = {"openai": "api.openai.com", "anthropic": "api.anthropic.com"}
 
 HEADER_KEYS = ("config_hash", "seed", "scenario", "outcome", "t", "fingerprint")
 EXCHANGE_KEYS = ("ordinal", "namespace", "key", "occurrence", "method", "path", "request_body", "status",
@@ -53,6 +60,67 @@ _NAME_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 
 class TapeError(ValueError):
     """A file that is not a tape of the open format."""
+
+
+# --- where a `[[hosts]]` row sends its key --------------------------------------------------------
+
+
+def host_address(url: Any) -> str | None:
+    """A `[[hosts]]` row's address as it is shown and agreed to: its scheme, host, port and path,
+    with no credential and no query. `None` for what is no address."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+        where = parts.hostname or ""
+        where = f"[{where}]" if ":" in where else where
+        return urlunsplit((parts.scheme, where + (f":{parts.port}" if parts.port else ""), parts.path, "", ""))
+    except ValueError:
+        return None
+
+
+def own_address(name: Any, url: Any) -> bool:
+    """Whether a row is a model provider's, at that provider's own address: named for the
+    provider, https, the provider's host, the default port. Any path."""
+    from urllib.parse import urlsplit
+
+    host = OWN_HOSTS.get(name) if isinstance(name, str) else None
+    if host is None or not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+        return parts.scheme.lower() == "https" and (parts.hostname or "").lower() == host and parts.port in (None, 443)
+    except ValueError:
+        return False
+
+
+def host_ask(name: Any, url: Any, env: Any) -> tuple[str, str, str] | None:
+    """What a person is asked before a row is sent its key: `(name, address, env)`, or `None`
+    for a row that asks nothing, a provider's row at the provider's own address. Every other
+    row sends the value of a variable of the person's environment to an address the setup
+    file chose: a provider's key to a host that is not the provider's, or any variable to a
+    tool host."""
+    if own_address(name, url):
+        return None
+    return (str(name), host_address(url) or str(url), str(env))
+
+
+def agreed_hosts(environ: Mapping[str, str]) -> frozenset[tuple[str, str, str]] | None:
+    """The rows a job says a person agreed to, from `POISSON_LABS_HOSTS_AGREED`, or `None` when
+    the variable is not set. A value that cannot be read agrees to nothing."""
+    given = environ.get(AGREED_VARIABLE)
+    if given is None:
+        return None
+    try:
+        held = json.loads(given)
+    except ValueError:
+        return frozenset()
+    if not isinstance(held, list):
+        return frozenset()
+    return frozenset((one[0], one[1], one[2]) for one in held
+                     if isinstance(one, list) and len(one) == 3 and all(isinstance(part, str) for part in one))
 
 
 # --- the request key ------------------------------------------------------------------------------

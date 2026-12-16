@@ -256,6 +256,61 @@ def key_report(folder: Path, setup: setups.Setup, names: list[str] | None = None
     return report
 
 
+def hosts_held_back(lab: labs.Lab, folder: Path, setup: setups.Setup, name: str) -> dict[str, Any] | None:
+    """What holds back a plan of a live run on a setup file with a `[[hosts]]` row that would
+    send a key where no person has agreed it may go, or `None` when every such row is agreed:
+    `{reason, sentence, next, names, hosts}`. The sentence names each variable and each
+    address; `hosts` is the rows asked about, as `poisson approve` shows and sends them back."""
+    asks = setups.hosts_unagreed(setup, setups.read_hosts_agreed(lab.home, folder))
+    if not asks:
+        return None
+    step = f"poisson approve {name}"
+    sentence = " ".join([*(setups.ask_sentence(ask) for ask in asks), setups.ASK_END.format(next=step)])
+    return {"reason": "hosts_unagreed", "sentence": sentence, "next": step,
+            "names": list(dict.fromkeys(ask["env"] for ask in asks)), "hosts": asks}
+
+
+def hosts_lines(lab: labs.Lab, folder: Path, setup: setups.Setup) -> list[str]:
+    """One line of a plan for each `[[hosts]]` row a person agreed may be sent a key: the
+    variable, the address, and the day it was agreed."""
+    return [setups.agreed_sentence(held) for held in setups.hosts_agreed_now(setup, setups.read_hosts_agreed(lab.home, folder))]
+
+
+def live_lines(lab: labs.Lab, folder: Path, setup: setups.Setup, keys: list[dict[str, Any]]) -> list[str]:
+    """The lines every plan of a live run says about its keys: where an agreed row sends one,
+    and the file and line one is read from."""
+    return [*hosts_lines(lab, folder, setup), *key_lines(folder, keys)]
+
+
+def agreeing(given: Any, setup: setups.Setup) -> list[dict[str, str]]:
+    """The rows an accept agrees to, each one a row of the text being accepted that asks. A
+    row that is not one of them, or anything that is no row, is refused: an agreement is to
+    what the file holds, and to nothing else."""
+    if given is None:
+        return []
+    asks = setup.host_asks()
+    if not isinstance(given, list):
+        raise wire.Refuse("bad_request", "bad_value")
+    rows = []
+    for one in given:
+        row = {key: one.get(key) for key in ("name", "url", "env")} if isinstance(one, dict) else None
+        if row is None or row not in asks:
+            raise wire.Refuse("bad_request", "bad_value")
+        rows.append(row)
+    return rows
+
+
+def key_lines(folder: Path, keys: list[dict[str, Any]]) -> list[str]:
+    """One line of a plan for each key its run reads from the system's `.env`: the variable, the
+    file and the line the value stands on. Never the value."""
+    lines = []
+    for key in keys:
+        at = setups.env_file_line(folder, key["name"]) if key.get("where") == "env_file" else None
+        if at is not None:
+            lines.append(runs.ENV_FILE_LINE.format(name=key["name"], line=at))
+    return lines
+
+
 def o5(lab: labs.Lab, req: Request) -> Any:
     found: dict[str, dict[str, Any]] = {}
     for folder in lab.folders().values():
@@ -445,29 +500,42 @@ def o11(lab: labs.Lab, req: Request, system: str) -> Any:
 
 
 def o12(lab: labs.Lab, req: Request, system: str) -> Any:
-    data = req.fields(("text", "by"), ("text",))
+    data = req.fields(("text", "by", "agreed_hosts"), ("text",))
     slug, folder = lab.system(system)
     if not isinstance(data["text"], str):
         raise wire.Refuse("bad_request", "bad_value")
-    by_name(data)
+    by = by_name(data)
     new = setups.Setup(data["text"].encode("utf-8"))
     # The loader check the setup check runs: a file the harness's loader refuses would fail to
     # load for every run, so it is not accepted.
     if new.problems(slug) or new.loader_problem(folder) is not None:
         raise wire.Refuse("bad_request", "invalid_setup")
+    # The `[[hosts]]` rows the person agrees may be sent a key, each a row of this text.
+    agreed = agreeing(data.get("agreed_hosts"), new)
     try:
         record = setups.read_registration(folder)
     except wire.Refuse as refused:
         if refused.reason != "record_damaged":
             raise
         record = None           # an accept is what replaces a record that cannot be read
-    if not files.lab_folder_is_own(folder):
-        raise wire.Refuse("refused", "lab_folder_not_own")
-    files.write_atomic(folder / files.SETUP_NAME, new.data)
-    setups.write_registration(folder, record, setup_sha256=new.sha256, accepted=lab.stamp())
-    # After the file's rename: the accepted text, and every decision key's basis.
-    setups.write_accepted(folder, new.data)
-    lab.move_basis(folder, None)
+    # An accept that only agrees to rows of a file already accepted as it stands changes
+    # nothing in the checkout: the agreement is the home's to keep, so it is kept also where
+    # the checkout cannot be written (a team container's, mounted for reading).
+    stands = bool(agreed) and setup_digest(folder) == new.sha256 and not setups.is_unaccepted(new, record)
+    if not stands:
+        if not files.lab_folder_is_own(folder):
+            raise wire.Refuse("refused", "lab_folder_not_own")
+        files.write_atomic(folder / files.SETUP_NAME, new.data)
+        setups.write_registration(folder, record, setup_sha256=new.sha256, accepted=lab.stamp())
+        # After the file's rename: the accepted text, and every decision key's basis.
+        setups.write_accepted(folder, new.data)
+        lab.move_basis(folder, None)
+    if agreed:
+        # Kept in the lab's home, beside what still stands for this text's rows.
+        stands = setups.hosts_agreed_now(new, setups.read_hosts_agreed(lab.home, folder))
+        at = lab.stamp()
+        fresh = [{**row, "at": at, "by": by} for row in agreed if not any(setups._same_row(row, held) for held in stands)]
+        setups.write_hosts_agreed(lab.home, folder, [*stands, *fresh])
     return 200, setup_document(lab, slug, folder)
 
 
@@ -846,6 +914,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
                 told = {"reason": "setup_invalid", "sentence": runs.SENTENCES["setup_invalid"].format(why=gap["sentence"]), "next": None}
         elif found.reason is not None:
             not_ready, told = found.reason, runs.not_ready(found)
+        elif not found.replay and (asked := hosts_held_back(lab, folder, setup, name)) is not None:
+            # A live run would send a key where no person has agreed it may go: said before the
+            # baseline, the dry run and the keys, and the plan keeps its figures.
+            not_ready, told = "hosts_unagreed", asked
         # What a live side's finished conversations measure, read as the plan is made: the
         # plan's own time is the one the thirty days are counted from. A run on recorded
         # replies calls no model and has no measure.
@@ -951,6 +1023,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         given = setup.agent_env() if found is not None and not found.replay else []
         if given:
             says.append(runs.AGENT_ENV_LINE.format(names=", ".join(given)))
+        if found is not None and not found.replay:
+            says += live_lines(lab, folder, setup, keys)
         record.update(says=says, record=bool(to_record), recording=recording, hosts=hosts)
     if preview:
         # Nothing is kept: no plan to list, fetch or start, and what the dry run wrote for it is taken away.

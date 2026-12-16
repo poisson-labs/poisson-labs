@@ -378,9 +378,29 @@ def measured_on_record(timeout: float = 180) -> int:
     while time.monotonic() < deadline:
         state = out(docker("inspect", "-f", "{{.State.Health.Status}}", "poisson-team-lab")).strip()
         if state == "healthy":
+            hosts_agreed()
             return int(out(done).strip())
         time.sleep(1)
     raise AssertionError(f"the lab's container was not healthy again in {timeout} s")
+
+
+def hosts_agreed() -> list[dict[str, str]]:
+    """Agree to where the sandbox's `[[hosts]]` rows send their keys, as the person at the
+    server's terminal does at `poisson approve`'s one question: the sandbox's model host is a
+    stand-in, never a provider's own address, so a live plan waits for that yes. The accept
+    carries the file as it stands and the rows that ask, and writes nothing in the checkout.
+    Answers the rows agreed to."""
+    if str(MEASURED.parent) not in sys.path:
+        sys.path.insert(0, str(MEASURED.parent))
+    import lab_hosts
+
+    status, held = f0(f"/systems/{s.SYSTEM}/setup")
+    assert status == 200, held
+    asks = lab_hosts.asks(held["text"])
+    if asks:
+        status, said = f0(f"/systems/{s.SYSTEM}/setup", "PUT", {"text": held["text"], "agreed_hosts": asks})
+        assert status == 200, said
+    return asks
 
 
 def wait_job(name: str, timeout: float = 600) -> dict[str, Any]:

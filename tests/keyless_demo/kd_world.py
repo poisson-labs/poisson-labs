@@ -298,8 +298,12 @@ class World:
         return (self.folder / "poisson.toml").read_text(encoding="utf-8")
 
     def accept(self, text: str) -> Any:
-        """O12: a person accepts this text as the setup file."""
-        return self.api.put(f"/systems/{self.sys}/setup", {"text": text, "by": "A. Tester"})
+        """O12: a person accepts this text as the setup file, and with it where each `[[hosts]]`
+        row that asks sends its key, as `poisson approve` does after its one question. The demo's
+        own rows are on the providers' own addresses and ask nothing."""
+        import lab_hosts
+
+        return self.api.put(f"/systems/{self.sys}/setup", {"text": text, "by": "A. Tester", "agreed_hosts": lab_hosts.asks(text)})
 
     def edit_setup(self, old: str, new: str) -> None:
         """Change the setup file and accept it as it then stands, as a person does."""
@@ -434,7 +438,11 @@ class World:
         s.git(folder, "commit", "-q", "-m", "a system of the person's own")
         self._setenv("OPENAI_API_KEY", PLAIN_KEY)
         record = self.api.post("/systems", {"dir": str(folder)}).must_be(201).json
-        self.api.put(f"/systems/{q(record['name'])}/setup", {"text": text, "by": "A. Tester"}).must_be(200)
+        # Accepted with where its host row sends the key: the scripted provider on this machine
+        # is not the provider's own address, so it is a row a person agrees to.
+        import lab_hosts
+
+        self.api.put(f"/systems/{q(record['name'])}/setup", {"text": text, "by": "A. Tester", "agreed_hosts": lab_hosts.asks(text)}).must_be(200)
         s.git(folder, "add", "-A")
         s.git(folder, "commit", "-q", "-m", "accepted", "--allow-empty")
         return q(record["name"]), folder, provider

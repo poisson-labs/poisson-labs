@@ -133,6 +133,11 @@ calls can start one. A run of
 your own agent calls the model API you set up, with your key, and the plan shows its estimated
 cost first.
 
+A key is sent to its provider's own address. When `poisson.toml` names any other address for a
+key (a proxy in front of your provider, or a tool host of your agent's), the plan says the
+variable and the address and waits: `poisson approve` asks you once, and nothing is sent before
+your yes. No tool your coding agent calls can give it.
+
 `poisson mcp install --for claude-code` writes your coding agent's config file in the project
 (`.mcp.json` for Claude Code) and nothing else. With `--here`, `--repo` or `--accept` it also
 writes the lab's own record of the checkout under `.poisson/lab/` beside `poisson.toml`. Until
@@ -183,7 +188,7 @@ installed it. Uninstalling removes the package and leaves what it wrote on this 
 remove that too, delete what you find of these:
 
 - `~/.poisson/lab` holds the local server's own files: the systems it knows, its plans, jobs and
-  results, and the token its pages are opened with.
+  results, the addresses you agreed a key may be sent to, and the token its pages are opened with.
 - `~/.local/state/poisson-labs` holds what the chat keeps: its history, your choice of model and
   your place in `/learn`. It is under `$XDG_STATE_HOME` instead when that is set.
 - `~/.cache/poisson-prove` and `~/.cache/poisson-trace` are the two tools' own: Prove's record of

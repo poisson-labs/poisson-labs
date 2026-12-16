@@ -922,6 +922,8 @@
     const doneOf = h("span", { "data-piece": "done-of" }, progress ? `${progress.episodes_done} of ${progress.episodes_total}` : "");
     const spentNow = h("span", { "data-piece": "spent" }, spendOf(progress));
     const leftNow = h("span", { "data-piece": "time-left" }, leftOf(progress));
+    const keyLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
+      && (/: agreed \d{4}-\d{2}-\d{2}\.$/.test(line) || / is read from \.env, line \d+\.$/.test(line)));
     const facts = band([
       ["conversations", "Conversations", progress && job.status !== "done" ? doneOf
         : plan.episodes === null || plan.episodes === undefined ? h("span", { class: "mut" }, "not known")
@@ -943,6 +945,9 @@
       running && progress ? ["left", "Time left", leftNow] : null,
       ["catch", "What it can catch", design && typeof design.mde === "number" ? h("span", { class: "wrap" }, `a change of about ${points(design.mde)}`)
         : h("span", { class: "mut" }, "not known before it runs")],
+      // Where a key goes beyond a provider's own address, once a person agreed, and the file a
+      // key is read from: the plan's own lines, as the server wrote them.
+      keyLines.length ? ["keys", "Keys", h("ul", { class: "wrap plain", "data-piece": "keys" }, keyLines.map((line) => h("li", {}, line)))] : null,
       ["where", "Where it runs", plan.where === "own_cloud" ? "your own cloud" : plan.where === "this_machine" || !plan.where ? "this machine" : String(plan.where)],
       ["planned-by", "Planned by", plannedBy(plan)],
       job ? ["started-by", "Started by", startedBy(job.started, plan)] : null,

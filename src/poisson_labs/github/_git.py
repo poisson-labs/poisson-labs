@@ -7,6 +7,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from poisson_labs import _git as gits
+
 READS = ("rev-parse", "merge-base", "rev-list", "diff", "status", "show", "symbolic-ref", "log")
 
 
@@ -23,7 +25,7 @@ def git(folder: Path, verb: str, *args: str) -> Done:
     if verb not in READS:
         raise ValueError(f"the run asks git only what it reads, not {verb!r}")
     try:
-        done = subprocess.run(["git", verb, *args], cwd=str(folder), stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        done = gits.run([verb, *args], cwd=folder, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return Done(-1, "")
     return Done(done.returncode, done.stdout.decode("utf-8", "replace"))

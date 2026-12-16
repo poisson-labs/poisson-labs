@@ -564,24 +564,13 @@ NEXT = {
 }
 
 
-#: What `git version` is started with: enough to be found and to print one line. Nothing else of
-#: the environment `poisson` was run in is handed on, so no key in the shell reaches it.
-_GIT_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL")
-
-
 def _git() -> str | None:
-    """git's version, from the one program `doctor` starts, or `None` when there is no git."""
-    import subprocess
+    """git's version, from the one program `doctor` starts, or `None` when there is no git. It
+    is started as every git of the lab's is: with enough to be found and to print one line, and
+    nothing else of the environment `poisson` was run in, so no key in the shell reaches it."""
+    from poisson_labs import _git as gits
 
-    given = {name: os.environ[name] for name in _GIT_ENVIRONMENT if name in os.environ}
-    try:
-        ran = subprocess.run(  # noqa: S603, S607 - an argument list, and no shell
-            ["git", "version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10, env=given
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    said = re.match(rb"git version (\d+(?:\.\d+)+)", ran.stdout)
-    return said.group(1).decode("ascii") if said and ran.returncode == 0 else None
+    return gits.version()
 
 
 def _server() -> dict[str, Any]:

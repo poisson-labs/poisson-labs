@@ -39,14 +39,11 @@ def load(lab: Any) -> None:
 
 def committed_at(folder: Path) -> str | None:
     """The commit time of the last commit that changed `poisson.toml`, in UTC."""
-    try:
-        ran = tools.run(tools.GIT, ["log", "-1", "--format=%cI", "--", files.SETUP_NAME], folder)
-    except wire.Refuse:
-        return None
-    if ran.code != 0 or not ran.out.strip():
+    said = tools.git(folder, "log", "-1", "--format=%cI", "--", files.SETUP_NAME)
+    if said is None or not said.strip():
         return None
     try:
-        when = datetime.fromisoformat(ran.out.strip())
+        when = datetime.fromisoformat(said.strip())
     except ValueError:
         return None
     return wire.utc(when.astimezone(UTC))
