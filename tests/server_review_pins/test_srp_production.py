@@ -83,3 +83,70 @@ def test_a_case_picked_with_a_key_is_made_once_across_a_restart(world: Any, tmp_
     again = world.pick(name, number, key="srp-case-key")
     kept = sorted(path.name for path in (world.home / "production" / "cases").iterdir() if path.is_dir())
     assert kept == [first["name"]], f"the same key and body after a restart answered {again.status} and left the cases {kept}"
+
+
+# ---- more of the same rules
+
+
+@pytest.mark.parametrize("flags", [["--store=/tmp/elsewhere"], ["--run=other"], ["--sto", "/tmp/elsewhere"], ["--ru", "other"],
+                                   ["--json"], ["--conversation", "abc"], ["--with-text"], [*docs.FLAGS, "--store"]])
+def test_a_read_whose_flags_name_an_option_of_the_labs_own_is_refused(world: Any, tmp_path: Path, reads_on: None, flags: list[str]) -> None:
+    """Written whole, cut short, or with its value after `=`: 400 with the fixed sentence, no
+    job and no Trace command."""
+    world.trace(**docs.control(world.key))
+    paths = docs.trace_files(tmp_path / "exports", 1)
+    jobs = len(world.api.items("/jobs"))
+    reply = world.read("langsmith", paths, flags)
+    reply.must_be_error(400, "bad_request", "bad_value")
+    assert "flags" in reply.json["sentence"]
+    assert len(world.api.items("/jobs")) == jobs and world.trace_calls("import") == []
+
+
+def test_a_readers_own_flags_are_still_given_to_trace(world: Any, tmp_path: Path, reads_on: None) -> None:
+    """The flags a reader takes go to Trace as written, after the lab's own store and run."""
+    world.trace(**docs.control(world.key))
+    paths = docs.trace_files(tmp_path / "exports", 1)
+    job = world.wait(world.read("langsmith", paths, docs.FLAGS).must_be(202).json["name"])
+    [call] = world.trace_calls("import")
+    assert job["status"] == "done" and call["argv"][-len(docs.FLAGS):] == docs.FLAGS, call["argv"]
+    assert len(f17.value_of(call["argv"], "--store")) == 1 and f17.value_of(call["argv"], "--run") == [job["name"]]
+
+
+def test_a_failed_reads_log_keeps_traces_own_words(world: Any, tmp_path: Path, reads_on: None) -> None:
+    """The log of a refused read is Trace's lines in order with each value masked: what Trace
+    said went wrong is there, the address it quoted is a stand-in."""
+    control = docs.control(world.key)
+    control["import"] = {"exit": 1, "stderr": f"error: line 3 could not be read: {{\"user\": \"{EMAIL}\"}}\n  next: check the export\n"}
+    world.trace(**control)
+    paths = docs.trace_files(tmp_path / "exports", 1)
+    job = world.wait(world.read("langsmith", paths, docs.FLAGS).must_be(202).json["name"])
+    assert world.log(job["name"])[-2:] == ['error: line 3 could not be read: {"user": "customer-1@example.com"}', "  next: check the export"]
+
+
+def test_a_key_the_system_reads_from_its_env_file_is_among_those_kept_out(world: Any) -> None:
+    """A key held only in the system's `.env`, or in a key file, is one of the values a case's
+    masking and a failed read's log are given, as one in the environment is."""
+    production = importlib.import_module("poisson_labs.server._production")
+    masks = importlib.import_module("poisson_labs.server._mask")
+    setup = importlib.import_module("poisson_labs.server._setup").read(world.folder)
+    name, value = setup.model_key, "plain-words-held-in-the-env-file"
+    assert isinstance(name, str)
+    with open(world.folder / ".env", "a", encoding="utf-8") as handle:
+        handle.write(f"\n{name}={value}\n")
+    assert value in production.key_values(world.folder)
+    doc = {"turns": [f"my password is {value}"], "tool_calls": []}
+    made = masks.mask_case(doc, keep_customer_text=True, environ={"POISSON_LAB_HELD_KEY_0": value})
+    assert value not in made["turns"][0]
+
+
+def test_the_key_that_made_a_case_answers_it_after_a_restart_and_no_other_call(world: Any, tmp_path: Path, reads_on: None) -> None:
+    name, _ = cases.read(world, tmp_path)
+    number = cases.number_of(world, name, docs.SESSION_ID)
+    first = world.pick(name, number, key="srp-case-key-two").must_be(201).json
+    kept = world.home / "production" / "cases" / first["name"] / "made.json"
+    assert kept.is_file() and (kept.stat().st_mode & 0o777) == 0o600
+    world.backend.restart()
+    again = world.pick(name, number, key="srp-case-key-two")
+    assert again.status == 201 and again.json["name"] == first["name"] and again.headers.get("idempotent-replayed") == "true"
+    assert "srp-case-key-two" not in json.dumps(again.json), "the case's record serves the key that made it"
+    world.pick(name, number, keep=True, key="srp-case-key-two").must_be_error(409, "refused", "key_reused")

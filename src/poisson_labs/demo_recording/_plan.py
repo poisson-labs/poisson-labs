@@ -409,7 +409,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             # 3. The setup is the commit's: it validates, loads under the harness's loader, can be
             #    recorded, and is the text a person accepted.
             try:
-                registration = setups.read_registration(folder)
+                registration = lab.registration(folder)
             except wire.Refuse:
                 registration = None
             look = runs.look(lab, slug, into / trees.BASE, kind="baseline", arm=None, record=True, recording=None,

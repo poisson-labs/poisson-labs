@@ -484,7 +484,8 @@ def jobs_named(world: Any, kind: str = "pin") -> list[str]:
 
 def test_pt_8_the_folder_holds_exactly_the_files_and_pin_json_exactly_the_keys(worlds: Any) -> None:
     """PT.8: the folder holds exactly a pin's files and no other; `pin.json` has exactly its
-    keys."""
+    keys. Beside them, outside the folder the copy command copies, is the record of the
+    `Idempotency-Key` that made the pin, which is the lab's own."""
     world = with_fix(worlds)
     from_job = world.pinned()
     from_fix = world.make(FIX, scenario=SCENARIO, seed=SEED).must_be(201).json
@@ -493,7 +494,7 @@ def test_pt_8_the_folder_holds_exactly_the_files_and_pin_json_exactly_the_keys(w
         files = pin_files(world, name)
         tests = [f for f in files if re.fullmatch(r"tests/poisson/test_pinned_[a-z0-9_]+\.py", f)]
         assert len(tests) == 1, files
-        assert sorted(files) == sorted([tests[0], f"tests/poisson/pinned/{name}/pin.json",
+        assert sorted(files) == sorted([tests[0], f"tests/poisson/pinned/{name}/pin.json", "made.json",
                                         f"tests/poisson/pinned/{name}/conversation.jsonl.gz", f"tests/poisson/pinned/{name}/{before}"]), files
         raw = (world.pin_folder(name) / f"tests/poisson/pinned/{name}/pin.json").read_text(encoding="utf-8")
         pin = json.loads(raw)
@@ -667,7 +668,7 @@ def test_pt_11_the_content_sentence_comes_before_the_copy_command(worlds: Any) -
                world.make(FIX, scenario=SCENARIO, seed=SEED, to="spec/pinned tests").must_be(201).json]
     for record in records:
         to = record["to"]
-        copy = f'mkdir -p {to} && cp -R "{world.home}/pins/{record["name"]}/{to}/." {to}/' if " " not in to else record["copy"]
+        copy = f'mkdir -p -- {to} && cp -R -- "{world.home}/pins/{record["name"]}/{to}/." {to}/' if " " not in to else record["copy"]
         assert record["copy"] == copy
         assert f'"{world.home}/pins/{record["name"]}/' in record["copy"] and record["copy"].startswith("mkdir -p ")
         assert record["verify_with"] == text.verify_with(record["name"])
@@ -739,7 +740,8 @@ def test_pt_12_to_appears_in_the_copy_command_and_the_record_only(world: Any) ->
     record = world.make(job["name"], to="spec/f17_pinned_here").must_be(201).json
     name = record["name"]
     assert record["to"] == "spec/f17_pinned_here" and "spec/f17_pinned_here" in record["copy"]
-    assert all(f.startswith("spec/f17_pinned_here/") for f in pin_files(world, name)), pin_files(world, name)
+    # `made.json` is the record of the key that made the pin: the lab's own, outside `to`.
+    assert all(f.startswith("spec/f17_pinned_here/") for f in pin_files(world, name) if f != "made.json"), pin_files(world, name)
     assert "to" not in record["pin"]
     for file in world.pin_folder(name).rglob("*"):
         if file.is_file():

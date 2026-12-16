@@ -124,7 +124,7 @@ RESOLVED_HERE = "the replayed conversation resolved"
 
 
 def copy_command(home: object, pin: str, to: str = "tests/poisson") -> str:
-    return f'mkdir -p {to} && cp -R "{home}/pins/{pin}/{to}/." {to}/'
+    return f'mkdir -p -- {to} && cp -R -- "{home}/pins/{pin}/{to}/." {to}/'
 
 
 def verify_with(pin: str) -> str:

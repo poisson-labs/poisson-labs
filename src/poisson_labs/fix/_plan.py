@@ -503,7 +503,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     selecting_name, selecting_record = selecting if selecting is not None else (None, None)
 
     try:
-        registration = calls.setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     setup_state = "setup_invalid" if setup.problems(slug) else "setup_unaccepted" if calls.setups.is_unaccepted(setup, registration) else None

@@ -66,3 +66,51 @@ def test_code_with_two_colons_is_no_ip_address(text: str) -> None:
     address."""
     made = mask({}, turns=[text])
     assert made["turns"] == [text] and made["masked"]["ip"] == 0, f"{text!r} became {made['turns'][0]!r}, ip={made['masked']['ip']}"
+
+
+def test_two_fields_named_by_two_keys_are_both_kept() -> None:
+    """Two fields named by two different key values have one stand-in: both fields are kept."""
+    other = "sk-srothermadeupkey1111111111111111"
+    made = mask({}, {KEY: {"plan": "pro"}, other: {"plan": "free"}})["tool_calls"][0]["result"]
+    assert len(made) == 2 and sorted(held["plan"] for held in made.values()) == ["free", "pro"], made
+    assert KEY not in json.dumps(made) and other not in json.dumps(made)
+
+
+def test_a_whole_number_written_with_a_point_stays_a_number() -> None:
+    """`4242424242424242.0` is masked as the whole number it is, and stays a float; a number
+    that is no whole number is left."""
+    put = mask({"card": 4242424242424242.0, "rate": 12.5})["tool_calls"][0]["arguments"]
+    assert isinstance(put["card"], float) and put["card"] != 4242424242424242.0 and put["card"].is_integer()
+    assert put["rate"] == 12.5
+
+
+def test_the_same_number_is_the_same_stand_in_and_two_are_two() -> None:
+    put = mask({"a": 1234567890, "b": [1234567890, 1234567891, -1234567890]})["tool_calls"][0]["arguments"]
+    assert put["b"][0] == put["a"] and put["b"][1] != put["a"] and put["b"][2] == -put["a"], put
+    assert 1234567890 not in (put["a"], put["b"][1])
+
+
+def test_a_number_that_is_its_own_first_stand_in_is_still_masked() -> None:
+    """The first stand-in of a ten-digit number is 1000000001: that number itself gets another."""
+    put = mask({"a": 1000000001})["tool_calls"][0]["arguments"]["a"]
+    assert put != 1000000001 and isinstance(put, int) and len(str(put)) == 10
+
+
+def test_an_ip_address_of_three_groups_or_more_is_still_masked() -> None:
+    made = mask({}, turns=["I connect from 2001:db8:85a3::8a2e:370:7334 and from 10.20.30.40."])
+    assert "2001:db8:85a3::8a2e:370:7334" not in made["turns"][0] and "10.20.30.40" not in made["turns"][0]
+    assert made["masked"]["ip"] == 2
+
+
+def test_every_ip_address_stand_in_is_its_own() -> None:
+    made = mask({"hosts": [f"10.1.{n // 250}.{n % 250 + 1}" for n in range(900)]})["tool_calls"][0]["arguments"]["hosts"]
+    assert len(set(made)) == 900 and all(ipaddress.IPv4Address(one) for one in made)
+
+
+def test_with_the_text_kept_a_key_that_names_a_field_is_still_removed() -> None:
+    """With a person's word to keep the customer's text, a number stays and a key's value goes,
+    also where it names a field."""
+    masks = importlib.import_module("poisson_labs.server._mask")
+    doc = {"turns": [], "tool_calls": [{"name": "lookup", "arguments": {"account": 1234567890}, "result": {KEY: EMAIL}}]}
+    made = masks.mask_case(doc, keep_customer_text=True, environ={"SR_MADE_UP_API_KEY": KEY})["tool_calls"][0]
+    assert made["arguments"] == {"account": 1234567890} and KEY not in json.dumps(made) and EMAIL in json.dumps(made)

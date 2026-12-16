@@ -913,6 +913,15 @@ def read_registration(folder: Path) -> dict[str, Any] | None:
     return held
 
 
+def read_registration_or_none(folder: Path) -> dict[str, Any] | None:
+    """The checkout's record, or `None` when there is none or it cannot be read: what a write
+    that replaces the record starts from."""
+    try:
+        return read_registration(folder)
+    except wire.Refuse:
+        return None
+
+
 def checkout_repo(folder: Path) -> str | None:
     """The declared repo the registration says this checkout is (`here`), or `None` when it says
     none or cannot be read: the repo Graph's `core_paths` is asked about."""
@@ -1088,6 +1097,84 @@ def write_hosts_agreed(home: Path, folder: Path, rows: list[dict[str, Any]]) -> 
     file = hosts_agreed_path(home, folder)
     file.parent.mkdir(mode=0o700, exist_ok=True)
     files.write_json(file, {"schema": HOSTS_AGREED_SCHEMA, "folder_sha256": _folder_digest(folder), "agreed": rows}, mode=0o600)
+
+
+# --- that a person accepted the setup file -----------------------------------------------------------
+#
+# Kept in the lab's home for the same reason: `.poisson/lab/registration.json` lies in the
+# checkout, and a repository that ships one naming its own file as accepted must not be read as
+# accepted on a machine where nobody accepted it. The home holds, for each system's folder, the
+# digest of the file a person accepted and when. The checkout's record is still written, since
+# the downstream layer and the commands read `here`, `repos` and the accept time from it; what
+# decides whether a plan may run is the home's.
+
+SETUP_ACCEPTED_SCHEMA = "poisson.lab.setup_accepted/1"
+SETUP_ACCEPTED_FOLDER = "accepted"
+#: No record in the home for a folder: nothing was decided about it on this machine yet.
+NOT_KEPT: Any = object()
+
+
+def setup_accepted_path(home: Path, folder: Path) -> Path:
+    """The file for one system's folder, named by a digest of the folder's path, as the agreed
+    `[[hosts]]` rows' file is."""
+    return Path(home) / SETUP_ACCEPTED_FOLDER / (_folder_digest(folder)[:32] + ".json")
+
+
+def read_setup_accepted(home: Path, folder: Path) -> Any:
+    """What the home holds of this folder's setup file: `{setup_sha256, accepted_at}` for a
+    file a person accepted, `None` for a folder registered with no acceptance, and `NOT_KEPT`
+    when the home holds nothing for the folder. A file kept for another folder says nothing here."""
+    try:
+        held = files.read_json(setup_accepted_path(home, folder))
+    except (OSError, ValueError):
+        return NOT_KEPT
+    if not isinstance(held, dict) or held.get("schema") != SETUP_ACCEPTED_SCHEMA or held.get("folder_sha256") != _folder_digest(folder):
+        return NOT_KEPT
+    digest, at = held.get("setup_sha256"), held.get("accepted_at")
+    if not isinstance(digest, str) or not isinstance(at, str) or wire.parse_utc(at) is None:
+        return None
+    return {"setup_sha256": digest, "accepted_at": at}
+
+
+def write_setup_accepted(home: Path, folder: Path, setup_sha256: str | None, accepted: str | None) -> None:
+    """Keep that a person accepted the file of this digest at this time, or, with either `None`,
+    that the folder is known here and its file is accepted by nobody."""
+    file = setup_accepted_path(home, folder)
+    file.parent.mkdir(mode=0o700, exist_ok=True)
+    kept = setup_sha256 is not None and accepted is not None
+    files.write_json(file, {"schema": SETUP_ACCEPTED_SCHEMA, "folder_sha256": _folder_digest(folder),
+                            "setup_sha256": setup_sha256 if kept else None, "accepted_at": accepted if kept else None}, mode=0o600)
+
+
+def move_setup_accepted(home: Path, folder: Path) -> Any:
+    """For a system registered before the home kept acceptance: read the checkout's record once
+    and keep what it says in the home, so nobody is asked again for a file they accepted. It is
+    done only while the home holds nothing for the folder, which is never the case for a folder
+    registered since (`POST /systems` keeps "accepted by nobody" at once), so a checkout that
+    arrives later is never read this way."""
+    held = read_setup_accepted(home, folder)
+    if held is not NOT_KEPT:
+        return held
+    try:
+        record = read_registration(folder)
+    except wire.Refuse:
+        record = None
+    digest = record.get("setup_sha256") if record else None
+    at = accepted_at(record)
+    write_setup_accepted(home, folder, digest if isinstance(digest, str) else None, at)
+    return read_setup_accepted(home, folder)
+
+
+def with_setup_accepted(record: dict[str, Any] | None, accepted: Any) -> dict[str, Any] | None:
+    """The checkout's record with its two acceptance keys as the home holds them: what every
+    reader of "was this file accepted" is given. With no acceptance in the home both are `None`,
+    whatever the checkout's record says."""
+    held = accepted if isinstance(accepted, dict) else {"setup_sha256": None, "accepted_at": None}
+    if record is None:
+        if not isinstance(accepted, dict):
+            return None
+        record = {"schema": REGISTRATION_FORMAT, "here": None, "repos": {}, "written_by": f"poisson-labs {__version__}"}
+    return {**record, "setup_sha256": held["setup_sha256"], "accepted_at": held["accepted_at"]}
 
 
 def _same_row(one: dict[str, Any], other: dict[str, Any]) -> bool:

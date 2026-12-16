@@ -126,7 +126,7 @@ def reach(lab: labs.Lab, folder: Path, setup: setups.Setup, part: str) -> dict[s
     for the scenario, whatever the map's edges say. A refusal of the library's is the request's."""
     dwn1, _ = tools.library()
     try:
-        registration = setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     call = tools.downstream_call(folder, registration, dwn1.AskNode(name=part, change_kind=None), lab.core_changed_at(folder, setup))
@@ -252,7 +252,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         scenarios = list(setup.scenarios)
 
     try:
-        registration = calls.setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     setup_state = "setup_invalid" if setup.problems(slug) else "setup_unaccepted" if calls.setups.is_unaccepted(setup, registration) else None

@@ -14,6 +14,7 @@ again. Nothing of either is ever sent, and no text of a conversation is in any a
     <home>/production/cases/<case>/case.json            `poisson.lab.production_case/1`
     <home>/production/cases/<case>/script.json          the turns and tool calls, as masked
     <home>/production/cases/<case>/script.txt           the same, for a person to read
+    <home>/production/cases/<case>/made.json            `poisson.lab.made/1`: the key that made the case
 
 The 10 newest reads and the 10 newest cases are kept; making an eleventh removes the oldest's
 folder. The one place an id of a trace is held is the read's own folder.
@@ -40,6 +41,8 @@ from . import _calls as calls
 from . import _contract as contract
 from . import _files as files
 from . import _lab as labs
+from . import _mask as masks
+from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
 from . import engines
@@ -56,6 +59,9 @@ KEPT = 10
 #: The outcome Trace writes for a conversation that did not resolve.
 MISSED = "missed"
 _READER = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
+#: The options of Trace's commands that are the lab's own to give: where a read is written, what
+#: it is called, how it is printed, and which conversation a case is. A read's flags name none.
+OWN_FLAGS = ("--store", "--run", "--json", "--with-text", "--conversation")
 _CASE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 #: The fixed sentence of each reason word of these calls the server answers. Each is the lab's own.
 SENTENCES = {
@@ -66,6 +72,7 @@ SENTENCES = {
     "no_customer_text": "Trace found no customer turn in that conversation, so there is nothing to play again.",
     "conversation": "That read lists no conversation of that number.",
     "reader": "A reader is named by Trace's own word for it.",
+    "flags": "A read's flags are the reader's own. Where Trace writes and what it prints are the lab's to say.",
 }
 NOT_A_READER = "Trace has no conversation reader of that name. Its readers: {readers}."
 
@@ -161,18 +168,39 @@ def o55(lab: labs.Lab, req: calls.Request, system: str) -> Any:
         flags = []
     if not isinstance(flags, list) or not all(isinstance(flag, str) and "\x00" not in flag for flag in flags):
         raise wire.Refuse("bad_request", "bad_value")
+    if any(own_flag(flag) for flag in flags):
+        raise wire.Refuse("bad_request", "bad_value", sentence=SENTENCES["flags"])
     paths = checked_paths(data["paths"])
     name = next_name(lab, slug, "read", reads_folder(lab))
     asks = {"reader": reader, "paths": paths, "flags": list(flags), "client": req.client}
     return 202, calls.engine_job(lab, req, READ_KIND, slug, asks, calls.by_name(data), name=name)
 
 
-def trace_lines(worker: Any, name: str, ran: tools.Ran) -> None:
-    """A failed read's last log lines: every line Trace wrote to standard error, in order and as
-    written, and nothing after."""
+def own_flag(flag: str) -> bool:
+    """Whether a flag of a read is one of the lab's own options, written whole, cut short as an
+    option parser lets a long option be, or with its value after `=`."""
+    name = flag.partition("=")[0]
+    return len(name) > 2 and name.startswith("--") and any(own.startswith(name) for own in OWN_FLAGS)
+
+
+def key_values(folder: Path | None) -> list[str]:
+    """The value of every key this machine holds for the system in `folder`, from each place a
+    job reads one. Read to keep them out of what is kept, and kept nowhere."""
+    from . import _jobs as jobs      # at the call: `_jobs` reads this module through `_new`
+
+    setup = setups.read(folder) if folder is not None and folder.is_dir() else None
+    return jobs.key_values(setup, folder)
+
+
+def trace_lines(worker: Any, name: str, ran: tools.Ran, folder: Path | None = None) -> None:
+    """A failed read's last log lines: every line Trace wrote to standard error, in order, and
+    nothing after. Trace may name the line of a trace file it could not take, and a job's log is
+    read by every client, so each line is masked as a case's text is: a key's value, an address,
+    a number are stand-ins, and Trace's own words are as written."""
+    masker = masks.Masker(key_values(folder))
     for line in ran.err.splitlines():
         if line.strip():
-            worker.lab.log(name, line)
+            worker.lab.log(name, masker.text(line))
     worker._end(name, "failed")
 
 
@@ -229,7 +257,7 @@ def run_read(worker: Any, name: str, held: dict[str, Any]) -> None:
         worker._end(name, "failed", line="poisson-trace could not be started.")
         return
     if asked.code != 0:
-        trace_lines(worker, name, asked)
+        trace_lines(worker, name, asked, folder)
         return
     try:
         listed = wire.plain(wire.loads_exact(asked.out))
@@ -257,7 +285,7 @@ def run_read(worker: Any, name: str, held: dict[str, Any]) -> None:
         return
     if ran.code != 0:
         shutil.rmtree(home, ignore_errors=True)
-        trace_lines(worker, name, ran)
+        trace_lines(worker, name, ran, folder)
         return
     try:
         doc = wire.plain(wire.loads_exact(ran.out))
@@ -454,7 +482,10 @@ def o58(lab: labs.Lab, req: calls.Request, read: str) -> Any:
         raise refuse("no_customer_text", next=setting if isinstance(setting, str) and setting.isprintable() else None)
     # 4. Masked in memory, before anything is written.
     try:
-        masked = masker(doc, keep_customer_text=keep, environ=dict(os.environ))
+        # The masker takes key values by the variables that hold them: the environment's, and
+        # under names of the lab's own the keys the system reads from a key file or its `.env`.
+        held_keys = {f"POISSON_LAB_HELD_KEY_{n}": value for n, value in enumerate(key_values(folder))}
+        masked = masker(doc, keep_customer_text=keep, environ={**os.environ, **held_keys})
         turns, tool_calls, counts = list(masked["turns"]), list(masked["tool_calls"]), dict(masked["masked"])
     except Exception as error:  # noqa: BLE001 - without the masker's answer nothing is kept
         raise wire.Refuse("unavailable", "tool_failed") from error
@@ -477,6 +508,7 @@ def o58(lab: labs.Lab, req: calls.Request, read: str) -> Any:
         files.write_json(home / "script.json", {"turns": turns, "tool_calls": tool_calls}, mode=0o600)
         files.write_atomic(home / "script.txt", script_text(case_name, turns, tool_calls).encode("utf-8"), mode=0o600)
         files.write_json(home / "case.json", case, mode=0o600)     # last: a folder with no case.json is no case
+        lab.keep_made(home, "production_case", case_name, req)
     except BaseException:
         shutil.rmtree(home, ignore_errors=True)
         raise
@@ -484,9 +516,6 @@ def o58(lab: labs.Lab, req: calls.Request, read: str) -> Any:
     if not hasattr(lab, "_cases_removed"):
         lab._cases_removed = {}                 # type: ignore[attr-defined]  # what each pick removed, while the server runs
     lab._cases_removed[case_name] = removed     # type: ignore[attr-defined]
-    if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "production_case", "name": case_name, "made": lab.clock(), "status": 201,
-                             "now": lambda: case_record(lab, find_case(lab, case_name))}
     return 201, case_record(lab, find_case(lab, case_name))
 
 

@@ -253,8 +253,10 @@ def test_pt_40_a_reader_trace_lists_is_taken(worlds: Any, tmp_path: Path) -> Non
     (1, "error: --case-from input needs each conversation's input, and none holds one\n")])
 def test_pt_41_traces_refusal_ends_the_job_failed_with_traces_own_lines(worlds: Any, tmp_path: Path, code: int, stderr: str) -> None:
     """PT.41: Trace's exit 1 or 2 ends the job `failed` with Trace's own line as the last log
-    line, verbatim, and leaves no read record. The log ends with every line Trace wrote to
-    standard error, in order, and nothing after."""
+    line, and leaves no read record. The log ends with every line Trace wrote to standard
+    error, in order, and nothing after. A line with no personal value and no key in it, as
+    these are, is logged as Trace wrote it; one that quotes a trace file is logged with those
+    values masked, since every client reads a job's log."""
     world = worlds()
     control = docs.control(world.key)
     control["import"] = {"exit": code, "stderr": stderr}

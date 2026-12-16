@@ -8,9 +8,19 @@ that verifies a copy. It never writes under the system's folder and never runs t
     <home>/pins/<pin>/<to>/pinned/<pin>/pin.json                  `poisson.lab.pin/1`
     <home>/pins/<pin>/<to>/pinned/<pin>/conversation.jsonl.gz     the recording, as its job kept it
     <home>/pins/<pin>/<to>/pinned/<pin>/before.jsonl.gz           the old side's recording, when it did not resolve
+    <home>/pins/<pin>/<to>/pinned/<pin>/before.json               `poisson.lab.pin_before/1`: what is known of the
+                                                                  old side when its recording is not kept
+    <home>/pins/<pin>/<to>/pinned/<pin>/finding.toml              Break's finding, for a pin made from one
+    <home>/pins/<pin>/<to>/pinned/<pin>/production.json           the production case's facts, for a pin made from one
+    <home>/pins/<pin>/made.json                                   `poisson.lab.made/1`: the key that made the pin
 
-`<to>` is the repo folder the files are meant for, so the folder mirrors where they go. A pin
-has no other file: its record is read from `pin.json` and from where that file lies.
+`<to>` is the repo folder the files are meant for, so the folder mirrors where they go, and
+`made.json` lies beside it, so it is never copied. A pin has no other file: its record is read
+from `pin.json` and from where that file lies. Of the old side a pin holds one of
+`before.jsonl.gz` and `before.json`, or neither.
+
+The lab's copy is the person's alone to read: every folder 0700 and every file 0600, as a
+production case's are, since a recording may hold a customer's words.
 
 A source is read only through its job's `job.json`, `tapes.json` (`poisson.lab.tapes/1`) and
 `tapes/`, and through Prove's own reader for the conversation's outcome and the `outcome_by` of
@@ -62,8 +72,11 @@ DEFAULT_TO = "tests/poisson"
 #: The kinds of job a pin is made from: a fix, and a pin job.
 SOURCE_KINDS = ("fix", "pin")
 CHECK_KIND = "pin_check"
-#: A part of `to`: a folder's name in the repo, written into the copy command as it is.
-_TO_PART = re.compile(r"^[A-Za-z0-9 ._-]{1,100}$")
+#: A part of `to`: a folder's name in the repo, written into the copy command as it is. It never
+#: starts with a dash, which `mkdir` and `cp` would read as an option.
+_TO_PART = re.compile(r"[A-Za-z0-9 ._][A-Za-z0-9 ._-]{0,99}")
+#: The mode of every file of the lab's copy of a pin, and of every folder that holds one.
+FILE_MODE, FOLDER_MODE = 0o600, 0o700
 _SHOWN_SCENARIO = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 CHECKER_ABSENT = "The pinned test checker is not in this version."
 
@@ -74,7 +87,7 @@ SENTENCES = {
     "not_resolved_here": "That conversation did not resolve in its recording, so it is not pinned.",
     "decided_by_model": "A model decided how that conversation ended, so a replay cannot decide it again.",
     "tape_damaged": "That recording's bytes are not the ones its job kept, so no pin is made from it.",
-    "to": "A pin's folder is a path inside the repo: folder names joined by /, with no .. and no leading /.",
+    "to": "A pin's folder is a path inside the repo: folder names joined by /, with no .., no leading / and no name that starts with a dash.",
     "scenario_and_seed": "A fix holds many conversations: name the one to pin by its scenario and its seed.",
 }
 
@@ -131,10 +144,11 @@ def pin_id(lab: labs.Lab, name: str) -> str:
 
 def copy_command(folder: Path, to: str) -> str:
     """The command that copies a pin into the repo. It is printed and returned, and
-    the lab never runs it. The lab's own path is the one quoted part."""
+    the lab never runs it. The lab's own path is the one quoted part. Each program is told
+    where its options end (`--`) before any name, so no name is ever read as one."""
     source = str(folder / to).replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`")
     there = shlex.quote(to)        # a folder with a space is quoted
-    return f'mkdir -p {there} && cp -R "{source}/." {there}/'
+    return f'mkdir -p -- {there} && cp -R -- "{source}/." {there}/'
 
 
 def in_repo(lab: labs.Lab, held: dict[str, Any]) -> bool | None:
@@ -273,7 +287,7 @@ def checked_to(value: Any) -> str:
         raise wire.Refuse("bad_request", "to", sentence=SENTENCES["to"])
     parts = value.split("/")
     # A folder named `pinned` is a folder like any other (`spec/pinned`).
-    if any(not _TO_PART.match(part) or part in (".", "..") or part != part.strip() for part in parts):
+    if any(not _TO_PART.fullmatch(part) or part in (".", "..") or part != part.strip() for part in parts):
         raise wire.Refuse("bad_request", "to", sentence=SENTENCES["to"])
     return value
 
@@ -390,14 +404,12 @@ def o51(lab: labs.Lab, req: calls.Request, system: str) -> Any:
         write_file(lab, inner / TAPE_NAME, recording)
         if before_bytes is not None and before is not None:
             write_file(lab, inner / str(before["file"]), before_bytes)
-        files.write_json(under_home(lab, inner / PIN_NAME), pin, mode=0o644)     # last: a folder with no pin.json is no pin
+        files.write_json(under_home(lab, inner / PIN_NAME), pin, mode=FILE_MODE)     # last: a folder with no pin.json is no pin
+        lab.keep_made(under_home(lab, home), "pin", name, req)
     except BaseException:
         if os.path.realpath(home).startswith(os.path.realpath(lab.home) + os.sep):
             shutil.rmtree(home, ignore_errors=True)
         raise
-    if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "pin", "name": name, "made": lab.clock(), "status": 201,
-                             "now": lambda: pin_record(lab, find_pin(lab, name))}
     return 201, pin_record(lab, find_pin(lab, name))
 
 
@@ -424,12 +436,13 @@ def make_folder(lab: labs.Lab, folder: Path) -> None:
     for part in reversed(parts):
         under_home(lab, part.parent) if part.parent != Path(lab.home) else None
         under_home(lab, part)
-        part.mkdir(mode=0o700)
+        part.mkdir(mode=FOLDER_MODE)
+        os.chmod(part, FOLDER_MODE)      # whatever the process's umask
 
 
 def write_file(lab: labs.Lab, path: Path, data: bytes) -> None:
     make_folder(lab, Path(path).parent)
-    files.write_atomic(under_home(lab, path), data, mode=0o644)
+    files.write_atomic(under_home(lab, path), data, mode=FILE_MODE)
 
 
 #: The demo's distribution, named as what recorded a pin made from its recording.

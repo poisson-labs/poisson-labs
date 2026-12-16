@@ -68,6 +68,9 @@ class Request:
                  raw: bytes, client: str, key: str | None = None) -> None:
         self.method, self.path, self.parts, self.query = method, path, parts, query
         self.headers, self.raw, self.client, self.key = headers, raw, client, key
+        #: The call, written one way however the request wrote its path: what an
+        #: `Idempotency-Key` is held to.
+        self.call = path
         self._body: Any = None
         self.digest: str | None = None
 
@@ -346,6 +349,7 @@ def o8(lab: labs.Lab, req: Request) -> Any:
         if os.path.realpath(known) == os.path.realpath(folder):
             if req.client == runner.ACTION:
                 runner.registered(lab, slug, known)          # a runner's checkout is cleaned
+            hold_system_key(lab, req, slug, 200)
             return 200, lab.system_record(slug, known)
     # A folder with no poisson.toml yet is registered under its name made a slug, so
     # `poisson init` can propose its first file and accept it.
@@ -359,12 +363,25 @@ def o8(lab: labs.Lab, req: Request) -> Any:
         raise wire.Refuse("refused", "no_system_name")
     if name in held:
         raise wire.Refuse("refused", "name_taken")
+    # Before the pointer: a folder registered here starts accepted by nobody, whatever record
+    # its checkout brings. One the home already holds an acceptance for keeps it.
+    if setups.read_setup_accepted(lab.home, folder) is setups.NOT_KEPT:
+        setups.write_setup_accepted(lab.home, folder, None, None)
     files.write_pointer(lab.home, name, folder, lab.now().timestamp())
     if req.client == runner.ACTION:
         runner.registered(lab, name, folder)                 # a runner's checkout is cleaned
-    if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "system", "name": name, "made": lab.clock()}
+    hold_system_key(lab, req, name, 201)
     return 201, lab.system_record(name, folder)
+
+
+def hold_system_key(lab: labs.Lab, req: Request, name: str, status: int) -> None:
+    """A registration takes its key whether it made the system or found it there: the same key
+    on another call is refused either way. A pointer holds a folder and nothing else, so this
+    key is held while the server runs; a registration sent again after a restart answers the
+    system that is there."""
+    if req.key is not None:
+        lab.keys[req.key] = {"digest": req.digest, "kind": "system", "name": name, "made": lab.clock(), "status": status,
+                             "call": req.call}
 
 
 def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
@@ -381,7 +398,7 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
 
     def registration(folder: Path) -> None:
         setup = lab.setup_of(folder)
-        setups.write_registration(folder, None, setup_sha256=setup.sha256, accepted=lab.stamp())
+        lab.keep_registration(folder, None, setup_sha256=setup.sha256, accepted=lab.stamp())
         # The demo's file is accepted as shipped, so the lay keeps what an accept keeps: the
         # text as accepted, and the evidence each decision was accepted on. Without that basis
         # every value the file's author chose reads as never accepted, and counts as a change
@@ -405,6 +422,7 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
                 # Laid again where an earlier copy was deleted: the pointer's time says when this
                 # copy began, so its first baseline is told from the deleted copy's.
                 files.write_pointer(lab.home, slug, known, lab.now().timestamp())
+            hold_system_key(lab, req, slug, 200)
             return 200, lab.system_record(slug, known)
     name = found.system
     if name in held and (not made or held[name].is_dir()):
@@ -414,8 +432,7 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
     # A name whose folder is gone was an earlier copy of the demo, since deleted: the name goes
     # to the copy laid now.
     files.write_pointer(lab.home, name, folder, lab.now().timestamp())
-    if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "system", "name": name, "made": lab.clock()}
+    hold_system_key(lab, req, name, 201)
     return 201, lab.system_record(name, folder)
 
 
@@ -432,7 +449,7 @@ def setup_document(lab: labs.Lab, slug: str, folder: Path) -> dict[str, Any]:
     setup = lab.setup_of(folder)
     behind = lab.behind(slug, folder)
     return {"schema": "poisson.api.setup/1", "text": setup.text, "sha256": setup.sha256, "parsed": setup.parsed(),
-            "problems": setup.problems(slug), "accepted_at": setups.accepted_at(setups.read_registration(folder)),
+            "problems": setup.problems(slug), "accepted_at": setups.accepted_at(lab.registration(folder)),
             "checked_at": None if behind is None else lab.stamp(), "behind": behind}
 
 
@@ -484,10 +501,10 @@ def engine_job(lab: labs.Lab, req: Request, kind: str, slug: str | None, asks: A
                             "failed_not_agent": None, "eta_s": None},
                   result=None, stop_reason=None, queued_behind=None, where="this_machine")
     lab.jobs[name] = {"job": record, "plan": None, "runs": [], "comparison": None, "idempotency_key": req.key,
-                      "body_sha256": req.digest, "asks": asks}
+                      "body_sha256": req.digest, "call": req.call, "asks": asks}
     lab.save_job(name)
     if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "job", "name": name, "made": lab.clock()}
+        lab.keys[req.key] = {"digest": req.digest, "kind": "job", "name": name, "made": lab.clock(), "call": req.call}
     lab.worker.submit(name)
     return job_served(lab, name)
 
@@ -513,11 +530,12 @@ def o12(lab: labs.Lab, req: Request, system: str) -> Any:
     # The `[[hosts]]` rows the person agrees may be sent a key, each a row of this text.
     agreed = agreeing(data.get("agreed_hosts"), new)
     try:
-        record = setups.read_registration(folder)
+        record = lab.registration(folder)
     except wire.Refuse as refused:
         if refused.reason != "record_damaged":
             raise
-        record = None           # an accept is what replaces a record that cannot be read
+        # An accept is what replaces a record that cannot be read.
+        record = setups.with_setup_accepted(None, setups.read_setup_accepted(lab.home, folder))
     # An accept that only agrees to rows of a file already accepted as it stands changes
     # nothing in the checkout: the agreement is the home's to keep, so it is kept also where
     # the checkout cannot be written (a team container's, mounted for reading).
@@ -526,7 +544,7 @@ def o12(lab: labs.Lab, req: Request, system: str) -> Any:
         if not files.lab_folder_is_own(folder):
             raise wire.Refuse("refused", "lab_folder_not_own")
         files.write_atomic(folder / files.SETUP_NAME, new.data)
-        setups.write_registration(folder, record, setup_sha256=new.sha256, accepted=lab.stamp())
+        lab.keep_registration(folder, setups.read_registration_or_none(folder), setup_sha256=new.sha256, accepted=lab.stamp())
         # After the file's rename: the accepted text, and every decision key's basis.
         setups.write_accepted(folder, new.data)
         lab.move_basis(folder, None)
@@ -570,7 +588,7 @@ def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
         raise wire.Refuse("refused", "lab_folder_not_own")
     written = after.encode("utf-8")
     files.write_atomic(folder / files.SETUP_NAME, written)
-    setups.write_registration(folder, record, setup_sha256=wire.sha256_hex(written), accepted=lab.stamp())
+    lab.keep_registration(folder, record, setup_sha256=wire.sha256_hex(written), accepted=lab.stamp())
     setups.write_accepted(folder, written, only_if_kept=True)
     lab.move_basis(folder, [held["key"]])
     if held.get("skipped"):
@@ -614,7 +632,7 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
     # send toggle does not make the file read as changed since it was accepted. It follows only
     # a file that was as accepted before the write: an edit nobody accepted is never taken in.
     try:
-        record = setups.read_registration(folder)
+        record = lab.registration(folder)
     except wire.Refuse:
         record = None           # a record that cannot be read is left as it is
     follows = text != setup.text and record is not None and record.get("setup_sha256") == setup.sha256
@@ -624,7 +642,7 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
         written = text.encode("utf-8")
         files.write_atomic(folder / files.SETUP_NAME, written)
         if follows:
-            setups.write_registration(folder, record, setup_sha256=wire.sha256_hex(written))
+            lab.keep_registration(folder, setups.read_registration_or_none(folder), setup_sha256=wire.sha256_hex(written))
             setups.write_accepted(folder, written, only_if_kept=True)
     if changed:
         setups.append_consent(folder, {"schema": setups.CONSENT_SCHEMA, "install": lab.install, "system_ids": [slug],
@@ -688,7 +706,7 @@ def o19(lab: labs.Lab, req: Request, system: str) -> Any:
     else:
         ask = dwn1.AskPullRequest(repo=text("repo"), base=text("base"), head=text("head"))
 
-    call = tools.downstream_call(folder, setups.read_registration(folder), ask, lab.core_changed_at(folder, setup))
+    call = tools.downstream_call(folder, lab.registration(folder), ask, lab.core_changed_at(folder, setup))
     ran = tools.ran_line(call)
     answer = tools.ask_downstream(call)
     envelope = wire.loads_exact(dwn1.to_json(answer))
@@ -822,7 +840,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         if not wire.is_money(cap):
             raise wire.Refuse("bad_request", "cap_usd")
     try:
-        record = setups.read_registration(folder)
+        record = lab.registration(folder)
     except wire.Refuse:
         record = None
     # A file that does not validate, and a file no person has
@@ -1032,14 +1050,14 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             shutil.rmtree(scratch, ignore_errors=True)
         record.update(preview=True, approve_with=None, expires_at=None)
         return record
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "cap_from": cap_from}
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     if asked_replicates is not None:
         # Kept beside the plan, not in it: the job runs the baseline at this size, and a revised
         # plan asks for it again.
         lab.plans[name]["replicates"] = asked_replicates
     lab.save_plan(name)
     if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}
+        lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock(), "call": req.call}
     return record
 
 
@@ -1351,13 +1369,13 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
                          "cap_usd": record["cap_usd"], "failed_not_agent": 0, "eta_s": None},
                result=None, stop_reason=None, queued_behind=None, where=record["where"])
     lab.jobs[name] = {"job": job, "plan": name, "runs": [], "comparison": None, "idempotency_key": req.key,
-                      "body_sha256": req.digest, **({"commit": sha} if from_action else {})}
+                      "body_sha256": req.digest, "call": req.call, **({"commit": sha} if from_action else {})}
     record["job"] = name
     lab.save_plan(name)
     lab.save_job(name)
     lab.log(name, "Queued.")
     if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "job", "name": name, "made": lab.clock()}
+        lab.keys[req.key] = {"digest": req.digest, "kind": "job", "name": name, "made": lab.clock(), "call": req.call}
     lab.worker.submit(name)
     return 202, job_served(lab, name)
 
@@ -2128,7 +2146,8 @@ def o45(lab: labs.Lab, req: Request) -> Any:
     document = {"schema": "poisson.api.session_code/1", "code": code, "url": f"{lab.origin()}/?code={code}",
                 "expires_at": wire.utc(made + timedelta(seconds=labs.CODE_SECONDS))}
     if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "code", "document": document, "made": lab.clock(), "seconds": labs.CODE_SECONDS}
+        lab.keys[req.key] = {"digest": req.digest, "kind": "code", "document": document, "made": lab.clock(), "seconds": labs.CODE_SECONDS,
+                             "call": req.call}
     return 201, document
 
 
@@ -2152,7 +2171,7 @@ def replay(lab: labs.Lab, made: dict[str, Any]) -> Any:
     if kind == "job":
         return 202, job_served(lab, made["name"])
     if kind == "system":
-        return 201, lab.system_record(*lab.system(made["name"]))
+        return made.get("status", 201), lab.system_record(*lab.system(made["name"]))
     return 201, made["document"]
 
 

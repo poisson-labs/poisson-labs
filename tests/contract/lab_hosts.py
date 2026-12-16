@@ -43,6 +43,18 @@ def agree(home: Path, folder: Path, *, at: str = AT) -> list[dict[str, Any]]:
     return rows
 
 
+def accept(home: Path, folder: Path, *, at: str = AT) -> None:
+    """Accept the folder's setup file as it stands, as a person does at `poisson approve`: the
+    lab keeps that in its home folder too, and reads it nowhere else once a system is
+    registered. For a fixture that writes the file again under a running server and means it
+    accepted; a file laid before the server first reads the system needs none of this."""
+    setups = _setups()
+    setup = setups.read(Path(folder))
+    assert setup is not None, f"no setup file in {folder}"
+    Path(home).mkdir(parents=True, exist_ok=True)
+    setups.write_setup_accepted(Path(home), Path(folder), setup.sha256, at)
+
+
 def forget(home: Path, folder: Path) -> None:
     """Take away every agreement kept for the folder."""
     _setups().hosts_agreed_path(Path(home), Path(folder)).unlink(missing_ok=True)

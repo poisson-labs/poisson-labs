@@ -158,6 +158,7 @@ class World:
         self.system_options.update(options)
         file = system.lay(self.folder, provider=self.provider.url(), orders=self.orders_url, commit=commit, **self.system_options)
         self._accept(self.folder.parent, file)
+        lab_hosts.accept(self.home, self.folder)
         if agree:
             lab_hosts.agree(self.home, self.folder)
         return file

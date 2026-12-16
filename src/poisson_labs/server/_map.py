@@ -74,7 +74,7 @@ class Asked:
 
     def __init__(self, lab: Any, folder: Path) -> None:
         self.folder = folder
-        self.record = setups.read_registration(folder)
+        self.record = lab.registration(folder)
         self.here = self.record.get("here") if self.record is not None else None
         self.dwn1, map_module = tools.library()
         own = str(folder / files.SETUP_NAME)

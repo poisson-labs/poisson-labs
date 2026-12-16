@@ -131,7 +131,7 @@ else:
     else:
         try:
             said = {"chosen": dataclasses.asdict(reapply.chosen(sys.argv[1]))}
-        except reapply.ReapplyError:
+        except (reapply.ReapplyError, OSError, UnicodeError):
             said = {"refused": "unreadable"}
 said_out.write("\n" + json.dumps(said, default=list) + "\n")
 said_out.flush()
@@ -151,11 +151,19 @@ class Chosen:
             setattr(self, name, tuple(value) if name == "cases" and isinstance(value, list) else value)
 
 
-def read_finding(path: str) -> Any:
+def inside(folder: Path, path: str) -> bool:
+    """Whether `path` lies in `folder`, with every link followed."""
+    root = os.path.realpath(folder)
+    return os.path.realpath(path).startswith(root + os.sep)
+
+
+def read_finding(path: str, folder: Path | None = None) -> Any:
     """What `poisson_break.reapply.chosen(path)` reads of Break's finding file: its case and seed,
     whether Break will pin it and why not. It runs nothing, loads no
-    agent and writes nothing. A file it cannot read is 400 (404 when it is not there).
-    Break is asked in a child process (`FINDING_SCRIPT`), never imported here."""
+    agent and writes nothing. A file it cannot read is 400. One that is not there is 404 inside
+    the system's own folder `folder`, and 400 anywhere else: outside the system's folder the
+    answer is the same whether or not a file is there, so the call tells nothing of which files
+    the machine holds. With no folder given, one that is not there is 404. Break is asked in a child process (`FINDING_SCRIPT`), never imported here."""
     if not os.path.isabs(path):
         raise wire.Refuse("bad_request", "finding")
     try:
@@ -170,7 +178,9 @@ def read_finding(path: str) -> Any:
     if said.get("refused") == "no_break":
         raise wire.Refuse("not_in_this_version")
     if said.get("refused") == "missing":
-        raise wire.Refuse("not_found")
+        if folder is None or inside(folder, path):
+            raise wire.Refuse("not_found")
+        raise wire.Refuse("bad_request", "finding")
     if said.get("refused") == "unreadable" or not isinstance(said.get("chosen"), dict):
         raise wire.Refuse("bad_request", "finding")
     return Chosen(said["chosen"])
@@ -320,7 +330,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         if not wire.is_money(cap):
             raise wire.Refuse("bad_request", "cap_usd")
     try:
-        registration = setups.read_registration(folder)
+        registration = lab.registration(folder)
     except wire.Refuse:
         registration = None
     setup_state = "setup_invalid" if setup.problems(slug) else "no_cap" if cap is None else \
@@ -335,10 +345,14 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     if kind == "pin":
         old = pins.find_pin(lab, of["pin"])
         doc = wire.plain(old["pin"])
+        if doc.get("system") != slug:
+            # Another system's pin is not this system's to pin again, as another system's run
+            # is not found when a plan names it.
+            raise wire.Refuse("not_found")
         does.update(scenario=doc.get("scenario"), seed=doc.get("seed"), again_of=old["name"], fault=doc.get("fault"),
                     hunt=pin_hunt(old) if doc.get("fault") is not None else None)
     elif kind == "finding":
-        chosen = read_finding(of["finding"])
+        chosen = read_finding(of["finding"], folder)
         # The case and the seed are always Break's own choice, never the lab's.
         does.update(scenario=chosen.case, seed=chosen.seed, finding=of["finding"], fault=chosen.condition, hunt=chosen.hunt)
         if chosen.judged_by in MODEL_JUDGES:
@@ -455,11 +469,11 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     )
     # Where the cap came from is kept beside the plan: a revise of a plan that took the file's
     # cap takes the file's cap as it stands then.
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest,
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call,
                        "cap_from": "request" if "cap_usd" in spec else "file"}
     lab.save_plan(name)
     if req.key is not None:
-        lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}
+        lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock(), "call": req.call}
     return record
 
 
