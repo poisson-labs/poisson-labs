@@ -38,6 +38,17 @@ PLAIN_WORD = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 class PinnedConversationError(AssertionError):
     """A pinned test that does not hold. Pytest reports it as a test failure."""
 
+    #: True on a failure that says the test could not be run here at all, as against a
+    #: conversation that ran and did not follow its recording. Either way the test fails; a
+    #: caller that compares two sides reads it to tell "could not run" from "does not hold".
+    could_not_run = False
+
+
+def _could_not_run(message: str) -> PinnedConversationError:
+    error = PinnedConversationError(message)
+    error.could_not_run = True
+    return error
+
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -93,7 +104,7 @@ def _decide(pin: dict[str, Any], report: dict[str, Any], said: dict[str, Any]) -
         raise PinnedConversationError(JUDGE)
     if not said.get("ended"):
         kind = str(said.get("error") or "an error")
-        raise PinnedConversationError(COULD_NOT_RUN.format(kind=kind if PLAIN_WORD.match(kind) else "an error"))
+        raise _could_not_run(COULD_NOT_RUN.format(kind=kind if PLAIN_WORD.match(kind) else "an error"))
     outcome = said.get("outcome")
     left = int(report.get("unconsumed") or 0)
     if left:
@@ -166,7 +177,7 @@ def check(folder: Any, /) -> None:
     pin, tape = _read_pin(folder)
     replayer = engines.replayer
     if replayer is None:
-        raise PinnedConversationError(NO_REPLAYER)
+        raise _could_not_run(NO_REPLAYER)
     here = Path(os.getcwd())
     setup = here / "poisson.toml"
     # The setup the replayer keys requests by is the
