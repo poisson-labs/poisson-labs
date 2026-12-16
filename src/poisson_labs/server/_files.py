@@ -7,7 +7,11 @@ changes, its consent lines, its setup's basis and accepted text (`basis.json`,
 agreed may be sent a key; and the run layer, which the
 downstream layer writes. Contract 1.2 adds four, each kept by the module that serves it: what
 the import call keeps of a result file (`_imports`), pins (`_pins`), production reads and cases
-(`_production`) and tags (`_versions`). No others. Of a system's registration, the pointer and
+(`_production`) and tags (`_versions`). Beside the contract's ten the server keeps two files
+of its own in the lab's home, both the wording call's (`_calls`): `wording/<hash>.json`, what
+a model a person asked said of a verdict, kept so it is paid for once, the file its owner's
+alone to read; and `server.log`, one line for each wording that failed, with every key's
+value removed. No others. Of a system's registration, the pointer and
 the agreed rows are kept in the home (`systems/`, `hosts/`) and the rest beside the setup file:
 a checkout is written by whoever wrote the repository, and must not be able to bring its own
 agreement.

@@ -20,6 +20,8 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,101 @@ def _default_interrupt() -> None:
 #: an ignored SIGINT from whoever started it, and would then never see a stop: an interrupt is
 #: how a job stops Prove, at the cap and at a person's stop. `None` where there is no fork.
 default_interrupt: Any = _default_interrupt if os.name == "posix" else None
+
+
+def _own_group() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.setpgid(0, 0)
+
+
+#: Run in a job's Prove between its fork and its exec: SIGINT at its default, and a process
+#: group of its own. Every process the run starts is then in that group unless it leaves it, so
+#: a stop reaches all of them, as Ctrl-C at a terminal would, and whatever outlives Prove can be
+#: named and ended. `None` where there is no fork.
+own_group: Any = _own_group if os.name == "posix" else None
+
+#: How long a job's output is read for once Prove itself has ended, in seconds, before the
+#: processes that still hold it are ended; and how long each of the two signals is then given.
+PIPE_PATIENCE = 5.0
+PIPE_END = 2.0
+
+
+def signal_group(child: Any, signum: int) -> bool:
+    """Send a signal to every process of a job's group, the group `own_group` made; where there
+    is no such group, to the child alone. False when nothing was there to signal."""
+    try:
+        if own_group is not None and hasattr(os, "killpg"):
+            os.killpg(child.pid, signum)
+        else:
+            child.send_signal(signum)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def group_members(pgid: int) -> list[str]:
+    """The program names of the processes in a group, as `ps` lists them; none when it cannot
+    say. Names only: a command line may hold what a log must not."""
+    try:
+        listed = subprocess.run(["ps", "-axo", "pid=,pgid=,comm="], stdin=subprocess.DEVNULL, capture_output=True, timeout=5,  # noqa: S603, S607
+                                env=without_keys(os.environ))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = []
+    for line in listed.stdout.decode("utf-8", "replace").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[1] == str(pgid) and parts[0] != str(os.getpid()):
+            names.append(os.path.basename(parts[2].strip()) or "?")
+    return names
+
+
+def read_to_end(child: Any) -> tuple[bytes, bytes, str | None]:
+    """A job's Prove read to its end: what it printed, what it wrote to stderr, and, when a
+    process it started outlived it holding its output, one line saying so for the job's log.
+
+    The wait is on Prove, never on its pipes alone: a process Prove's side started keeps the
+    pipes it was started with for as long as it lives, and a job that waited for them would
+    read as running, with the queue behind it, until that process ended. Once Prove has ended
+    its output is read for `PIPE_PATIENCE` more; then the processes of its group are ended,
+    first asked and then made to; then the job goes on with what was read."""
+    read: dict[str, list[bytes]] = {"out": [], "err": []}
+
+    def drain(pipe: Any, into: list[bytes]) -> None:
+        try:
+            while True:
+                block = os.read(pipe.fileno(), 65536)
+                if not block:
+                    return
+                into.append(block)
+        except (OSError, ValueError):
+            return
+
+    readers = [threading.Thread(target=drain, args=(pipe, read[key]), name=f"poisson-lab-read-{key}", daemon=True)
+               for key, pipe in (("out", child.stdout), ("err", child.stderr)) if pipe is not None]
+    for reader in readers:
+        reader.start()
+    child.wait()
+
+    def ended(seconds: float) -> bool:
+        limit = time.monotonic() + seconds
+        for reader in readers:
+            reader.join(max(0.0, limit - time.monotonic()))
+        return not any(reader.is_alive() for reader in readers)
+
+    said = None
+    if not ended(PIPE_PATIENCE):
+        names = group_members(child.pid)
+        which = f" ({', '.join(sorted(set(names))[:8])})" if names else ""
+        count = f"{len(names)} process{'es' if len(names) != 1 else ''}" if names else "A process"
+        signal_group(child, signal.SIGTERM)
+        if not ended(PIPE_END):
+            signal_group(child, getattr(signal, "SIGKILL", signal.SIGTERM))
+        if ended(PIPE_END):
+            said = f"{count} the run started{which} still ran when Prove ended, and {'were' if len(names) > 1 else 'was'} ended."
+        else:
+            said = (f"{count} the run started{which} still ran when Prove ended and could not be ended: "
+                    "it left the run's process group and still holds the run's output.")
+    return b"".join(list(read["out"])), b"".join(list(read["err"])), said
 
 
 def key_shaped(name: str) -> bool:

@@ -281,7 +281,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             raise _Stop(("stopped", {"stop_reason": "cap" if worker.stopping.get(name) == "cap" else "person"}, "Stopped before Prove started."))
         try:
             # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
-            process = subprocess.Popen([tools.find(tools.PROVE), *plans.with_store(words, store)], preexec_fn=tools.default_interrupt,  # noqa: S603
+            process = subprocess.Popen([tools.find(tools.PROVE), *plans.with_store(words, store)], preexec_fn=tools.own_group,  # noqa: S603
                                        cwd=str(code), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        env=jobs.child_environment(env, setup))
         except (OSError, wire.Refuse) as error:
@@ -294,7 +294,9 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             worker._begin(name)
         if stop_now:
             worker._interrupt(process)
-        out, err = process.communicate()
+        out, err, left_running = tools.read_to_end(process)
+        if left_running:
+            lab.log(name, left_running)
         return process.returncode, out, err, before
 
     def environment(code: Path, live: bool) -> dict[str, str]:
@@ -381,6 +383,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
                                       on_fault=lambda reason, model=None: worker._on_fault(name, str(reason), model))
         except Exception as refused:  # noqa: BLE001 - a setup the gateway cannot start on
             raise failed("setup_invalid", f"The gateway could not start on this setup file: {runs._plain(str(refused), code)}") from refused
+        # The job's spend is read from this side's gateway while it runs, and a stop reaches it.
+        worker.follow(name, session, spent_all)
         try:
             env.update({key: str(value) for key, value in dict(session.environ).items()})
             words = plans.sweep_words(dry_run=False, spec=spec, replicates=replicates, max_mde=max_mde, salt=None if pair_with else salt,

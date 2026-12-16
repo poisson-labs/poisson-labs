@@ -11,7 +11,9 @@
     6. The headers a `POST` that makes something needs.
     7. Only then the query and the body.
 
-The standard library serves HTTP. Nothing here opens a connection to anywhere.
+The standard library serves HTTP. Serving opens no connection to anywhere; of the calls it
+hands a request to, the wording call may ask the wording model, and a started job's gateway
+sends the system's calls to the hosts its setup file names.
 """
 
 from __future__ import annotations

@@ -655,6 +655,11 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("key_missing", calls.not_ready_sentence("key_missing", missing), names=[missing])
             if calls.over_cap(estimate, cap):
                 held_back("over_cap", calls.over_cap_sentence(estimate, cap), f"poisson approve {name} --cap <amount>")
+            # A live side under a cap that cannot hold one call stops before its first call.
+            agents = [models[0]]
+            held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name)
+            if held_under is not None:
+                held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 
     # Every side's basis, and the one line: the side's that holds the costliest measured conversation.
     source, sources = runs.side_sources(sides, measure, estimate)

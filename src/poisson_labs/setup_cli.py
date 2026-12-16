@@ -984,7 +984,7 @@ def approve(name: str) -> int:
 
             held_back = plan.get("not_ready") or {}
             _say(f"not ready  {held_back.get('sentence') or ''}")
-            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "capture_missing", "tool_missing") else None)
+            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "tool_missing") else None)
             if isinstance(step, str) and step:
                 _say(f"next       {step}")
             return 1

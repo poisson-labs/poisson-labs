@@ -242,6 +242,47 @@ def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | N
     return ((Decimal(request_bytes) * dearest_in + Decimal(output_limit) * held["output"]) / MILLION).quantize(SIX_PLACES, rounding=ROUND_CEILING)
 
 
+#: The request fields a call names its output limit in.
+OUTPUT_LIMIT_FIELDS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
+
+
+def output_limit(doc: Any) -> int | None:
+    """The output limit a call's request names: the largest of its limit fields, or `None` for
+    a request that names none. It is what the call is held at before it is sent."""
+    limit = None
+    if isinstance(doc, Mapping):
+        for name in OUTPUT_LIMIT_FIELDS:
+            held = doc.get(name)
+            if isinstance(held, int) and not isinstance(held, bool) and held >= 0:
+                limit = held if limit is None else max(limit, held)
+    return limit
+
+
+def named_limit(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | None, made_at: str) -> int | None:
+    """The output limit the agent's calls are known to name: the largest limit any call the
+    agent made to `agent_model` named, in the conversations of the system's jobs that ran on
+    that model and closed no more than thirty days before `made_at`. `None` when there is no
+    such call, and when any of them named no limit or was written down before limits were:
+    then a call may be held at the model's maximum output, and a plan counts on that."""
+    made = _moment(made_at)
+    largest: int | None = None
+    for _, folder in jobs:
+        for line in fmt.read_lines(Path(folder) / fmt.CONVERSATIONS_NAME):
+            at = _moment(line.get("at"))
+            if line.get("agent_model") != agent_model or at is None or made is None or (made - at).total_seconds() > MEASURE_SECONDS:
+                continue
+            calls = line.get("calls")
+            for call in calls if isinstance(calls, list) else []:
+                if not isinstance(call, Mapping) or call.get("namespace") != "agent" or call.get("local") is True \
+                        or call.get("model") != agent_model:
+                    continue
+                limit = call.get("output_limit")
+                if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+                    return None
+                largest = limit if largest is None else max(largest, limit)
+    return largest
+
+
 # --- what a conversation that finished measures (the job spec's `[cost]` row) -------------------------
 
 #: What a line must carry, beside the keys it always had, to measure anything.
