@@ -57,6 +57,10 @@ def test_what_an_asked_wording_leaves_is_what_the_server_says_it_keeps(labs: Any
         against.append(f"{sent} request(s) went to the wording model, and the server says it `opens no connection to anywhere`")
     if new and "A call that reads writes nothing" in said[2] and "wording" not in said[2]:
         against.append("the wording call is a read, and the calls module says a read writes nothing but one")
+    http = " ".join((importlib.import_module("poisson_labs.server._http").__doc__ or "").split())
+    if sent and "Nothing here opens a connection to anywhere" in http:
+        against.append("the serving module says nothing it serves opens a connection")
+    assert sent == 1 and {"wording", "server.log"} <= set(new), (sent, new)
     assert against == [], f"the call left {new} in the lab's home; " + "; ".join(against)
 
 
@@ -71,10 +75,24 @@ def test_a_kept_wording_is_the_persons_own_to_read(labs: Any, provider: Any) -> 
     assert stat.S_IMODE(kept[0].stat().st_mode) == 0o600 and stat.S_IMODE(folder.stat().st_mode) == 0o700
 
 
-def test_the_pull_request_checks_client_can_ask_and_so_spend(labs: Any, provider: Any) -> None:
-    """What holds today, written down for the ruling it needs: the `action` client, which
-    starts runs only under a month's cap, may ask for a wording, which calls the API model
-    once with no cap of its own."""
+def test_the_pull_request_checks_client_gets_the_tools_lines_and_calls_no_model(labs: Any, provider: Any) -> None:
+    """The `action` client starts runs only under a month's cap, and a wording is no part of
+    that cap: asked or not, it is answered with the tool's fixed lines, as the `mcp` client is.
+    No model is called, no sentence and no offer is given, and nothing is kept."""
     lab = labs(mp.url_of(provider))
-    reply = mp.ask_o41(lab.api.with_(client="action"), lab.swap["name"], ask=True)
-    assert (reply.status, mp.calls(provider)) == (200, 1), (reply.status, mp.calls(provider))
+    before = kinds_in(lab.home)
+    for ask in (False, True):
+        reply = mp.ask_o41(lab.api.with_(client="action"), lab.swap["name"], ask=ask).must_be(200).json
+        assert reply["lines"] and (reply["sentence"], reply["worded_by"], reply["offer"], reply["kept"]) == (None, None, None, False), reply
+    assert mp.calls(provider) == 0, f"{mp.calls(provider)} request(s) went to the wording model for the pull request check's client"
+    assert kinds_in(lab.home) == before, sorted(kinds_in(lab.home) - before)
+
+
+def test_a_wording_a_person_kept_is_not_served_to_the_pull_request_checks_client(labs: Any, provider: Any) -> None:
+    """A wording a person asked for and kept is theirs: the `action` client still gets the
+    tool's lines only, and its call sends nothing more to the model."""
+    lab = labs(mp.url_of(provider))
+    mp.ask_o41(lab.api, lab.swap["name"], ask=True).must_be(200)
+    sent = mp.calls(provider)
+    reply = mp.ask_o41(lab.api.with_(client="action"), lab.swap["name"], ask=True).must_be(200).json
+    assert (reply["sentence"], reply["kept"]) == (None, False) and mp.calls(provider) == sent, (reply, mp.calls(provider), sent)

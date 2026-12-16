@@ -3,8 +3,14 @@
 
 Each function answers one call from the user's files and the tools' documents. Every number in
 an answer is a tool's, carried as printed; the server's own numbers are counts of records, costs
-and times. A call that reads writes nothing, but for the read of a system's setup changes,
-which applies a citation that only moved.
+and times. A call that reads writes nothing, but for two: the read of a system's setup changes,
+which applies a citation that only moved, and the wording call. The wording call asks the
+wording model model access picked to say a verdict's fixed lines in a sentence: the model on
+this machine on every call, an API model only when the call asks for it (`ask`), since that
+costs money. It keeps what an API model said under `wording/` in the lab's home, so it is paid
+for once, and writes one line to `server.log` there when the model fails. The `mcp` client and
+the pull request check's client (`action`) are given the tool's fixed lines and nothing else:
+for them no model is called and nothing is written.
 """
 
 from __future__ import annotations
@@ -1946,6 +1952,10 @@ def tape_money(amount: Decimal) -> str:
     return importlib.import_module("poisson_labs.tape").money(amount)
 
 
+#: The clients the wording call words nothing for: they get the tool's fixed lines only.
+WORDED_BY_NO_MODEL = ("mcp", runner.ACTION)
+
+
 def o41(lab: labs.Lab, req: Request) -> Any:
     data = req.fields(("record", "part", "ask"), ("record", "part"))
     if not isinstance(data["record"], str) or not isinstance(data["part"], str) or not isinstance(data.get("ask", False), bool):
@@ -1965,8 +1975,10 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         answer["lines"] = [line.text for line in told.lines]
     except Exception:  # noqa: BLE001 - with no words layer there are no fixed lines and no sentence check
         words, told = None, None
-    # The tool's lines are the whole answer for the `mcp` client, whose own model words them.
-    if req.client == "mcp":
+    # The tool's lines are the whole answer for the `mcp` client, whose own model words them,
+    # and for the pull request check's client, whose runs are held to a month's cap that a
+    # wording call is no part of: neither is worded by a model, asked for or not.
+    if req.client in WORDED_BY_NO_MODEL:
         return 200, answer
     model = wording_model(lab)
     chosen = api_wording_choice(model)
