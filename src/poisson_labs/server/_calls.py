@@ -256,6 +256,17 @@ def key_report(folder: Path, setup: setups.Setup, names: list[str] | None = None
     return report
 
 
+def key_lines(folder: Path, keys: list[dict[str, Any]]) -> list[str]:
+    """One line of a plan for each key its run reads from the system's `.env`: the variable, the
+    file and the line the value stands on. Never the value."""
+    lines = []
+    for key in keys:
+        at = setups.env_file_line(folder, key["name"]) if key.get("where") == "env_file" else None
+        if at is not None:
+            lines.append(runs.ENV_FILE_LINE.format(name=key["name"], line=at))
+    return lines
+
+
 def o5(lab: labs.Lab, req: Request) -> Any:
     found: dict[str, dict[str, Any]] = {}
     for folder in lab.folders().values():
@@ -951,6 +962,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         given = setup.agent_env() if found is not None and not found.replay else []
         if given:
             says.append(runs.AGENT_ENV_LINE.format(names=", ".join(given)))
+        if found is not None and not found.replay:
+            says += key_lines(folder, keys)
         record.update(says=says, record=bool(to_record), recording=recording, hosts=hosts)
     if preview:
         # Nothing is kept: no plan to list, fetch or start, and what the dry run wrote for it is taken away.

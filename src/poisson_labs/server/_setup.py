@@ -1025,20 +1025,56 @@ def append_consent(folder: Path, line: dict[str, Any]) -> None:
 # --- keys: where each is, and never what it is ----------------------------------------------------
 
 
-def env_file_value(folder: Path, name: str) -> str | None:
-    """The value the folder's `.env` gives this variable, on a line that is not a comment, or
-    `None`. It is read for the one child or gateway that needs the key and is never kept."""
-    text = files.read_text(folder / ".env")
-    for line in (text or "").splitlines():
+ENV_FILE_NAME = ".env"
+_ENV_COMMENT = re.compile(r"\s#")
+_ENV_AFTER_QUOTE = re.compile(r"\s*(?:#.*)?")
+
+
+def _env_line_value(written: str) -> str:
+    """One `.env` line's value, from what stands after its `=`, by the rules the tools that
+    write such files share. A value that opens with a quote and closes with the same one, with
+    nothing after it but a comment, is what stands between the two, a `#` included. Any other
+    value is taken as written, quotes and all, up to a `#` that follows white space."""
+    value = written.strip()
+    if value[:1] in ("'", '"'):
+        close = value.find(value[0], 1)
+        if close != -1 and _ENV_AFTER_QUOTE.fullmatch(value, close + 1) is not None:
+            return value[1:close]
+    comment = _ENV_COMMENT.search(value)
+    return value if comment is None else value[:comment.start()].rstrip()
+
+
+def env_file_entry(folder: Path, name: str) -> tuple[str, int] | None:
+    """The value the folder's `.env` gives this variable and the line it stands on, counted
+    from 1, or `None` when no line gives it one. Of several lines for one variable the last
+    is the one read, as a shell that sources the file would have it; a last line with nothing
+    after its `=` gives the variable no value."""
+    text = files.read_text(folder / ENV_FILE_NAME)
+    found: tuple[str, int] | None = None
+    for number, line in enumerate((text or "").splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith("export "):
             stripped = stripped[len("export "):].lstrip()
         if stripped.startswith("#") or "=" not in stripped:
             continue
-        key, _, value = stripped.partition("=")
-        if key.strip() == name and value.strip().strip("\"'"):
-            return value.strip().strip("\"'")
-    return None
+        key, _, written = stripped.partition("=")
+        if key.strip() == name:
+            found = (_env_line_value(written), number)
+    return found if found is not None and found[0] else None
+
+
+def env_file_value(folder: Path, name: str) -> str | None:
+    """The value the folder's `.env` gives this variable, on a line that is not a comment, or
+    `None`. It is read for the one child or gateway that needs the key and is never kept."""
+    found = env_file_entry(folder, name)
+    return None if found is None else found[0]
+
+
+def env_file_line(folder: Path, name: str) -> int | None:
+    """The line of the folder's `.env` this variable's value is read from, or `None`. Never the
+    value."""
+    found = env_file_entry(folder, name)
+    return None if found is None else found[1]
 
 
 def in_env_file(folder: Path, name: str) -> bool:
