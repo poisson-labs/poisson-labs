@@ -1152,8 +1152,9 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         spec.update({key: held for key, held in wire.plain(importlib.import_module("poisson_labs.demo_recording").revised(old["plan"])).items()
                      if held is not None})
     if old["plan"].get("kind") == PIN:
-        # A pin plan is made again from its own `pin_of`.
-        spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of")}
+        # A pin plan is made again from its own `pin_of`, on the recording it named: a plan
+        # that replays at $0 stays a replay when it is revised, and never becomes a live run.
+        spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of", "recording")}
     if spec.get("cap_usd") is None or old.get("cap_from") == "file":
         # The plan had no cap, or its cap was the file's: the new one takes the file's as it
         # stands now, so a cap lowered in the file is never outlived by the one a plan carried.
