@@ -626,12 +626,7 @@ class Session:
         does not fit with none on its way, or after `WAIT_SECONDS`. Nothing is sent and nothing
         is held for a call that waits. Called with the lock held."""
         assert self._cap is not None
-        limit = None
-        if isinstance(doc, Mapping):
-            for name in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
-                held = doc.get(name)
-                if isinstance(held, int) and not isinstance(held, bool) and held >= 0:
-                    limit = held if limit is None else max(limit, held)
+        limit = prices.output_limit(doc)
         most = prices.max_output(row)
         ceiling = limit if limit is not None else most
         wanted = None if ceiling is None else prices.worst_case(request_bytes, ceiling, row, retention)
@@ -789,7 +784,10 @@ class Session:
             held["output_tokens"] += tokens[2]
             # A call the local model server answered is marked: it cost nothing, and no price row names its model.
             # A call that asked for 12-hour retention says so, so its line is priced as it was billed.
-            episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage, **({"local": True} if local else {}),
+            # The output limit the request named (`null` for none) is kept with the call: a later
+            # plan reads it to know what one call of this agent holds against a cap.
+            episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage,
+                                        "output_limit": prices.output_limit(doc if is_json else None), **({"local": True} if local else {}),
                                         **({"cache_retention": "12h"} if retention == "12h" else {}),
                                         **({"usage": None, "counted_usd": prices.money(cost)} if counted_whole else {})})
             if not local:

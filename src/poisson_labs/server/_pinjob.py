@@ -465,6 +465,12 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     if not_ready is None and calls.over_cap(estimate, cap):
         not_ready, told = "over_cap", {"reason": "over_cap", "sentence": calls.over_cap_sentence(estimate, cap),
                                        "next": f"poisson approve {name} --cap <amount>", "names": None}
+    if not_ready is None and not replay and scenario is not None:
+        # A live side under a cap that cannot hold one call stops before its first call.
+        agent = [runs.side_models(folder, None)[0]]
+        held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name)
+        if held_under is not None:
+            not_ready, told = "cap_under_hold", held_under
 
     record = lab.record("poisson.api.plan/1", wire.new_id("pln", lab.clock()), name, stamp, lab.by(None, req.client))
     record.update(
