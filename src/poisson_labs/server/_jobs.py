@@ -537,11 +537,16 @@ class Worker:
             self.lab.log(name, line)
         fields = dict(fields)
         progress = fields.get("progress", job.get("progress"))
-        if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict) and progress.get("spent_usd") is None:
+        if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict):
             # Every end of a plan's job writes what it spent. One that ends with no tally handed
             # over (stopped while it waited, an error nobody expected, an end before its gateway
-            # started) has spent what its ledger says: "0" when it made no call.
-            fields["progress"] = {**progress, "spent_usd": ledger_spent(self.lab.job_folder(name))}
+            # started) has spent what its ledger says: "0" when it made no call. And the ledger
+            # holds a line for every call a gateway of the job billed, so a job never ends at
+            # less than its total: a side that failed before its tally reached the progress
+            # (the second of two, the first's figure already written) is counted all the same.
+            told, billed = wire.money(progress.get("spent_usd")), ledger_spent(self.lab.job_folder(name))
+            if told is None or Decimal(billed) > Decimal(told):
+                fields["progress"] = {**progress, "spent_usd": billed}
         ended = {**job, "ended_at": fields.pop("ended_at", None) or self.lab.stamp(), **fields}
         self.lab.save_job(name, ended)
         job.update(ended)
