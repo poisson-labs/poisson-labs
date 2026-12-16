@@ -140,6 +140,36 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   committed, so there is no commit for the old code; the plan now says that, in place of asking
   for `--base`.
 
+### Security
+
+- **A key goes to an address other than its provider's own only after you agree.** A
+  `[[hosts]]` row named `openai` or `anthropic` whose address is not `https://api.openai.com`
+  or `https://api.anthropic.com` (a proxy, a gateway of your own, a port on this machine), and
+  every tool host's row, which names a variable of your environment, now holds a plan back
+  until you have agreed to it. The plan says each variable and each address, and names the one
+  command that asks: `poisson approve <plan>` shows them and asks `Send them? [y/N]` once.
+  Nothing is sent before the yes. The agreement is kept in the lab's home folder, for that
+  folder, that address and that variable; change any of the three and you are asked again. A
+  checkout cannot bring its own agreement, and a coding agent's tools cannot give one. After
+  the yes the plan lists each such row with the day you agreed, and so does the dashboard. A
+  row on the provider's own address asks nothing, and a run on recorded replies asks nothing.
+  A setup that uses a proxy or a tool host gets this one question the first time; the pull
+  request check on a fresh runner holds no agreement and reports such a plan as not ready.
+- **Every git the lab starts is given a short environment.** Each is started with `PATH`,
+  `HOME`, `LANG` and `LC_ALL`, the variables that say where git reads its configuration, and
+  nothing else: no provider key and no token. The file system monitor is off for every command,
+  and `diff`, `show` and `log` run no external diff program and no text converter, so a
+  checkout's own git configuration starts none of them on a read.
+- **A pin's check runs with no key, and imports its own modules.** The Python that checks a
+  pinned test in your folder is started without any key in its environment and without that
+  folder first on its import path.
+- **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
+  and the environment its keys were read into, until someone next reads the job.
+- **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that
+  follows white space, the last of several lines for one variable is the one read, and quotes
+  are taken off only as a matching pair. Before, a trailing comment could be sent as part of a
+  key. A plan now says the file and line a key is read from, never its value.
+
 
 ## 0.1.1 — 2026-12-14
 
