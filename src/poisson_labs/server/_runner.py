@@ -8,14 +8,19 @@ registered can live in the checkout.
    from the store before it answers, so the downstream layer's "not seen in recorded runs" is
    true on the first question of a run.
 3. On a runner the registration's `accepted_at` is the commit time of the last commit that
-   changed `poisson.toml`: a setup file is accepted by being committed.
+   changed `poisson.toml`: a setup file is accepted by being committed. Only the committed
+   file is: a `poisson.toml` whose bytes in the working tree are not the bytes `HEAD` holds
+   is accepted by nobody, and none of its `[[hosts]]` rows is agreed.
 """
 
 from __future__ import annotations
 
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from poisson_labs import _git as gits
 
 from . import _files as files
 from . import _setup as setups
@@ -49,10 +54,30 @@ def committed_at(folder: Path) -> str | None:
     return wire.utc(when.astimezone(UTC))
 
 
+def committed_bytes(folder: Path) -> bytes | None:
+    """The bytes `HEAD` holds for the folder's `poisson.toml`, as `git show HEAD:poisson.toml`
+    prints them, or `None` when git cannot give them: no git, no checkout, no commit, or a
+    file `HEAD` does not hold. The blob is read as stored, through no filter."""
+    if not folder.is_dir():
+        return None
+    try:
+        done = gits.run([*tools.GIT_READS_ONLY, "cat-file", "blob", f"HEAD:./{files.SETUP_NAME}"], cwd=folder, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
 def as_committed(folder: Path) -> bool:
-    """Whether `poisson.toml` in the working tree is the file of the last commit, byte for byte."""
-    said = tools.git(folder, "status", "--porcelain", "--", files.SETUP_NAME)
-    return said is not None and not said.strip() and committed_at(folder) is not None
+    """Whether `poisson.toml` in the working tree is the file of the last commit, byte for byte.
+    The two are read and compared here. What git's index reports for the file is not asked:
+    it is a statement about the file, and the bytes are the file."""
+    held = committed_bytes(folder)
+    if held is None:
+        return False
+    try:
+        return (folder / files.SETUP_NAME).read_bytes() == held
+    except OSError:
+        return False
 
 
 def agree_committed_rows(lab: Any, folder: Path, setup: Any, when: str) -> None:
@@ -81,14 +106,15 @@ def registered(lab: Any, slug: str, folder: Path) -> None:
         record = setups.read_registration(folder)
     except wire.Refuse:
         record = None
-    when = committed_at(folder)
+    # Only the file `HEAD` holds is accepted by being committed. One edited after the checkout
+    # is left as the home holds it: accepted by nobody on a new runner, and no row agreed.
+    when = committed_at(folder) if as_committed(folder) else None
     if when is not None:
         # A committed file is accepted by being committed, at its commit's time. The home is
         # written first: it is what a plan reads, and it is kept where the checkout's
         # `.poisson/lab/` is not the lab's to write.
         setups.write_setup_accepted(lab.home, folder, setup.sha256, when)
-        if as_committed(folder):
-            agree_committed_rows(lab, folder, setup, when)
+        agree_committed_rows(lab, folder, setup, when)
     try:
         if when is not None:
             setups.write_registration(folder, record, setup_sha256=setup.sha256, accepted=when)

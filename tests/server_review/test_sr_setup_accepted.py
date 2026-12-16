@@ -177,14 +177,18 @@ def test_off_a_runner_a_registration_agrees_to_no_hosts_row(worlds: Any) -> None
 
 def test_on_a_runner_a_file_changed_since_its_commit_has_no_row_agreed(worlds: Any) -> None:
     """A setup file edited in the runner's checkout after the commit is not the committed file:
-    its rows are not agreed by the registration."""
+    its rows are not agreed by the registration, and the file itself is accepted by nobody,
+    which is what its plan says first."""
+    import importlib
+
     world = _world(worlds)
     lab_hosts.forget(world.home, world.folder)
     setup = world.folder / "poisson.toml"
     setup.write_text(setup.read_text(encoding="utf-8") + "\n# edited by a step of the workflow\n", encoding="utf-8")
     action = world.api.with_(client="action")
     assert action.post("/systems", {"dir": str(world.folder)}).status == 200
-    assert _reason(_plan(action, world.sys)) == "hosts_unagreed"
+    assert _reason(_plan(action, world.sys)) == "setup_unaccepted"
+    assert importlib.import_module("poisson_labs.server._setup").read_hosts_agreed(world.home, world.folder) == []
 
 
 def test_a_folder_the_lab_cannot_write_in_is_accepted_in_the_home_alone(worlds: Any, tmp_path: Path) -> None:
