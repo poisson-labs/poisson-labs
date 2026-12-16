@@ -4,7 +4,110 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.2 — 2026-12-16
+
+The hardening release. The lab now keeps provider keys to the addresses you agree to and out
+of what it runs, holds every job to what it may spend, and answers the local server's requests
+more strictly. These fixes are listed under Security. Everyone on 0.1.1 or earlier should
+upgrade: `pip install --upgrade poisson-labs`, or `uv tool upgrade poisson-labs`.
+
+Tested with: poisson-graph 0.2.1, poisson-prove 0.7.2, poisson-trace 0.5.2, poisson-tasks
+0.4.7, poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.71.0, anthropic 2.22.0,
+Python 3.11 to 3.13.
+
+### Security
+
+What the lab does now that it did not do in 0.1.1 and earlier. Upgrade to 0.1.2 to have
+all of it.
+
+- **A key goes to an address other than its provider's own only after you agree.** A
+  `[[hosts]]` row named `openai` or `anthropic` whose address is not `https://api.openai.com`
+  or `https://api.anthropic.com` (a proxy, a gateway of your own, a port on this machine), and
+  every tool host's row, which names a variable of your environment, now holds a plan back
+  until you have agreed to it. The plan says each variable and each address, and names the one
+  command that asks: `poisson approve <plan>` shows them and asks `Send them? [y/N]` once.
+  Nothing is sent before the yes. The agreement is kept in the lab's home folder, for that
+  folder, that address and that variable; change any of the three and you are asked again. A
+  checkout cannot bring its own agreement, and a coding agent's tools cannot give one. After
+  the yes the plan lists each such row with the day you agreed, and so does the dashboard. A
+  row on the provider's own address asks nothing, and a run on recorded replies asks nothing.
+  A setup that uses a proxy or a tool host gets this one question the first time. The pull
+  request check on a runner asks nobody: there the rows of the committed `poisson.toml` are
+  agreed by its being committed, as the file itself is accepted there, and a file edited after
+  the checkout is not.
+- **Every git the lab starts is given a short environment.** Each is started with `PATH`,
+  `HOME`, `LANG` and `LC_ALL`, the variables that say where git reads its configuration, and
+  nothing else: no provider key and no token. The file system monitor is off for every command,
+  and `diff`, `show` and `log` run no external diff program and no text converter, so a
+  checkout's own git configuration starts none of them on a read.
+- **A pin's check runs with no key, and imports its own modules.** The Python that checks a
+  pinned test in your folder is started without any key in its environment and without that
+  folder first on its import path.
+- **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
+  and the environment its keys were read into, until someone next reads the job.
+- **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that
+  follows white space, the last of several lines for one variable is the one read, and quotes
+  are taken off only as a matching pair. A plan now says the file and line a key is read from,
+  never its value.
+- **That you accepted `poisson.toml` is kept in the lab's home folder.** The record beside the
+  file, `.poisson/lab/registration.json`, is no longer what decides whether a plan may run, so a
+  folder that arrives with one of its own is not accepted until you accept it: its plan says
+  `setup_unaccepted` and names `poisson approve <plan>`. `poisson approve` keeps the acceptance
+  in the home, by a digest of the folder's path and the file's digest. A system the lab already
+  knows is moved once, when this version first starts, from the record in its checkout, so
+  nobody is asked again for a file they accepted. A folder registered from this version on
+  starts unaccepted and is accepted with `poisson approve`, once; `poisson mcp install` still
+  writes the record beside the file, which `poisson doctor` and the change map read. On a
+  runner, the pull request check accepts the committed file as before.
+- **A link the dashboard sends you to stays on the dashboard.** Every redirect the local server
+  answers with is a path on its own address. A request whose path starts with two slashes, or
+  a slash and a backslash, is refused with 400, and a header the server cannot send is an
+  error answer, not a dropped connection.
+- **An `Idempotency-Key` holds across a restart and is one call's.** The key that made a plan,
+  a job, a pin or a production case is kept with it, so the same request after a restart
+  answers what it made and makes nothing twice. A key used again on a different call is refused
+  with `key_reused`. A path with a trailing slash is the same call, and a registration that
+  found the system already there keeps its key too.
+- **A pin plan answers the same for any path outside your system's folder.** A finding path
+  that leads outside the folder is answered the same way whether or not a file is there, and
+  a pin made in one system is not planned again from another.
+- **A pin's copy command ends its options before the folder names.** It is now
+  `mkdir -p -- <to> && cp -R -- "<from>/." <to>/`, and a `to` with a part that starts with a
+  dash is refused.
+- **The lab's copy of a pin is yours alone to read.** Its files are written with mode 600 and
+  its folders with 700.
+- **Masking of production conversations covers more.** This applies to reading production
+  conversations, which is still switched off in this version. A value used as a key of an
+  object is masked like any other, a masked number keeps its type and length, and a masked
+  address or account number is one that still reads as valid. A read's own flags may not name
+  the options the lab sets itself (`--store`, `--run`, `--json`, `--with-text`,
+  `--conversation`). The log of a read that fails holds Trace's lines with each personal
+  value and key masked.
+- **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
+  opens no conversation and answers no model or tool call, whichever of the run's processes
+  asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
+  gateway tallied.
+- **A stopped job ends, whatever it left running.** A job's Prove now runs in a process group
+  of its own and a stop interrupts the whole group, as Ctrl-C at a terminal would. The job
+  waits for Prove, not for its output pipes: a process the run started that outlives Prove is
+  ended a few seconds later and named in the job's log, so it no longer holds the job as
+  running with the queue behind it.
+- **Every end of a job says what it spent.** A job stopped while it waited has spent `0`, and
+  counts `0` against the month's cap of the pull request check. A pin job and a demo recording
+  show their spend while they run, as other jobs do.
+- **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is
+  still a $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no
+  cost, is not ready and says why.
+- **Each run of a fix or an experiment is listed at its own side's cost.** The two runs add up
+  to what the job spent, and a side that ran on recorded replies is listed at $0.
+- **A replay plan with a tape missing is not ready.** A replay opens each conversation's tape by
+  its cell and seed, and the plan now counts tapes the same way: a comparison needs the tape of
+  every conversation of the baseline it is paired with. A plan missing one says how many are
+  missing.
+- **The pull request check is never worded by a model.** The wording call answers the check's
+  client with the tools' fixed lines only, as it answers a coding agent's: asked or not, no
+  model is called and nothing is kept. The check's model calls are its runs', under the
+  month's cap.
 
 ### Changed
 
@@ -55,6 +158,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   tokens), so a run of such calls under a smaller cap stops before the first call is sent, and
   says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
   call's worst case above what the run is expected to spend.
+- **Tested with the newest release of each tool**: poisson-graph 0.2.1 (was 0.1.2),
+  poisson-prove 0.7.2 (was 0.7.1), poisson-trace 0.5.2 (was 0.5.1), poisson-tasks 0.4.7 (was
+  0.4.6) and poisson-break 0.3.5 (was 0.3.4), and with openai 3.71.0 and anthropic 2.22.0. So
+  `poisson doctor` on a new install says no tool is newer than this lab was tested with.
 
 ### Added
 
@@ -66,33 +173,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
-- **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
-  opens no conversation and answers no model or tool call, whichever of the run's processes
-  asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
-  gateway tallied.
-- **A stopped job ends, whatever it left running.** A job's Prove now runs in a process group
-  of its own and a stop interrupts the whole group, as Ctrl-C at a terminal would. The job
-  waits for Prove, not for its output pipes: a process the run started that outlives Prove is
-  ended a few seconds later and named in the job's log, so it no longer holds the job as
-  running with the queue behind it.
-- **Every end of a job says what it spent.** A job stopped while it waited has spent `0`, and
-  counts `0` against the month's cap of the pull request check. A pin job and a demo recording
-  show their spend while they run, as other jobs do.
-- **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is
-  still a $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no
-  cost, is not ready and says why.
-- **Each run of a fix or an experiment is listed at its own side's cost.** The two runs add up
-  to what the job spent, and a side that ran on recorded replies is listed at $0. Before, both
-  runs were listed at the whole job's spend.
-- **A replay plan with a tape missing is not ready.** A replay opens each conversation's tape
-  by its cell and seed, and the plan now counts tapes the same way: a comparison needs the
-  tape of every conversation of the baseline it is paired with. A plan missing one says how
-  many are missing. Before, tapes were counted by scenario, and such a plan ran and gave a
-  verdict from fewer conversations than planned.
-- **The pull request check is never worded by a model.** The wording call answers the check's
-  client with the tools' fixed lines only, as it answers a coding agent's: asked or not, no
-  model is called and nothing is kept. The check's model calls are its runs', under the
-  month's cap.
 - **A live plan whose cap cannot hold one call says so before you approve it.** The gateway
   holds each call's worst case against the cap before sending it: the call's output limit, or
   for a call that names none the most its model can answer (about $1.80 for `gpt-5.2`). A plan
@@ -173,72 +253,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - **A fix check on the demo says the demo cannot show one.** The demo's planted change is not
   committed, so there is no commit for the old code; the plan now says that, in place of asking
   for `--base`.
-
-### Security
-
-- **A key goes to an address other than its provider's own only after you agree.** A
-  `[[hosts]]` row named `openai` or `anthropic` whose address is not `https://api.openai.com`
-  or `https://api.anthropic.com` (a proxy, a gateway of your own, a port on this machine), and
-  every tool host's row, which names a variable of your environment, now holds a plan back
-  until you have agreed to it. The plan says each variable and each address, and names the one
-  command that asks: `poisson approve <plan>` shows them and asks `Send them? [y/N]` once.
-  Nothing is sent before the yes. The agreement is kept in the lab's home folder, for that
-  folder, that address and that variable; change any of the three and you are asked again. A
-  checkout cannot bring its own agreement, and a coding agent's tools cannot give one. After
-  the yes the plan lists each such row with the day you agreed, and so does the dashboard. A
-  row on the provider's own address asks nothing, and a run on recorded replies asks nothing.
-  A setup that uses a proxy or a tool host gets this one question the first time. The pull
-  request check on a runner asks nobody: there the rows of the committed `poisson.toml` are
-  agreed by its being committed, as the file itself is accepted there, and a file edited after
-  the checkout is not.
-- **Every git the lab starts is given a short environment.** Each is started with `PATH`,
-  `HOME`, `LANG` and `LC_ALL`, the variables that say where git reads its configuration, and
-  nothing else: no provider key and no token. The file system monitor is off for every command,
-  and `diff`, `show` and `log` run no external diff program and no text converter, so a
-  checkout's own git configuration starts none of them on a read.
-- **A pin's check runs with no key, and imports its own modules.** The Python that checks a
-  pinned test in your folder is started without any key in its environment and without that
-  folder first on its import path.
-- **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
-  and the environment its keys were read into, until someone next reads the job.
-- **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that
-  follows white space, the last of several lines for one variable is the one read, and quotes
-  are taken off only as a matching pair. Before, a trailing comment could be sent as part of a
-  key. A plan now says the file and line a key is read from, never its value.
-- **That you accepted `poisson.toml` is kept in the lab's home folder.** The record beside the
-  file, `.poisson/lab/registration.json`, is no longer what decides whether a plan may run, so a
-  folder that arrives with one of its own is not accepted until you accept it: its plan says
-  `setup_unaccepted` and names `poisson approve <plan>`. `poisson approve` keeps the acceptance
-  in the home, by a digest of the folder's path and the file's digest. A system the lab already
-  knows is moved once, when this version first starts, from the record in its checkout, so
-  nobody is asked again for a file they accepted. A folder registered from this version on
-  starts unaccepted and is accepted with `poisson approve`, once; `poisson mcp install` still
-  writes the record beside the file, which `poisson doctor` and the change map read. On a
-  runner, the pull request check accepts the committed file as before.
-- **A link the dashboard sends you to stays on the dashboard.** Every redirect the local server
-  answers with is a path on its own address. A request whose path starts with two slashes, or
-  a slash and a backslash, is refused with 400, and a header the server cannot send is an
-  error answer, not a dropped connection.
-- **An `Idempotency-Key` holds across a restart and is one call's.** The key that made a plan,
-  a job, a pin or a production case is kept with it, so the same request after a restart
-  answers what it made and makes nothing twice. A key used again on a different call is refused
-  with `key_reused`. A path with a trailing slash is the same call, and a registration that
-  found the system already there keeps its key too.
-- **A pin plan answers the same for any path outside your system's folder.** A finding path
-  that leads outside the folder is answered the same way whether or not a file is there, and
-  a pin made in one system is not planned again from another.
-- **A pin's copy command ends its options before the folder names.** It is now
-  `mkdir -p -- <to> && cp -R -- "<from>/." <to>/`, and a `to` with a part that starts with a
-  dash is refused.
-- **The lab's copy of a pin is yours alone to read.** Its files are written with mode 600 and
-  its folders with 700.
-- **Masking of production conversations covers more.** This applies to reading production
-  conversations, which is still switched off in this version. A value used as a key of an
-  object is masked like any other, a masked number keeps its type and length, and a masked
-  address or account number is one that still reads as valid. A read's own flags may not name
-  the options the lab sets itself (`--store`, `--run`, `--json`, `--with-text`,
-  `--conversation`). The log of a read that fails holds Trace's lines with each personal
-  value and key masked.
 
 ## 0.1.1 — 2026-12-14
 
