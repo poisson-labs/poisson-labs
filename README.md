@@ -17,7 +17,7 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.1. Until 1.0 a new minor version may change commands,
+This is 0.1.2. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
@@ -37,7 +37,7 @@ about your own agent (below). Delete the folder when you are done with it.
 
 To try it without installing anything, run it through uvx:
 
-    uvx --from "poisson-labs==0.1.0" poisson look --demo
+    uvx --from "poisson-labs==0.1.2" poisson look --demo
 
 `poisson look` in one of your own repos reads it through a throwaway copy and prints its system
 map, what is downstream of your last change, and a dry-run plan. It writes nothing in the repo.
