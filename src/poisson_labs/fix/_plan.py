@@ -688,7 +688,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     )
     # Where the cap came from, so a revise drops a cap that was the file's once the file says less.
     cap_from = "request" if spec.get("cap_usd") is not None else "file"
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "cap_from": cap_from}
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}
