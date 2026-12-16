@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
@@ -120,6 +121,12 @@ class Lab:
             env[names["key"]] = self.fx.markers["key"]
         work = tmp / "backend"
         work.mkdir()
+        if options.get("serve", True) is False:
+            # A lab served by nothing here is served by `poisson up`, which reads the real clock,
+            # and a conversation measures its scenario for thirty days. Laid at the fixture's own
+            # clock, the home's measured conversations would age out and no live plan would be
+            # priced; laid now, they are measured whatever the date.
+            options.setdefault("measured_at", datetime.now(timezone.utc))
         self.backend = local_server.start_backend(self.fx.folder, work, env, **options)
         self.root: Path = self.backend.root
         self.home: Path = self.backend.home
