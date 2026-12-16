@@ -226,6 +226,8 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             if run_id is not None:
                 held["runs"] = [*(held.get("runs") or []),
                                 {"name": run_name, "role": side, "prove_run": str(run_id), "commit": commit, "core_sha256": core_sha,
+                                 # What this side's own gateway tallied: the run is listed at it.
+                                 "spent_usd": side_spent,
                                  "arm": kind}]
         if out.strip():
             files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it

@@ -278,15 +278,18 @@ def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> di
     return tools.without_keys(env, [*never, *host_keys(setup)], kept)
 
 
-def ledger_spent(job_folder: Path) -> str:
+def ledger_spent(job_folder: Path, side: str | None = None) -> str:
     """What a job has spent as its own ledger says: the sum of every line the job's gateways
     wrote, `"0"` with none. It is the figure for a job that ended with no tally handed over: one
-    the server stopped or crashed under, or one that ended on an error nobody expected."""
+    the server stopped or crashed under, or one that ended on an error nobody expected. Given a
+    `side`, the sum of that side's lines alone: what one side of a job of two sides spent."""
     total = Decimal(0)
     text = files.read_text(Path(job_folder) / "ledger.jsonl") or ""
     for line in text.splitlines():
         try:
             held = json.loads(line)
+            if side is not None and not (isinstance(held, dict) and held.get("side") == side):
+                continue
             cost = Decimal(str(held["cost_usd"])) if isinstance(held, dict) and held.get("cost_usd") is not None else Decimal(0)
         except (ValueError, KeyError, ArithmeticError):
             continue
@@ -847,7 +850,7 @@ class Worker:
             job["progress"] = progress
             if run_id is not None:
                 held["runs"] = [{"name": run_name, "role": ROLE[kind], "prove_run": str(run_id), "commit": commit,
-                                 "core_sha256": core_sha, "arm": arm_kind}]
+                                 "core_sha256": core_sha, "arm": arm_kind, "spent_usd": progress["spent_usd"]}]
         with self.wake:
             self.child = None
             why = self.stopping.get(name)

@@ -685,13 +685,24 @@ class Lab:
         return dict(found)
 
     def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
-        """What a run cost. A run a job of this lab made cost what that job spent: its
-        `progress.spent_usd`, the tally of the job's own gateway, which its cap was held against;
-        never the total Prove printed or lists for it, which is Prove's estimate. Only a run no
-        job of this lab made reads the `cost.total_usd` Prove lists it with; `None` where Prove
-        gives none."""
+        """What a run cost. A run a job of this lab made cost what the gateway of its own side
+        tallied, which the job wrote on the run's record (`spent_usd`): a job of two sides lists
+        each run at its side's spend, the two add up to what the job spent, and a side that ran
+        on recorded replies cost nothing. It is never the total Prove printed or lists for the
+        run, which is Prove's estimate. A record written before runs carried the figure is read
+        as it can be: a job's one run cost what the job spent (`progress.spent_usd`); a run of
+        a job of several cost what the job's ledger holds for its side. Only a run no job of
+        this lab made reads the `cost.total_usd` Prove lists it with; `None` where Prove gives
+        none."""
         if known is not None:
-            progress = known["held"]["job"].get("progress")
+            if "spent_usd" in known:
+                return wire.money(known["spent_usd"])
+            held = known["held"]
+            progress = held["job"].get("progress")
+            if len(held.get("runs") or []) > 1:
+                from . import _jobs as jobs
+
+                return wire.money(jobs.ledger_spent(self.job_folder(held["job"]["name"]), str(known.get("role"))))
             return wire.money(progress.get("spent_usd")) if isinstance(progress, dict) else None
         cost = entry.get("cost") if isinstance(entry, dict) else None
         return wire.money(cost.get("total_usd")) if isinstance(cost, dict) else None
