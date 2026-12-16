@@ -8,7 +8,9 @@ gives it here, the way a fixture lays an accepted file: `agree` keeps the agreem
 lab keeps it, in its home folder, for every such row of the folder's `poisson.toml` as it
 stands. `forget` takes it away again, for a test of what happens without one.
 
-Not a test module: the folders that use it put this folder on their import path.
+Not a test module. It sits beside the loader, which every folder that serves the fixture puts
+on its import path, and which is carried whole wherever the loader runs (a team container's
+image lane mounts this folder and nothing else of the tests).
 """
 
 from __future__ import annotations

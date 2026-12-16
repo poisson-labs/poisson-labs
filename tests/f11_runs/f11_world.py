@@ -28,7 +28,7 @@ import f11_system as system
 from f0_support import q, run_to_end, start, wait  # noqa: F401
 from f11_hosts import Provider, ToolHost
 
-import lab_hosts  # noqa: E402 - tests/, on the path once the loader is (f0_support)
+import lab_hosts  # noqa: E402 - beside the loader (tests/contract), on the path once f0_support is
 import measured as measure  # noqa: E402 - the shared support's laid conversations (tests/contract, on the path once f0_support is)
 
 EXTRA_KEYS = {system.ANTHROPIC_ENV: s.KEYS[system.ANTHROPIC_ENV], system.ORDERS_ENV: s.KEYS[system.ORDERS_ENV]}

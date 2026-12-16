@@ -41,7 +41,7 @@ import f11_format as fmt  # noqa: E402
 import kd_provider  # noqa: E402
 import kd_support as kd  # noqa: E402
 import kd_world  # noqa: E402
-import lab_hosts  # noqa: E402 - tests/, on the path once the loader is
+import lab_hosts  # noqa: E402 - beside the loader (tests/contract)
 from f0_support import q  # noqa: E402
 
 PROVE = HERE / "standins" / "prove_cli.py"

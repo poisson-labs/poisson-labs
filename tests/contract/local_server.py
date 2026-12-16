@@ -40,8 +40,6 @@ TRACE_LAYOUT = HERE / "trace_layout"
 for _p in (str(HERE), str(STANDINS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-if str(HERE.parent) not in sys.path:
-    sys.path.append(str(HERE.parent))         # tests/, for the helpers every folder shares
 
 import family_runs  # noqa: E402
 import lab_hosts  # noqa: E402
