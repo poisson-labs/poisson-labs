@@ -164,11 +164,16 @@ def inside(folder: Path, path: str) -> bool:
 def read_finding(path: str, folder: Path | None = None) -> Any:
     """What `poisson_break.reapply.chosen(path)` reads of Break's finding file: its case and seed,
     whether Break will pin it and why not. It runs nothing, loads no
-    agent and writes nothing. A file it cannot read is 400. One that is not there is 404 inside
-    the system's own folder `folder`, and 400 anywhere else: outside the system's folder the
-    answer is the same whether or not a file is there, so the call tells nothing of which files
-    the machine holds. With no folder given, one that is not there is 404. Break is asked in a child process (`FINDING_SCRIPT`), never imported here."""
+    agent and writes nothing. A finding is one of the system's own files: Break writes a hunt
+    under the folder it is run in, which is the system's folder `folder`. A path that leads
+    outside that folder, with every link followed, is 400 before anything opens it, so the
+    answer is the same whether a finding, another file or nothing is there, and the call tells
+    nothing of which files the machine holds. Inside the folder, a file Break cannot read is 400
+    and one that is not there is 404. With no folder given, the path is read wherever it is.
+    Break is asked in a child process (`FINDING_SCRIPT`), never imported here."""
     if not os.path.isabs(path):
+        raise wire.Refuse("bad_request", "finding")
+    if folder is not None and not inside(folder, path):
         raise wire.Refuse("bad_request", "finding")
     try:
         done = subprocess.run([sys.executable, "-c", FINDING_SCRIPT, path], stdin=subprocess.DEVNULL,  # noqa: S603
@@ -182,9 +187,7 @@ def read_finding(path: str, folder: Path | None = None) -> Any:
     if said.get("refused") == "no_break":
         raise wire.Refuse("not_in_this_version")
     if said.get("refused") == "missing":
-        if folder is None or inside(folder, path):
-            raise wire.Refuse("not_found")
-        raise wire.Refuse("bad_request", "finding")
+        raise wire.Refuse("not_found")
     if said.get("refused") == "unreadable" or not isinstance(said.get("chosen"), dict):
         raise wire.Refuse("bad_request", "finding")
     return Chosen(said["chosen"])
@@ -345,6 +348,10 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     if where != "this_machine":
         raise wire.Refuse("bad_request", "where")
     of = read_pin_of(spec.get("pin_of"))
+    if of["kind"] == "production" and not production.AVAILABLE:
+        # A production case is made only by the production calls, which this version does not
+        # serve: a plan that names one is answered as they are.
+        raise wire.Refuse("not_in_this_version", sentence=production.NOT_YET)
     setup = lab.setup_of(folder)
     # The cap as sent, else the setup file's. With neither the plan has no cap: it is still
     # built and priced, and it is not ready.
@@ -640,8 +647,13 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
         script = {"turns": kept.get("turns") or [], "tool_calls": kept.get("tool_calls") or []}
         base = does["production"].get("base")
     if does.get("finding") is not None:
+        # The path is followed again now: what was the system's own file when the plan was
+        # made may since lead out of its folder, and nothing from outside it is kept.
+        real = os.path.realpath(does["finding"])
+        if not inside(folder, real):
+            return "failed", {}, "The finding's file is no longer in the system's folder."
         try:
-            data = Path(does["finding"]).read_bytes()
+            data = Path(real).read_bytes()
         except OSError:
             return "failed", {}, "The finding's file is no longer there."
         files.write_atomic(job_folder / FINDING_NAME, data)

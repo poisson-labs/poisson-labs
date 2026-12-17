@@ -548,7 +548,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     )
     # A recording's cap is only ever the one its request sent; kept as every kind keeps it, for a revise.
     cap_from = "request" if asked["cap_usd"] is not None else "file"
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "cap_from": cap_from}
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}
