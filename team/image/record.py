@@ -14,7 +14,10 @@ Python. It finishes the image and writes its records:
    pre-release or from-commit one marked, and one Python row) and
    `/opt/poisson/sbom.spdx.json` (every pin, and Debian's packages at the base image's digest).
 5. `/opt/poisson/prove-requirements.txt`: Prove and its requirements, each by the hash of its
-   file in the wheelhouse, for a system's environment.
+   file in the wheelhouse, for a system's environment. A wheel the wheelhouse does not hold yet
+   (Prove from PyPI, and each of its requirements) is downloaded into it here, from PyPI, at
+   the version the lab's environment holds, for this image's CPU type. A running container
+   downloads none: a system's environment is built from the wheelhouse offline.
 """
 
 from __future__ import annotations
@@ -62,6 +65,22 @@ def norm(name: str) -> str:
 def script(path: Path, module: str) -> None:
     path.write_text(f"#!{LAB}/bin/python\nimport sys\nfrom {module} import main\nsys.exit(main(sys.argv[1:]))\n", encoding="utf-8")
     path.chmod(0o755)
+
+
+def download(name: str, version: str) -> Path | None:
+    """One wheel from PyPI into the wheelhouse, at exactly `version`, for this image's Python
+    and CPU type; `None` when PyPI has none."""
+    done = subprocess.run(["/usr/local/bin/python3", "-m", "pip", "download", "--quiet", "--disable-pip-version-check", "--no-deps",
+                           "--only-binary=:all:", "--dest", str(OPT / "wheels"), f"{name}=={version}"],
+                          capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        sys.stderr.write(done.stderr[-2000:])
+        return None
+    for wheel in (OPT / "wheels").glob("*.whl"):
+        parts = wheel.name.split("-")
+        if norm(parts[0]) == name and parts[1] == version:
+            return wheel
+    return None
 
 
 def toml_string(value: str) -> str:
@@ -173,23 +192,35 @@ def main() -> int:
     for wheel in (OPT / "wheels").glob("*.whl"):
         parts = wheel.name.split("-")
         wheels[(norm(parts[0]), parts[1])] = wheel
-    wanted, out = ["poisson-prove"], []
+    # Prove and everything it requires, each requirement with the extras it is asked with: a
+    # requirement written `name[extra]` brings what `name` requires under that extra too.
+    wanted: list[tuple[str, frozenset[str]]] = [("poisson-prove", frozenset())]
+    seen: set[tuple[str, frozenset[str]]] = set()
+    listed: dict[str, str] = {}
     while wanted:
-        name = wanted.pop()
-        if any(line.startswith(name + "==") for line in out):
+        name, extras = wanted.pop()
+        if (name, extras) in seen:
             continue
+        seen.add((name, extras))
         dist = lab.get(name)
         if dist is None:
             continue
-        wheel = wheels.get((name, dist["version"]))
-        if wheel is None:
-            sys.stderr.write(f"record: the wheelhouse holds no {name} {dist['version']}, which Prove needs\n")
-            return 1
-        out.append(f"{name}=={dist['version']} --hash=sha256:{hashlib.sha256(wheel.read_bytes()).hexdigest()}")
+        if name not in listed:
+            wheel = wheels.get((name, dist["version"])) or download(name, dist["version"])
+            if wheel is None:
+                sys.stderr.write(f"record: the wheelhouse holds no {name} {dist['version']}, which Prove needs, "
+                                 "and PyPI gave no wheel of it for this image\n")
+                return 1
+            listed[name] = f"{name}=={dist['version']} --hash=sha256:{hashlib.sha256(wheel.read_bytes()).hexdigest()}"
         for req in dist["requires"]:
-            if "extra ==" in req:
+            spec, _, marker = req.partition(";")
+            under = {norm(e) for e in re.findall(r"""extra\s*==\s*['"]([^'"]+)['"]""", marker)}
+            if under and not under & extras:
                 continue
-            wanted.append(norm(re.split(r"[\s;<>=!~\[(]", req, maxsplit=1)[0]))
+            found = re.match(r"^\s*([A-Za-z0-9_.-]+)\s*(?:\[([^\]]*)\])?", spec)
+            if found:
+                wanted.append((norm(found.group(1)), frozenset(norm(e) for e in (found.group(2) or "").split(",") if e.strip())))
+    out = list(listed.values())
     (OPT / "prove-requirements.txt").write_text("\n".join(sorted(out)) + "\n", encoding="utf-8")
     return 0
 

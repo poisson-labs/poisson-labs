@@ -1228,14 +1228,18 @@ def _env_line_value(written: str) -> str:
     """One `.env` line's value, from what stands after its `=`, by the rules the tools that
     write such files share. A value that opens with a quote and closes with the same one, with
     nothing after it but a comment, is what stands between the two, a `#` included. Any other
-    value is taken as written, quotes and all, up to a `#` that follows white space."""
+    value is taken as written, quotes and all, up to a `#` that follows white space. The white
+    space after the `=` counts: a `#` that follows it starts a comment and leaves no value,
+    where a `#` straight after the `=` is the value's first character."""
     value = written.strip()
     if value[:1] in ("'", '"'):
         close = value.find(value[0], 1)
         if close != -1 and _ENV_AFTER_QUOTE.fullmatch(value, close + 1) is not None:
             return value[1:close]
-    comment = _ENV_COMMENT.search(value)
-    return value if comment is None else value[:comment.start()].rstrip()
+    # The comment is looked for before the white space around the value is taken off, so the
+    # space between the `=` and a `#` is seen.
+    comment = _ENV_COMMENT.search(written)
+    return value if comment is None else written[:comment.start()].strip()
 
 
 def env_file_entry(folder: Path, name: str) -> tuple[str, int] | None:

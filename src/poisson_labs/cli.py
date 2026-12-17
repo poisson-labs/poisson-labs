@@ -51,6 +51,8 @@ poisson open FILE
 poisson look [--work FOLDER] [DIR]
 poisson look --demo [--work FOLDER]
 poisson pin verify NAME [--path DIR]
+poisson results preview NAME
+poisson results format
 poisson mcp [--dir FOLDER] [--setup FILE]
 poisson mcp install --for claude-code | codex | cursor | generic
                     [--here NAME] [--repo NAME=FOLDER ...] [--accept] [--repair] [--skill] [--dir FOLDER]
@@ -71,6 +73,9 @@ poisson prove | trace | tasks | break | graph ...
                 replies. Each run asks first.
   pin verify    runs a pinned test on your code and on the code before your change, and says
                 whether it tells the two apart.
+  results       preview NAME prints the result record of one comparison, baseline or run: what
+                the lab would send for it if sending were on, built on this machine and sent
+                nowhere. format prints what that record holds.
   mcp           serves the lab's tools to a coding agent. A coding agent starts it.
   mcp install   adds the lab's tools to a coding agent for this repo: downstream, systems, verdict,
                 where_runs_die, evidence, setup, plan, job, fix_check, pin and pins.
@@ -99,6 +104,7 @@ USAGE = {
     "github": "poisson github setup | poisson github run",
     "open": "poisson open FILE",
     "pin": "poisson pin verify NAME [--path DIR]",
+    "results": "poisson results preview NAME | poisson results format",
 }
 HELPS = {
     "version": f"""{USAGE["version"]}
@@ -158,6 +164,18 @@ when it is down.
 
   --path DIR   the folder of your repo the pin was copied to, in place of tests/poisson.
 """,
+    "results": f"""{USAGE["results"]}
+
+A result record is what the lab would send for one comparison, baseline or run if sending
+results were on. The lab's local server builds it on this machine and never sends it.
+
+  preview NAME   prints that record for one result, by its name (a comparison's, the baseline's
+                 or a run's), as one JSON document, exactly as the server builds it. It starts
+                 the lab's local server when it is down. Nothing is sent.
+  format         prints the record's format: every field, what it is and where it comes from, and
+                 what is never in it. It needs no server. The server serves the same text at
+                 /api/v1/results/format and, as a page, at /api/v1/results/format.html.
+""",
     "down": f"""{USAGE["down"]}
 
 Stops the lab's local server. A run in progress is stopped as Ctrl-C would stop it, and what
@@ -165,7 +183,7 @@ had finished is kept. Plans, runs and every system's files are left as they are.
 """,
 }
 
-COMMANDS = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, setup, tasks, trace, up, version"
+COMMANDS = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
 #: A tool's word, and the tool's own script it stands for.
 TOOL_WORDS = {"prove": "poisson-prove", "trace": "poisson-trace", "tasks": "poisson-tasks",
               "break": "poisson-break", "graph": "poisson-graph"}  # fmt: skip
@@ -323,6 +341,16 @@ def _own(args: list[str]) -> int:
         from poisson_labs.server import command
 
         return command.up(port, foreground) if word == "up" else command.down()
+    if word == "results":
+        if wants_help:
+            _say(HELPS[word])
+            return 0
+        from poisson_labs import result_cli
+
+        try:
+            return result_cli.main(rest)
+        except result_cli.WrongLine as wrong:
+            raise _WrongLine(str(wrong)) from None
     if word in ("pin", "production"):
         # `poisson pin verify` and `poisson production …`. A version that does not read
         # production traces answers the one line for the second, whatever follows the word.

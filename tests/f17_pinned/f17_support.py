@@ -1010,9 +1010,9 @@ class World:
         return [c for c in found if c["what"] in ("rollout", "conversation", "prepare")]
 
     def lay_hunt(self, runs: Any = None, **finding: Any) -> Path:
-        """A hunt's folder beside the developer's folder (`f17_documents.lay_hunt`), its finding's
-        seed in its own store. Returns the finding's file."""
-        return docs.lay_hunt(self.tmp / "break-runs", **({"runs": runs} if runs is not None else {}), **finding)
+        """A hunt's folder where Break writes one, `break-runs/` in the developer's folder
+        (`f17_documents.lay_hunt`), its finding's seed in its own store. Returns the finding's file."""
+        return docs.lay_hunt(self.folder / "break-runs", **({"runs": runs} if runs is not None else {}), **finding)
 
     def stored(self, prove_run: str, store: Path | None = None) -> list[dict]:
         return self.backend.reader.Store(store or self.store).read(prove_run, trace="full").to_dict("records")

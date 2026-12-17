@@ -110,7 +110,9 @@ seals its tapes through the recorder at the seam. FP.29's third test runs with n
   tapes' outcomes; and pass `cap_usd`: the plan's cap on the old side, and on the new side the cap
   less the old side's gateway's `spent_usd`, in decimal.
 - **A system that cannot be recorded.** FP.29's second test gives the system a model client built
-  on a fixed address, which is what makes the recorder's `can_record` say `cannot_record`.
+  on a fixed address, which is what makes the recorder's `can_record` say `cannot_record`. Such a
+  fix is not planned ready: its calls would not pass the gateway, so it does not fall back to a
+  run that is not recorded.
 - `f15_recorder.Recorder` (the stand-in) stays for tests that only need tapes for the fix record
   to list.
 

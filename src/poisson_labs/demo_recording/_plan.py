@@ -505,7 +505,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("over_cap", calls.over_cap_sentence(estimate, asked["cap_usd"]), f"poisson approve {name} --cap <amount>")
             # A live side under a cap that cannot hold one call stops before its first call.
             agents = [runs.side_models(into / side)[0] for side in SIDES]
-            held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name)
+            held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name,
+                                              runs.request_sizes(lab, slug, agents, made_at))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
         elif not_ready is None:
@@ -548,7 +549,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     )
     # A recording's cap is only ever the one its request sent; kept as every kind keeps it, for a revise.
     cap_from = "request" if asked["cap_usd"] is not None else "file"
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "cap_from": cap_from}
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}

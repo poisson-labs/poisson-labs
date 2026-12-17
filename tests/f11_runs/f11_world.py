@@ -104,15 +104,16 @@ class World:
                         local=arm.get("kind") == "local", output_limit=self.limit)
             self.laid.add(now)
 
-    def names_a_limit(self, limit: int | None) -> None:
+    def names_a_limit(self, limit: int | None, held: Any = ...) -> None:
         """The agent's finished calls named this output limit: one finished conversation of
         each scenario is laid whose agent call carries it, and every conversation laid after
         carries it too. A plan then counts one call's hold at that limit, whatever the agent
-        sends when the job runs."""
+        sends when the job runs. With `held`, the laid call also says what input it was held at,
+        and a plan counts a request of that size; with none, a plan counts its own allowance."""
         assert self.measuring is not None, "a world made with measured=False has no job to lay lines in"
         self.limit = limit
         measure.lay(home=self.home, store=self.tools.store, folder=self.folder, job=self.measuring, at=self.backend.clock(),
-                    usage=measure.FREE, output_limit=limit)
+                    usage=measure.FREE, output_limit=limit, input_held=held)
 
     def _watch_store(self) -> None:
         """Keep every open of a file inside Prove's store that this process makes outside

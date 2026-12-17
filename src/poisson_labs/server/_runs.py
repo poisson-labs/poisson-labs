@@ -3,8 +3,9 @@ the job's own Prove spec for the dry run.
 
 A plan is looked at in a fixed order, and the first thing found wrong is why it is not ready:
 the open harness's loader refusing the setup file (after the server's own problems and its
-not-accepted check, which the caller makes first), a metric rule's adapter, a system that cannot
-be recorded, the arm's own conditions (`ref`, `local`, `replay`), and a model the price table
+not-accepted check, which the caller makes first), a metric rule's adapter, a system whose model
+clients would not pass the lab's gateway (for every plan) or that cannot be recorded (for a plan
+that records or replays), the arm's own conditions (`ref`, `local`, `replay`), and a model the price table
 does not hold. Nothing here starts a job, calls a model, or writes in the person's folder.
 """
 
@@ -44,6 +45,8 @@ SENTENCES = {
     "no_recording_named": "This plan names no recording to replay: {count} of its conversations have none.",
     "cannot_record": "This system cannot be recorded or replayed: a model client is built on a fixed address ({cite}). " + FIX_LINE,
     "cannot_record_unread": "This system cannot be recorded or replayed: its model clients could not be read. " + FIX_LINE,
+    "unset_address": ("A model client takes its address from something a run does not set ({cite}), so its calls would not pass "
+                      "the lab's gateway. Let it read {variable}, or give it no address."),
     "cannot_price": "The price table (version {table}) holds no price for {name}, so a run could not be held to its cap.",
     "setup_invalid": "poisson.toml does not run as it stands: {why}",
     "no_host": "poisson.toml does not run as it stands: it has no [[hosts]] row for {name}, the provider of the model {model}.",
@@ -129,8 +132,8 @@ def load_harness(folder: Path) -> tuple[Any, str | None]:
 
 
 def recordable_cite(folder: Path) -> str | None:
-    """Where the recorder found a model client built on a fixed address: `<path>:<line>`, the
-    path from the system's folder, or `None` when it names none."""
+    """Where the recorder found a model client whose address a run does not give it:
+    `<path>:<line>`, the path from the system's folder, or `None` when it names none."""
     cited = getattr(engines.recorder, "cited", None)
     try:
         one = cited(folder) if callable(cited) else None
@@ -362,7 +365,19 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
                 found.key_names += [row.env for row in harness.hosts if row.name == provider]
     found.key_names = list(dict.fromkeys(found.key_names))
 
-    if record or found.replay:
+    # Every plan, live or replayed, recorded or not: a model client that does not take its
+    # address from the variable a run sets would call wherever its code says, and on this
+    # machine nothing would stop it, so its calls would pass no gateway and nothing would hold
+    # them to the cap. The lab's own read of the folder says so, whatever recorder is at the seam.
+    held = importlib.import_module("poisson_labs.tape").unrecordable(folder)
+    if held is not None:
+        cite = held["cite"] if isinstance(held["cite"], str) and not held["cite"].startswith(("/", "~")) else None
+        if held["why"] == "unset_address" and cite and held["variable"]:
+            sentence = SENTENCES["unset_address"].format(cite=cite, variable=held["variable"])
+        else:
+            sentence = SENTENCES["cannot_record"].format(cite=cite) if cite else SENTENCES["cannot_record_unread"]
+        found.refuse("cannot_record", sentence, cite=cite, why=held["why"])
+    elif record or found.replay:
         recorder = engines.recorder
         can, _ = recorder.can_record(folder) if recorder is not None else (False, "no_recorder")
         if not can:
@@ -588,6 +603,23 @@ def named_limits(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, in
             limit = None
         if limit is not None:
             found[model] = limit
+    return found
+
+
+def request_sizes(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, int]:
+    """For each agent model given, the most input tokens this system's finished conversations
+    show one of its agent's calls was held at (`tape._prices.largest_request`); a model with
+    none known is left out."""
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    jobs = [(str(one["job"]["name"]), lab.job_folder(one["job"]["name"])) for one in lab.jobs_of(slug)]
+    found: dict[str, int] = {}
+    for model in dict.fromkeys(one for one in models if isinstance(one, str) and one):
+        try:
+            size = prices.largest_request(jobs, agent_model=model, made_at=made_at)
+        except Exception:  # noqa: BLE001 - a job folder that cannot be read shows no request
+            size = None
+        if size is not None:
+            found[model] = size
     return found
 
 

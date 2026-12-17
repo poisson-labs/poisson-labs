@@ -114,3 +114,41 @@ def test_with_the_text_kept_a_key_that_names_a_field_is_still_removed() -> None:
     doc = {"turns": [], "tool_calls": [{"name": "lookup", "arguments": {"account": 1234567890}, "result": {KEY: EMAIL}}]}
     made = masks.mask_case(doc, keep_customer_text=True, environ={"SR_MADE_UP_API_KEY": KEY})["tool_calls"][0]
     assert made["arguments"] == {"account": 1234567890} and KEY not in json.dumps(made) and EMAIL in json.dumps(made)
+
+
+CARDS = [4242424242424242, 5555555555554444, 378282246310005, 4222222222222, 6011000990139424009]
+
+
+@pytest.mark.parametrize("number", CARDS, ids=[f"{len(str(n))}-digits-{str(n)[0]}" for n in CARDS])
+def test_a_card_number_held_as_a_whole_number_gets_a_stand_in_that_holds_its_check(number: int) -> None:
+    """A card number in a JSON number: its stand-in is a whole number of its length that holds
+    the card check, as the stand-in of the same number written as text does."""
+    masks = importlib.import_module("poisson_labs.server._mask")
+    assert masks.luhn_ok(str(number))
+    put = mask({"card": number})["tool_calls"][0]["arguments"]["card"]
+    assert isinstance(put, int) and put != number and len(str(put)) == len(str(number)), f"{number} became {put!r}"
+    assert masks.luhn_ok(str(put)), f"{number} became {put}, which fails the card check"
+
+
+def test_a_card_number_is_one_stand_in_as_a_whole_number_and_as_text() -> None:
+    """The same sixteen-digit card number as a JSON number, as a float and as text, in one case:
+    one stand-in, and another card number gets another."""
+    made = mask({"number": 4242424242424242, "text": "4242424242424242", "float": 4242424242424242.0, "said": "card 4242 4242 4242 4242",
+                 "other": 5555555555554444, "less": -4242424242424242})["tool_calls"][0]["arguments"]
+    assert str(made["number"]) == made["text"] == str(int(made["float"])) == made["said"].removeprefix("card "), made
+    assert made["less"] == -made["number"] and isinstance(made["float"], float)
+    assert made["other"] != made["number"]
+    assert mask({"n": 4242424242424242})["masked"]["card"] == 1
+
+
+def test_the_whole_number_form_alone_gets_the_stand_in_its_text_form_gets() -> None:
+    """Asked apart, in two cases, the two forms of one card number get one stand-in."""
+    as_number = mask({"card": 4242424242424242})["tool_calls"][0]["arguments"]["card"]
+    as_text = mask({"card": "4242424242424242"})["tool_calls"][0]["arguments"]["card"]
+    assert str(as_number) == as_text, (as_number, as_text)
+
+
+def test_a_long_number_that_is_no_card_number_is_masked_as_before() -> None:
+    """A whole number that fails the card check keeps its length and is never itself."""
+    made = mask({"a": 1234567890123456, "b": 1234567890123456, "c": 9876543210})["tool_calls"][0]["arguments"]
+    assert made["a"] == made["b"] != 1234567890123456 and len(str(made["a"])) == 16 and len(str(made["c"])) == 10

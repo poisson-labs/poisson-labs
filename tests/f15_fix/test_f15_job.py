@@ -530,16 +530,17 @@ def a_client_on_a_fixed_address(folder: Path) -> None:
                    encoding="utf-8")
 
 
-def test_fp_29_a_system_that_cannot_be_recorded_runs_anyway(worlds: Any) -> None:
+def test_fp_29_a_system_that_cannot_be_recorded_is_held_back(worlds: Any) -> None:
+    """A model client on an address written in the code would call that address, not the lab's
+    gateway, so nothing would hold its calls to the cap: the fix is not planned ready, and does
+    not fall back to a run that is not recorded."""
     world = worlds(recorder="build", after_load=a_client_on_a_fixed_address)
     recorder = world.recorder
     plan = world.planned()
-    assert plan["ready"] is True and plan["fix"]["records"] is False and plan["fix"]["records_reason"] == "cannot_record"
-    job = world.wait(world.start(plan["name"]).must_be(202).json["name"])
-    assert job["status"] == "done"
+    assert plan["ready"] is False and plan["not_ready"]["reason"] == "cannot_record", plan["not_ready"]
+    assert plan["not_ready"].get("why") == "fixed_address" and plan["not_ready"].get("cite"), plan["not_ready"]
+    assert plan["fix"]["records"] is False and plan["fix"]["records_reason"] == "cannot_record"
     assert recorder.sessions == [], "a recording was started for a system that cannot be recorded"
-    assert tapes(world.job_folder(job["name"])) == {}
-    assert world.fix(job["name"]).must_be(200).json["recorded"] == []
 
 
 def test_fp_29_with_no_recorder_nothing_is_recorded(world: Any) -> None:

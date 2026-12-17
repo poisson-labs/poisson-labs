@@ -78,7 +78,7 @@ def test_the_plan_says_before_it_starts_that_the_cap_cannot_hold_one_call(worlds
     plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0.50")
     told = plan["not_ready"] or {}
     assert plan["ready"] is False and told.get("reason") == "cap_under_hold", told
-    assert LARGE in told["sentence"] and "128,000 tokens" in told["sentence"] and "$1.80" in told["sentence"], told["sentence"]
+    assert LARGE in told["sentence"] and "128,000 tokens" in told["sentence"] and "$1.85" in told["sentence"], told["sentence"]
 
 
 def test_the_same_system_runs_when_the_cap_holds_its_calls(worlds: Any) -> None:
@@ -93,23 +93,24 @@ def test_a_stop_at_the_cap_still_says_the_cap(world: Any) -> None:
     """A run whose tally reaches its cap is stopped at the cap and says so: its job carries no
     refused call, and the chat's line names the cap."""
     world.provider.usage = lambda got: None                       # an answer with no usage counts at all that was held for it
-    plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0.06")
+    plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0.07")
     job = world.wait(world.start(plan["name"]).must_be(202).json["name"])
     assert (job["status"], job["stop_reason"]) == ("stopped", "cap"), world.log(job["name"])
     tally = Decimal(job["progress"]["spent_usd"])
-    assert Decimal("0") < tally <= Decimal("0.06")
+    assert Decimal("0") < tally <= Decimal("0.07")
     if "refused_call" in job:
         # The second call's hold did not fit what the first left: said as a call that was not sent.
-        assert tally < Decimal("0.06") and chat_line(job).startswith("Stopped before a call was sent")
+        assert tally < Decimal("0.07") and chat_line(job).startswith("Stopped before a call was sent")
     else:
-        assert chat_line(job).startswith("Stopped at its cap of $0.06."), chat_line(job)
+        assert chat_line(job).startswith("Stopped at its cap of $0.07."), chat_line(job)
     assert tally == sum(Decimal(line["cost_usd"]) for line in world.ledger(job["name"]))
 
 
 def test_a_zero_cap_is_a_stop_at_the_cap(world: Any) -> None:
     """With nothing to spend the stop is the cap's own: no call's hold is blamed. (The plan is
-    ready under a zero cap only where the agent's finished calls show one call holds nothing.)"""
-    world.names_a_limit(0)
+    ready under a zero cap only where the agent's finished calls show one call holds nothing:
+    a limit of no tokens, held at no input.)"""
+    world.names_a_limit(0, held=0)
     plan = world.planned(kind="baseline", scenarios=ONE, cap_usd="0")
     assert plan["ready"] is True, plan["not_ready"]
     job = world.wait(world.start(plan["name"]).must_be(202).json["name"])

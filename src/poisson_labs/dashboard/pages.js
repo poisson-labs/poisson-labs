@@ -992,7 +992,7 @@
         const missing = (plan.keys || []).filter((k) => k.found === false);
         words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " Nothing has run and nothing has been spent."),
           h("div", { class: "callout" }, h("b", {}, "Not ready"), h("span", {}, (plan.not_ready || {}).sentence || "This plan is not ready."),
-            missing.length ? h("span", {}, missing.map((k) => [h("code", {}, k.name), " is not set where poisson up was started. "])) : null));
+            missing.length ? h("span", {}, missing.map((k) => [h("code", {}, k.name), PL.team && PL.team.on() ? PL.team.KEY_NOT_SET : " is not set where poisson up was started. "])) : null));
       }
     } else if (pageState === "expired") {
       badgeWord = badge("expired", "outline");

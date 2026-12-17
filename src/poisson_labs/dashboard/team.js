@@ -1,7 +1,7 @@
 /* Behind a team container's gate.
  *
  * A page is behind the gate when an answer carries the header X-Poisson-Team. Then, and only
- * then, four things read otherwise; a laptop's page never sees the header and is unchanged:
+ * then, five things read otherwise; a laptop's page never sees the header and is unchanged:
  *   1. Started by: a dashboard start reads "Team · Start", a chat or cli start
  *      "Team · y in a terminal". Every other row of the table is the laptop's.
  *   2. The footer gains "Sign out".
@@ -9,6 +9,8 @@
  *      answer of 401 from the gate (the session ended, by a new passphrase or its seven days)
  *      opens the sign-in page.
  *   4. The top bar's mark reads "team · <address>".
+ *   5. A plan held back for a key says where a key goes on a team's server: nobody ran
+ *      `poisson up` there, and a key is a file deploy copies in.
  * The page reads nothing more and shows no figure a laptop does not.
  */
 (function () {
@@ -42,6 +44,9 @@
   };
 
   team.NOT_ANSWERING = "The team's server is not answering.";
+
+  /** After a key's name, on a plan that is not ready for want of it. */
+  team.KEY_NOT_SET = " is not set on this server. A key is a file here: put it in the team folder's import/ folder and run deploy again, which asks for it by name. ";
 
   /** The gate's sign-in page, keeping the address this page was opened at. */
   team.signIn = function () {

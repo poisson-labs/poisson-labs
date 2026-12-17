@@ -115,7 +115,8 @@ def test_f9_41_an_agents_model_object_is_recordable_only_through_a_client_the_re
     repo, marked = lay(tmp_path / repos.SYSTEM, case)
     proposal = s.propose(repo.folder)
     recordable = proposal["recordable"]
-    assert set(recordable) == {"value", "which", "cited"}, recordable
+    # `why` says what keeps a client from being recorded, and is there only when `value` is false.
+    assert set(recordable) == {"value", "which", "cited"} | ({"why"} if case["value"] is False else set()), recordable
     assert recordable["value"] is case["value"] and recordable["which"] == case["which"], recordable
     assert recordable["cited"], "recordable carries no citation"
     for cite in recordable["cited"]:

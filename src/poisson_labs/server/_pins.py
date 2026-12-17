@@ -370,6 +370,11 @@ def o51(lab: labs.Lab, req: calls.Request, system: str) -> Any:
     else:
         new_run = next((r for r in source.get("runs") or [] if isinstance(r, dict) and r.get("prove_run") == tape.get("run")), None)
     commit = new_run.get("commit") if isinstance(new_run, dict) and isinstance(new_run.get("commit"), dict) else None
+    if job.get("kind") == "pin" and does.get("finding") is not None and \
+            not importlib.import_module("poisson_labs.server._pinjob").inside(folder, str(does["finding"])):
+        # A finding is the system's own file. A job whose finding leads outside the system's
+        # folder gives no pin, so no pin holds a file from outside it.
+        raise refuse("no_recording", next=plan_again(job, does, scenario, seed))
     if job.get("kind") == "pin":
         before, before_bytes, before_reason = before_of_pin_job(lab, folder, source, does, tape)
     else:
@@ -665,7 +670,8 @@ def next_check_name(lab: labs.Lab, slug: str) -> str:
 
 def o54(lab: labs.Lab, req: calls.Request, pin: str) -> Any:
     """Starts a `pin_check` job whenever the pin exists. It spends nothing
-    and needs no plan."""
+    and needs no plan. It starts something, so it takes an `Idempotency-Key`: the job keeps the
+    key and the call, and the same key and body answer that job again."""
     data = req.fields(("path", "by"))
     held = find_pin(lab, pin)
     path = held["to"] if data.get("path") is None else checked_to(data.get("path"))
@@ -695,9 +701,15 @@ def copy_state(ours: Path, theirs: Path, path: str, name: str) -> dict[str, Any]
     return None
 
 
+#: The lead of a check whose code before could not be run.
+BEFORE_NOT_RUN = "code before could not run"
+
+
 def lead_of(here: Any, before: Any) -> str | None:
     """The lead word of a check: whether the pin holds here, and whether it tells the code here
-    apart from the code before."""
+    apart from the code before. A before side that names a commit and has no `holds` could not
+    be run: that is its own lead, and never "tells them apart", which is only for a before
+    side that ran and did not hold."""
     holds = here.get("holds") if isinstance(here, dict) else None
     if holds is False:
         return "does not hold here"
@@ -705,7 +717,9 @@ def lead_of(here: Any, before: Any) -> str | None:
         return None
     if not isinstance(before, dict) or before.get("commit") is None:
         return "no code before"
-    return "does not tell them apart" if before.get("holds") is True else "tells them apart"
+    if before.get("holds") is True:
+        return "does not tell them apart"
+    return "tells them apart" if before.get("holds") is False else BEFORE_NOT_RUN
 
 
 def run_check(worker: Any, name: str, held: dict[str, Any]) -> None:
@@ -764,7 +778,7 @@ ROUTES: dict[tuple[str, str], tuple[Any, str | None, bool, tuple[str, ...]]] = {
     ("O51", "/systems/{system}/pins"): (o51, "plan", True, ()),
     ("O52", "/systems/{system}/pins"): (o52, "read", False, LIST_QUERY),
     ("O53", "/pins/{pin}"): (o53, "read", False, ()),
-    ("O54", "/pins/{pin}/verify"): (o54, "write", False, ()),
+    ("O54", "/pins/{pin}/verify"): (o54, "write", True, ()),
 }
 def _run_pin_job(worker: Any, name: str, held: dict[str, Any]) -> None:
     from . import _pinjob
@@ -773,7 +787,8 @@ def _run_pin_job(worker: Any, name: str, held: dict[str, Any]) -> None:
 
 
 JOBS: dict[str, Any] = {CHECK_KIND: run_check, "pin": _run_pin_job}
-#: Verifying a copy starts a job and makes no record of its own: it is answered one at a time.
+#: Verifying a copy starts a job, so it is answered one at a time, as every call that makes or
+#: starts something is.
 CHANGES: tuple[str, ...] = ("O54",)
 
 

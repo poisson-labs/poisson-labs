@@ -27,7 +27,8 @@ _ADDRESS = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/api/v1")
 #: The calls that make something, which carry an `Idempotency-Key`.
 _MAKES = (("POST", re.compile(r"/systems")), ("POST", re.compile(r"/systems/[^/]+/setup/proposals")),
           ("POST", re.compile(r"/systems/[^/]+/plans")), ("POST", re.compile(r"/plans/[^/]+/revise")),
-          ("POST", re.compile(r"/plans/[^/]+/start")), ("POST", re.compile(r"/imports")), ("POST", re.compile(r"/session/code")))
+          ("POST", re.compile(r"/plans/[^/]+/start")), ("POST", re.compile(r"/imports")), ("POST", re.compile(r"/session/code")),
+          ("POST", re.compile(r"/pins/[^/]+/verify")))
 
 
 #: A team container. Its `lab` container sets `POISSON_TEAM`, and its gate adds

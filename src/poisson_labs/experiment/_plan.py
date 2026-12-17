@@ -368,7 +368,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("over_cap", calls.over_cap_sentence(estimate, cap), f"poisson approve {name} --cap <amount>")
             # A live side under a cap that cannot hold one call stops before its first call.
             agents = [runs.side_models(folder, arms[side])[0] for side in SIDES if arms[side]["kind"] != "local"]
-            held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name)
+            held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name,
+                                              runs.request_sizes(lab, slug, agents, stamp))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 
@@ -398,7 +399,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     )
     # Where the cap came from, so a revise drops a cap that was the file's once the file says less.
     cap_from = "request" if spec.get("cap_usd") is not None else "file"
-    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "cap_from": cap_from}
+    lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock()}
