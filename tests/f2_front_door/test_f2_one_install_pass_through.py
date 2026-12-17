@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from f2_support import FIRST_WORDS, NO_SUCH, RESERVED_COMMANDS, RESERVED_FLAGS, TREE, Box, no_command
+from f2_support import FIRST_WORDS, NO_SUCH, RESERVED_COMMANDS, RESERVED_FLAGS, RESULTS_WORD, TREE, Box, no_command
 
 import f2_one_install as s5
 from f2_one_install import FLOORS, TOOLS, VERSIONS, WORDS, Script, not_on_3_14, only_on_3_14
@@ -394,7 +394,7 @@ def test_f2_44_on_3_14_a_tool_that_is_not_marked_is_just_not_installed(box: Box)
 def test_f2_45_the_five_tool_words_are_first_words_of_the_tree() -> None:
     assert set(WORDS) <= set(FIRST_WORDS)
     assert list(FIRST_WORDS) == sorted(FIRST_WORDS)
-    assert set(FIRST_WORDS) == {command[0] for command in TREE if command} | set(WORDS)
+    assert set(FIRST_WORDS) == {command[0] for command in TREE if command} | set(WORDS) | {RESULTS_WORD}
     for word in ("break", "doctor", "down", "graph", "mcp", "prove", "tasks", "trace", "up", "version"):
         assert word in FIRST_WORDS
 
@@ -422,10 +422,10 @@ def test_f2_45_the_line_for_an_unknown_word_lists_the_tool_words_with_the_others
 
 @not_on_3_14
 def test_f2_45_on_main_today_the_line_is_the_specs(tools: Box) -> None:
-    # The line as this version prints it, written out whole: the lab's twelve first words and the
-    # five tool words, in alphabetical order.
-    wanted = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, setup, tasks, trace, up, version"
-    assert wanted == ", ".join(sorted([*{command[0] for command in TREE if command}, "break", "graph", "prove", "tasks", "trace"]))
+    # The line as this version prints it, written out whole: the lab's twelve first words, the
+    # five tool words and `results`, in alphabetical order.
+    wanted = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
+    assert wanted == ", ".join(sorted([*{command[0] for command in TREE if command}, "break", "graph", "prove", "results", "tasks", "trace"]))
     assert tools.run("proove").err == f'poisson: no command "proove" in this version. the commands are: {wanted}\n'
     assert NO_SUCH == f"poisson: no such command. the commands are: {wanted}"
     assert tools.run("PROVE").err == NO_SUCH + "\n"

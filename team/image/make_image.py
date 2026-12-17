@@ -1,12 +1,21 @@
 """Build the team image's files.
 
     DOCKER_HOST=<a Linux Docker Engine> python team/image/make_image.py \\
-        --out FOLDER --wheels WHEELS [--tags 0.1.1-t1,0.1.1-t2] [--cpus amd64,arm64] [--stand-ins]
+        --out FOLDER [--wheels WHEELS] [--tags 0.1.1-t1,0.1.1-t2] [--cpus amd64,arm64] [--stand-ins]
 
 For each tag and each CPU type it builds `poisson-labs/team:<tag>` from `team/Dockerfile` and
 writes `poisson-team-<tag>-linux-<cpu>.tar.gz` with `<file>.sha256` beside it, as they are
 handed over. One tag holds one CPU type's image at a time in an engine, so each is saved and
-removed before the next.
+removed before the next. Without `--tags` the one tag is `<the lab's version>-t1`; without
+`--cpus` the one CPU type is the Docker engine's own. It needs `uv` and `docker` on PATH, and
+reaches PyPI, Debian's archive and the base image's registry.
+
+Without `--wheels` it downloads the folder of wheels itself, from PyPI: hatchling and what it
+needs, each row of the README's tested-with table, and poisson-graph at its pin.
+
+The build installs the five tools from PyPI at `team/pins.toml`'s versions, and puts Prove's
+wheel and each of its requirements in the image's wheelhouse, from which a system's environment
+is built on the server with no network.
 
 The context holds:
 - `wheels/`: poisson-labs built from this tree (`uv build`, offline, with hatchling from
@@ -233,6 +242,46 @@ def context(folder: Path, wheels_in: Path, stand_ins: bool) -> dict[str, str]:
     return {"version": version}
 
 
+def image_python() -> str:
+    """The image's Python, `3.12`, read from the base image team/Dockerfile names."""
+    return re.search(r"(?m)^ARG BASE=python:(\d+\.\d+)", (TEAM / "Dockerfile").read_text(encoding="utf-8")).group(1)
+
+
+def tested_with() -> list[str]:
+    """The README's tested-with table, one `name==version` a row."""
+    rows = re.findall(r"(?m)^\|\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\|\s*([0-9][^|\s]*)\s*\|\s*$", (REPO / "README.md").read_text(encoding="utf-8"))
+    return [f"{name}=={version}" for name, version in rows if name != "Python"]
+
+
+def download_wheels(folder: Path) -> None:
+    """The folder `--wheels` names, made here from PyPI: hatchling and what it needs (the lab's
+    wheel is built with it), the tested-with table's rows (the versions the lab's own requirements
+    are held to) and poisson-graph at its pin (a stand-in build copies its wheel in). Every one
+    is a wheel for any platform, asked for as the image's Python would."""
+    pins = tomllib.loads((TEAM / "pins.toml").read_text(encoding="utf-8"))
+    graph = [f"{p['name']}=={p['version']}" for p in pins["pin"] if p["name"] == "poisson-graph"]
+    try:
+        import pip  # noqa: F401
+        pip_line = [sys.executable, "-m", "pip"]
+    except ImportError:
+        pip_line = ["uv", "tool", "run", "pip"]
+    base = [*pip_line, "download", "--quiet", "--disable-pip-version-check", "--only-binary=:all:", "--python-version", image_python(),
+            "--platform", "any", "--dest", str(folder)]
+    for line in ([*base, "hatchling"], [*base, "--no-deps", *tested_with()], [*base, "--no-deps", *graph]):
+        done = subprocess.run(line, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise SystemExit("make_image: the folder of wheels could not be downloaded from PyPI:\n" + done.stderr[-2000:])
+
+
+def engine_cpu() -> str:
+    """The Docker engine's own CPU type, as an image's platform names it."""
+    done = subprocess.run(["docker", "info", "--format", "{{.Architecture}}"], capture_output=True, text=True, check=False)
+    found = done.stdout.strip()
+    if done.returncode != 0 or not found:
+        raise SystemExit("make_image: `docker info` did not answer: DOCKER_HOST must name a Linux Docker Engine")
+    return {"x86_64": "amd64", "aarch64": "arm64"}.get(found, found)
+
+
 def docker(*args: str, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(["docker", *args], check=True, **kw)
 
@@ -240,20 +289,30 @@ def docker(*args: str, **kw) -> subprocess.CompletedProcess:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
-    parser.add_argument("--wheels", required=True, help="a folder of wheels: hatchling, poisson-graph, the tested-with versions")
+    parser.add_argument("--wheels", default="", help="a folder of wheels: hatchling, poisson-graph, the tested-with versions; "
+                                                     "downloaded from PyPI when not given")
     parser.add_argument("--tags", default="")
-    parser.add_argument("--cpus", default="amd64,arm64")
+    parser.add_argument("--cpus", default="", help="amd64, arm64 or both; the Docker engine's own when not given")
     parser.add_argument("--stand-ins", action="store_true")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     tags = [t for t in args.tags.split(",") if t] or [f"{lab_version()}-t1"]
+    for needed in ("uv", "docker"):
+        if shutil.which(needed) is None:
+            raise SystemExit(f"make_image: {needed} is not on PATH, and the build needs it")
+    cpus = [c for c in args.cpus.split(",") if c] or [engine_cpu()]
     with tempfile.TemporaryDirectory(prefix="poisson-team-context-") as held:
-        folder = Path(held)
-        context(folder, Path(args.wheels), args.stand_ins)
+        folder = Path(held) / "context"
+        folder.mkdir()
+        wheels = Path(args.wheels) if args.wheels else Path(held) / "wheels"
+        if not args.wheels:
+            wheels.mkdir()
+            download_wheels(wheels)
+        context(folder, wheels, args.stand_ins)
         for tag in tags:
             image = f"poisson-labs/team:{tag}"
-            for cpu in args.cpus.split(","):
+            for cpu in cpus:
                 docker("build", "--quiet", "--platform", f"linux/{cpu}", "--build-arg", f"TAG={tag}", "-t", image, str(folder),
                        stdout=subprocess.DEVNULL)
                 target = out / f"poisson-team-{tag}-linux-{cpu}.tar.gz"

@@ -20,6 +20,7 @@ from f2_support import (
     MCP,
     NO_SUCH,
     READY,
+    RESULTS_WORD,
     SCENES,
     TREE,
     UPSTREAM,
@@ -71,7 +72,7 @@ def test_f2_stage_5_every_listed_test_has_its_replacement_here() -> None:
 def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
     """F2.1 as F2.45 amends it. The commands the lab runs itself are the shared tree's; the five
     tool words are first words beside them, each taking any words after it, so none has a row of
-    flags."""
+    flags. `results` is a first word too, with two forms and no flag."""
     assert COMMANDS == (("version",), ("doctor",), ("up",), ("down",), ("init",), ("setup",), ("approve",),
                         ("github", "setup"), ("github", "run"), ("open",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))  # fmt: skip
     assert TREE == {
@@ -91,7 +92,7 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
         ("mcp",): {"--dir", "--setup"},
         ("mcp", "install"): {"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"},
     }
-    assert tuple(sorted({command[0] for command in COMMANDS} | set(s5.WORDS))) == FIRST_WORDS
+    assert tuple(sorted({command[0] for command in COMMANDS} | set(s5.WORDS) | {RESULTS_WORD})) == FIRST_WORDS
     assert [command for command in COMMANDS if len(command) > 1] == [("github", "setup"), ("github", "run"), ("pin", "verify"), ("mcp", "install")]
     assert not [command for command in TREE if command and command[0] in s5.WORDS]
 

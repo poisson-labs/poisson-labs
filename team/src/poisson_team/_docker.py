@@ -10,9 +10,12 @@ import socket
 import subprocess
 from typing import Any
 
-from . import LAB_CONTAINER, PROJECT
+from . import EDGE_CONTAINER, LAB_CONTAINER, PROJECT
 
 DEFAULT_HOST = "unix:///var/run/docker.sock"
+#: The edge service in compose.yaml, and where it is given the hosts list.
+EDGE_SERVICE = "edge"
+EDGE_HOSTS_FILE = "/team/egress.txt"
 
 
 class _UnixConnection(http.client.HTTPConnection):
@@ -101,6 +104,13 @@ def health(name: str = LAB_CONTAINER) -> str | None:
     except ValueError:
         return None
     return found.get("Status") if isinstance(found, dict) else None
+
+
+def edge_hosts() -> str | None:
+    """The hosts list as the running edge container reads it, or `None` when it is not running
+    or the file cannot be read there."""
+    done = run("exec", EDGE_CONTAINER, "cat", EDGE_HOSTS_FILE, timeout=60)
+    return out(done) if done.returncode == 0 else None
 
 
 def logs(name: str, tail: int) -> str:

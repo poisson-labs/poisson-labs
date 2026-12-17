@@ -958,7 +958,10 @@ def line_id(line: Sequence[str]) -> str:
 
 #: Each hands every word after it to that tool's own script (F2.40, F2.45).
 TOOL_WORDS = ("prove", "trace", "tasks", "break", "graph")
-FIRST_WORDS = tuple(sorted({*FIRST_WORDS, *TOOL_WORDS}))
+#: `results` is the lab's own: `poisson results preview NAME` and `poisson results format` print a
+#: result record and its format (tests/f0_server/test_f0_results_command.py holds what they do).
+RESULTS_WORD = "results"
+FIRST_WORDS = tuple(sorted({*FIRST_WORDS, *TOOL_WORDS, RESULTS_WORD}))
 NO_SUCH = f"poisson: no such command. the commands are: {', '.join(FIRST_WORDS)}"
 
 

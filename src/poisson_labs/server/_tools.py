@@ -261,10 +261,46 @@ def shown(tool: str, args: list[str], folder: Path | None = None) -> str:
 def store_shown(folder: Path, store: str) -> str:
     """A store's path as a command typed in the system's folder names it: from the folder when
     the store is inside it, else whole."""
-    top, held = os.path.realpath(folder), os.path.realpath(store)
+    top, held = os.path.realpath(folder), os.path.realpath(os.path.join(folder, store))
     if held == top or held.startswith(top.rstrip(os.sep) + os.sep):
         return os.path.relpath(held, top)
     return held
+
+
+def trace_store(folder: Path) -> str:
+    """The system's store as Trace is given it. Trace prints the store as it was typed, in its
+    document's `prove.store` and in the command under `next`, and the server serves that
+    document and puts it in a result record. So Trace, which is run in the system's folder, is
+    given the store by its path from that folder whenever the store is inside it: the document
+    then names `prove-runs`, a path of the repo and of no machine. A store kept outside the
+    folder can only be given whole: `without_store_path` takes it out of the document."""
+    return store_shown(folder, store_of(folder))
+
+
+def without_store_path(document: Any, folder: Path) -> Any:
+    """A document of Trace's with no path of this machine to the system's store in it: wherever
+    a text of the document holds the store's whole path, the path is replaced by the store as
+    `trace_store` names it when the store is inside the system's folder, and by the store
+    folder's own name when it is kept outside. Nothing else of the document is changed."""
+    store = store_of(folder)
+    whole = [path for path in dict.fromkeys((store, os.path.abspath(os.path.join(folder, store)), os.path.realpath(os.path.join(folder, store))))
+             if os.path.isabs(path)]
+    named = trace_store(folder)
+    if os.path.isabs(named):
+        named = os.path.basename(named.rstrip(os.sep)) or "store"
+
+    def clean(value: Any) -> Any:
+        if type(value) is str:                       # a number kept as its characters is left as it is
+            for path in sorted(whole, key=len, reverse=True):
+                value = value.replace(path, named)
+            return value
+        if isinstance(value, dict):
+            return {key: clean(inner) for key, inner in value.items()}
+        if isinstance(value, list):
+            return [clean(inner) for inner in value]
+        return value
+
+    return clean(document)
 
 
 # --- Prove ----------------------------------------------------------------------------------------
