@@ -120,6 +120,8 @@ class Read:
     scenarios: list[data.Scenario] | None = None
     outcomes: dict[str, Any] | None = None
     recordable: dict[str, Any] = field(default_factory=dict)
+    #: The variable the first client `recordable` cites should read its address from.
+    address_variable: str | None = None
     keys: list[str] = field(default_factory=list)
     blocks: dict[str, dict[str, list[dict[str, Any]]]] = field(default_factory=dict)
     evidence: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
@@ -411,36 +413,51 @@ def _outcomes(found: Read) -> None:
 
 
 def _recordable(found: Read, reader: Any) -> None:
-    system: list[tuple[bool, str]] = []
+    """Whether every model client the system uses, and the simulated customer's, takes its
+    address from the variable a run sets to the gateway. When one does not, `value` is false,
+    `which` says whose client it is, `why` is the first word of `python.ADDRESS_WORDS` met, and
+    `cited` holds that word's lines first, then the others', each by path and line."""
+    # (why or None, the line to cite, the variable the client should read)
+    system: list[tuple[str | None, str, str]] = []
     for function in found.entries:
         for call in function.calls:
             if call.client is not None:
-                system.append((call.client.fixed, cite(call.client.rel, call.client.line)))
+                system.append(_client_row(call.client))
             elif call.agent is not None:
-                system.append((False, cite(call.agent[0].rel, call.agent[1].line)))
+                system.append((None, cite(call.agent[0].rel, call.agent[1].line), ""))
                 # An agent given a model object that makes its own calls is not reached by the
                 # base-address variable, whatever the runner's own shape reads.
                 for home, agent in reader.runs(call):
-                    system += [(True, cite(rel, line)) for rel, line in reader.unrecorded_model(home, agent)]
+                    system += [(why, cite(rel, line), variable) for rel, line, why, variable in reader.unrecorded_model(home, agent)]
             else:
-                system.append((False, cite(function.module.rel, call.line)))
-    customer: list[tuple[bool, str]] = []
+                system.append((None, cite(function.module.rel, call.line), ""))
+    customer: list[tuple[str | None, str, str]] = []
     for symbol in sorted({s.customer for rows in found.groups.values() for s in rows if s.customer}):
         function = reader.function(symbol)
         for call in function.calls if function is not None else []:
             if call.client is not None:
-                customer.append((call.client.fixed, cite(call.client.rel, call.client.line)))
+                customer.append(_client_row(call.client))
     if not system and not customer:
         found.recordable = {"value": None, "which": None, "cited": []}
         return
-    fixed_system = [c for fixed, c in system if fixed]
-    fixed_customer = [c for fixed, c in customer if fixed]
-    if fixed_system:
-        found.recordable = {"value": False, "which": "system", "cited": sorted(set(fixed_system), key=_cite_order)}
-    elif fixed_customer:
-        found.recordable = {"value": False, "which": "customer", "cited": sorted(set(fixed_customer), key=_cite_order)}
-    else:
-        found.recordable = {"value": True, "which": None, "cited": sorted({c for _, c in system + customer}, key=_cite_order)}
+    for which, rows in (("system", system), ("customer", customer)):
+        held = [row for row in rows if row[0] is not None]
+        if not held:
+            continue
+        why = min((row[0] for row in held), key=python.ADDRESS_WORDS.index)
+        first = sorted({c for w, c, _ in held if w == why}, key=_cite_order)
+        rest = sorted({c for w, c, _ in held if w != why} - set(first), key=_cite_order)
+        found.recordable = {"value": False, "which": which, "why": why, "cited": first + rest}
+        found.address_variable = next(v for w, c, v in held if w == why and c == first[0])
+        return
+    found.recordable = {"value": True, "which": None, "cited": sorted({c for _, c, _ in system + customer}, key=_cite_order)}
+
+
+def _client_row(client: Any) -> tuple[str | None, str, str]:
+    """A client's word, the line to cite (its address's when the word is there), and its variable."""
+    if client.why is None:
+        return None, cite(client.rel, client.line), client.variable
+    return client.why, cite(client.rel, client.address_line), client.variable
 
 
 # ---- the keys a run needs

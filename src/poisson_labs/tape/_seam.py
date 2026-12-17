@@ -1,6 +1,7 @@
 """The recorder the local server's jobs reach.
 
     can_record(folder)                                      -> (True, None) | (False, "cannot_record")
+    unrecordable(folder)                                    -> {why, cite, variable} | None
     cited(folder)                                           -> "<path>:<line>" of a client on a fixed address, or None
     record(*, tapes, scenarios, environ, cap_usd=None, script=None, …)    -> a session
     seal(*, tapes, rows, run, salt=None)                    -> {"tapes": [entries], "removed": <count>}
@@ -20,13 +21,21 @@ NAME = "poisson-labs"
 #: The most Python files the recorder's own look parses.
 LOOK_LIMIT = 2_000
 _SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages", "venv", "env"})
-_CLIENTS = frozenset({"OpenAI", "AsyncOpenAI", "Anthropic", "AsyncAnthropic"})
+#: The clients the recorder's own look knows, each with the variable a run sets to the gateway.
+_CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL",
+            "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
 
 
 def _read(folder: str | os.PathLike[str]) -> dict[str, Any]:
-    """The setup read's answer to whether a system can be recorded, `{value, which, cited}`:
-    `value` is `True`, `False`, or `None` where it found no model client it can tell about. The
-    folder is walked and its Python parsed; no program is started."""
+    """The setup read's answer to whether a system can be recorded, `{value, which, cited}`
+    and, when `value` is `False`, `why`: `value` is `True`, `False`, or `None` where it found no
+    model client it can tell about. The folder is walked and its Python parsed; no program is
+    started."""
+    return _read_with_variable(folder)[0]
+
+
+def _read_with_variable(folder: str | os.PathLike[str]) -> tuple[dict[str, Any], str | None]:
+    """The setup read's answer, and the variable its first cited client should read."""
     from poisson_labs.setup import _data, _listing, _python, _read
 
     root = Path(os.path.abspath(folder))
@@ -49,20 +58,23 @@ def _read(folder: str | os.PathLike[str]) -> dict[str, Any]:
     _read._scenarios(found, scenario_files)
     _read._entry(found, reader)
     _read._recordable(found, reader)
-    return dict(found.recordable)
+    return dict(found.recordable), found.address_variable
 
 
-def _fixed_clients(folder: str | os.PathLike[str]) -> list[str]:
+def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     """The recorder's own look, for a folder the setup read cannot tell about: every call to
     `OpenAI`, `AsyncOpenAI`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute) whose
-    `base_url` keyword is a string literal, as `<path from the folder>:<line>` in the order
-    met. Python files are parsed with `ast` and nothing is run; hidden folders, caches, virtual
-    environments and packages are skipped, a file that does not parse is skipped, and at most
-    `LOOK_LIMIT` files are parsed."""
+    `base_url` keyword is not the address a run gives it (`address_word`), as
+    `(<path from the folder>:<line>, why, variable)`, the line its address is read at, in the
+    order met. Python files are parsed with `ast` and nothing is run; hidden folders, caches,
+    virtual environments and packages are skipped, a file that does not parse is skipped, and
+    at most `LOOK_LIMIT` files are parsed."""
     import ast
 
+    from poisson_labs.setup._python import address_word, file_names
+
     root = Path(os.path.abspath(folder))
-    cited: list[str] = []
+    found: list[tuple[str, str, str]] = []
     parsed = 0
     for top, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIPPED
@@ -71,7 +83,7 @@ def _fixed_clients(folder: str | os.PathLike[str]) -> list[str]:
             if not name.endswith(".py"):
                 continue
             if parsed >= LOOK_LIMIT:
-                return cited
+                return found
             parsed += 1
             path = Path(top) / name
             try:
@@ -79,22 +91,53 @@ def _fixed_clients(folder: str | os.PathLike[str]) -> list[str]:
             except (OSError, ValueError, SyntaxError, RecursionError):
                 continue
             rel = path.relative_to(root).as_posix()
-            lines: list[int] = []
+            names = file_names(tree)
+            here: list[tuple[int, str, str]] = []
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue
                 called = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else None
-                if called in _CLIENTS and any(k.arg == "base_url" and isinstance(k.value, ast.Constant) and isinstance(k.value.value, str)
-                                              for k in node.keywords):
-                    lines.append(node.lineno)
-            cited.extend(f"{rel}:{line}" for line in sorted(lines))
-    return cited
+                variable = _CLIENTS.get(called) if isinstance(called, str) else None
+                given = next((k for k in node.keywords if k.arg == "base_url"), None) if variable else None
+                why = address_word(given.value, variable, *names) if given is not None and variable else None
+                if why is not None and given is not None and variable is not None:
+                    here.append((given.value.lineno, why, variable))
+            found.extend((f"{rel}:{line}", why, variable) for line, why, variable in sorted(here))
+    return found
+
+
+def _fixed_clients(folder: str | os.PathLike[str]) -> list[str]:
+    """The citations of the recorder's own look (`_looked`), in the order met."""
+    return [cited for cited, _, _ in _looked(folder)]
+
+
+def unrecordable(folder: str | os.PathLike[str]) -> dict[str, str | None] | None:
+    """Why a system's model calls would not pass the lab's gateway, read from its folder alone,
+    `{why, cite, variable}`, or `None` when every model client it uses takes its address from
+    the variable a run sets. `why` is `fixed_address` for an address written in the code and
+    `unset_address` for one the run does not set; `cite` is the line it is read at
+    (`<path from the folder>:<line>`, or `None` when the read gives none); `variable` is the one
+    the client should read. The setup read answers when it can tell; where it cannot, the
+    recorder's own look does. This is the lab's own read, whatever recorder stands at the seam."""
+    found, variable = _read_with_variable(folder)
+    if found.get("value") is True:
+        return None
+    if found.get("value") is False:
+        cited = [str(one) for one in found.get("cited") or []]
+        return {"why": str(found.get("why") or "fixed_address"), "cite": cited[0] if cited else None, "variable": variable}
+    looked = _looked(folder)
+    if not looked:
+        return None
+    from poisson_labs.setup._python import ADDRESS_WORDS
+
+    first = min(looked, key=lambda one: ADDRESS_WORDS.index(one[1]))
+    return {"why": first[1], "cite": first[0], "variable": first[2]}
 
 
 def _fixed(folder: str | os.PathLike[str]) -> list[str] | None:
-    """The citations of the model clients built on a fixed address; an empty list when every
-    client reads its address from the environment. The setup read answers when it can tell;
-    where it cannot, the recorder's own look does."""
+    """The citations of the model clients whose address a run does not give them; an empty
+    list when every client reads the variable a run sets. The setup read answers when it can
+    tell; where it cannot, the recorder's own look does."""
     found = _read(folder)
     if found.get("value") is True:
         return []
@@ -118,14 +161,14 @@ class Recorder:
 
     def can_record(self, folder: str | os.PathLike[str]) -> tuple[bool, str | None]:
         """Whether a system can be recorded and replayed: `(True, None)` when every model client
-        it uses, the simulated customer's included, reads its address from the environment;
-        otherwise `(False, "cannot_record")`. The setup read answers; where it finds no client
-        it can tell about, the recorder looks itself for a client built with a literal
-        `base_url`. It reads the folder and starts nothing."""
+        it uses, the simulated customer's included, takes its address from the variable a run
+        sets to the gateway; otherwise `(False, "cannot_record")`. The setup read answers; where
+        it finds no client it can tell about, the recorder looks itself for a client whose
+        `base_url` is anything else. It reads the folder and starts nothing."""
         return (False, "cannot_record") if _fixed(folder) else (True, None)
 
     def cited(self, folder: str | os.PathLike[str]) -> str | None:
-        """The citation of the first model client built on a fixed address,
+        """The citation of the first model client whose address a run does not give it,
         `<path from the folder>:<line>` with forward slashes, or `None` when there is none."""
         found = _fixed(folder)
         return (found[0] or None) if found else None

@@ -304,13 +304,18 @@ def setup_text(*, provider: str, orders: str, name: str = NAME, system_id: str |
 
 
 def app_text(*, orders: str, prompt: str = PROMPT, tools: Any = None, model: str = MODEL, fixed_address: str | None = None,
-             result: str = "out") -> str:
+             result: str = "out", address: str | None = None) -> str:
     """The agent's code. `fixed_address` builds its model client on that address and not from
-    the environment: a system that cannot be recorded."""
+    the environment: a system that cannot be recorded. `address` builds it on that expression,
+    written into the code as given."""
+    if address is not None:
+        args = f"\n    client = OpenAI(base_url={address}, max_retries=0)"
+    else:
+        args = "" if fixed_address is None else f"\n    client = OpenAI(base_url={fixed_address!r}, max_retries=0)"
     return _APP.format(prompt=prompt, tools=_TOOLS if tools is None else tools, key_vars=("OPENAI_API_KEY", "ANTHROPIC_API_KEY", KEY_ENV, ANTHROPIC_ENV, ORDERS_ENV),
                        orders=orders, orders_env=ORDERS_ENV, escape=f"http://{ESCAPE_HOST}:9/out", header=HEADER_MARKER,
                        model_env=MODEL_ENV, model=model, key_env=KEY_ENV, result=result,
-                       client_args="" if fixed_address is None else f"\n    client = OpenAI(base_url={fixed_address!r}, max_retries=0)")
+                       client_args=args)
 
 
 def git(folder: Path, *args: str, check: bool = True) -> str:
