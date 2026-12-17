@@ -68,7 +68,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].rows[].condition", "object or null", "`name` and `changes`, each `surface`, `tool`, `fault`, `call`, `applied`, `applied_call`", "Break"),
     ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count", "Break"),
     ("runs[].rows[].selection", "object or null", "`strategy` and `probability`", "Break"),
-    ("runs[].where", "document or null", "Trace's `poisson-trace.where/1` document, whole. Null under `tool_names: keyed`, for a run with no captured steps, for a run none of whose conversations ended in a failure, and when Trace gave no document", "Trace"),
+    ("runs[].where", "document or null", "Trace's `poisson-trace.where/1` document, whole, with the run's store named by its path inside the system's folder, or by its folder's name alone when it is kept outside: never by a path of the machine. Null under `tool_names: keyed`, for a run with no captured steps, for a run none of whose conversations ended in a failure, and when Trace gave no document", "Trace"),
     ("runs[].where_not_read", "object or null", "`reason` and `found`, when `where` is null: `no_failures` (no conversation of the run ended in a failure, so Trace was not asked), `not_captured` (the run has failures and no captured steps), `keyed`, `trace_refused` (Trace gave no document), or `tool_too_new` and `schema` (Trace printed a document this server does not read, `found` its id). Null when `where` holds the document", "the server"),
     ("comparison", "object or null", "present for a comparison", "the comparison"),
     ("comparison.arm", "word", "what the comparison changed", "the plan"),
@@ -82,7 +82,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.sentence", "string or null", "Prove's own sentence, read from `prove`", "Prove's document"),
     ("comparison.not_read", "object or null", "`reason` and `found`, when Prove's document was not read; and `sentence`, naming the Prove version and the version to pin back to, when it is newer than this lab reads", "the server"),
     ("comparison.stopped", "null or `cap`", "whether the cap stopped the run before a verdict", "the job"),
-    ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
+    ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole, with the store named as in `runs[].where`. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
     ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
     ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
@@ -251,7 +251,8 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
         else:
             try:
                 _, where = tools.document(tools.TRACE, ["where", entry["run_id"], *events, "--json", "--by", "step",
-                                                        "--store", tools.store_of(folder)], folder)
+                                                        "--store", tools.trace_store(folder)], folder)
+                where = tools.without_store_path(where, folder)
             except wire.Refuse:
                 where = None
             if where is None:

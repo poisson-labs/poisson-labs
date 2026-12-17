@@ -1769,7 +1769,7 @@ def where_side(lab: labs.Lab, folder: Path, run: dict[str, Any], scenario: str |
     if not events:
         return {"captured": True, "setting": None, "where": None, "steps": labs.step_counts(rows)}, None
     args = ["where", run_id, *events, "--json", "--by", "step", *(["--scenario", scenario] if filtered and scenario is not None else []),
-            "--store", tools.store_of(folder)]
+            "--store", tools.trace_store(folder)]
     for value in timings:
         args += ["--timings-of", value]
     if not filtered:
@@ -1781,6 +1781,7 @@ def where_side(lab: labs.Lab, folder: Path, run: dict[str, Any], scenario: str |
         if found is None:
             return {"captured": True, "setting": None, "where": None, "steps": labs.step_counts(rows)}, None
         _, doc = found
+    doc = tools.without_store_path(doc, folder)
     return {"captured": True, "setting": None, "where": doc, "steps": labs.step_counts(rows)}, tools.shown(tools.TRACE, args, folder)
 
 
@@ -1837,10 +1838,11 @@ def o37(lab: labs.Lab, req: Request, comparison: str) -> Any:
     else:
         events = []
     if events and not scoped:
-        args = ["compare", *ids, *events, "--json", "--by", "step", "--max-mde-hr", ratio, "--store", tools.store_of(folder)]
+        args = ["compare", *ids, *events, "--json", "--by", "step", "--max-mde-hr", ratio, "--store", tools.trace_store(folder)]
         for value in timings:
             args += ["--timings-of", value]
         _, compare = tools.document(tools.TRACE, args, folder)
+        compare = tools.without_store_path(compare, folder)
         ran = tools.shown(tools.TRACE, args, folder)
     elif events and scenario is not None:
         # One side or both hold other scenarios too: Trace compares that scenario's conversations
@@ -1848,12 +1850,12 @@ def o37(lab: labs.Lab, req: Request, comparison: str) -> Any:
         # subsets Trace cannot compare (no failure it can place on either, no cell in common) is
         # its exit code 1: there is then no comparison, and each side's own reading stands.
         args = ["compare", *ids, *events, "--json", "--by", "step", "--max-mde-hr", ratio, "--scenario", scenario,
-                "--store", tools.store_of(folder)]
+                "--store", tools.trace_store(folder)]
         for value in held_by([row for run_id in ids for row in read.get(run_id, [])], timings):
             args += ["--timings-of", value]
         found = tools.answered(tools.TRACE, args, folder)
         if found is not None:
-            _, compare = found
+            compare = tools.without_store_path(found[1], folder)
             ran = tools.shown(tools.TRACE, args, folder)
         else:
             refused = True
