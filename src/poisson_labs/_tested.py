@@ -8,14 +8,14 @@ failure.
 """
 
 TESTED = {
-    "poisson-graph": "0.2.1",
+    "poisson-graph": "0.2.2",
     "mcp": "2.3.0",
-    "opentelemetry-api": "1.46.1",
-    "opentelemetry-sdk": "1.46.1",
+    "opentelemetry-api": "1.46.2",
+    "opentelemetry-sdk": "1.46.2",
     "httpx": "0.29.0",
     "requests": "2.34.2",
-    "openai": "3.71.0",
-    "poisson-prove": "0.7.2",
+    "openai": "3.72.0",
+    "poisson-prove": "0.7.3",
     "poisson-trace": "0.5.2",
     "poisson-tasks": "0.4.7",
     "poisson-break": "0.3.5",
