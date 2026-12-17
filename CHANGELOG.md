@@ -4,37 +4,45 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.1.2 — 2026-12-16
+## 0.1.2 — 2026-12-17
 
-The hardening release. The lab now keeps provider keys to the addresses you agree to and out
-of what it runs, holds every job to what it may spend, and answers the local server's requests
-more strictly. These fixes are listed under Security. Everyone on 0.1.1 or earlier should
-upgrade: `pip install --upgrade poisson-labs`, or `uv tool upgrade poisson-labs`.
+The hardening release. The lab now keeps provider keys to the addresses you agree to and out of
+what it runs, holds every model call that passes its gateway to what the job may spend, holds
+back a plan whose model client it finds would call round the gateway, and answers the local
+server's requests more strictly. These fixes are listed under Security, with what the cap does
+not yet reach. Everyone on 0.1.1 or earlier should upgrade: `pip install --upgrade
+poisson-labs`, or `uv tool upgrade poisson-labs`. Then restart the local server, with `poisson
+down` and `poisson up`: a server still running from an earlier version answers as that version
+does, and against it `poisson approve` and `poisson init` show every block of the setup file. A
+team server takes this version with `upgrade`, run with this version's image.
 
-Tested with: poisson-graph 0.2.1, poisson-prove 0.7.2, poisson-trace 0.5.2, poisson-tasks
-0.4.7, poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.71.0, anthropic 2.22.0,
-Python 3.11 to 3.13.
+Tested with: poisson-graph 0.2.2, poisson-prove 0.7.3, poisson-trace 0.5.2, poisson-tasks 0.4.7,
+poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.72.0, anthropic 2.22.0, Python
+3.11 to 3.13.
 
 ### Security
 
 What the lab does now that it did not do in 0.1.1 and earlier. Upgrade to 0.1.2 to have
 all of it.
 
-- **A key goes to an address other than its provider's own only after you agree.** A
-  `[[hosts]]` row named `openai` or `anthropic` whose address is not `https://api.openai.com`
-  or `https://api.anthropic.com` (a proxy, a gateway of your own, a port on this machine), and
-  every tool host's row, which names a variable of your environment, now holds a plan back
-  until you have agreed to it. The plan says each variable and each address, and names the one
-  command that asks: `poisson approve <plan>` shows them and asks `Send them? [y/N]` once.
-  Nothing is sent before the yes. The agreement is kept in the lab's home folder, for that
-  folder, that address and that variable; change any of the three and you are asked again. A
-  checkout cannot bring its own agreement, and a coding agent's tools cannot give one. After
-  the yes the plan lists each such row with the day you agreed, and so does the dashboard. A
-  row on the provider's own address asks nothing, and a run on recorded replies asks nothing.
-  A setup that uses a proxy or a tool host gets this one question the first time. The pull
-  request check on a runner asks nobody: there the rows of the committed `poisson.toml` are
-  agreed by its being committed, as the file itself is accepted there, and a file edited after
-  the checkout is not.
+- **A key goes to an address other than its provider's own only after you agree.** A `[[hosts]]`
+  row named `openai` or `anthropic` whose address is not `https://api.openai.com` or
+  `https://api.anthropic.com` (a proxy, a gateway of your own, a port on this machine), and every
+  tool host's row, which names a variable of your environment, now holds a plan back
+  (`hosts_unagreed`) until you have agreed to it. The plan says each variable and each address,
+  and names the one command that asks: `poisson approve <plan>` shows them and asks `Send them?
+  [y/N]` once. Nothing is sent before the yes. A file changed since the plan was made is shown
+  block by block before the question, and the yes is for the file the plan was made from: if the
+  file changes while the question is open, nothing is agreed or accepted and the command says to
+  plan again (409 `setup_changed`, to a client that sends the digest it was shown as
+  `setup_sha256`). The agreement is kept in the lab's home folder, for that folder, that address
+  and that variable; change any of the three and you are asked again. A checkout cannot bring its
+  own agreement, and a coding agent's tools cannot give one. After the yes the plan lists each
+  such row with the day you agreed (`agreed_hosts`), and so does the dashboard. A row on the
+  provider's own address asks nothing, and a run on recorded replies asks nothing. A setup that
+  uses a proxy or a tool host gets this one question the first time. The pull request check on a
+  runner asks nobody: there the rows of the committed `poisson.toml` are agreed by its being
+  committed, as the file itself is accepted there, and a file edited after the checkout is not.
 - **Every git the lab starts is given a short environment.** Each is started with `PATH`,
   `HOME`, `LANG` and `LC_ALL`, the variables that say where git reads its configuration, and
   nothing else: no provider key and no token. The file system monitor is off for every command,
@@ -45,32 +53,40 @@ all of it.
   folder first on its import path.
 - **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
   and the environment its keys were read into, until someone next reads the job.
-- **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that
-  follows white space, the last of several lines for one variable is the one read, and quotes
-  are taken off only as a matching pair. A plan now says the file and line a key is read from,
-  never its value.
+- **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that follows
+  white space, a value that is nothing but such a comment is no value, the last of several lines
+  for one variable is the one read, and quotes are taken off only as a matching pair. A plan now
+  says the file and line a key is read from, never its value.
 - **That you accepted `poisson.toml` is kept in the lab's home folder.** The record beside the
   file, `.poisson/lab/registration.json`, is no longer what decides whether a plan may run, so a
   folder that arrives with one of its own is not accepted until you accept it: its plan says
-  `setup_unaccepted` and names `poisson approve <plan>`. `poisson approve` keeps the acceptance
-  in the home, by a digest of the folder's path and the file's digest. A system the lab already
-  knows is moved once, when this version first starts, from the record in its checkout, so
-  nobody is asked again for a file they accepted. A folder registered from this version on
-  starts unaccepted and is accepted with `poisson approve`, once; `poisson mcp install` still
-  writes the record beside the file, which `poisson doctor` and the change map read. On a
-  runner, the pull request check accepts the committed file as before.
+  `setup_unaccepted` and names `poisson approve <plan>`. `poisson approve` keeps the acceptance in
+  the home, by a digest of the folder's path and the file's digest. `poisson approve`, `poisson
+  init` and the chat ask the server whether the file as it stands is the one you accepted, and
+  show what changed against the checkout's copy of the accepted file only when that copy is the
+  file the home holds; otherwise they show every block. The setup read gives the accepted file's
+  digest as `accepted_sha256`, and the MCP `setup` tool says the file is accepted only when that
+  digest is the file's own. A system the lab already knows is moved once, when this version first
+  starts, from the record in its checkout, so nobody is asked again for a file they accepted. A
+  folder registered from this version on starts unaccepted and is accepted with `poisson approve`,
+  once; `poisson mcp install` still writes the record beside the file, which `poisson doctor` and
+  the change map read. On a runner, the pull request check accepts the committed file as before.
 - **A link the dashboard sends you to stays on the dashboard.** Every redirect the local server
   answers with is a path on its own address. A request whose path starts with two slashes, or
   a slash and a backslash, is refused with 400, and a header the server cannot send is an
   error answer, not a dropped connection.
-- **An `Idempotency-Key` holds across a restart and is one call's.** The key that made a plan,
-  a job, a pin or a production case is kept with it, so the same request after a restart
-  answers what it made and makes nothing twice. A key used again on a different call is refused
-  with `key_reused`. A path with a trailing slash is the same call, and a registration that
-  found the system already there keeps its key too.
-- **A pin plan answers the same for any path outside your system's folder.** A finding path
-  that leads outside the folder is answered the same way whether or not a file is there, and
-  a pin made in one system is not planned again from another.
+- **An `Idempotency-Key` holds across a restart and is one call's.** The key that made a plan, a
+  job, a pin or a production case is kept with it, so the same request after a restart answers
+  what it made and makes nothing twice. A key used again on a different call is refused with
+  `key_reused`. A path with a trailing slash is the same call, and a registration that found the
+  system already there keeps its key too. `POST /pins/{pin}/verify` starts a job, so it takes a
+  key as well: the same key and body answer the job it started, a call with no key is refused with
+  400 `idempotency_key`, and `poisson pin verify` sends one itself.
+- **A pin plan reads a finding only inside your system's folder.** A finding path that leads
+  outside the folder is refused with 400 `finding` before anything is read, whatever is there, and
+  no file from outside the folder is kept in a job or a pin. A hunt kept where Break keeps it,
+  under the folder it runs in, is read as before; a hunt kept elsewhere is pinned by copying its
+  folder into the system's. A pin made in one system is not planned again from another.
 - **A pin's copy command ends its options before the folder names.** It is now
   `mkdir -p -- <to> && cp -R -- "<from>/." <to>/`, and a `to` with a part that starts with a
   dash is refused.
@@ -83,6 +99,47 @@ all of it.
   the options the lab sets itself (`--store`, `--run`, `--json`, `--with-text`,
   `--conversation`). The log of a read that fails holds Trace's lines with each personal
   value and key masked.
+- **A call is held at everything it can be billed.** Before a call is sent, its worst case is held
+  against what is left of the cap, and a call whose worst case does not fit is not sent. The worst
+  case counts each answer a request asks for (`n`), reads the output limit only from the fields
+  the call's own endpoint takes (`max_tokens` and `max_completion_tokens` on chat completions,
+  `max_tokens` on messages), counts the unused part of a prediction as output, and holds each
+  image at the most tokens one image is billed on its model and each file or document at the
+  model's context window, whether it is sent inline, by URL or by file id, and all of them
+  together at no more than that window. An agent that sends files needs a cap that holds the
+  model's context window as input (about $0.42 for `gpt-4.1-mini`). Each row of the price table
+  carries the model's context window (`max_input_tokens`) and the most one image is billed
+  (`max_image_tokens`), each with the provider's page and the day it was read (`_source`,
+  `_as_of`), and each call's line in the run's `conversations.jsonl` says what its input was held
+  at (`input_held`).
+- **A call that names a tool its provider runs itself is not sent.** Such a tool can be billed
+  beyond what the request bounds, and the lab does not yet hold it against the cap. On the
+  messages endpoint that is any tool but a custom one or one the caller runs (web search, web
+  fetch and code execution among them), `mcp_servers` and `container`; on chat completions,
+  `web_search_options`, a tool of any type but `function` and `custom`, and a search model. The
+  gateway answers such a call with 422 `poisson_labs_provider_tool`, naming the field or tool, and
+  sends nothing; the run goes on. A call of a `local` arm, which a model server on this machine
+  answers, costs nothing and is not checked.
+- **A plan is held back when a model client the lab finds in the system's code would call round
+  its gateway.** The lab reads the system's setup and looks through the Python files of its
+  folder, the tests and scripts too, for an OpenAI or Anthropic client (`OpenAI`, `AsyncOpenAI`,
+  `Anthropic`, `AsyncAnthropic`), the OpenAI Agents SDK's `OpenAIProvider`, and a client given to
+  the Agents SDK as its default. A plan is held back as `cannot_record` when such a client takes
+  its address from anything but its own base-address variable, `OPENAI_BASE_URL` for the OpenAI
+  client and the Agents SDK and `ANTHROPIC_BASE_URL` for the Anthropic client, which a run sets to
+  the gateway. This holds for every plan, live, recorded or replayed. `not_ready` names the file
+  and line (`cite`) and says why (`why`): `fixed_address` for an address written in the code,
+  `unset_address` for one taken from something a run does not set; the setup proposal's
+  `recordable` says the same, and in Python `poisson_labs.tape.unrecordable(folder)` gives it. A
+  plan that was ready before and is held back now names the line to change: let it read the
+  variable, or give it no address.
+- **What the cap does not yet reach.** A model server or proxy on this machine that the agent
+  reaches another way is not held to the cap, and its calls are not counted or recorded: a client
+  given its address after it is built, or from code while the agent runs; a client of another
+  library (Azure OpenAI, LiteLLM's own calls, plain HTTP); the code of a `ref` arm, or of the old
+  side of a fix or comparison; and a file the look does not open, which is one in a hidden folder
+  or a folder named `env`, `venv`, `node_modules` or `site-packages`, in a virtual environment, or
+  past the first 2,000 Python files of the folder.
 - **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
   opens no conversation and answers no model or tool call, whichever of the run's processes
   asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
@@ -95,11 +152,14 @@ all of it.
 - **Every end of a job says what it spent.** A job stopped while it waited has spent `0`, and
   counts `0` against the month's cap of the pull request check. A pin job and a demo recording
   show their spend while they run, as other jobs do.
-- **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is
-  still a $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no
-  cost, is not ready and says why.
-- **Each run of a fix or an experiment is listed at its own side's cost.** The two runs add up
-  to what the job spent, and a side that ran on recorded replies is listed at $0.
+- **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is still a
+  $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no cost, is not
+  ready and says why (`no_estimate`; a dry run Prove refused is `prove_refused`).
+- **Each run of a fix or an experiment is listed at its own side's cost** (`spent_usd` on each
+  run). The two runs add up to what the job spent, and a side that ran on recorded replies is
+  listed at $0.
+- **A job whose second side fails has spent what both sides spent.** A fix, an experiment or a
+  recording whose second side fails after its calls were billed ends at the total of its ledger.
 - **A replay plan with a tape missing is not ready.** A replay opens each conversation's tape by
   its cell and seed, and the plan now counts tapes the same way: a comparison needs the tape of
   every conversation of the baseline it is paired with. A plan missing one says how many are
@@ -108,6 +168,18 @@ all of it.
   client with the tools' fixed lines only, as it answers a coding agent's: asked or not, no
   model is called and nothing is kept. The check's model calls are its runs', under the
   month's cap.
+- **A team container's hosts list is in force when `deploy` returns.** After the containers are
+  up, `deploy`, `start` and `upgrade` compare the list the running `edge` container holds with
+  `egress.txt` and restart the `edge` container alone when they differ, so a host taken off the
+  list is closed and a host put on it is open at once, and the tunnels that were open are closed.
+  The `lab` container and its jobs are not touched. If the edge cannot be given the list, the
+  command says which hosts are let through and exits 1. A list edited by hand is in force after
+  the next `deploy`, `start` or `upgrade`.
+- **The where calls and a result preview hold no path of the machine.** The server gives Trace the
+  system's Prove store by its path from the system's folder, so Trace's document in the where call
+  of a run and of a comparison, and in the result record a preview shows, names `prove-runs`
+  (`prove.store`, and the command under `next`). A store kept outside the system's folder is named
+  there by its folder's name. Nothing else of Trace's document changes.
 
 ### Changed
 
@@ -128,12 +200,13 @@ all of it.
 - **`poisson` asks the first-run question again.** The chat's "try the demo, or set up this
   repo" question said what any other answer does, and is asked again each time `poisson` opens
   in a folder with no `poisson.toml`.
-- **The MCP tools refuse in a second checkout of a system's repo.** A folder whose
-  `poisson.toml` names a system that another folder already is, is not registered: `poisson up`
-  said so, and the tools answered from the other folder's runs and made plans under its system.
-  Now `verdict`, `where_runs_die`, `evidence`, `setup`, `plan`, `job`, `fix_check`, `pin` and
-  `pins` refuse there with the line `poisson up` prints and what to do, and `systems` says that
-  this folder is none of the systems it lists. A system asked for by name is answered as before.
+- **The MCP tools refuse in a second checkout of a system's repo.** A folder whose `poisson.toml`
+  names a system that another folder already is, is not registered: `poisson up` said so, and the
+  tools answered from the other folder's runs and made plans under its system. Now `verdict`,
+  `where_runs_die`, `evidence`, `setup`, `plan`, `job`, `fix_check`, `pin` and `pins` refuse there
+  (`not_here`, reason `name_taken`) with the line `poisson up` prints and what to do, and
+  `systems` adds a line (`this_folder`) saying that this folder is none of the systems it lists. A
+  system asked for by name is answered as before.
 - **`poisson doctor` says the checkout name `poisson mcp install` says.** With no name recorded,
   both now say the repo `poisson.toml` puts the agent in, and that `--here NAME` records another.
   The doctor said "no repo name yet" straight after the install had named the checkout.
@@ -154,14 +227,17 @@ all of it.
   however the lab was installed (`uv tool install` puts only `poisson` on PATH), and the line
   says that only `poisson tasks` needs the tokenizer.
 - **A call with no output limit to a model with a large maximum output needs room for it
-  under the cap.** A `gpt-5.2` call with no output limit is held at about $1.80 (128,000 output
-  tokens), so a run of such calls under a smaller cap stops before the first call is sent, and
+  under the cap.** A `gpt-5.2` call with no output limit is held at about $1.80 for its 128,000
+  output tokens, and its request beside them, so a run of such calls under a smaller cap stops before the first call is sent, and
   says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
   call's worst case above what the run is expected to spend.
-- **Tested with the newest release of each tool**: poisson-graph 0.2.1 (was 0.1.2),
-  poisson-prove 0.7.2 (was 0.7.1), poisson-trace 0.5.2 (was 0.5.1), poisson-tasks 0.4.7 (was
-  0.4.6) and poisson-break 0.3.5 (was 0.3.4), and with openai 3.71.0 and anthropic 2.22.0. So
-  `poisson doctor` on a new install says no tool is newer than this lab was tested with.
+- **Tested with the newest release of each tool**: poisson-graph 0.2.2 (was 0.1.2), poisson-prove
+  0.7.3 (was 0.7.1), poisson-trace 0.5.2 (was 0.5.1), poisson-tasks 0.4.7 (was 0.4.6) and
+  poisson-break 0.3.5 (was 0.3.4), and with openai 3.72.0, anthropic 2.22.0 and opentelemetry
+  1.46.2. So `poisson doctor` on a new install says no tool is newer than this lab was tested
+  with.
+- **A fix on a system that cannot be recorded is held back.** It no longer runs without recording:
+  like every other plan, it says why and names the line.
 
 ### Added
 
@@ -170,16 +246,23 @@ all of it.
   one of eleven.
 - **`poisson pin verify` is in `poisson --help`**, has its own `--help`, and `pin` is in the
   list of commands printed for a word that is not one.
+- **`poisson results preview NAME` and `poisson results format`.** The first prints the result
+  record of one comparison, baseline or run, character for character as the local server builds
+  it, and starts the server when it is down; nothing is sent. The second prints the record's
+  format, every field, what it is and where it comes from, and what is never in it, and needs no
+  server. `poisson --help`, `poisson results --help` and the README name both.
 
 ### Fixed
 
-- **A live plan whose cap cannot hold one call says so before you approve it.** The gateway
-  holds each call's worst case against the cap before sending it: the call's output limit, or
-  for a call that names none the most its model can answer (about $1.80 for `gpt-5.2`). A plan
-  under a cap below that is now not ready (`cap_under_hold`), and names the model, what is
-  held for one call and a cap that would fit. Before, the plan was ready and its job stopped
-  before its first call. When the agent's calls name an output limit, the lab reads it from
-  the system's finished conversations and counts one call at that limit.
+- **A live plan whose cap cannot hold one call says so before you approve it.** The gateway holds
+  each call's worst case against the cap before sending it: its request, and the call's output
+  limit, or for a call that names none the most its model can answer (about $1.85 for `gpt-5.2`,
+  with room for a request). A plan under a cap below that is now not ready (`cap_under_hold`), and
+  names the model, the output limit it counted (`output_limit`), what is held for one call
+  (`held_usd`) and a cap the first call fits under (`fits_usd`). Before, the plan was ready and
+  its job stopped before its first call. When the agent's calls name an output limit, the lab
+  reads it from the system's finished conversations and counts one call at that limit; it counts
+  the largest request those calls were held at, or 32 KiB where it has none.
 - **The verdict counts the outcome your setup declares as its success, whatever its name.** The
   verdict, the statistics, an experiment's answer, the commit status and the check's summary read
   the outcome named `resolved`, and for a system with another name in `[outcomes] success` they
@@ -233,15 +316,17 @@ all of it.
   does not fit with none in flight, or after 300 seconds, the longest the gateway waits on a
   host for one answer. A waiting call sends nothing. The cap is still the hard stop: no call is
   sent that could take the run past it.
-- **A stop that is not the cap being reached says so.** When a call is refused before it is
-  sent while the tally is under the cap, the job's last line, `poisson approve`, the chat and
-  the MCP `job` tool say which call it was, its model, what was held for it and what was left,
-  and what to set: an output limit on that call, or a higher cap. The job carries the same as
-  `refused_call`. "Stopped at its cap" is said only when the tally reached the cap.
-- **A smoke whose conversations all ended in the system's own error ends `failed`, not
-  `done`.** Its last line says how many conversations errored and, where a model host refused
-  the request (HTTP 400, 404 or 422), the host's own message, and that a refused call is not
-  billed. A baseline in that state stays done and says the same on its last line.
+- **A stop that is not the cap being reached says so.** When a call is refused before it is sent
+  while the tally is under the cap, the job's last line, `poisson approve`, the chat and the MCP
+  `job` tool say which call it was, its model, what was held for it and what was left, and what to
+  set: an output limit on that call, or a higher cap. The job carries the same as `refused_call`
+  (`namespace`, `model`, `output_limit`, `max_output_tokens`, `held_usd`, `left_usd`, `waited`).
+  "Stopped at its cap" is said only when the tally reached the cap.
+- **A smoke whose conversations all ended in the system's own error ends `failed`, not `done`.**
+  Its `failed` reason is `all_errored`. Its last line says how many conversations errored and,
+  where a model host refused the request (HTTP 400, 404 or 422), the host's own message, and that
+  a refused call is not billed. A baseline in that state stays done and says the same on its last
+  line.
 - **A demo folder with an edit of your own runs live when its key is found.** The plan of
   such a folder said to set a key for the system's model and run it live, and stayed not ready
   with the key set. Now, with every key the run needs found, a smoke, a baseline or a
@@ -253,6 +338,24 @@ all of it.
 - **A fix check on the demo says the demo cannot show one.** The demo's planted change is not
   committed, so there is no commit for the old code; the plan now says that, in place of asking
   for `--base`.
+- **`poisson pin verify` runs the code before with your folder's `poisson.toml`.** The file is
+  laid beside the exported code, as when the pin was recorded, so a pin whose old commit holds no
+  setup file (one never committed) is run on that commit. A code before that still cannot be run
+  is reported as `code before could not run`, with exit 1, and `before.holds` null; `tells them
+  apart` is only for a code before that ran and did not hold.
+- **A pin plan that names a production case says the feature is not available yet.** While
+  production reads are switched off it answers `not_in_this_version`, as the production calls do.
+- **The team image with the real tools builds from the repository.** `python
+  team/image/make_image.py --out FOLDER` builds it for the Docker engine's CPU type and downloads
+  its own folder of wheels. The build puts Prove and each of its requirements in the image's
+  wheelhouse, so a system's environment is built on the server with no network.
+- **The team container's README says what a first deploy needs**: how to get an image (none is
+  published; the build line), what a checkout must be, where a key goes, how the hosts list is
+  changed, where the made certificate is and how to compare its fingerprint, and how the setup
+  file is accepted on a server.
+- **Deploy's defaults and words.** A container's id is no longer offered as the team's name and
+  address, the certificate's file is named beside its fingerprint, and on a team's dashboard a
+  plan held back for a key says where a key goes on a server.
 
 ## 0.1.1 — 2026-12-14
 
