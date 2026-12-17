@@ -47,6 +47,7 @@ VARIABLE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 PACKAGE_HOSTS = ("pypi.org", "files.pythonhosted.org")
 MODEL_HOSTS = {"OPENAI_API_KEY": "api.openai.com", "ANTHROPIC_API_KEY": "api.anthropic.com"}
 HEALTH_SECONDS = 120
+EDGE_SECONDS = 30
 DATA_SCHEMA = "poisson.team.data/1"
 TOML_SCHEMA = "poisson.team.toml/1"
 NOTHING = "Nothing was written."
@@ -504,6 +505,9 @@ class Deploy:
         version = self.version_json()
         if self.current.deployed and not notes and all(self.current.files.get(n) == t for n, t in new.items()) \
                 and self._version_held() == version:
+            if not self.files_only and docker.edge_hosts() not in (None, new["egress.txt"]):
+                common.say("This team is already deployed: no file changed.")
+                return 0 if hosts_in_force(self.folder) else 1
             common.say(ALREADY)
             return 0
         common.say("")
@@ -595,6 +599,9 @@ class Deploy:
         self._said_after(a, made_cert)
         common.say("Start it with:")
         common.say("  " + docker.compose_line(str(self.folder), "up", "-d"))
+        if self.current.deployed and self.current.files.get("egress.txt") != self.egress(a):
+            common.say("The hosts list changed. A running edge container takes it when it is restarted:")
+            common.say("  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE))
         return 0
 
     def start(self, a: Answers, made_cert: bytes | None) -> int:
@@ -603,6 +610,8 @@ class Deploy:
         done = docker.compose(str(self.folder), "up", "-d")
         if done.returncode != 0:
             common.say("docker compose could not start the service. The files stay; run start once it is fixed.")
+            return 1
+        if not hosts_in_force(self.folder):
             return 1
         if not wait_health():
             common.say(f"The lab did not report healthy in {HEALTH_SECONDS} seconds. Its log's last 20 lines:")
@@ -616,6 +625,41 @@ class Deploy:
         for line in commands(self.folder, self.image_tag):
             common.say(line)
         return 0
+
+
+def hosts_in_force(folder: Path) -> bool:
+    """Make the running edge container hold `egress.txt` as it is on disk, and say whether it does.
+
+    Docker gives the edge the file that was at the path when the container started. So after
+    the containers are up, the list the edge reads is compared with the file; when they differ
+    the edge alone is restarted, which gives it the file as written and ends every tunnel it had
+    open, and the list is read again. The `lab` container, and any job in it, is not touched.
+    A list that is still not the file's ends the command with exit 1 and the list in force."""
+    try:
+        wanted = (folder / "egress.txt").read_text(encoding="utf-8")
+    except OSError:
+        wanted = ""
+    held = docker.edge_hosts()
+    if held == wanted:
+        return True
+    common.say(docker.compose_line(str(folder), "restart", docker.EDGE_SERVICE))
+    done = docker.compose(str(folder), "restart", docker.EDGE_SERVICE)
+    deadline = time.monotonic() + EDGE_SECONDS
+    while done.returncode == 0:
+        now = docker.edge_hosts()
+        if now == wanted:
+            common.say("The edge container was restarted to take the hosts list as written: the list is in force now, "
+                       "and tunnels that were open are closed.")
+            return True
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    now = docker.edge_hosts()
+    common.say("The hosts list as written is not in force: the edge container could not be restarted to take it.")
+    common.say("The hosts it lets through now: " + (", ".join(now.split()) or "none") + "." if now is not None
+               else "The edge container is not running.")
+    common.say("The files stay. Run stop, then start, and the list as written is in force.")
+    return False
 
 
 def wait_health(seconds: float = HEALTH_SECONDS) -> bool:
@@ -729,6 +773,8 @@ def start(folder: Path) -> int:
         return 1
     done = docker.compose(str(folder), "up", "-d")
     if done.returncode != 0:
+        return 1
+    if not hosts_in_force(folder):
         return 1
     if not wait_health():
         common.say(f"The lab did not report healthy in {HEALTH_SECONDS} seconds. Its log's last 20 lines:")
@@ -865,6 +911,8 @@ def upgrade(folder: Path, stop_jobs: bool) -> int:
     common.write_atomic(folder / "data" / "version.json", d.version_json(), 0o600, owner)
     common.say(docker.compose_line(str(folder), "up", "-d"))
     done = docker.compose(str(folder), "up", "-d")
+    if done.returncode == 0 and not hosts_in_force(folder):
+        return 1
     if done.returncode != 0 or not wait_health(600):
         common.say("The new image did not report healthy. Its log's last 20 lines:")
         sys.stdout.write(docker.logs(LAB_CONTAINER, 20))

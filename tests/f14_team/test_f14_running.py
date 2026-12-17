@@ -439,3 +439,84 @@ def test_tc20_the_root_is_read_only_and_nothing_changes_outside_data_the_checkou
     running = json.loads(il.out(il.docker("exec", "poisson-team-lab", "python", "-c", ENVS)))
     image = json.loads(il.out(il.docker("run", "--rm", "--network", "none", "--entrypoint", "python", fresh.load(fresh.tag2), "-c", ENVS)))
     assert running == image, "a package was installed into the lab's or a tool's environment (planted mistake 14)"
+
+
+# ---------------------------------------------------------------- the hosts list, changed by deploy
+
+LISTENER = r"""
+import socket, threading, time
+def serve(port):
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("0.0.0.0", port)); srv.listen(16)
+    while True:
+        c, _ = srv.accept(); c.close()
+threading.Thread(target=serve, args=(443,), daemon=True).start()
+while True: time.sleep(3600)
+"""
+PROBE = r"""
+import json, socket, sys
+found = {}
+for host in sys.argv[1:]:
+    try:
+        one = socket.create_connection(("edge", 3128), timeout=20)
+        one.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+        found[host] = int(one.recv(64).split(b" ")[1])
+        one.close()
+    except (OSError, IndexError, ValueError) as why:
+        found[host] = repr(why)
+print(json.dumps(found))
+"""
+HOST_A, HOST_B = "first.example.test", "second.example.test"
+
+
+def through_the_proxy(*hosts: str) -> dict[str, Any]:
+    """Each host asked of the edge's proxy from inside the `lab` container: 200 when the tunnel
+    opens, 403 when the proxy refuses the host."""
+    def ask() -> dict[str, Any] | None:
+        done = il.lab_exec("python", "-c", PROBE, *hosts)
+        found = json.loads(il.out(done)) if done.returncode == 0 and il.out(done).strip() else None
+        return found if found and all(isinstance(v, int) for v in found.values()) else None
+
+    found = s.poll(ask, 60, 1)
+    assert found, "the edge's proxy did not answer the lab container"
+    return found
+
+
+def test_a_hosts_list_changed_by_deploy_is_in_force_both_ways_without_a_restart_and_poisson_hosts_stay_refused(fresh: Any) -> None:
+    lane = fresh()
+    il.deployed(lane, hosts=f"pypi.org, {HOST_A}")
+    # Two made-up hosts on the `outside` network, so that a tunnel to a listed one opens.
+    il.docker("run", "-d", "--label", il.LABEL, "--name", "f14-listed-hosts", "--network", "poisson-team_outside",
+              "--network-alias", HOST_A, "--network-alias", HOST_B, "--entrypoint", "python", lane.load(), "-c", LISTENER, check=True)
+    poisson = ("poissonlabs.ai", "cloud.poissonlabs.ai")
+    assert through_the_proxy(HOST_A, HOST_B, *poisson) == {HOST_A: 200, HOST_B: 403, poisson[0]: 403, poisson[1]: 403}
+    lab_started = il.containers()["poisson-team-lab"]["State"]["StartedAt"]
+
+    # Deploy again: the first host comes off the list and the second goes on it. Nothing is
+    # stopped or started here.
+    change = il.answers(lane, name=None, address=None, port=None, https=None, passphrase=None, cap=None, checkouts=[],
+                        hosts=f"pypi.org, {HOST_B}")
+    term, code = il.run(lane, "deploy", script=change)
+    assert code == 0, term.transcript[-3000:]
+    assert lane.read(il.TEAM_FOLDER + "/egress.txt").decode().split() == ["pypi.org", HOST_B]
+    assert through_the_proxy(HOST_A, HOST_B, *poisson) == {HOST_A: 403, HOST_B: 200, poisson[0]: 403, poisson[1]: 403}, \
+        "the list deploy wrote is not the list the proxy answers by"
+    held = il.containers()
+    assert held["poisson-team-lab"]["State"]["StartedAt"] == lab_started, "the lab container was restarted for a hosts change"
+    assert held["poisson-team-lab"]["State"]["Health"]["Status"] == "healthy"
+
+    # And back, through a deploy that also adds a host.
+    change = il.answers(lane, name=None, address=None, port=None, https=None, passphrase=None, cap=None, checkouts=[],
+                        hosts=f"pypi.org, {HOST_A}, {HOST_B}")
+    term, code = il.run(lane, "deploy", script=change)
+    assert code == 0, term.transcript[-3000:]
+    assert through_the_proxy(HOST_A, HOST_B, *poisson) == {HOST_A: 200, HOST_B: 200, poisson[0]: 403, poisson[1]: 403}
+    # The team's page still answers through the restarted edge.
+    c = il.Outside(lane, "a")
+
+    def page() -> bool:
+        try:
+            return c.get("/_team/login")["status"] == 200
+        except AssertionError:
+            return False
+
+    assert s.poll(page, 60, 1), "the relay did not come back"

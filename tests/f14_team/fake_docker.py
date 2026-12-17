@@ -15,7 +15,14 @@ every command line in `$FAKE_DOCKER_STATE/commands.jsonl` and answers what deplo
                                      answers as it would as root in its container: a port the
                                      system refuses this user is free unless something listens
     docker compose ... up|ps|stop|start|down|restart|config
-                                     the two containers of compose.yaml, kept in `containers.json`
+                                     the two containers of compose.yaml, kept in `containers.json`.
+                                     A container is given a file mounted into it as Docker gives
+                                     it: the file that was at the path when the container last
+                                     started. `up` starts a container that is not running or whose
+                                     compose.yaml changed, and leaves a running one alone. With
+                                     `settings.json`'s `restart_fails`, `compose restart` exits 1
+    docker exec poisson-team-edge cat /team/egress.txt
+                                     the hosts list as the edge container holds it
     docker inspect NAME              a container's state and health (`settings.json`'s `health`)
     docker logs [--tail N] NAME      thirty numbered lines
 
@@ -191,6 +198,35 @@ def _port_as_root(rest: list[str]) -> int:
         return 0
 
 
+def _mounted(state: Path, name: str) -> Path:
+    return state / f"mounted-{name}-egress.txt"
+
+
+def _mount(state: Path, name: str, compose_text: str) -> None:
+    """Give the edge container `egress.txt` as a bind mount of one file does: the file at the
+    path now (a hard link to it)."""
+    if not name.endswith("-edge"):
+        return
+    found = re.search(r"source:\s*['\"]?([^\s'\"]+/egress\.txt)", compose_text)
+    link = _mounted(state, name)
+    link.unlink(missing_ok=True)
+    if found and os.path.isfile(found.group(1)):
+        os.link(found.group(1), link)
+
+
+def _exec(state: Path, args: list[str]) -> int:
+    words = [a for a in args if not a.startswith("-")]
+    held = _containers(state).get(words[0] if words else "")
+    if held is None or held.get("status") != "running":
+        print(f"Error response from daemon: container {words[:1]} is not running", file=sys.stderr)
+        return 1
+    if words[1:] == ["cat", "/team/egress.txt"] and _mounted(state, words[0]).is_file():
+        sys.stdout.write(_mounted(state, words[0]).read_text())
+        return 0
+    print(f"fake docker: exec {' '.join(words[1:])} is not emulated", file=sys.stderr)
+    return 125
+
+
 def _compose(state: Path, args: list[str]) -> int:
     file = _option(args, "-f", "--file")
     words = [a for a in args if not a.startswith("-")]
@@ -205,13 +241,24 @@ def _compose(state: Path, args: list[str]) -> int:
         names = found or names
         image = (re.findall(r"image:\s*['\"]?([^\s'\"]+)", text) or [""])[0]
     else:
-        image = ""
+        image, text = "", ""
+    services = [w for w in words[1:] if not w.startswith("-")]
+    chosen = [n for n in names if not services or n.rsplit("-", 1)[-1] in services]
+    made_from = hashlib.sha256(text.encode()).hexdigest() if file and os.path.exists(file) else ""
     if verb == "up":
         for n in names:
-            held[n] = {"status": "running", "image": image}
+            was = held.get(n) or {}
+            if was.get("status") != "running" or was.get("made_from") != made_from:
+                _mount(state, n, text)
+            held[n] = {"status": "running", "image": image, "made_from": made_from}
     elif verb in ("start", "restart"):
-        for n in names:
+        if verb == "restart" and _settings(state).get("restart_fails"):
+            print("Error response from daemon: Cannot restart container", file=sys.stderr)
+            return 1
+        for n in chosen:
             if n in held:
+                if verb == "restart" or held[n]["status"] != "running":
+                    _mount(state, n, text)
                 held[n]["status"] = "running"
     elif verb == "stop":
         for n in names:
@@ -280,6 +327,8 @@ def main(argv: list[str]) -> int:
         return _run(state, rest)
     if verb == "compose":
         return _compose(state, rest)
+    if verb == "exec":
+        return _exec(state, rest)
     if verb == "ps":
         held = _containers(state)
         print("\n".join(n for n, h in held.items() if h["status"] == "running" or "-a" in rest))
