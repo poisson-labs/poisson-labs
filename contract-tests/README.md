@@ -440,3 +440,8 @@ with its own `version` (0.5.1), after `prove`; no other key or value moved.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.5.2 and poisson-prove
 0.7.2, the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.2)
 and `trace.version` (0.5.2); no other key or value moved.
+
+**Version 1.2.20 (2026-12-17) is contract 1.2 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.5.2 and poisson-prove
+0.7.3, the versions the lab is now tested with. One value moved in each, `prove.version` (0.7.3);
+no other key or value moved.

@@ -3,7 +3,7 @@
   "verdict": "too small to tell",
   "sentence": "too few failures to see a 1.5-fold change",
   "prove": {
-    "version": "0.7.2",
+    "version": "0.7.3",
     "store": "store"
   },
   "trace": {
