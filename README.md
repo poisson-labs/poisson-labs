@@ -138,6 +138,17 @@ key (a proxy in front of your provider, or a tool host of your agent's), the pla
 variable and the address and waits: `poisson approve` asks you once, and nothing is sent before
 your yes. No tool your coding agent calls can give it.
 
+In this version your results, prompts, outputs and keys stay on your disk: the lab sends no
+result anywhere. What it would send to Poisson Cloud for one result, once you are signed in and
+sending is on, is a result record, and you can read it today. `poisson results preview NAME`
+prints the record of one comparison, baseline or run, by the name the dashboard shows, exactly as
+the lab's local server builds it on this machine. `poisson results format` prints the record's
+format: every field, what it is and where it comes from, and what is never in it (a prompt, an
+output, a scenario's input, a path on the machine, a key, or the name of whoever started a run).
+Two of its fields carry a tool's own document whole, Trace's for where a run's conversations
+end and Prove's for a comparison; Trace's names each step by the name your code gives it. The
+local server serves the same format as a page at `/api/v1/results/format.html`.
+
 `poisson mcp install --for claude-code` writes your coding agent's config file in the project
 (`.mcp.json` for Claude Code) and nothing else. With `--here`, `--repo` or `--accept` it also
 writes the lab's own record of the checkout under `.poisson/lab/` beside `poisson.toml`. Until
