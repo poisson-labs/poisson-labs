@@ -7,18 +7,77 @@ the `edge` container (the inbound relay and the outbound allow-list proxy). Per-
 single sign-on, roles, an audit trail and retention settings are Poisson Cloud's; the team
 container keeps one shared team login and never gains them.
 
+## Getting the image
+
+No image file is published for this version: no release asset, and no registry holds
+`poisson-labs/team`. Build the file from this repository, on any machine with Docker, and carry
+it to the server ("Building the image", below). The build writes
+`poisson-team-<tag>-linux-<cpu>.tar.gz` and, beside it, `<file>.sha256`.
+
+## Before you deploy
+
+- **The server.** Linux, with Docker Engine 25 or later, enabled at boot. The image brings its
+  own Docker client and Compose, so the server needs no Compose plugin for `deploy` and the
+  verbs. It needs the plugin only for `deploy --files-only` and for the `docker compose` lines
+  deploy prints under "With Docker alone".
+- **A checkout.** Deploy asks for each checkout on the server by its absolute path. A checkout
+  is the top folder of a git clone of your agent's repo (a shallow clone is taken, and what a
+  pull request reaches is refused until it is a full one). It is owned by a user other than root, and every checkout by the same user: both containers run
+  as that user. It holds a `poisson.toml` that names its system (`[system] name`); `poisson
+  init`, run in the repo on a laptop, proposes one to commit. And it holds a `uv.lock`, a
+  `requirements.txt` or a `pyproject.toml` at its top, which is where the lab reads the agent's
+  own requirements from: a checkout with none of the three is listed after the start as not
+  registered, and shows no system.
+- **Keys.** No key is typed, and none is set in a container's environment. Put each key in a
+  file of its own in `/srv/poisson-team/import/` before you run deploy (the file holds the
+  key's value and nothing else). Deploy asks, for the key variable each checkout's
+  `poisson.toml` names, which file holds it, copies it once into the team folder's
+  `data/keys/`, readable by the containers' user alone, and tells you to delete the file in
+  `import/`. A key skipped at deploy is given the same way later: put the file in `import/`
+  and run `deploy` again. Until then a plan that needs it reads "not ready".
+- **Hosts.** Deploy asks which hosts the agents may reach, and offers the model host of each key
+  it knows and the two package hosts. The lab's container reaches nothing else, and never a
+  Poisson host. To change the list, run `deploy` again and answer the hosts question: the new
+  list is in force when deploy returns (it restarts the `edge` container alone, which closes
+  the tunnels that were open). A list edited by hand in `egress.txt` is in force after the next
+  `deploy`, `start` or `upgrade`.
+- **The certificate.** With HTTPS answer 1, deploy makes a certificate for the address and prints
+  its SHA-256 fingerprint. The file is `/srv/poisson-team/data/tls/cert.pem`. Browsers warn
+  until a machine trusts it: either install that file as a trusted certificate on the team's
+  machines, or compare the fingerprint once, in the browser's warning under the certificate's
+  details, or from any machine with Python:
+
+      python3 -c "import ssl,hashlib; print(hashlib.sha256(ssl.PEM_cert_to_DER_cert(ssl.get_server_certificate(('ADDRESS', PORT)))).hexdigest())"
+
+  It prints the fingerprint deploy printed, in lower case and without the colons.
+
 ## Deploy
 
-On a Linux server with Docker Engine 25 or later and the Compose v2 plugin:
+On the server:
 
-    docker load -i poisson-team-<tag>-linux-<cpu>.tar.gz      # after checking its sha256
+    sha256sum -c poisson-team-<tag>-linux-<cpu>.tar.gz.sha256
+    docker load -i poisson-team-<tag>-linux-<cpu>.tar.gz
     docker run --rm -it -v /var/run/docker.sock:/var/run/docker.sock \
       -v /srv/poisson-team:/srv/poisson-team poisson-labs/team:<tag> deploy
 
-`stop`, `start`, `upgrade` (run with the new image), `remove [--delete-data]` and `status` are the
-same line with another word. `docker exec -it poisson-team-lab poisson-team login` sets a new
-passphrase. Without the socket: `deploy --files-only`, with one read-only mount per checkout
-(`--mount type=bind,src=PATH,dst=PATH,readonly`), then the one `docker compose` line it prints.
+Deploy asks nine questions, shows each file it would write as a diff, and writes and starts only
+on a typed `y`. `stop`, `start`, `upgrade` (run with the new image), `remove [--delete-data]` and
+`status` are the same line with another word. `docker exec -it poisson-team-lab poisson-team
+login` sets a new passphrase. Without the socket: `deploy --files-only`, with one read-only mount
+per checkout (`--mount type=bind,src=PATH,dst=PATH,readonly`), then the one `docker compose` line
+it prints.
+
+## After the first deploy
+
+A plan made on the dashboard is held back until a person has accepted the checkout's
+`poisson.toml` as it stands. The dashboard's Setup page accepts each proposed change to the
+file. The file as a whole is accepted in the server's own terminal, with the plan's name as the
+dashboard shows it:
+
+    docker exec -it -w /path/to/the/checkout poisson-team-lab poisson approve PLAN
+
+It shows the plan, asks for what has to be accepted first, and starts the run only on a typed
+`y`.
 
 ## What is here
 
@@ -37,14 +96,26 @@ path). It is not in the poisson-labs wheel.
 
 ## Building the image
 
-    DOCKER_HOST=<a Linux Docker Engine> python team/image/make_image.py --out FOLDER \
-        --wheels <a folder holding hatchling, poisson-graph 0.1.0 and the tested-with wheels> \
-        --tags 0.1.1-t1,0.1.1-t2 --cpus amd64,arm64 [--stand-ins]
+    DOCKER_HOST=<a Linux Docker Engine> python team/image/make_image.py --out FOLDER
 
-`team/pins.toml` names the version of each tool a build installs. With `--stand-ins` the five
-tools are stand-ins under their own names (Prove is the shared contract tests' own stand-in),
-marked `from-commit` with a `+standin` version in the image's records; the image lane of
-`tests/f14_team` is proven against such an image.
+It needs Python 3.11 or later, `uv` and `docker` on PATH, and reaches PyPI, Debian's archive and
+Docker Hub while it builds. Leave `DOCKER_HOST` out when the machine's own Docker is a Linux
+engine. It writes one file, `poisson-team-<lab version>-t1-linux-<cpu>.tar.gz`, for that engine's
+CPU type, with its `.sha256`. Build on a machine of the server's CPU type, or name the type:
+`--cpus amd64`, `--cpus arm64` or both (the other type builds under emulation, and needs QEMU
+on the engine). `--tags 0.1.1-t1,0.1.1-t2` names the tags, and `--wheels FOLDER` gives the build a
+folder of wheels to use in place of the one it downloads (hatchling, poisson-graph at its pin, and
+each row of the main README's tested-with table).
+
+`team/pins.toml` names the version of each tool the image installs: the lowest release of each
+that this version of the lab supports, which is what the image's tests run against. The main
+README's tested-with table lists newer releases; those are what a `pip install poisson-labs`
+was tested with, and they are not what the image carries. `status` prints the image's pins.
+
+With `--stand-ins` the five tools are stand-ins under their own names (Prove is the shared
+contract tests' own stand-in), marked `from-commit` with a `+standin` version in the image's
+records. A stand-in image is for the image lane of `tests/f14_team` only: it measures nothing,
+and its dashboard shows made-up figures.
 
 ## The made passphrase's words
 

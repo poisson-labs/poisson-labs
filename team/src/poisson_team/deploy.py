@@ -219,9 +219,17 @@ class Deploy:
 
     # ---- the questions
 
+    def named_host(self) -> str | None:
+        """The server's host name as a default for the first two questions, when it is a name a
+        person gave the server. A Docker engine that itself runs in a container reports that
+        container's id, twelve hexadecimal characters, which names nothing a team would
+        open or call itself: then no default is offered."""
+        host = self.host or ""
+        return None if re.fullmatch(r"[0-9a-f]{12}", host) else (host or None)
+
     def ask_name(self, a: Answers) -> None:
         held = self.current.toml.get("name")
-        default = held if held else (None if self.files_only else (slug(self.host or "") or None))
+        default = held if held else (None if self.files_only else (slug(self.named_host() or "") or None))
         while True:
             typed = common.ask("The team's name", default)
             if NAME.match(typed):
@@ -231,7 +239,7 @@ class Deploy:
 
     def ask_address(self, a: Answers) -> None:
         held = self.current.toml.get("address")
-        default = held if held else (None if self.files_only else (self.host or None))
+        default = held if held else (None if self.files_only else (self.named_host() or None))
         while True:
             typed = common.ask("The address people will open: a host name or an IP address", default).strip()
             if not typed:
@@ -590,6 +598,8 @@ class Deploy:
             cert = (self.folder / "data" / "tls" / "cert.pem").read_bytes()
             common.say(f"The certificate's SHA-256 fingerprint is {tls.fingerprint(cert)}. Browsers warn until each machine "
                        "trusts it: check the fingerprint once, or install the certificate on the team's machines.")
+            common.say(f"The certificate is the file {self.folder / 'data' / 'tls' / 'cert.pem'}; a browser shows the same "
+                       "fingerprint under the warning's certificate details.")
         if a.made and a.passphrase:
             common.say(f"The team's passphrase is {a.passphrase}")
             common.say("It is shown only now. Pass it to the team your own way.")

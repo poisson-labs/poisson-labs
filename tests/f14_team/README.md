@@ -22,20 +22,21 @@ No test reaches beyond loopback and the Docker daemon, calls a model, reads a ke
 
 There are three lanes.
 
-- **In process** (`test_f14_deploy`, `_gate`, `_login`, `_edge`, `_cloud_line`, `_runs_spend`,
-  `_shim_clock`, `_needs`): `poisson_team` driven in the test's own process or as child Pythons,
+- **In process** (`test_f14_deploy`, `_hosts_change`, `_first_deploy`, `_gate`, `_login`, `_edge`,
+  `_cloud_line`, `_runs_spend`, `_shim_clock`, `_needs`): `poisson_team` driven in the test's own process or as child Pythons,
   in front of the real local server serving the contract fixture
   (`tests/contract/local_server.py`'s `start_backend`), with the `docker` command and socket
   faked (`fake_docker.py`). About five minutes.
 - **Browser** (`test_f14_browser`): the same, with the dashboard's pages in Playwright on this
   machine. About two minutes.
-- **Image** (`test_f14_image`, `_running`, `_journey`, `_contract`; marker `image_lane`): real
+- **Image** (`test_f14_image`, `_running`, `_journey`, `_contract`, `_real_tools`; marker `image_lane`): real
   Docker and the image files that `team/image/make_image.py` builds. Each test fails with one
   line naming what it waits for until all of these are there:
 
   | variable | what it is |
   |---|---|
   | `POISSON_TEAM_IMAGES` | a folder holding `poisson-team-<tag>-linux-<cpu>.tar.gz` and `<file>.sha256` for tags `…-t1` and `…-t2`, both CPU types |
+  | `POISSON_TEAM_REAL_IMAGES` | a folder holding the file of the image with the real tools (built without `--stand-ins`) for the engine's CPU type, and its `.sha256`; `test_f14_real_tools` reads it |
   | `POISSON_TEAM_SANDBOX_MAKER` | `examples/team-sandbox/make_sandbox.py` |
   | `DOCKER_HOST` | a Linux Docker Engine (not Docker Desktop, which shows a bind mount's files as owned by their reader and refuses `-v P:P:ro`) |
   | `POISSON_TEAM_REACH` | where this machine reaches that engine's published ports (default `127.0.0.1`) |
@@ -88,6 +89,20 @@ There are three lanes.
   named by its tag with no digest. The image carries the `docker` CLI and Compose plugin, pinned.
   TC.1, TC.6, TC.7, `test_compose_…`.
 - **The image lane** runs on a Linux Docker Engine only (`image_lane.Lane`).
+- **The hosts list in force.** After the containers are up, `deploy`, `start` and `upgrade` read
+  the list the running edge container holds (`docker exec poisson-team-edge cat
+  /team/egress.txt`) and, when it is not `egress.txt`, restart the edge alone. The fake Docker
+  gives a container its mounted file as Docker does. `test_f14_hosts_change`, and on the image
+  lane `test_a_hosts_list_changed_by_deploy_…` (running), which asks the proxy from inside the
+  `lab` container.
+- **The image with the real tools** is built by `team/image/make_image.py` without `--stand-ins`
+  and checked by `test_f14_real_tools`: the five tools at `team/pins.toml`'s versions, Prove and
+  each of its requirements in the wheelhouse by the hash written, and an environment built from
+  the wheelhouse with no network.
+- **The first deploy's words.** A host name that is a container's id is not offered as a default
+  for questions 1 and 2; deploy names the certificate's file; behind the gate a plan held back
+  for a key says where a key goes on a team's server; `team/README.md` has a "Before you deploy"
+  section. `test_f14_first_deploy`.
 - **A baseline on the image lane** is priced, as every live plan is, from measured conversations.
   The image's Prove is a stand-in that runs none, so a test that plans one calls
   `image_lane.measured_on_record()` after deploy: one finished conversation of each scenario in a
