@@ -591,6 +591,23 @@ def named_limits(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, in
     return found
 
 
+def request_sizes(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, int]:
+    """For each agent model given, the most input tokens this system's finished conversations
+    show one of its agent's calls was held at (`tape._prices.largest_request`); a model with
+    none known is left out."""
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    jobs = [(str(one["job"]["name"]), lab.job_folder(one["job"]["name"])) for one in lab.jobs_of(slug)]
+    found: dict[str, int] = {}
+    for model in dict.fromkeys(one for one in models if isinstance(one, str) and one):
+        try:
+            size = prices.largest_request(jobs, agent_model=model, made_at=made_at)
+        except Exception:  # noqa: BLE001 - a job folder that cannot be read shows no request
+            size = None
+        if size is not None:
+            found[model] = size
+    return found
+
+
 #: The line of a plan whose run calls a host of the agent's own.
 CAP_LINE = "The cap counts model calls; your agent's own tool hosts are not counted."
 #: What a plan says when the setup names key-shaped variables its agent needs.

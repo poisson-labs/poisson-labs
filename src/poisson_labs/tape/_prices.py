@@ -17,6 +17,7 @@ the reply does not report as read from the cache is billed as a cache write: at 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
@@ -228,34 +229,166 @@ def max_output(row: Mapping[str, Any] | None) -> int | None:
     return held if isinstance(held, int) and not isinstance(held, bool) and held > 0 else None
 
 
-def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | None, retention: str | None = None) -> Decimal | None:
+#: The largest context window either provider publishes for a model of the table (OpenAI's
+#: model pages, read 2026-12-16). A part of a request whose size its bytes do not bound is held
+#: at this many input tokens on a row that carries no context window of its own.
+MOST_INPUT_TOKENS = 1_050_000
+
+
+def _whole(row: Mapping[str, Any] | None, key: str) -> int | None:
+    held = None if row is None else row.get(key)
+    return held if isinstance(held, int) and not isinstance(held, bool) and held > 0 else None
+
+
+def max_input(row: Mapping[str, Any] | None) -> int:
+    """The most input tokens one request to a row's model can be billed: its context window as
+    the provider publishes it (`max_input_tokens`), or, for a row that does not carry it, the
+    largest any model of the table has."""
+    return _whole(row, "max_input_tokens") or MOST_INPUT_TOKENS
+
+
+def max_image(row: Mapping[str, Any] | None) -> int:
+    """The most input tokens one image can be billed on a row's model (`max_image_tokens`), or,
+    for a row that does not carry it, the model's whole context window."""
+    return _whole(row, "max_image_tokens") or max_input(row)
+
+
+def media_tokens(images: int, others: int, row: Mapping[str, Any] | None) -> int:
+    """The input tokens held for the parts of a request whose bytes do not bound their size:
+    each image at the most one image can be billed, each other such part (a file, a document,
+    a part of a kind the lab does not know) at the model's context window, and all of them
+    together at no more than that window, which is the most one request's input can be."""
+    if images <= 0 and others <= 0:
+        return 0
+    return min(max(images, 0) * max_image(row) + max(others, 0) * max_input(row), max_input(row))
+
+
+def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | None, retention: str | None = None, *,
+               choices: int = 1, more_output: int = 0, images: int = 0, others: int = 0) -> Decimal | None:
     """The most a call can cost at a price row before its answer is known: every byte of its
     request counted as an input token at the dearest rate the row bills input at, and its whole
     output limit at the dearest output rate. For a call the gateway sent, `retention` names the
     one OpenAI cache-write rate its input may be billed at; with none, neither is counted.
-    `None` when the row cannot be read."""
+
+    A request that asks for several answers (`choices`) is billed the output of each, so its
+    limit counts that many times. `more_output` are output tokens billed beside the limit. A
+    request's `images` and its `others` (parts no byte count bounds) are held as input at
+    `media_tokens`. `None` when the row cannot be read."""
     held = None if row is None else rates(row)
     if held is None:
         return None
     skipped = {"output", *(f"cache_write_{one}" for one in RETENTIONS if one != retention)}
     dearest_in = max(rate for kind, rate in held.items() if kind not in skipped)
-    return ((Decimal(request_bytes) * dearest_in + Decimal(output_limit) * held["output"]) / MILLION).quantize(SIX_PLACES, rounding=ROUND_CEILING)
+    tokens_in = Decimal(request_bytes) + Decimal(media_tokens(images, others, row))
+    tokens_out = Decimal(output_limit) * Decimal(max(choices, 1)) + Decimal(max(more_output, 0))
+    return ((tokens_in * dearest_in + tokens_out * held["output"]) / MILLION).quantize(SIX_PLACES, rounding=ROUND_CEILING)
 
 
-#: The request fields a call names its output limit in.
-OUTPUT_LIMIT_FIELDS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
+CHAT_COMPLETIONS, MESSAGES = "v1/chat/completions", "v1/messages"
+#: The request fields a call names its output limit in, by the endpoint it is sent to: each
+#: endpoint's own, as its provider's reference lists them. A field an endpoint does not take
+#: limits nothing there, whatever a request says in it.
+OUTPUT_LIMIT_FIELDS = {CHAT_COMPLETIONS: ("max_tokens", "max_completion_tokens"), MESSAGES: ("max_tokens",)}
 
 
-def output_limit(doc: Any) -> int | None:
-    """The output limit a call's request names: the largest of its limit fields, or `None` for
-    a request that names none. It is what the call is held at before it is sent."""
+def output_limit(doc: Any, path: str = CHAT_COMPLETIONS) -> int | None:
+    """The output limit a call's request names for the endpoint it is sent to: the largest of
+    that endpoint's limit fields, or `None` for a request that names none. It is what each
+    answer of the call is held at before it is sent."""
     limit = None
     if isinstance(doc, Mapping):
-        for name in OUTPUT_LIMIT_FIELDS:
+        for name in OUTPUT_LIMIT_FIELDS.get(path, ()):
             held = doc.get(name)
             if isinstance(held, int) and not isinstance(held, bool) and held >= 0:
                 limit = held if limit is None else max(limit, held)
     return limit
+
+
+def choices(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
+    """How many answers a request asks for: chat completions' `n`, each billed its own output;
+    one on the messages endpoint, which has no such field, and for a request that names none."""
+    asked = doc.get("n") if isinstance(doc, Mapping) and path == CHAT_COMPLETIONS else None
+    if isinstance(asked, bool) or not isinstance(asked, (int, float)) or asked != asked or asked in (float("inf"), float("-inf")):
+        return 1
+    return max(1, -int(-asked // 1))
+
+
+def predicted_output(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
+    """The output tokens a chat completions request can be billed beside its output limit: the
+    tokens of its `prediction` that the answer does not use, which OpenAI bills as output. No
+    more than the prediction's bytes, for each answer asked for."""
+    held = doc.get("prediction") if isinstance(doc, Mapping) and path == CHAT_COMPLETIONS else None
+    if held is None:
+        return 0
+    try:
+        size = len(json.dumps(held, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+    except (TypeError, ValueError):
+        size = len(repr(held).encode("utf-8", "replace"))
+    return size * choices(doc, path)
+
+
+#: The kinds of content part an image is given in, on either endpoint.
+IMAGE_PARTS = frozenset({"image", "image_url"})
+#: The kinds of content part whose bytes in the request are its text, on either endpoint: what
+#: the model reads of them is no more tokens than they have bytes. A part of this kind may hold
+#: parts of its own (a tool's result that carries an image), which are looked at in turn.
+TEXT_PARTS = frozenset({"text", "refusal", "thinking", "redacted_thinking", "tool_use", "tool_result", "search_result",
+                        "server_tool_use", "web_search_tool_result", "code_execution_tool_result",
+                        "bash_code_execution_tool_result", "text_editor_code_execution_tool_result", "tool_search_tool_result"})
+
+
+def media_parts(doc: Any) -> tuple[int, int]:
+    """`(images, others)`: how many parts of a request's messages are images, and how many are
+    of another kind whose size the request's bytes do not bound.
+
+    An image costs the tokens of its pixels however few bytes carry it, and one given by URL or
+    by file id has no bytes in the request at all; the same holds for a file or a document,
+    whose pages no byte count bounds. So every image part counts, inline or not, and so does
+    every file or document part and every part of a kind this module does not know. A document
+    given as plain text, or as parts of its own, is text: its own parts are looked at in turn.
+    The system prompt's parts and each message's are read; a tool's definition is not a part."""
+    found = [0, 0]
+
+    def look(value: Any, depth: int = 0) -> None:
+        if isinstance(value, (list, tuple)):
+            for one in value:
+                look(one, depth)
+            return
+        if not isinstance(value, Mapping) or depth > 16:
+            return
+        kind = value.get("type")
+        source = value.get("source")
+        if isinstance(kind, str) and kind in IMAGE_PARTS:
+            found[0] += 1
+        elif kind == "document" and isinstance(source, Mapping) and source.get("type") in ("text", "content"):
+            look(source.get("content"), depth + 1)
+        elif isinstance(kind, str) and kind in TEXT_PARTS:
+            look(value.get("content"), depth + 1)
+        else:
+            found[1] += 1
+
+    if isinstance(doc, Mapping):
+        look(doc.get("system"))
+        messages = doc.get("messages")
+        for message in messages if isinstance(messages, (list, tuple)) else []:
+            if isinstance(message, Mapping):
+                look(message.get("content"))
+    return found[0], found[1]
+
+
+def call_hold(request_bytes: int, doc: Any, path: str, row: Mapping[str, Any] | None, retention: str | None = None) -> Decimal | None:
+    """What is held for one call before it is sent, from its request as the endpoint at `path`
+    reads it: `worst_case` at the request's own output limit (the model's maximum output for a
+    request that names none), for as many answers as it asks for, with its prediction and its
+    images and other unsized parts. `None` when the row cannot be read, or carries no maximum
+    output for a request that names no limit."""
+    limit = output_limit(doc, path)
+    ceiling = limit if limit is not None else max_output(row)
+    if ceiling is None:
+        return None
+    images, others = media_parts(doc)
+    return worst_case(request_bytes, ceiling, row, retention, choices=choices(doc, path), more_output=predicted_output(doc, path),
+                      images=images, others=others)
 
 
 def named_limit(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | None, made_at: str) -> int | None:
@@ -281,6 +414,53 @@ def named_limit(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | No
                     return None
                 largest = limit if largest is None else max(largest, limit)
     return largest
+
+
+#: What one call's request is counted at, in bytes, where a plan knows no request of the agent's:
+#: 32 KiB. An agent's first request is its system prompt, its tools' schemas and one message,
+#: a few kilobytes for most agents, and requests grow as a conversation goes on; this leaves
+#: room for a first request several times the usual size. At the table's dearest input rate
+#: it adds under $2 to one call's hold, and under 7 cents on a row whose input is $2 a million.
+REQUEST_ALLOWANCE_BYTES = 32_768
+
+
+def largest_request(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | None, made_at: str) -> int | None:
+    """The most input tokens one of the agent's calls is known to have been held at: the
+    largest `input_held` of any call the agent made to `agent_model`, in the conversations of
+    the system's jobs that ran on that model and closed no more than thirty days before
+    `made_at`. `None` when no such call carries it."""
+    made = _moment(made_at)
+    largest: int | None = None
+    for _, folder in jobs:
+        for line in fmt.read_lines(Path(folder) / fmt.CONVERSATIONS_NAME):
+            at = _moment(line.get("at"))
+            if line.get("agent_model") != agent_model or at is None or made is None or (made - at).total_seconds() > MEASURE_SECONDS:
+                continue
+            calls = line.get("calls")
+            for call in calls if isinstance(calls, list) else []:
+                if not isinstance(call, Mapping) or call.get("namespace") != "agent" or call.get("local") is True \
+                        or call.get("model") != agent_model:
+                    continue
+                size = call.get("input_held")
+                if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+                    largest = size if largest is None else max(largest, size)
+    return largest
+
+
+def plan_hold(model: str | None, limit: int | None, request: int | None = None) -> Decimal | None:
+    """What a plan counts as held for one call of the agent's to a model: `worst_case` at the
+    output limit its calls are known to name (the model's maximum output with none known), for
+    a request of `request` input tokens (the largest the agent's calls are known to have been
+    held at; `REQUEST_ALLOWANCE_BYTES` with none known), at the dearest rate the gateway could
+    hold it at. `None` for a model with no row, or whose row gives no maximum."""
+    row = price_row(model)
+    tokens = limit if limit is not None else max_output(row)
+    if row is None or tokens is None:
+        return None
+    size = request if request is not None else REQUEST_ALLOWANCE_BYTES
+    kept = (None, *RETENTIONS) if row.get("provider") == "openai" else (None,)
+    holds = [worst_case(size, tokens, row, one) for one in kept]
+    return None if any(one is None for one in holds) else max(holds)  # type: ignore[type-var]
 
 
 # --- what a conversation that finished measures (the job spec's `[cost]` row) -------------------------

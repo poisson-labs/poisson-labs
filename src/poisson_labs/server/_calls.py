@@ -1034,7 +1034,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             # A live run under a cap that cannot hold one call's worst case stops before its
             # first call: said here, before anyone approves the plan.
             agent = [runs.side_models(folder, arm if has_arm else None)[0]]
-            held_under = cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, made_at), name)
+            held_under = cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, made_at), name,
+                                        runs.request_sizes(lab, slug, agent, made_at))
             if held_under is not None:
                 not_ready, told = "cap_under_hold", held_under
 
@@ -1128,23 +1129,26 @@ def over_cap_sentence(estimate: Any, cap: Any) -> str:
 
 #: What a live plan says when its cap is below what the gateway holds for one call.
 HOLD_NO_LIMIT = ("The cap ${cap} cannot hold one call to {model}: a call that names no output limit is held at {hold} before it "
-                 "is sent, the cost of the model's maximum output ({tokens:,} tokens). A cap of ${fits} would fit this plan. Or set "
-                 "an output limit on the agent's calls: once a conversation whose calls name one has finished, a plan is held to "
-                 "that limit. Nothing was started.")
+                 "is sent, the cost of its request and of the model's maximum output ({tokens:,} tokens). A cap of ${fits} would "
+                 "fit this plan. Or set an output limit on the agent's calls: once a conversation whose calls name one has "
+                 "finished, a plan is held to that limit. Nothing was started.")
 HOLD_LIMIT = ("The cap ${cap} cannot hold one call to {model}: the agent's calls name an output limit of up to {tokens:,} tokens, "
               "and {hold} is held for such a call before it is sent. A cap of ${fits} would fit this plan, or lower that limit. "
               "Nothing was started.")
 
 
-def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str) -> dict[str, Any] | None:
+def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str, requests: Any = None) -> dict[str, Any] | None:
     """Why a live plan whose cap cannot hold one call is not ready, or `None` when it can.
 
-    The job's gateway holds each call's worst case against the cap before it sends it: the
-    call's output limit, or for a call that names none the most its model can answer, at the
-    row's output rate. A run under a cap below that is stopped before its first call, so the
-    plan says so before anyone approves it. `models` are the agent's models of the plan's live
-    sides, and `limits` the output limit each one's finished calls are known to name
-    (`runs.named_limits`); with none known a call is counted at the model's maximum. The first
+    The job's gateway holds each call's worst case against the cap before it sends it: every
+    byte of its request as input, and the call's output limit, or for a call that names none
+    the most its model can answer, as output. A run under a cap below that is stopped before
+    its first call, so the plan says so before anyone approves it. `models` are the agent's
+    models of the plan's live sides, `limits` the output limit each one's finished calls are
+    known to name (`runs.named_limits`), and `requests` the most input each one's finished
+    calls are known to have been held at (`runs.request_sizes`). With no limit known a call is
+    counted at the model's maximum; with no request known, at a request of
+    `REQUEST_ALLOWANCE_BYTES`, so the hold is one a first call fits under. The first
     model whose one call does not fit is named, with what is held for it and a cap that would
     fit: the hold and the plan's estimate, to the cent above. A model with no price row, or
     whose row gives no maximum, holds nothing here: the plan cannot know its hold."""
@@ -1161,7 +1165,7 @@ def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str)
         row = prices.price_row(model)
         limit = (limits or {}).get(model)
         tokens = limit if limit is not None else prices.max_output(row)
-        hold = prices.worst_case(0, tokens, row) if row is not None and tokens is not None else None
+        hold = prices.plan_hold(model, limit, (requests or {}).get(model))
         if hold is None or held_to >= hold:
             continue
         fits = (hold + (planned if planned.is_finite() and planned > 0 else Decimal(0))).quantize(cent, rounding="ROUND_CEILING")

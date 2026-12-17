@@ -492,7 +492,8 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     if not_ready is None and not replay and scenario is not None:
         # A live side under a cap that cannot hold one call stops before its first call.
         agent = [runs.side_models(folder, None)[0]]
-        held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name)
+        held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name,
+                                              runs.request_sizes(lab, slug, agent, stamp))
         if held_under is not None:
             not_ready, told = "cap_under_hold", held_under
 

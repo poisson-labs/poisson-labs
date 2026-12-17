@@ -102,30 +102,33 @@ def signal_group(child: Any, signum: int) -> bool:
 
 
 def group_members(pgid: int) -> list[str]:
-    """The program names of the processes in a group, as `ps` lists them; none when it cannot
-    say. Names only: a command line may hold what a log must not."""
+    """The program names of the processes still running in a group, as `ps` lists them; none
+    when it cannot say. A process that has ended and only waits to be collected is not running.
+    Names only: a command line may hold what a log must not."""
     try:
-        listed = subprocess.run(["ps", "-axo", "pid=,pgid=,comm="], stdin=subprocess.DEVNULL, capture_output=True, timeout=5,  # noqa: S603, S607
+        listed = subprocess.run(["ps", "-axo", "pid=,pgid=,stat=,comm="], stdin=subprocess.DEVNULL, capture_output=True, timeout=5,  # noqa: S603, S607
                                 env=without_keys(os.environ))
     except (OSError, subprocess.SubprocessError):
         return []
     names = []
     for line in listed.stdout.decode("utf-8", "replace").splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[1] == str(pgid) and parts[0] != str(os.getpid()):
-            names.append(os.path.basename(parts[2].strip()) or "?")
+        parts = line.split(None, 3)
+        if len(parts) == 4 and parts[1] == str(pgid) and parts[0] != str(os.getpid()) and not parts[2].startswith("Z"):
+            names.append(os.path.basename(parts[3].strip()) or "?")
     return names
 
 
 def read_to_end(child: Any) -> tuple[bytes, bytes, str | None]:
     """A job's Prove read to its end: what it printed, what it wrote to stderr, and, when a
-    process it started outlived it holding its output, one line saying so for the job's log.
+    process it started outlived it, one line saying so for the job's log.
 
     The wait is on Prove, never on its pipes alone: a process Prove's side started keeps the
     pipes it was started with for as long as it lives, and a job that waited for them would
-    read as running, with the queue behind it, until that process ended. Once Prove has ended
-    its output is read for `PIPE_PATIENCE` more; then the processes of its group are ended,
-    first asked and then made to; then the job goes on with what was read."""
+    read as running, with the queue behind it, until that process ended. Once Prove has ended,
+    its output is read and its process group is looked at, whatever holds the pipes: a process
+    of the run may have none of them and still be running. What is left is given
+    `PIPE_PATIENCE` to end by itself; then the processes of the group are ended, first asked and
+    then made to, and named; then the job goes on with what was read."""
     read: dict[str, list[bytes]] = {"out": [], "err": []}
 
     def drain(pipe: Any, into: list[bytes]) -> None:
@@ -144,25 +147,37 @@ def read_to_end(child: Any) -> tuple[bytes, bytes, str | None]:
         reader.start()
     child.wait()
 
-    def ended(seconds: float) -> bool:
+    def quiet(seconds: float) -> tuple[bool, bool, list[str]]:
+        """Wait until the output is read to its end and no process of the group runs, or for
+        `seconds`: whether both came true, whether the output was read, and who still runs."""
         limit = time.monotonic() + seconds
-        for reader in readers:
-            reader.join(max(0.0, limit - time.monotonic()))
-        return not any(reader.is_alive() for reader in readers)
+        while True:
+            for reader in readers:
+                reader.join(max(0.0, min(0.2, limit - time.monotonic())))
+            piped = not any(reader.is_alive() for reader in readers)
+            names = group_members(child.pid) if own_group is not None else []
+            if (piped and not names) or time.monotonic() >= limit:
+                return piped and not names, piped, names
+            if piped:
+                time.sleep(max(0.0, min(0.2, limit - time.monotonic())))
 
     said = None
-    if not ended(PIPE_PATIENCE):
-        names = group_members(child.pid)
+    gone, _, names = quiet(PIPE_PATIENCE)
+    if not gone:
         which = f" ({', '.join(sorted(set(names))[:8])})" if names else ""
         count = f"{len(names)} process{'es' if len(names) != 1 else ''}" if names else "A process"
         signal_group(child, signal.SIGTERM)
-        if not ended(PIPE_END):
+        gone, piped, left = quiet(PIPE_END)
+        if not gone:
             signal_group(child, getattr(signal, "SIGKILL", signal.SIGTERM))
-        if ended(PIPE_END):
+            gone, piped, left = quiet(PIPE_END)
+        if gone:
             said = f"{count} the run started{which} still ran when Prove ended, and {'were' if len(names) > 1 else 'was'} ended."
-        else:
+        elif not piped:
             said = (f"{count} the run started{which} still ran when Prove ended and could not be ended: "
                     "it left the run's process group and still holds the run's output.")
+        else:
+            said = f"{count} the run started{which} still ran when Prove ended and could not be ended."
     return b"".join(list(read["out"])), b"".join(list(read["err"])), said
 
 
