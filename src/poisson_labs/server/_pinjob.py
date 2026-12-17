@@ -850,7 +850,8 @@ except Exception as exc:
 try:
     check(Path(sys.argv[1]))
 except AssertionError as exc:
-    print("POISSON-PIN-CHECK " + json.dumps({"ran": True, "holds": False, "message": str(exc)}))
+    print("POISSON-PIN-CHECK " + json.dumps({"ran": True, "holds": False, "message": str(exc),
+                                             "could_not_run": bool(getattr(exc, "could_not_run", False))}))
 except Exception as exc:
     print("POISSON-PIN-CHECK " + json.dumps({"ran": False}))
 else:
@@ -885,12 +886,17 @@ def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:
     in is not put on its import path: a file of the checkout named like a module of the
     standard library, or of the lab, is not imported in its place. The agent's own code runs
     one process further down, which `check` starts itself. The child writes no bytecode beside
-    the developer's code."""
+    the developer's code.
+
+    `ran` is false when the test could not be run on this code at all (the child did not
+    start or gave no answer, or `check` itself said the conversation could not be run), and
+    `holds` is then false too: on the developer's own code a test that cannot run does not
+    hold. `pin_check` reads `ran` for the code before, where it decides nothing."""
     try:
         done = subprocess.run([sys.executable, "-P", "-c", CHECK_SCRIPT, str(pin_folder)], cwd=str(cwd),  # noqa: S603
                               env=check_environment(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
-        return {"holds": False, "message": COULD_NOT_RUN}
+        return {"holds": False, "message": COULD_NOT_RUN, "ran": False}
     for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
         if line.startswith("POISSON-PIN-CHECK "):
             try:
@@ -898,17 +904,23 @@ def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:
             except ValueError:
                 break
             if said.get("ran"):
-                return {"holds": bool(said.get("holds")), "message": said.get("message")}
+                return {"holds": bool(said.get("holds")), "message": said.get("message"), "ran": not said.get("could_not_run")}
             break
-    return {"holds": False, "message": COULD_NOT_RUN}
+    return {"holds": False, "message": COULD_NOT_RUN, "ran": False}
 
 
 def pin_check(*, pin: dict[str, Any], copy: Path, folder: Path, work: Path) -> dict[str, Any]:
     """`check` on the working tree, then on `before.commit` exported with `git
-    archive` into the job's own folder; the export is removed after, whatever came of it."""
+    archive` into the job's own folder; the export is removed after, whatever came of it.
+
+    The folder's `poisson.toml` is laid in the export first, as the job that recorded the pin
+    lays it: the code before is run by the setup the pin was recorded on, and a commit that
+    holds no setup file (one never committed) can still be run. A before side that could not
+    be run has `holds` null, so it is not read as a side on which the pin does not hold."""
     from poisson_labs.runs import _arms as arms
 
     here = check_in(Path(copy), Path(folder))
+    here = {"holds": here["holds"], "message": here["message"]}
     before = pin.get("before") if isinstance(pin.get("before"), dict) else {}
     commit = before.get("commit")
     if not isinstance(commit, str) or not SHA.match(commit):
@@ -919,10 +931,15 @@ def pin_check(*, pin: dict[str, Any], copy: Path, folder: Path, work: Path) -> d
             return {"here": here, "before": None}
         if pin.get("fault") is not None and (Path(folder) / "break.toml").is_file():
             arms.place_setup(export, Path(folder) / "break.toml")
-        there = check_in(Path(copy), export)
+        setup = Path(folder) / files.SETUP_NAME
+        if setup.is_file() and not arms.place_setup(export, setup):
+            there = {"holds": False, "message": COULD_NOT_RUN, "ran": False}
+        else:
+            there = check_in(Path(copy), export)
     finally:
         arms.remove(export)
-    return {"here": here, "before": {"commit": commit, **there}}
+    return {"here": here, "before": {"commit": commit, "holds": there["holds"] if there["ran"] else None,
+                                     "message": there["message"]}}
 
 
 _lock = threading.Lock()

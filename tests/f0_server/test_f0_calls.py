@@ -41,7 +41,8 @@ DOCUMENTS = {
     "O3": ("poisson.api.whoami/1", {"tenant", "workspace", "signed_in", "by", "scopes", "features"}),
     "O4": ("poisson.api.doctor/1", {"backend", "contract", "tools", "wording"}),
     "O5": ("poisson.api.keys/1", {"keys"}),
-    "O9": ("poisson.api.setup/1", {"text", "sha256", "parsed", "problems", "accepted_at", "checked_at", "behind"}),
+    "O9": ("poisson.api.setup/1", {"text", "sha256", "parsed", "problems", "accepted_at", "accepted_sha256", "checked_at",
+                                   "behind"}),                             # `accepted_sha256`: the file the home accepted
     "O10": ("poisson.api.setup_check/1", {"problems"}),
     "O16": ("poisson.api.send/1", {"send", "tool_names", "key_env"}),
     "O17": ("poisson.api.send/1", {"send", "tool_names", "key_env"}),

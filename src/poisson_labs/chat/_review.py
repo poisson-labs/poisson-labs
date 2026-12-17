@@ -195,13 +195,9 @@ class Review:
             self._refused(held)
             return
         body = held.body["text"]
-        accepted = None
-        folder = lab.folders().get(system)
-        if folder is not None and held.body.get("accepted_at") is not None:
-            try:
-                accepted = (Path(folder) / ".poisson" / "lab" / "accepted.toml").read_text(encoding="utf-8")
-            except OSError:
-                accepted = None
+        # The checkout's copy of the accepted file is shown against only when it is the file
+        # the lab's home holds as accepted. Otherwise every block is shown.
+        accepted = cli.accepted_text(lab.folders().get(system), held.body)
         evidence: dict[str, Any] = {}
         try:
             from poisson_labs import setup as f9

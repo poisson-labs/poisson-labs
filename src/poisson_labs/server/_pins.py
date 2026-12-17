@@ -695,9 +695,15 @@ def copy_state(ours: Path, theirs: Path, path: str, name: str) -> dict[str, Any]
     return None
 
 
+#: The lead of a check whose code before could not be run.
+BEFORE_NOT_RUN = "code before could not run"
+
+
 def lead_of(here: Any, before: Any) -> str | None:
     """The lead word of a check: whether the pin holds here, and whether it tells the code here
-    apart from the code before."""
+    apart from the code before. A before side that names a commit and has no `holds` could not
+    be run: that is its own lead, and never "tells them apart", which is only for a before
+    side that ran and did not hold."""
     holds = here.get("holds") if isinstance(here, dict) else None
     if holds is False:
         return "does not hold here"
@@ -705,7 +711,9 @@ def lead_of(here: Any, before: Any) -> str | None:
         return None
     if not isinstance(before, dict) or before.get("commit") is None:
         return "no code before"
-    return "does not tell them apart" if before.get("holds") is True else "tells them apart"
+    if before.get("holds") is True:
+        return "does not tell them apart"
+    return "tells them apart" if before.get("holds") is False else BEFORE_NOT_RUN
 
 
 def run_check(worker: Any, name: str, held: dict[str, Any]) -> None:

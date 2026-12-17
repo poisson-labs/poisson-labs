@@ -767,40 +767,62 @@ def _plan_lines(plan: dict[str, Any]) -> None:
         _say(one)
 
 
-def _unaccepted_now(lab: lab_client.Lab, plan: dict[str, Any]) -> bool:
-    """Whether the setup file, as it stands now, is one no person
-    accepted: never accepted, changed since, holding a `# confirm` marker, or holding no cap. A
-    plan made before the file changed does not know; the file and its record are read again."""
-    return _unaccepted_system(lab, plan.get("system"))
-
-
 def _unaccepted_system(lab: lab_client.Lab, system: Any) -> bool:
     """Whether a system's setup file, as it stands now, is one no person accepted."""
-    import hashlib
-    import json
+    return _setup_as_it_stands(lab, system)[0]
 
+
+def _document_digest(document: dict[str, Any]) -> str:
+    """The digest of the setup file a setup read answered with: the server's own, of the
+    file's bytes."""
+    import hashlib
+
+    digest = document.get("sha256")
+    return digest if isinstance(digest, str) else hashlib.sha256(str(document.get("text") or "").encode("utf-8")).hexdigest()
+
+
+def _setup_as_it_stands(lab: lab_client.Lab, system: Any) -> tuple[bool, str | None]:
+    """Whether a system's setup file, as it stands now, is one no person accepted (never
+    accepted, changed since, holding a `# confirm` marker, or holding no cap), and the file's
+    digest (`None` when the file could not be read). A plan made before the file changed does
+    not know, so the file is read again here.
+
+    Both come from the server, which reads a person's accept in the lab's home: the file is
+    accepted as it stands only when its digest is the one the home holds as accepted. Nothing
+    in the checkout is asked. The checkout's own records can arrive with a repository or be
+    rewritten by it, and say nothing of what a person on this machine accepted."""
     held = lab.get(f"/systems/{system}/setup")
     if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
-        return False
+        return False, None
     text = held.body["text"]
-    folder = lab.folders().get(str(system))
-    if folder is None:
-        here = Path(os.getcwd())
-        try:
-            named = tomllib.loads((here / "poisson.toml").read_text(encoding="utf-8")).get("system", {}).get("name")
-        except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError, AttributeError):
-            named = None
-        folder = here if named == system else None
-    record = None
-    if folder is not None:
-        try:
-            record = json.loads((folder / ".poisson" / "lab" / "registration.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError):
-            record = None
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    digest = _document_digest(held.body)
     if held.body.get("accepted_at") is None or _MARKER.search(text) or not _has_cap(text):
-        return True
-    return isinstance(record, dict) and record.get("setup_sha256") not in (None, digest)
+        return True, digest
+    return held.body.get("accepted_sha256") != digest, digest
+
+
+def accepted_text(folder: Any, document: dict[str, Any]) -> str | None:
+    """The setup file as a person last accepted it, for a walk to show what changed since, or
+    `None` when every block is to be shown. The text is the checkout's copy,
+    `.poisson/lab/accepted.toml`, and it is used only when its digest is the one the server
+    says the lab's home holds as accepted (`accepted_sha256`). A copy that is anything else,
+    one a repository brought or changed with its file, is not what a person accepted, and a
+    walk against it would show less than they have to see."""
+    import hashlib
+
+    digest = document.get("accepted_sha256")
+    if folder is None or document.get("accepted_at") is None or not isinstance(digest, str):
+        return None
+    try:
+        data = (Path(folder) / ".poisson" / "lab" / "accepted.toml").read_bytes()
+    except OSError:
+        return None
+    if hashlib.sha256(data).hexdigest() != digest:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 UNACCEPTED_HEAD = "poisson.toml has not been accepted by a person as it stands. accept these first:"
@@ -814,14 +836,19 @@ HOSTS_HEAD = "poisson.toml would send a key to an address nobody has agreed to:"
 SEND_THEM = "Send them? [y/N] "
 HOSTS_NOT_AT_TERMINAL = "nothing was agreed: an address a key is sent to is agreed to at a terminal. run poisson approve there."
 HOSTS_NOT_AGREED = "nothing was agreed and nothing was started."
+SETUP_CHANGED = "poisson.toml is not the file this plan was made from. plan again."
 AGREED = "agreed  the plan below says where each key goes"
 
 
-def _agree_hosts(lab: lab_client.Lab, plan: dict[str, Any], *, terminal: bool) -> dict[str, Any] | None:
+def _agree_hosts(lab: lab_client.Lab, plan: dict[str, Any], *, terminal: bool, digest: str) -> dict[str, Any] | None:
     """A plan held back because its run would send a key where no person has agreed it may go:
-    each such row is shown, one question is asked, and on `y` the file is accepted as it stands
-    with those rows agreed, and the plan made again. Gives the new plan, or `None` when nothing
-    was agreed or the plan could not be made again (which is then said)."""
+    each such row is shown, one question is asked, and on `y` those rows are agreed for the
+    file the plan was made from, and the plan made again. Gives the new plan, or `None` when
+    nothing was agreed or the plan could not be made again (which is then said).
+
+    `digest` is that file's: the accepted file this command checked before it asked. The
+    agreement is sent with it, and the server refuses it for a file that has changed since,
+    so a `y` here never accepts a text nobody was shown."""
     from poisson_labs.server import _setup as setups
 
     held_back = plan.get("not_ready") or {}
@@ -844,7 +871,8 @@ def _agree_hosts(lab: lab_client.Lab, plan: dict[str, Any], *, terminal: bool) -
     if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
         _say(f"poisson approve: {held.sentence()}")
         return None
-    wrote = lab.put(f"/systems/{plan['system']}/setup", {"text": held.body["text"], "agreed_hosts": rows, **lab.decided_by()})
+    wrote = lab.put(f"/systems/{plan['system']}/setup", {"text": held.body["text"], "agreed_hosts": rows, "setup_sha256": digest,
+                                                         **lab.decided_by()})
     if not wrote.ok:
         _say(f"poisson approve: {wrote.sentence()}")
         return None
@@ -874,12 +902,7 @@ def _walk_system(lab: lab_client.Lab, system: str, *, command: str, head: str) -
         return None
     text = held.body["text"]
     folder = lab.folders().get(system)
-    accepted = None
-    if folder is not None and held.body.get("accepted_at") is not None:
-        try:
-            accepted = (folder / ".poisson" / "lab" / "accepted.toml").read_text(encoding="utf-8")
-        except OSError:
-            accepted = None
+    accepted = accepted_text(folder, held.body)
     blocks: dict[str, Any] = {}
     if folder is not None:
         from poisson_labs import setup as f9
@@ -932,11 +955,18 @@ def approve(name: str) -> int:
     plan = found.body
     terminal = at_terminal()
     reason = (plan.get("not_ready") or {}).get("reason")
-    if reason in (None, "no_cap") and plan.get("job") is None and _unaccepted_now(lab, plan):
-        # The file changed after the plan was made, or it holds no cap, which is asked for in
-        # the walk: the file is walked before any question. A plan with no cap is refused for
-        # that first, and this command is the step it names.
-        reason = "setup_unaccepted"
+    #: The digest of the accepted file the plan in hand was made from, once that is known.
+    stands: str | None = None
+    if reason in (None, "no_cap", "hosts_unagreed") and plan.get("job") is None:
+        unaccepted, digest = _setup_as_it_stands(lab, plan.get("system"))
+        if unaccepted:
+            # The file changed after the plan was made, or it holds no cap, which is asked for
+            # in the walk: the file is walked before any question, the one about where its
+            # keys are sent included. A plan with no cap is refused for that first, and this
+            # command is the step it names.
+            reason = "setup_unaccepted"
+        else:
+            stands = digest
     if reason != "setup_unaccepted" or not terminal:
         # At a terminal, a file no person accepted is walked first, and the plan made again after
         # it is the one shown.
@@ -957,6 +987,7 @@ def approve(name: str) -> int:
             _say(f"poisson approve: {wrote.sentence()}")
             return 1
         _say(WROTE)
+        stands = _document_digest(wrote.body) if isinstance(wrote.body, dict) else None
         revised = lab.post(f"/plans/{plan['name']}/revise", {})
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
@@ -969,8 +1000,15 @@ def approve(name: str) -> int:
     if (plan.get("not_ready") or {}).get("reason") == "hosts_unagreed" and plan.get("job") is None:
         # The run would send a key where no person has agreed it may go: asked here, once, and
         # the plan made again after a yes is the one shown and asked about below.
+        if stands is None:
+            # The plan came held back for the file itself and was not walked here (away from
+            # a terminal that is said above), or the file could not be read: looked at now.
+            unaccepted, stands = _setup_as_it_stands(lab, plan.get("system"))
+            if unaccepted or stands is None:
+                _say(f"not ready  {SETUP_CHANGED}")
+                return 1
         try:
-            agreed = _agree_hosts(lab, plan, terminal=terminal)
+            agreed = _agree_hosts(lab, plan, terminal=terminal, digest=stands)
         except Ended:
             agreed = None
         if agreed is None:

@@ -452,10 +452,19 @@ def folder_slug(folder: Path) -> str | None:
 
 
 def setup_document(lab: labs.Lab, slug: str, folder: Path) -> dict[str, Any]:
+    """A system's setup file as it stands (`text`, `sha256`), and what the lab's home holds of
+    a person's accept of it: when (`accepted_at`) and of which file (`accepted_sha256`, the
+    digest of the bytes accepted). The file as it stands is the accepted one only when the two
+    digests are equal. A client that asks whether the file was accepted reads it here, and
+    never in the checkout, whose own records a repository can bring with it."""
     setup = lab.setup_of(folder)
     behind = lab.behind(slug, folder)
+    record = lab.registration(folder)
+    accepted_at = setups.accepted_at(record)
+    digest = record.get("setup_sha256") if record is not None and accepted_at is not None else None
     return {"schema": "poisson.api.setup/1", "text": setup.text, "sha256": setup.sha256, "parsed": setup.parsed(),
-            "problems": setup.problems(slug), "accepted_at": setups.accepted_at(lab.registration(folder)),
+            "problems": setup.problems(slug), "accepted_at": accepted_at,
+            "accepted_sha256": digest if isinstance(digest, str) else None,
             "checked_at": None if behind is None else lab.stamp(), "behind": behind}
 
 
@@ -522,13 +531,26 @@ def o11(lab: labs.Lab, req: Request, system: str) -> Any:
     return 202, engine_job(lab, req, "propose", slug, str(folder), by_name(data))
 
 
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
 def o12(lab: labs.Lab, req: Request, system: str) -> Any:
-    data = req.fields(("text", "by", "agreed_hosts"), ("text",))
+    data = req.fields(("text", "by", "agreed_hosts", "setup_sha256"), ("text",))
     slug, folder = lab.system(system)
     if not isinstance(data["text"], str):
         raise wire.Refuse("bad_request", "bad_value")
     by = by_name(data)
     new = setups.Setup(data["text"].encode("utf-8"))
+    # An accept may name the file it is for, by the digest of its bytes: the file a plan was
+    # made from, which a person was shown. It is then an accept of that file as it stands and
+    # of nothing else. A file that has changed since, or a text that is not that file, is
+    # refused before anything is checked, written or agreed.
+    meant = data.get("setup_sha256")
+    if meant is not None:
+        if not isinstance(meant, str) or not SHA256_HEX.fullmatch(meant):
+            raise wire.Refuse("bad_request", "bad_value")
+        if setup_digest(folder) != meant or new.sha256 != meant:
+            raise wire.Refuse("refused", "setup_changed")
     # The loader check the setup check runs: a file the harness's loader refuses would fail to
     # load for every run, so it is not accepted.
     if new.problems(slug) or new.loader_problem(folder) is not None:
