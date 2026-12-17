@@ -77,7 +77,12 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "closed": (503, "poisson_labs_closed"),
     "bad_request": (400, "poisson_labs_bad_request"),
     "tape_refused": (422, "poisson_labs_tape_refused"),
+    "provider_tool": (422, "poisson_labs_provider_tool"),
 }
+
+#: What the gateway says of a call that names a tool its provider runs itself.
+PROVIDER_TOOL = ("The call names {named}, which its provider runs itself and can bill beyond what the request "
+                 "bounds; the lab does not yet hold such a call against the run's spending cap, so it was not sent.")
 
 #: What a stopped job's gateway says to every request but the close of an open conversation.
 STOPPED = "The run was stopped; no further request is answered."
@@ -733,6 +738,13 @@ class Session:
         # OpenAI's reply does not count its cache writes apart from its prompt tokens: the call is
         # held and billed with its uncached prompt tokens at the write rate of the retention it asked.
         retention = prices.retention_of(doc if is_json else None) if provider == "openai" and not local else None
+        if not local:
+            # A tool the provider runs (a server tool, a remote MCP server, a web search) can
+            # call the model again and bill fees of its own, which no hold read from the
+            # request bounds: such a call is not sent, so the cap stays a hard stop.
+            named = prices.provider_tools(doc if is_json else None, path)
+            if named:
+                return self._fault("provider_tool", ", ".join(named), PROVIDER_TOOL.format(named=", ".join(named)))
         if not local and row is None:
             return self._cannot_price(model)
         if local:

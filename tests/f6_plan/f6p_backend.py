@@ -221,7 +221,11 @@ def setup_document(text: str, *, accepted_at: str | None = "2026-11-20T10:00:00Z
             "parsed": dict(parsed) if parsed is not None else {
                 "scenarios": {"ids": list(SCENARIOS), "cite": "poisson.toml:9"}, "outcomes": {"success": "resolved", "cite": "poisson.toml:14"},
                 "model": {"client": "openai", "requested": "gpt-4.1", "cite": "poisson.toml:18"}, "cap": {"cap_usd": "5.00", "cite": "poisson.toml:21"}},
-            "problems": [dict(p) for p in problems], "accepted_at": accepted_at, "checked_at": AT, "behind": behind}
+            "problems": [dict(p) for p in problems], "accepted_at": accepted_at,
+            # The server gives the digest of the file the lab's home holds as accepted: this
+            # file's own, once it was accepted.
+            "accepted_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if accepted_at is not None else None,
+            "checked_at": AT, "behind": behind}
 
 
 def change(n: int, *, alters: str = "graph", hunk: str | None = None, evidence: Sequence[str] | None = None) -> dict[str, Any]:

@@ -391,6 +391,42 @@ def call_hold(request_bytes: int, doc: Any, path: str, row: Mapping[str, Any] | 
                       images=images, others=others)
 
 
+#: The `tools` entry types on the messages endpoint that the caller runs itself: a custom tool
+#: (no type, or `custom`) and the client tools Anthropic defines by prefix, of any version. Any
+#: other type is a server tool, which Anthropic runs: web search, web fetch, code execution,
+#: tool search, the MCP toolset, and any tool of that kind published later.
+CALLER_TOOL_TYPES = {MESSAGES: ("custom",), CHAT_COMPLETIONS: ("function", "custom")}
+CALLER_TOOL_PREFIXES = {MESSAGES: ("bash_", "text_editor_", "computer_", "browser_", "memory_", "wait_"), CHAT_COMPLETIONS: ()}
+#: The top-level request fields that have the provider run a tool or a server for the caller, by
+#: endpoint: Anthropic's remote MCP servers and code execution container; OpenAI's web search.
+PROVIDER_TOOL_FIELDS = {MESSAGES: ("mcp_servers", "container"), CHAT_COMPLETIONS: ("web_search_options",)}
+
+
+def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
+    """What a request names that its provider runs itself, as the endpoint at `path` reads it:
+    the fields of `PROVIDER_TOOL_FIELDS` that hold a value, the type of each `tools` entry the
+    caller does not run, and, on chat completions, a search model, which searches before it
+    answers. Such a call can be billed beyond what its request bounds (a server tool can call
+    the model more than once, and a search is billed a fee of its own), so it is not held."""
+    if not isinstance(doc, Mapping):
+        return []
+    # A field left out or null asks for nothing, and so does an empty list of MCP servers; an
+    # empty `web_search_options` turns web search on with its defaults.
+    named = [name for name in PROVIDER_TOOL_FIELDS.get(path, ()) if doc.get(name) is not None and doc.get(name) != []]
+    tools = doc.get("tools")
+    for tool in tools if isinstance(tools, list) else []:
+        kind = tool.get("type") if isinstance(tool, Mapping) else None
+        if kind is None or kind in CALLER_TOOL_TYPES.get(path, ()):
+            continue
+        if isinstance(kind, str) and kind.startswith(CALLER_TOOL_PREFIXES.get(path, ())):
+            continue
+        named.append(str(kind)[:64])
+    model = doc.get("model")
+    if path == CHAT_COMPLETIONS and isinstance(model, str) and "-search-" in f"{model}-":
+        named.append(model)
+    return named
+
+
 def named_limit(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | None, made_at: str) -> int | None:
     """The output limit the agent's calls are known to name: the largest limit any call the
     agent made to `agent_model` named, in the conversations of the system's jobs that ran on

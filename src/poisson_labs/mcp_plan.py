@@ -1226,20 +1226,19 @@ def _toml_name(text: str | None) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def _accepted(project: str, setup: Mapping[str, Any]) -> bool:
+def _accepted(setup: Mapping[str, Any]) -> bool:
     """A file never accepted, holding a `# confirm` marker, or changed since it was
-    accepted is not accepted. Whether it changed is read from this folder's own record of the
-    acceptance, when the folder holds one."""
+    accepted is not accepted. Whether it changed is the server's word: its setup read gives the
+    file's digest (`sha256`) and the digest of the file the lab's home holds as accepted
+    (`accepted_sha256`), and the file is accepted as it stands only when the two are equal.
+    Nothing in the checkout is asked: its records arrive with a repository or are rewritten by
+    it, and say nothing of what a person on this machine accepted."""
     text = setup.get("text") if isinstance(setup.get("text"), str) else ""
     if setup.get("accepted_at") is None or re.search(r"#[ \t]*confirm[ \t]*$", text, re.M):
         return False
-    try:
-        with open(os.path.join(project, ".poisson", "lab", "registration.json"), "rb") as handle:
-            record = json.loads(handle.read().decode("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return True
-    digest = record.get("setup_sha256") if isinstance(record, Mapping) else None
-    return not isinstance(digest, str) or digest == setup.get("sha256")
+    digest = setup.get("sha256")
+    accepted = setup.get("accepted_sha256")
+    return isinstance(digest, str) and isinstance(accepted, str) and accepted == digest
 
 
 def _decisions(setup: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1339,7 +1338,7 @@ def setup_answer(given: Any, *, project: str, setup: str | None) -> Result:
         pending = changes.get("items") if isinstance(changes.get("items"), list) else []
         applied = changes.get("applied") if isinstance(changes.get("applied"), list) else []
         problems = document.get("problems") if isinstance(document.get("problems"), list) else []
-        accepted = _accepted(project, document)
+        accepted = _accepted(document)
         behind = document.get("behind") if _whole_number(document.get("behind")) is not None else None
         result = "invalid" if problems else "unaccepted" if not accepted else "behind" if pending or behind else "set_up"
         headline = {"invalid": _problems_headline(len(problems)),
