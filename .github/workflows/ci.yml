@@ -66,8 +66,9 @@
 #   breaks the image is red on its own pull request, not on main after the merge, and a pull
 #   request that touches none of it does not pay for two image builds and the lane.
 # - team-images: builds the team image's two files, one for linux/amd64 and one for linux/arm64
-#   (under QEMU), with the five tools stood in, from this commit, and keeps them as the run's
-#   artifact `team-images`.
+#   (under QEMU), with the five tools stood in, from this commit, and the image with the real
+#   tools for linux/amd64 by team/README.md's build line, and keeps them as the run's artifact
+#   `team-images`.
 # - team-image-lane: on 3.11, 3.12 and 3.13 on a push to main, a release tag and a release pull
 #   request; on 3.11 alone on any other pull request. Runs the image lane (tests/f14_team, marker
 #   `image_lane`) against those files, on a Docker Engine of its own (Docker in Docker,
@@ -362,6 +363,15 @@ jobs:
           python team/image/make_image.py --out "$RUNNER_TEMP/images" --wheels "$RUNNER_TEMP/wheels" \
             --tags "$version-t1,$version-t2" --cpus amd64,arm64 --stand-ins
           ls -l "$RUNNER_TEMP/images"
+      # The image a team runs: the build line of team/README.md, which downloads its own folder
+      # of wheels and builds for this runner's CPU type, with a tag of its own so that it stands
+      # beside the stand-in images in one engine. Its file goes in the same artifact, in a
+      # folder the stand-in lane does not read.
+      - name: The image file with the real tools, for this runner's CPU type
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/poisson_labs/__init__.py)
+          python team/image/make_image.py --out "$RUNNER_TEMP/images/real" --tags "$version-t3"
+          ls -l "$RUNNER_TEMP/images/real"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: team-images
@@ -425,6 +435,7 @@ jobs:
         env:
           DOCKER_HOST: tcp://127.0.0.1:23750
           POISSON_TEAM_IMAGES: ${{ runner.temp }}/images
+          POISSON_TEAM_REAL_IMAGES: ${{ runner.temp }}/images/real
           POISSON_TEAM_SANDBOX_MAKER: ${{ github.workspace }}/examples/team-sandbox/make_sandbox.py
           POISSON_TEAM_REACH: 127.0.0.1
           POISSON_TEAM_TEST_PORT: "28443"
