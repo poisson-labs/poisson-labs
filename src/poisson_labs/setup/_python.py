@@ -28,6 +28,7 @@ from __future__ import annotations
 import ast
 import sys
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any
 
 #: The table of client shapes. `client` is the class a module builds a client from; `calls` the
@@ -75,13 +76,23 @@ SDK = BY_SHAPE["openai_agents"]
 
 @dataclass
 class Client:
-    """A model client the module builds at its top level."""
+    """A model client the module builds at its top level. `why` is `None` when the client takes
+    its address from the variable a run sets to the gateway, else the word that says why not
+    (`address_word`); `address_line` is the line its address is read at, and `variable` the
+    variable it should read."""
 
     var: str
     shape: str
     line: int
-    fixed: bool
+    why: str | None
     rel: str = ""
+    address_line: int = 0
+    variable: str = ""
+
+    @property
+    def fixed(self) -> bool:
+        """Whether the client's calls would not pass the gateway, by its address."""
+        return self.why is not None
 
 
 @dataclass
@@ -217,6 +228,73 @@ def _env_fallback(node: ast.AST | None) -> tuple[str, str] | None:
         variable, fallback = _env_variable(node, 2), _string(node.args[1])
         return (variable, fallback) if variable is not None and fallback is not None else None
     return None
+
+
+#: The calls that read one environment variable, by their full dotted names.
+ENV_GETS = ("os.getenv", "os.environ.get")
+#: Why a client's address keeps it from being recorded, in the order one is named before another.
+ADDRESS_WORDS = ("fixed_address", "unset_address")
+
+
+def address_word(value: ast.AST | None, variable: str, dotted: Callable[[ast.AST], str | None],
+                 bound: Callable[[str], ast.AST | None]) -> str | None:
+    """Whether a client given `value` as its address argument calls the address a run gives it.
+
+    A run sets one variable to the gateway's address (`variable`: `OPENAI_BASE_URL` for the
+    OpenAI client, `ANTHROPIC_BASE_URL` for the Anthropic client). The answer is `None` when the
+    client reads it: no argument, `None`, or a bare read of that variable (`os.environ[...]`,
+    `os.environ.get(...)`, `os.getenv(...)`), with or without a fallback after it, since a
+    fallback is never what runs once the variable is set. Otherwise it is `"fixed_address"`
+    for an address written in the code (a text, or a name bound to one), and `"unset_address"`
+    for anything else: another variable, a fallback that comes first, an attribute, a call, a
+    formatted text. The run does not set those, so the client would call wherever they say.
+    `dotted` gives a name's full dotted name through the file's imports; `bound` the value a
+    name is bound to at the file's top, or `None`."""
+    if isinstance(value, ast.Name):
+        held = bound(value.id)
+        if held is None or isinstance(held, ast.Name):
+            return "unset_address"
+        value = held
+    if value is None or (isinstance(value, ast.Constant) and value.value is None):
+        return None
+    if _string(value) is not None:
+        return "fixed_address"
+    first = value.values[0] if isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or) else value
+    return None if _reads_variable(first, variable, dotted) else "unset_address"
+
+
+def _reads_variable(node: ast.AST, variable: str, dotted: Callable[[ast.AST], str | None]) -> bool:
+    if isinstance(node, ast.Subscript):
+        return dotted(node.value) == "os.environ" and _string(node.slice) == variable
+    if isinstance(node, ast.Call) and node.args and dotted(node.func) in ENV_GETS:
+        return _string(node.args[0]) == variable
+    return False
+
+
+def file_names(tree: ast.Module) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
+    """For a parsed file: a node's full dotted name through the file's own imports, and the
+    value a name is last bound to at the file's top."""
+    imports: dict[str, str] = {}
+    values: dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if len(targets) == 1 and isinstance(targets[0], ast.Name):
+                values[targets[0].id] = node.value
+
+    def dotted(node: ast.AST) -> str | None:
+        parts = _dotted(node)
+        if not parts:
+            return None
+        return ".".join([imports.get(parts[0], parts[0]), *parts[1:]])
+
+    return dotted, values.get
 
 
 def _env_variable(node: ast.AST, args: int) -> str | None:
@@ -395,7 +473,7 @@ class _Reader:
             if isinstance(value, ast.Call):
                 shape = self.client_shape(module, value)
                 if shape is not None:
-                    module.clients[var] = Client(var, shape, node.lineno, self._fixed(module, value, shape), module.rel)
+                    module.clients[var] = self._client(module, var, value, shape, node.lineno)
                 elif self._builds_agent(module, value):
                     model = self._value(module, _keyword(value, "model"))
                     tools_kw = _keyword(value, "tools")
@@ -488,17 +566,28 @@ class _Reader:
             return _string(call.args[0])
         return None
 
-    def _fixed(self, module: Module, call: ast.Call, shape: str) -> bool:
-        """Whether a client is built on a fixed address: its address argument is a text, or a
-        name bound to one, and not a read of the environment."""
+    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int) -> Client:
+        """A client built by `call`, with whether its address is the one a run gives it
+        (`address_word`, on the variable of its row of the table of shapes)."""
         given = _keyword(call, BY_SHAPE[shape]["address"])
-        if given is None:
-            return False
-        if _string(given.value) is not None:
-            return True
-        if isinstance(given.value, ast.Name) and given.value.id in module.constants:
-            return True
-        return False
+        variable = BY_SHAPE[shape]["address_env"]
+        why = None if given is None else address_word(given.value, variable, *self._names(module))
+        return Client(var, shape, line, why, module.rel, given.value.lineno if given is not None else line, variable)
+
+    def _names(self, module: Module) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
+        """A module's dotted names through its imports, and the value a name is bound to at its
+        top, or at the top of the repo's module it is imported from."""
+        dotted, own = file_names(module.tree)
+
+        def bound(name: str) -> ast.AST | None:
+            value = own(name)
+            held = module.imports.get(name)
+            if value is None and held is not None and held[1] is not None:
+                other = self.module(held[0])
+                value = file_names(other.tree)[1](held[1]) if other is not None else None
+            return value
+
+        return dotted, bound
 
     def _value(self, module: Module, keyword: ast.keyword | None) -> tuple[str, list[tuple[str, int]]] | None:
         """A model's name with the lines it was read from: a text, or a name bound to one."""
@@ -724,13 +813,15 @@ class _Reader:
                         out.append(call.agent)
         return out
 
-    def unrecorded_model(self, home: Module, agent: AgentObject) -> list[tuple[str, int]]:
+    def unrecorded_model(self, home: Module, agent: AgentObject) -> list[tuple[str, int, str, str]]:
         """The lines that give an agent a model object whose calls do not read the provider's
-        base-address variable: the `model=` line, and the line that builds the object when a
-        name holds it; for the SDK's OpenAI model on a client built on a fixed address, the
-        client's line. Empty when the model is text, a read of a variable, a call to one of the
-        repo's functions that returns text, the SDK's OpenAI model on a client that reads the
-        variable, or a name or expression the reader cannot follow."""
+        base-address variable, each with the word that says why and the variable it should
+        read: the `model=` line, and the line that builds the object when a name holds it; for
+        the SDK's OpenAI model on a client whose address a run does not give it, the line its
+        address is read at, with the client's own word. Empty when the model is text, a read of
+        a variable, a call to one of the repo's functions that returns text, the SDK's OpenAI
+        model on a client that reads the variable, or a name or expression the reader cannot
+        follow."""
         node = agent.model_node
         if node is None or agent.read is not None or agent.model is not None:
             return []
@@ -754,10 +845,10 @@ class _Reader:
             if isinstance(value, ast.Name):
                 client = self.client_named(where, value.id)
             elif isinstance(value, ast.Call) and self.client_shape(where, value) == "openai":
-                client = Client("", "openai", value.lineno, self._fixed(where, value, "openai"), where.rel)
+                client = self._client(where, "", value, "openai", value.lineno)
             if client is not None and client.shape == "openai":
-                return [(client.rel, client.line)] if client.fixed else []
-        return cited
+                return [(client.rel, client.address_line, client.why, client.variable)] if client.why is not None else []
+        return [(rel, line, "fixed_address", SDK["address_env"]) for rel, line in cited]
 
     def _object_named(self, module: Module, name: str) -> tuple[Module, ast.Call, int] | None:
         """The call a module binds a name to at its top, or the module it imports the name from."""

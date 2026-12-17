@@ -399,7 +399,8 @@ def test_f9_41_recordable_holds_only_when_every_client_reads_the_base_address(tm
         repo = repos.BUILDERS[kind](folder, fixed_address=fixed)
     proposal = s.propose(repo.folder)
     recordable = proposal["recordable"]
-    assert set(recordable) == {"value", "which", "cited"}, recordable
+    # `why` says what keeps a client from being recorded, and is there only when `value` is false.
+    assert set(recordable) == {"value", "which", "cited"} | ({"why"} if value is False else set()), recordable
     assert recordable["value"] is value and recordable["which"] == which, recordable
     assert recordable["cited"], "recordable carries no citation"
     for cite in recordable["cited"]:
