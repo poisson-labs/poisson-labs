@@ -21,8 +21,9 @@ NAME = "poisson-labs"
 #: The most Python files the recorder's own look parses.
 LOOK_LIMIT = 2_000
 _SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages", "venv", "env"})
-#: The clients the recorder's own look knows, each with the variable a run sets to the gateway.
-_CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL",
+#: The clients the recorder's own look knows, each with the variable a run sets to the gateway:
+#: the OpenAI and Anthropic clients, and the Agents SDK's provider, which builds an OpenAI client.
+_CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL", "OpenAIProvider": "OPENAI_BASE_URL",
             "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
 
 
@@ -62,8 +63,10 @@ def _read_with_variable(folder: str | os.PathLike[str]) -> tuple[dict[str, Any],
 
 
 def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
-    """The recorder's own look, for a folder the setup read cannot tell about: every call to
-    `OpenAI`, `AsyncOpenAI`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute) whose
+    """The recorder's own look over the whole folder, for every client the setup read does not
+    follow (one built inside a function, passed straight to another call, or given to the Agents
+    SDK as its default client or provider): every call to `OpenAI`, `AsyncOpenAI`,
+    `OpenAIProvider`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute) whose
     `base_url` keyword is not the address a run gives it (`address_word`), as
     `(<path from the folder>:<line>, why, variable)`, the line its address is read at, in the
     order met. Python files are parsed with `ast` and nothing is run; hidden folders, caches,
@@ -117,11 +120,12 @@ def unrecordable(folder: str | os.PathLike[str]) -> dict[str, str | None] | None
     the variable a run sets. `why` is `fixed_address` for an address written in the code and
     `unset_address` for one the run does not set; `cite` is the line it is read at
     (`<path from the folder>:<line>`, or `None` when the read gives none); `variable` is the one
-    the client should read. The setup read answers when it can tell; where it cannot, the
-    recorder's own look does. This is the lab's own read, whatever recorder stands at the seam."""
+    the client should read. The setup read answers first; when it finds no such client, the
+    recorder's own look over the whole folder answers, whether or not the read found clients
+    that read their variable, since a client the read does not follow may sit beside them. A
+    file the agent never runs (a test, a script) is looked at too. This is the lab's own read,
+    whatever recorder stands at the seam."""
     found, variable = _read_with_variable(folder)
-    if found.get("value") is True:
-        return None
     if found.get("value") is False:
         cited = [str(one) for one in found.get("cited") or []]
         return {"why": str(found.get("why") or "fixed_address"), "cite": cited[0] if cited else None, "variable": variable}
@@ -136,11 +140,9 @@ def unrecordable(folder: str | os.PathLike[str]) -> dict[str, str | None] | None
 
 def _fixed(folder: str | os.PathLike[str]) -> list[str] | None:
     """The citations of the model clients whose address a run does not give them; an empty
-    list when every client reads the variable a run sets. The setup read answers when it can
-    tell; where it cannot, the recorder's own look does."""
+    list when every client reads the variable a run sets. The setup read answers first; when it
+    finds no such client, the recorder's own look over the whole folder does (`unrecordable`)."""
     found = _read(folder)
-    if found.get("value") is True:
-        return []
     if found.get("value") is False:
         return [str(cite) for cite in found.get("cited") or []] or _fixed_clients(folder) or [""]
     return _fixed_clients(folder)
@@ -163,7 +165,7 @@ class Recorder:
         """Whether a system can be recorded and replayed: `(True, None)` when every model client
         it uses, the simulated customer's included, takes its address from the variable a run
         sets to the gateway; otherwise `(False, "cannot_record")`. The setup read answers; where
-        it finds no client it can tell about, the recorder looks itself for a client whose
+        it finds no such client, the recorder looks over the whole folder for a client whose
         `base_url` is anything else. It reads the folder and starts nothing."""
         return (False, "cannot_record") if _fixed(folder) else (True, None)
 
