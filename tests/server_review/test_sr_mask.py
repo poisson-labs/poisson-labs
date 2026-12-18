@@ -152,3 +152,45 @@ def test_a_long_number_that_is_no_card_number_is_masked_as_before() -> None:
     """A whole number that fails the card check keeps its length and is never itself."""
     made = mask({"a": 1234567890123456, "b": 1234567890123456, "c": 9876543210})["tool_calls"][0]["arguments"]
     assert made["a"] == made["b"] != 1234567890123456 and len(str(made["a"])) == 16 and len(str(made["c"])) == 10
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for place, char in enumerate(reversed(digits)):
+        digit = int(char)
+        if place % 2 == 1:
+            digit = digit * 2 - 9 if digit * 2 > 9 else digit * 2
+        total += digit
+    return total % 10 == 0
+
+
+#: Card numbers that are the masker's own first stand-ins, at sixteen and at fifteen digits, and
+#: card numbers of every other length a card has.
+OWN_STAND_INS = ("4000000000000010", "400000000000014")
+OTHER_LENGTHS = ("4222222222222", "378282246310005", "6304000000000000000")
+
+
+@pytest.mark.parametrize("card", OWN_STAND_INS + OTHER_LENGTHS)
+@pytest.mark.parametrize("form", ["a whole number", "text"])
+def test_a_card_number_is_masked_to_another_card_number_of_its_length(card: str, form: str) -> None:
+    """A card number, the masker's own stand-in among them, as a whole number and as text: what
+    is put in its place is a different number of as many digits that holds the card check."""
+    assert _luhn(card), "the test's own number is no card number"
+    value: Any = int(card) if form == "a whole number" else card
+    made = mask({"card": value})
+    put = made["tool_calls"][0]["arguments"]["card"]
+    assert type(put) is type(value), f"{value!r} became {put!r}"
+    assert str(put) != card, f"the card number {card} was left as it is"
+    assert len(str(put)) == len(card) and str(put).isdigit(), f"{card} ({len(card)} digits) became {put!r}"
+    assert _luhn(str(put)), f"{card} became {put!r}, which does not hold the card check"
+    assert made["masked"]["card"] == 1
+
+
+def test_a_card_number_is_one_stand_in_as_text_and_as_a_whole_number() -> None:
+    """One card number in a case, written both ways, and a second card: the first is the same
+    stand-in both times, and the second is another."""
+    first, second = OWN_STAND_INS[1], "378282246310005"
+    put = mask({"a": int(first), "b": first, "c": second, "d": int(second)})["tool_calls"][0]["arguments"]
+    assert str(put["a"]) == put["b"] and str(put["d"]) == put["c"], put
+    assert put["b"] not in (first, second) and put["c"] not in (first, second) and put["b"] != put["c"], put
+    assert all(_luhn(str(one)) and len(str(one)) == 15 for one in put.values()), put

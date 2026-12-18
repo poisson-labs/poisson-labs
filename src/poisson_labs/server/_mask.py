@@ -103,7 +103,7 @@ _IPV4_BLOCKS = ("192.0.2", "198.51.100", "203.0.113")
 
 def card_stand_in(n: int, length: int = 16) -> str:
     """The `n`th card number stand-in of `length` digits (13 to 19): one that holds the card
-    check. At sixteen digits it is the stand-in a card number written as text gets."""
+    check. A card number gets the stand-in of its own length, as text and as a whole number."""
     body = f"400000{n % 10 ** (length - 7):0{length - 7}d}"
     check = next(str(d) for d in range(10) if luhn_ok(body + str(d)))
     return body + check
@@ -116,7 +116,7 @@ def stand_in(counter: str, n: int, found: str) -> str:
     if counter == "phone":
         return f"+1-555-{n:07d}"
     if counter == "card":
-        return card_stand_in(n)
+        return card_stand_in(n, len(_digits(found)))
     if counter == "iban":
         body = f"{n:012d}"
         check = 98 - int(body + "".join(str(int(char, 36)) for char in "XX00")) % 97
@@ -154,8 +154,15 @@ class Masker:
     def _stand_in(self, kind: str, counter: str, same: str, found: str) -> str:
         self.values[kind].add(same)
         if (counter, same) not in self.seen:
-            self.numbers[counter] = self.nth[(counter, same)] = self.numbers.get(counter, 0) + 1
-            self.seen[(counter, same)] = stand_in(counter, self.numbers[counter], found)
+            n = self.numbers.get(counter, 0) + 1
+            put = stand_in(counter, n, found)
+            # A card number that is itself the next stand-in would be left as written: it
+            # takes the one after, and so does every later value.
+            while counter == "card" and _digits(put) == same:
+                n += 1
+                put = stand_in(counter, n, found)
+            self.numbers[counter] = self.nth[(counter, same)] = n
+            self.seen[(counter, same)] = put
         return self.seen[(counter, same)]
 
     def text(self, text: str) -> str:
@@ -192,10 +199,10 @@ class Masker:
         if masked == digits:
             return value
         if digits not in self.whole and masked == self.seen.get(("card", digits)):
-            # A card number: the stand-in its text form has in this case, at the number's own
-            # length, so it holds the card check as a whole number too.
-            put = int(card_stand_in(self.nth[("card", digits)], len(digits)))
-            if put != abs(value) and put not in self.whole.values():
+            # A card number: the stand-in its text form has in this case, which is of the
+            # number's own length, holds the card check and is never the number itself.
+            put = int(masked)
+            if put not in self.whole.values():
                 self.whole[digits] = put
         if digits not in self.whole:
             taken = set(self.whole.values())
