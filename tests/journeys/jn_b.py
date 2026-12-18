@@ -35,6 +35,8 @@ CAP_PROMPT = "cap, in dollars:"
 #: The setup's read of the repo must never run it (B.1).
 RAN_MARKER = "jn-repo-code-ran"
 #: The comment and the hand-edited value planted in the first copy's accepted file before B.7.
+#: The value is edited wherever the file states it: the conversation's horizon and the sweep's
+#: have to be equal for the file to load, and only a file that loads can be accepted.
 HAND_COMMENT = "# kept by hand: the cap is the team's own."
 HAND_KEY, HAND_FROM, HAND_TO = "horizon", "horizon = 8", "horizon = 7"
 #: The scenario file B.7 adds.
@@ -440,7 +442,7 @@ class JourneyB(Run):
                 term.end(30)
         text = self.one.text() or ""
         assert HAND_FROM in text, f"the accepted file has no {HAND_FROM!r} to edit by hand"
-        planted = text.replace(HAND_FROM, HAND_TO, 1).replace("[cap]", f"{HAND_COMMENT}\n[cap]", 1)
+        planted = text.replace(HAND_FROM, HAND_TO).replace("[cap]", f"{HAND_COMMENT}\n[cap]", 1)
         (self.one.folder / "poisson.toml").write_text(planted, encoding="utf-8")
         # accepted as it stands now, as a person does: `poisson init` in the folder, `a` at each block shown
         init = self.m.terminal("init", cwd=self.one.folder)
@@ -454,6 +456,8 @@ class JourneyB(Run):
             time.sleep(0.5)
         init.until(re.compile(r"wrote poisson\.toml|up to date"), 60)
         init.end(30)
+        # One change is accepted (B.9) only into a file a person accepted as it stands.
+        assert WROTE in init.flat or "up to date" in init.flat, f"the hand-edited file was not accepted:\n{init.flat[-1500:]}"
         accepted_text = self.one.text()
         (self.one.folder / "scenarios" / "jn_add_bag.toml").write_text(EXTRA_SCENARIO, encoding="utf-8")
         lab = self.m.lab()
