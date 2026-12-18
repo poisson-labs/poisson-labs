@@ -520,3 +520,178 @@ def test_a_hosts_list_changed_by_deploy_is_in_force_both_ways_without_a_restart_
             return False
 
     assert s.poll(page, 60, 1), "the relay did not come back"
+
+
+# ---------------------------------------------------------------- the hosts list, changed by hand
+
+ECHO = r"""
+import socket, threading, time
+def echo(c):
+    try:
+        while True:
+            data = c.recv(64)
+            if not data:
+                break
+            c.sendall(data)
+    except OSError:
+        pass
+    c.close()
+def serve(port):
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(("0.0.0.0", port)); srv.listen(16)
+    while True:
+        c, _ = srv.accept(); threading.Thread(target=echo, args=(c,), daemon=True).start()
+threading.Thread(target=serve, args=(443,), daemon=True).start()
+while True: time.sleep(3600)
+"""
+# One tunnel through the edge's proxy, held open: a line sent and read back twice a second, and
+# what became of it written to a file. `open N` after the Nth line came back; `ended` once the
+# tunnel is closed under it.
+HOLD = r"""
+import socket, sys, time
+host, path = sys.argv[1], sys.argv[2]
+def say(text):
+    with open(path, "w") as out:
+        out.write(text)
+say("starting")
+try:
+    one = socket.create_connection(("edge", 3128), timeout=20)
+    one.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+    head = one.recv(4096)
+    if head.split(b" ")[1:2] != [b"200"]:
+        say("refused"); sys.exit(0)
+    n = 0
+    while True:
+        one.sendall(b"line\n")
+        if not one.recv(64):
+            break
+        n += 1; say(f"open {n}"); time.sleep(0.5)
+except OSError:
+    pass
+say("ended")
+"""
+TUNNEL = "/tmp/f14-held-tunnel"
+POISSON = ("poissonlabs.ai", "cloud.poissonlabs.ai")
+REFUSED = {POISSON[0]: 403, POISSON[1]: 403}
+REPLACE = """
+    import os, sys
+    p = "/host" + sys.argv[1]
+    with open(p + ".saved", "w") as out:
+        out.write(sys.argv[2])
+    os.replace(p + ".saved", p)
+"""
+REWRITE = """
+    import sys
+    with open("/host" + sys.argv[1], "r+") as out:
+        out.seek(0); out.write(sys.argv[2]); out.truncate()
+"""
+
+
+def listed_hosts(lane: il.Lane) -> None:
+    """Two made-up hosts on the `outside` network that answer on 443 and send back what they are sent."""
+    il.docker("run", "-d", "--label", il.LABEL, "--name", "f14-listed-hosts", "--network", "poisson-team_outside",
+              "--network-alias", HOST_A, "--network-alias", HOST_B, "--entrypoint", "python", lane.load(), "-c", ECHO, check=True)
+
+
+def started(name: str) -> str:
+    return il.containers()[name]["State"]["StartedAt"]
+
+
+def keep_every_answer(lane: il.Lane, *args: str, socket: bool = True) -> tuple[str, int, bool]:
+    """Deploy again with every answer kept, and `y` typed if it asks to write. Gives what it
+    said, its exit code, and whether it asked."""
+    term = s.Term(il.deploy_line(lane, "deploy", *args, socket=socket), env=dict(os.environ))
+    asked = False
+    try:
+        while True:
+            found = term.expect(re.compile(r"(?m)[^\n]*(?:: |\[y/N\] ?)$|already deployed"), 300).group(0)
+            if found == "already deployed":
+                break
+            if s.YES_NO in found:
+                asked = True
+                term.line("y")
+                break
+            term.line("")
+        code = term.wait(600)
+    finally:
+        term.close()
+    return " ".join(term.transcript.split()), code, asked
+
+
+def test_a_list_replaced_by_hand_is_named_by_files_only_and_put_in_force_by_upgrade_on_the_same_tag(fresh: Any) -> None:
+    lane = fresh()
+    il.deployed(lane, hosts=f"pypi.org, {HOST_A}")
+    listed_hosts(lane)
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 200, **REFUSED}
+    lab_started, edge_started = started("poisson-team-lab"), started("poisson-team-edge")
+
+    # A new file in the old one's place, as an editor's save or `mv` leaves it: the edge goes on
+    # reading the file it was started with.
+    lane.host(REPLACE, il.TEAM_FOLDER + "/egress.txt", "pypi.org\n")
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 200, **REFUSED}
+    restart = f"docker compose -p poisson-team -f {il.TEAM_FOLDER}/compose.yaml restart edge"
+
+    # `deploy --files-only` restarts nothing, with the socket or without it: it prints the line.
+    # The first run has compose.yaml to write (it names the image by its tag, not by the ID the
+    # socket gave); the runs after it are asked nothing and write nothing.
+    for socket, writes in ((True, True), (True, False), (False, False)):
+        said, code, asked = keep_every_answer(lane, "--files-only", socket=socket)
+        assert code == 0 and asked == writes, said[-3000:]
+        assert restart in said, f"deploy --files-only (socket: {socket}) named no restart for a list that is not in force:\n{said[-1500:]}"
+        if socket:
+            assert "nothing changed" not in said, "the list in force is not the list on disk, and deploy said nothing changed"
+    assert started("poisson-team-edge") == edge_started, "deploy --files-only restarted the edge"
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 200, **REFUSED}
+
+    # `upgrade` with the image the folder is on already has no image to change, and still leaves
+    # the list as written in force.
+    term, code = il.run(lane, "upgrade", confirm=None)
+    said = " ".join(term.transcript.split())
+    assert code == 0, term.transcript[-3000:]
+    assert "The edge container was restarted" in said and "nothing was changed" not in said, said[-1500:]
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 403, **REFUSED}, "upgrade returned with the old list in force"
+    assert started("poisson-team-edge") != edge_started
+    assert started("poisson-team-lab") == lab_started, "the lab container was restarted for a hosts change"
+    assert il.containers()["poisson-team-lab"]["State"]["Health"]["Status"] == "healthy"
+
+    # With the list in force, the same upgrade changes nothing.
+    edge_started = started("poisson-team-edge")
+    term, code = il.run(lane, "upgrade", confirm=None)
+    assert code == 0 and "nothing was changed" in " ".join(term.transcript.split()), term.transcript[-3000:]
+    assert started("poisson-team-edge") == edge_started
+
+
+def test_a_list_edited_in_place_ends_the_tunnel_open_to_a_host_taken_off_it_when_deploy_runs(fresh: Any) -> None:
+    lane = fresh()
+    il.deployed(lane, hosts=f"pypi.org, {HOST_A}")
+    listed_hosts(lane)
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 200, **REFUSED}
+    il.docker("exec", "-d", "poisson-team-lab", "python", "-c", HOLD, HOST_A, TUNNEL, check=True)
+
+    def tunnel() -> str:
+        return il.out(il.lab_exec("cat", TUNNEL)).strip()
+
+    assert s.poll(lambda: tunnel().startswith("open"), 60, 0.5), f"the tunnel to a listed host did not open: {tunnel()!r}"
+    lab_started, edge_started = started("poisson-team-lab"), started("poisson-team-edge")
+
+    # The same file written again. The edge reads it at the next tunnel asked for, so the host
+    # is refused at once; the tunnel opened before the edit goes on carrying bytes.
+    lane.host(REWRITE, il.TEAM_FOLDER + "/egress.txt", "pypi.org\n")
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 403, **REFUSED}
+    before = tunnel()
+    assert before.startswith("open"), before
+    assert s.poll(lambda: tunnel().startswith("open") and tunnel() != before, 30, 0.5), "the open tunnel stopped carrying bytes before deploy ran"
+    assert started("poisson-team-edge") == edge_started
+
+    said, code, asked = keep_every_answer(lane)
+    assert code == 0 and not asked, said[-3000:]
+    assert "The edge container was restarted" in said and "tunnels that were open are closed" in said, said[-1500:]
+    assert s.poll(lambda: tunnel() == "ended", 60, 0.5), f"the tunnel to a host taken off the list is still open: {tunnel()!r}"
+    assert started("poisson-team-edge") != edge_started
+    assert started("poisson-team-lab") == lab_started, "the lab container was restarted for a hosts change"
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 403, **REFUSED}
+
+    # The edge is newer than the file now: deploy again restarts nothing.
+    edge_started = started("poisson-team-edge")
+    said, code, asked = keep_every_answer(lane)
+    assert code == 0 and not asked and s.ALREADY in said, said[-3000:]
+    assert started("poisson-team-edge") == edge_started
