@@ -607,13 +607,51 @@ def pending_change(lab: labs.Lab, slug: str, folder: Path, key: str) -> dict[str
     raise wire.Refuse("not_found")
 
 
+#: What an accept of one change says when the file is not the one the change was shown against.
+CHANGE_FILE_MOVED = "poisson.toml has changed since this change was shown. Look at the pending changes again."
+#: What it says when no person has accepted the file the change would be written into.
+CHANGE_FILE_UNACCEPTED = ("poisson.toml has not been accepted by a person as it stands, so a change to it cannot be accepted on "
+                          "its own. Accept the file first, with poisson approve.")
+
+
+def waiting_approve(lab: labs.Lab, slug: str) -> str | None:
+    """The approve command of the system's newest plan that waits on its setup file's
+    acceptance, or `None` when no plan waits on it."""
+    waiting = [held["plan"] for held in list(lab.plans.values())
+               if held["plan"].get("system") == slug and held["plan"].get("job") is None and held["plan"].get("replaced_by") is None
+               and (held["plan"].get("not_ready") or {}).get("reason") == "setup_unaccepted"]
+    if not waiting:
+        return None
+    newest = max(waiting, key=lambda plan: (str(plan.get("created_at") or ""), str(plan.get("id") or "")))
+    command = (newest.get("approve_with") or {}).get("command")
+    return command if isinstance(command, str) else None
+
+
 def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
-    data = req.fields(("by",))
+    data = req.fields(("by", "setup_sha256"))
     slug, folder = lab.system(system)
+    # An accept may name the file the change was shown against, by the digest of its bytes. A
+    # file that has changed since is refused before anything is written, as the setup PUT
+    # refuses it.
+    meant = data.get("setup_sha256")
+    if meant is not None and (not isinstance(meant, str) or not SHA256_HEX.fullmatch(meant)):
+        raise wire.Refuse("bad_request", "bad_value")
+    if meant is not None and setup_digest(folder) != meant:
+        raise wire.Refuse("refused", "setup_changed", sentence=CHANGE_FILE_MOVED)
     held = pending_change(lab, slug, folder, change)
+    setup = lab.setup_of(folder)
+    # One change is accepted into a file a person has accepted, and only then: the accept
+    # stamps the file it writes, so the file before the change has to be the one the lab's
+    # home holds as accepted. A file never accepted here, or changed since, is accepted whole
+    # first, where a person is shown all of it.
+    try:
+        accepted = lab.registration(folder)
+    except wire.Refuse:
+        accepted = None
+    if accepted is None or setups.accepted_at(accepted) is None or accepted.get("setup_sha256") != setup.sha256:
+        raise wire.Refuse("refused", "setup_unaccepted", sentence=CHANGE_FILE_UNACCEPTED, next=waiting_approve(lab, slug))
     if held.get("hunk") is None:
         raise wire.Refuse("refused", "not_placed")       # it can only be skipped
-    setup = lab.setup_of(folder)
     after = setups.apply_hunk(setup.text, held["hunk"]) if setup.text is not None else None
     if after is None:
         raise wire.Refuse("refused", "stale")

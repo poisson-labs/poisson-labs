@@ -74,6 +74,9 @@ class Stand:
         self.changes: list[dict[str, Any]] = []
         self.setup_text: str | None = None
         self.accepted_at: str | None = "2026-12-10T08:00:00Z"
+        #: What an accept of one change is answered with, `(status, document)`, when the server
+        #: refuses it; `None` to take it.
+        self.accept_refused: tuple[int, dict[str, Any]] | None = None
         self.held: set[str] = set()
         self.step = 1
         self.priced = True
@@ -206,6 +209,8 @@ class Stand:
             change = next((c for c in self.changes if c["id"] == parts[4]), None)
             if change is None:
                 return missing
+            if parts[5] == "accept" and self.accept_refused is not None:
+                return self.accept_refused
             self.changes.remove(change)
             return 200, {**change, "status": "accepted" if parts[5] == "accept" else "skipped"}
         if len(parts) == 2 and parts[0] == "plans" and method == "GET":

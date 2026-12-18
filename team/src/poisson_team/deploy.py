@@ -513,7 +513,15 @@ class Deploy:
         version = self.version_json()
         if self.current.deployed and not notes and all(self.current.files.get(n) == t for n, t in new.items()) \
                 and self._version_held() == version:
-            if not self.files_only and docker.edge_hosts() not in (None, new["egress.txt"]):
+            if self.files_only:
+                # Nothing is restarted here. A list the running edge does not hold is said, with
+                # the line that puts it in force; without the socket the edge cannot be read.
+                lines = self.restart_said() or []
+                common.say("This team is already deployed: no file changed." if lines and docker.socket_answers() else ALREADY)
+                for one in lines:
+                    common.say(one)
+                return 0
+            if edge_behind(self.folder):
                 common.say("This team is already deployed: no file changed.")
                 return 0 if hosts_in_force(self.folder) else 1
             common.say(ALREADY)
@@ -586,7 +594,11 @@ class Deploy:
             common.write_atomic(data / "keys" / name, (self.imports / file).read_bytes(), 0o600, owner)
         if self._version_held() != version:
             common.write_atomic(data / "version.json", version, 0o600, owner)
-        common.write_atomic(folder / "egress.txt", new["egress.txt"].encode("utf-8"), 0o644)
+        # The list's file is written only when the list changes: a running edge is restarted
+        # when the file is newer than its start, and a deploy that changes something else must
+        # not end the tunnels it has open.
+        if self.current.files.get("egress.txt") != new["egress.txt"] or not (folder / "egress.txt").is_file():
+            common.write_atomic(folder / "egress.txt", new["egress.txt"].encode("utf-8"), 0o644)
         common.write_atomic(folder / "compose.yaml", new["compose.yaml"].encode("utf-8"), 0o644)
         common.write_atomic(folder / "team.toml", new["team.toml"].encode("utf-8"), 0o600)
         for name, file in a.keys.items():
@@ -612,7 +624,24 @@ class Deploy:
         if self.current.deployed and self.current.files.get("egress.txt") != self.egress(a):
             common.say("The hosts list changed. A running edge container takes it when it is restarted:")
             common.say("  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE))
+        elif self.current.deployed:
+            for one in self.restart_said() or []:
+                common.say(one)
         return 0
+
+    def restart_said(self) -> list[str] | None:
+        """What `--files-only` says of a hosts list this deploy did not change: the restart line
+        when a running edge does not hold the list on disk, or was started before the file was
+        last written; the same line, said as something to check, when there is no socket to ask
+        through; `None` when the edge holds it or is not running."""
+        line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE)
+        if not docker.socket_answers():
+            return ["Without the Docker socket deploy cannot see which hosts list a running edge container holds. If egress.txt "
+                    "was changed since that container started, the list as written is in force once it is restarted:", line]
+        if edge_behind(self.folder):
+            return ["The running edge container does not hold the hosts list as it is written, or has tunnels open from before "
+                    "it was written. The list is in force, and those tunnels are closed, when it is restarted:", line]
+        return None
 
     def start(self, a: Answers, made_cert: bytes | None) -> int:
         line = docker.compose_line(str(self.folder), "up", "-d")
@@ -637,20 +666,46 @@ class Deploy:
         return 0
 
 
-def hosts_in_force(folder: Path) -> bool:
-    """Make the running edge container hold `egress.txt` as it is on disk, and say whether it does.
-
-    Docker gives the edge the file that was at the path when the container started. So after
-    the containers are up, the list the edge reads is compared with the file; when they differ
-    the edge alone is restarted, which gives it the file as written and ends every tunnel it had
-    open, and the list is read again. The `lab` container, and any job in it, is not touched.
-    A list that is still not the file's ends the command with exit 1 and the list in force."""
+def _hosts_written(folder: Path) -> str:
     try:
-        wanted = (folder / "egress.txt").read_text(encoding="utf-8")
+        return (folder / "egress.txt").read_text(encoding="utf-8")
     except OSError:
-        wanted = ""
+        return ""
+
+
+def edge_behind(folder: Path) -> bool | None:
+    """Whether the running edge container has to be restarted for `egress.txt`, as it is on disk,
+    to be in force: `None` when no edge is running.
+
+    Docker gives the edge the file that was at the path when the container started, so a new
+    file put in its place is not the one the edge reads: the two lists differ. A file written in
+    place is the one the edge reads, at every tunnel asked for, so the lists are equal; but a
+    tunnel opened before the write stays open, to a host that may be off the list now. The file
+    being newer than the edge's start is what shows that."""
     held = docker.edge_hosts()
-    if held == wanted:
+    if held is None:
+        return None
+    if held != _hosts_written(folder):
+        return True
+    started = docker.started_ns()
+    try:
+        written = (folder / "egress.txt").stat().st_mtime_ns
+    except OSError:
+        return False
+    return started is not None and written > started
+
+
+def hosts_in_force(folder: Path) -> bool:
+    """Make the running edge container hold `egress.txt` as it is on disk, with no tunnel open
+    from before the file was written, and say whether it does.
+
+    After the containers are up, `edge_behind` says whether the edge reads another list than the
+    file's or was started before the file was last written. If so the edge alone is restarted,
+    which gives it the file as written and ends every tunnel it had open, and the list is read
+    again. The `lab` container, and any job in it, is not touched. A list that is still not the
+    file's ends the command with exit 1 and the list in force."""
+    wanted = _hosts_written(folder)
+    if edge_behind(folder) is False:
         return True
     common.say(docker.compose_line(str(folder), "restart", docker.EDGE_SERVICE))
     done = docker.compose(str(folder), "restart", docker.EDGE_SERVICE)
@@ -890,6 +945,13 @@ def upgrade(folder: Path, stop_jobs: bool) -> int:
         common.say(f"This image, {new_tag}, is older than {old_tag}, which wrote this team folder: nothing was changed.")
         return 1
     if new_tag == old_tag:
+        # No image to change. A hosts list changed by hand is still put in force, as `deploy`
+        # and `start` do, when the containers run and the socket is there to ask through.
+        if docker.socket_answers() and edge_behind(folder):
+            if not hosts_in_force(folder):
+                return 1
+            common.say(f"This team folder is on {new_tag} already: no file was changed.")
+            return 0
         common.say(f"This team folder is on {new_tag} already: nothing was changed.")
         return 0
     if not _needs_socket():

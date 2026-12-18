@@ -31,17 +31,18 @@ from dataclasses import dataclass, field
 from collections.abc import Callable
 from typing import Any
 
-#: The table of client shapes. `client` is the class a module builds a client from; `calls` the
+#: The table of client shapes. `client` is the class a module builds a client from, under every
+#: name its package exports it by (`openai.Client` is `openai.OpenAI`); `calls` the
 #: method paths on it that start one conversation; `runner` and `agent` the Agents SDK's;
 #: `tool_decorator` the decorator that makes a tool; `model`, `tools`, `address` the arguments
 #: that carry each; `address_env` and `key_env` the variables the client reads when it is given no
 #: address and no key; `provider` the host it calls.
 SHAPES: tuple[dict[str, Any], ...] = (
-    {"shape": "openai", "module": "openai", "client": ("OpenAI", "AsyncOpenAI"),
+    {"shape": "openai", "module": "openai", "client": ("OpenAI", "AsyncOpenAI", "Client", "AsyncClient"),
      "calls": ("chat.completions.create", "chat.completions.parse", "responses.create"),
      "model": "model", "tools": "tools", "address": "base_url",
      "address_env": "OPENAI_BASE_URL", "key_env": "OPENAI_API_KEY", "provider": "openai"},
-    {"shape": "anthropic", "module": "anthropic", "client": ("Anthropic", "AsyncAnthropic"),
+    {"shape": "anthropic", "module": "anthropic", "client": ("Anthropic", "AsyncAnthropic", "Client", "AsyncClient"),
      "calls": ("messages.create", "messages.stream"),
      "model": "model", "tools": "tools", "address": "base_url",
      "address_env": "ANTHROPIC_BASE_URL", "key_env": "ANTHROPIC_API_KEY", "provider": "anthropic"},
@@ -271,9 +272,31 @@ def _reads_variable(node: ast.AST, variable: str, dotted: Callable[[ast.AST], st
     return False
 
 
-def file_names(tree: ast.Module) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
+def _unpacks(call: ast.Call) -> ast.keyword | None:
+    """The first `**` argument of a call, whose keys are not read."""
+    return next((k for k in call.keywords if k.arg is None), None)
+
+
+def client_address(call: ast.Call, variable: str, dotted: Callable[[ast.AST], str | None],
+                   bound: Callable[[str], ast.AST | None], address: str = "base_url") -> tuple[str | None, int | None]:
+    """Whether a client built by `call` calls the address a run gives it, and the line that
+    says so: `address_word` of its `address` argument, at that argument's line. A client built
+    with `**` arguments and no `address` argument of its own may be given any address by them,
+    so it is `"unset_address"`, at the line of what is unpacked. `(None, None)` for a client
+    given neither."""
+    given = _keyword(call, address)
+    if given is not None:
+        return address_word(given.value, variable, dotted, bound), given.value.lineno
+    unpacked = _unpacks(call)
+    if unpacked is not None:
+        return "unset_address", unpacked.value.lineno
+    return None, None
+
+
+def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
     """For a parsed file: a node's full dotted name through the file's own imports, and the
-    value a name is last bound to at the file's top."""
+    value a name is last bound to at the file's top. With `nested`, an import made inside a
+    function or a class names what it imports too, where the file's top imports no such name."""
     imports: dict[str, str] = {}
     values: dict[str, ast.AST] = {}
     for node in tree.body:
@@ -287,6 +310,17 @@ def file_names(tree: ast.Module) -> tuple[Callable[[ast.AST], str | None], Calla
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if len(targets) == 1 and isinstance(targets[0], ast.Name):
                 values[targets[0].id] = node.value
+    if nested:
+        top = set(map(id, tree.body))
+        for node in ast.walk(tree):
+            if id(node) in top:
+                continue
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imports.setdefault(alias.asname or alias.name.split(".")[0], alias.name if alias.asname else alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                for alias in node.names:
+                    imports.setdefault(alias.asname or alias.name, f"{node.module}.{alias.name}")
 
     def dotted(node: ast.AST) -> str | None:
         parts = _dotted(node)
@@ -569,10 +603,9 @@ class _Reader:
     def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int) -> Client:
         """A client built by `call`, with whether its address is the one a run gives it
         (`address_word`, on the variable of its row of the table of shapes)."""
-        given = _keyword(call, BY_SHAPE[shape]["address"])
         variable = BY_SHAPE[shape]["address_env"]
-        why = None if given is None else address_word(given.value, variable, *self._names(module))
-        return Client(var, shape, line, why, module.rel, given.value.lineno if given is not None else line, variable)
+        why, at = client_address(call, variable, *self._names(module), address=BY_SHAPE[shape]["address"])
+        return Client(var, shape, line, why, module.rel, at if at is not None else line, variable)
 
     def _names(self, module: Module) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
         """A module's dotted names through its imports, and the value a name is bound to at its

@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import calendar
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
+import time
 from typing import Any
 
 from . import EDGE_CONTAINER, LAB_CONTAINER, PROJECT
@@ -111,6 +114,29 @@ def edge_hosts() -> str | None:
     or the file cannot be read there."""
     done = run("exec", EDGE_CONTAINER, "cat", EDGE_HOSTS_FILE, timeout=60)
     return out(done) if done.returncode == 0 else None
+
+
+_STARTED = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(?:Z|([+-])(\d\d):(\d\d))$")
+
+
+def started_ns(name: str = EDGE_CONTAINER) -> int | None:
+    """When the running container `name` last started, in nanoseconds since the epoch, or `None`
+    when it is not running or Docker's answer cannot be read. Docker writes the time as RFC 3339
+    with up to nine decimal places, which is the precision a file's modification time has."""
+    done = run("inspect", "--format", "{{.State.StartedAt}}", name, timeout=60)
+    found = _STARTED.match(out(done).strip()) if done.returncode == 0 else None
+    if found is None:
+        return None
+    try:
+        seconds = calendar.timegm(time.strptime(found.group(1), "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, OverflowError):
+        return None
+    if found.group(3):
+        offset = int(found.group(4)) * 3600 + int(found.group(5)) * 60
+        seconds -= offset if found.group(3) == "+" else -offset
+    if seconds <= 0:
+        return None                                       # Docker's zero time: it never started
+    return seconds * 10**9 + int((found.group(2) or "").ljust(9, "0")[:9])
 
 
 def logs(name: str, tail: int) -> str:
