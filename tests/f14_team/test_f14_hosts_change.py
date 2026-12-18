@@ -5,15 +5,23 @@ the running edge container holds, without stopping or starting anything themselv
 taken off the list is closed, a host put on it is open. The fake Docker gives a container its
 mounted file as Docker does (`fake_docker.py`); the same change against real containers,
 probed through the proxy, is in `test_f14_running.py`.
+
+The second half holds a list changed by hand, either way a person may do it. A new file put in
+the old one's place (an editor's save, `mv`) leaves the edge reading the old file. A file
+written in place is read by the edge at once for new tunnels, and the tunnels it had open stay
+open. `deploy`, `start` and `upgrade` each restart the edge for both, whatever else they find
+to do; `deploy --files-only`, which restarts nothing, prints the line that does.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import f14_support as s
+import pytest
 
 FIRST = "pypi.org, files.pythonhosted.org, first.example.test"
 EDGE = "poisson-team-edge"
@@ -140,3 +148,181 @@ def test_files_only_names_the_restart_when_the_list_changes(tmp_path: Path, fake
     said = " ".join(term.transcript.split())
     assert f"docker compose -p poisson-team -f {folder}/compose.yaml restart edge" in said
     assert restarts(fake) == []
+
+
+# ---------------------------------------------------------------- a list changed by hand, in every verb
+
+
+def by_rename(folder: Path, text: str) -> None:
+    """A new file in the old one's place: the running edge goes on reading the old one."""
+    saved = folder / "egress.txt.saved"
+    saved.write_text(text)
+    saved.replace(folder / "egress.txt")
+
+
+def in_place(folder: Path, text: str) -> None:
+    """The same file written again: the running edge reads it at the next tunnel asked for."""
+    with open(folder / "egress.txt", "r+") as out:
+        out.seek(0)
+        out.write(text)
+        out.truncate()
+
+
+def kept(folder: Path, fake: s.FakeDocker, *args: str) -> tuple[str, int]:
+    """Deploy with every answer kept: nine empty lines, and no `[y/N]` line to answer."""
+    term = s.Term(s.team_command("deploy", "--folder", str(folder), *args), env=fake.environ())
+    try:
+        for _ in range(9):
+            term.expect(re.compile(r"(?m)[^\n]*: $"), 120)
+            term.line("")
+        code = term.wait(s.HEALTH_SECONDS + 120)
+    finally:
+        term.close()
+    return " ".join(term.transcript.split()), code
+
+
+def started_by_hand(tmp: Path, fakes: Any) -> tuple[s.FakeDocker, Path]:
+    """A team whose files `deploy --files-only` wrote and whose containers the printed compose
+    line started: the team that runs `--files-only` again and is asked nothing to write."""
+    fake, repo, folder = setup(tmp, fakes)
+    term, code = s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST), "--files-only")
+    assert code == 0, term.transcript[-2000:]
+    line = ["docker", "compose", "-p", "poisson-team", "-f", str(folder / "compose.yaml"), "up", "-d"]
+    assert " ".join(line) in " ".join(term.transcript.split())
+    subprocess.run(line, env=fake.environ(), check=True)
+    assert edge_holds(fake) == FIRST.split(", ")
+    return fake, folder
+
+
+def verb(folder: Path, fake: s.FakeDocker, word: str, *args: str) -> tuple[str, int]:
+    term = s.Term(s.team_command(word, "--folder", str(folder), *args), env=fake.environ())
+    try:
+        code = term.wait(s.HEALTH_SECONDS + 120)
+    finally:
+        term.close()
+    return " ".join(term.transcript.split()), code
+
+
+def restart_line(folder: Path) -> str:
+    return f"docker compose -p poisson-team -f {folder}/compose.yaml restart edge"
+
+
+def edge_restarts(fake: s.FakeDocker) -> int:
+    done = restarts(fake)
+    assert all(c[-2:] == ["restart", "edge"] for c in done), f"something other than the edge was restarted: {done}"
+    return len(done)
+
+
+def test_files_only_with_every_answer_kept_names_the_restart_when_the_edge_holds_another_list(tmp_path: Path, fakes: Any) -> None:
+    fake, folder = started_by_hand(tmp_path, fakes)
+    by_rename(folder, "pypi.org\n")
+    said, code = kept(folder, fake, "--files-only")
+    assert code == 0, said[-2000:]
+    assert restart_line(folder) in said, "the edge holds a list that is not the file, and deploy named no restart"
+    assert "nothing changed" not in said, "the list in force is not the list on disk, and deploy said nothing changed"
+    assert restarts(fake) == [], "--files-only restarts nothing itself"
+    assert "first.example.test" in edge_holds(fake)
+
+
+def test_files_only_that_writes_another_change_names_the_restart_for_a_list_changed_by_hand(tmp_path: Path, fakes: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    by_rename(folder, "pypi.org\n")
+    answers = s.Answers(folder, [], name=None, address=None, port=None, https=None, passphrase=None, cap="55.00", hosts=None)
+    term, code = s.deploy(folder, fake, answers, "--files-only")
+    assert code == 0, term.transcript[-2000:]
+    assert restart_line(folder) in " ".join(term.transcript.split())
+    assert restarts(fake) == []
+
+
+def test_files_only_with_nothing_changed_and_the_edge_holding_the_list_names_no_restart(tmp_path: Path, fakes: Any) -> None:
+    fake, folder = started_by_hand(tmp_path, fakes)
+    said, code = kept(folder, fake, "--files-only")
+    assert code == 0 and s.ALREADY in said, said[-2000:]
+    assert "restart edge" not in said and restarts(fake) == []
+
+
+def test_files_only_without_the_socket_cannot_read_the_edge_and_prints_the_restart_line_to_use(tmp_path: Path, fakes: Any) -> None:
+    """Without the socket deploy cannot tell which list a running edge holds, so on a team that
+    is already deployed it always prints the line, and asks Docker nothing."""
+    fake, folder = started_by_hand(tmp_path, fakes)
+    by_rename(folder, "pypi.org\n")
+    fake.remove_socket()
+    asked = len(fake.commands())
+    said, code = kept(folder, fake, "--files-only")
+    assert code == 0, said[-2000:]
+    assert restart_line(folder) in said
+    assert "nothing was restarted" in said, "no file changed, and deploy says it restarted nothing"
+    assert len(fake.commands()) == asked, "without the socket Docker is not asked"
+
+
+@pytest.mark.parametrize("change", [by_rename, in_place])
+def test_upgrade_on_the_tag_the_folder_is_on_puts_a_list_changed_by_hand_in_force(tmp_path: Path, fakes: Any, change: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    change(folder, "pypi.org\n")
+    said, code = verb(folder, fake, "upgrade")
+    assert code == 0, said[-2000:]
+    assert edge_holds(fake) == ["pypi.org"], "upgrade returned with the edge holding another list"
+    assert edge_restarts(fake) == 1, "the edge was not restarted: the tunnels it had open stay open"
+    assert "The edge container was restarted" in said and "in force" in said
+    assert "nothing was changed" not in said
+
+
+def test_upgrade_on_the_tag_the_folder_is_on_with_the_list_in_force_changes_nothing(tmp_path: Path, fakes: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    started = len(fake.started())
+    said, code = verb(folder, fake, "upgrade")
+    assert code == 0 and "nothing was changed" in said, said[-2000:]
+    assert len(fake.started()) == started, "nothing is started or restarted"
+
+
+def test_upgrade_on_the_same_tag_that_cannot_give_the_edge_the_list_ends_with_exit_1(tmp_path: Path, fakes: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    by_rename(folder, "pypi.org\n")
+    fake.set(restart_fails=True)
+    said, code = verb(folder, fake, "upgrade")
+    assert code == 1, "the list on disk is not the list in force, and upgrade must not end as if it were"
+    assert "is not in force" in said and "first.example.test" in said, said[-600:]
+
+
+@pytest.mark.parametrize("word", ["deploy", "start"])
+def test_a_list_edited_in_place_restarts_the_edge_so_the_tunnels_it_had_open_end(tmp_path: Path, fakes: Any, word: str) -> None:
+    """The edge reads an edit made in place at once, so the list it holds is already the file's:
+    only its start, older than the file, says the tunnels opened under the old list are still
+    open."""
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    in_place(folder, "pypi.org\n")
+    assert edge_holds(fake) == ["pypi.org"], "an edit made in place is read by the running edge"
+    said, code = kept(folder, fake) if word == "deploy" else verb(folder, fake, word)
+    assert code == 0, said[-2000:]
+    assert edge_restarts(fake) == 1, "the edge was not restarted: the tunnels it had open stay open"
+    assert "The edge container was restarted" in said and "tunnels that were open are closed" in said
+    assert edge_holds(fake) == ["pypi.org"]
+    # Once restarted, the edge is newer than the file: the next deploy has nothing to do.
+    said, code = kept(folder, fake)
+    assert code == 0 and s.ALREADY in said, said[-2000:]
+    assert edge_restarts(fake) == 1, "an edge started after the edit was restarted again"
+
+
+def test_files_only_names_the_restart_for_a_list_edited_in_place(tmp_path: Path, fakes: Any) -> None:
+    fake, folder = started_by_hand(tmp_path, fakes)
+    in_place(folder, "pypi.org\n")
+    said, code = kept(folder, fake, "--files-only")
+    assert code == 0, said[-2000:]
+    assert restart_line(folder) in said and "nothing changed" not in said
+    assert restarts(fake) == []
+
+
+def test_a_list_edited_while_the_containers_are_stopped_needs_no_restart_after_start(tmp_path: Path, fakes: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    said, code = verb(folder, fake, "stop")
+    assert code == 0, said[-2000:]
+    in_place(folder, "pypi.org\n")
+    said, code = verb(folder, fake, "start")
+    assert code == 0, said[-2000:]
+    assert edge_holds(fake) == ["pypi.org"] and restarts(fake) == [], "an edge started after the edit holds it, with no tunnel to end"

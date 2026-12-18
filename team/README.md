@@ -40,7 +40,10 @@ it to the server ("Building the image", below). The build writes
   Poisson host. To change the list, run `deploy` again and answer the hosts question: the new
   list is in force when deploy returns (it restarts the `edge` container alone, which closes
   the tunnels that were open). A list edited by hand in `egress.txt` is in force after the next
-  `deploy`, `start` or `upgrade`.
+  `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is on: each
+  restarts the `edge` container when it holds another list, or was started before the file was
+  last written and so may have tunnels open to a host taken off it. `deploy --files-only`
+  restarts nothing and prints the line that does.
 - **The certificate.** With HTTPS answer 1, deploy makes a certificate for the address and prints
   its SHA-256 fingerprint. The file is `/srv/poisson-team/data/tls/cert.pem`. Browsers warn
   until a machine trusts it: either install that file as a trusted certificate on the team's

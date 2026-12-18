@@ -19,7 +19,9 @@ every command line in `$FAKE_DOCKER_STATE/commands.jsonl` and answers what deplo
                                      A container is given a file mounted into it as Docker gives
                                      it: the file that was at the path when the container last
                                      started. `up` starts a container that is not running or whose
-                                     compose.yaml changed, and leaves a running one alone. With
+                                     compose.yaml changed, and leaves a running one alone. A
+                                     container keeps the time it last started (`State.StartedAt`,
+                                     as Docker writes it: UTC, to the nanosecond). With
                                      `settings.json`'s `restart_fails`, `compose restart` exits 1
     docker exec poisson-team-edge cat /team/egress.txt
                                      the hosts list as the edge container holds it
@@ -50,6 +52,8 @@ from pathlib import Path
 from typing import Any
 
 ENGINE = "28.3.2"
+#: What Docker gives as the start time of a container that never started.
+ZERO_TIME = "0001-01-01T00:00:00Z"
 LOG_LINES = [f"lab log line {n:02d}" for n in range(1, 31)]
 
 
@@ -102,7 +106,7 @@ def _image(state: Path, ref: str) -> dict[str, Any] | None:
 def _container_doc(name: str, held: dict[str, Any], health: str) -> dict[str, Any]:
     running = held.get("status") == "running"
     return {"Id": hashlib.sha256(name.encode()).hexdigest(), "Name": "/" + name,
-            "State": {"Status": held.get("status", "exited"), "Running": running,
+            "State": {"Status": held.get("status", "exited"), "Running": running, "StartedAt": held.get("started_at", ZERO_TIME),
                       "Health": {"Status": health if running else "unhealthy"}},
             "Config": {"Image": held.get("image"), "Labels": {"com.docker.compose.project": "poisson-team"}},
             "Image": held.get("image")}
@@ -198,6 +202,12 @@ def _port_as_root(rest: list[str]) -> int:
         return 0
 
 
+def _now() -> str:
+    """The time now as Docker writes a container's start: RFC 3339, UTC, nine decimal places."""
+    at = time.time_ns()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at // 10**9)) + f".{at % 10**9:09d}Z"
+
+
 def _mounted(state: Path, name: str) -> Path:
     return state / f"mounted-{name}-egress.txt"
 
@@ -248,9 +258,11 @@ def _compose(state: Path, args: list[str]) -> int:
     if verb == "up":
         for n in names:
             was = held.get(n) or {}
+            started = was.get("started_at")
             if was.get("status") != "running" or was.get("made_from") != made_from:
                 _mount(state, n, text)
-            held[n] = {"status": "running", "image": image, "made_from": made_from}
+                started = _now()
+            held[n] = {"status": "running", "image": image, "made_from": made_from, "started_at": started}
     elif verb in ("start", "restart"):
         if verb == "restart" and _settings(state).get("restart_fails"):
             print("Error response from daemon: Cannot restart container", file=sys.stderr)
@@ -259,6 +271,7 @@ def _compose(state: Path, args: list[str]) -> int:
             if n in held:
                 if verb == "restart" or held[n]["status"] != "running":
                     _mount(state, n, text)
+                    held[n]["started_at"] = _now()
                 held[n]["status"] = "running"
     elif verb == "stop":
         for n in names:
