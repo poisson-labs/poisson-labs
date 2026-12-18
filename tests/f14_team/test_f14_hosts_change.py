@@ -15,8 +15,11 @@ to do; `deploy --files-only`, which restarts nothing, prints the line that does.
 
 from __future__ import annotations
 
+import calendar
+import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -326,3 +329,40 @@ def test_a_list_edited_while_the_containers_are_stopped_needs_no_restart_after_s
     said, code = verb(folder, fake, "start")
     assert code == 0, said[-2000:]
     assert edge_holds(fake) == ["pypi.org"] and restarts(fake) == [], "an edge started after the edit holds it, with no tunnel to end"
+
+
+def edge_started_ns(fake: s.FakeDocker) -> int:
+    """When the running edge container started, as Docker gives it, in nanoseconds."""
+    done = subprocess.run(["docker", "inspect", "--format", "{{.State.StartedAt}}", EDGE], env=fake.environ(),
+                          capture_output=True, text=True, check=True)
+    found = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", done.stdout.strip())
+    assert found is not None, done.stdout
+    seconds = calendar.timegm(time.strptime(found.group(1), "%Y-%m-%dT%H:%M:%S"))
+    return seconds * 10**9 + int((found.group(2) or "").ljust(9, "0"))
+
+
+@pytest.mark.parametrize("when", ["its-old-time", "the-edges-start"])
+def test_a_list_edited_in_place_with_a_modification_time_not_after_the_edges_start_restarts_the_edge(
+        tmp_path: Path, fakes: Any, when: str) -> None:
+    """A copy that keeps its source's time (`cp -p`, `rsync -t --inplace`) writes the file in
+    place with a modification time older than the edge's start, and an edit can land in the
+    same instant as that start where times are kept to the second. Neither leaves the edit
+    unseen: the file's change time, which no write sets back, is newer, and the edge is
+    restarted so the tunnels it had open end."""
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    path = folder / "egress.txt"
+    before = path.stat()
+    started = edge_started_ns(fake)
+    in_place(folder, "pypi.org\n")
+    kept_time = before.st_mtime_ns if when == "its-old-time" else started
+    os.utime(path, ns=(before.st_atime_ns, kept_time))
+    assert path.stat().st_mtime_ns <= started, "the file's modification time is not after the edge's start"
+    said, code = kept(folder, fake)
+    assert code == 0, said[-2000:]
+    assert edge_restarts(fake) == 1, "the edge was not restarted: the tunnels it had open stay open"
+    assert "The edge container was restarted" in said and "tunnels that were open are closed" in said
+    assert edge_holds(fake) == ["pypi.org"]
+    said, code = kept(folder, fake)
+    assert code == 0 and s.ALREADY in said, said[-2000:]
+    assert edge_restarts(fake) == 1, "an edge started after the edit was restarted again"
