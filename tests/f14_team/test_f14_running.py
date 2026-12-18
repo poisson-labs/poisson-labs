@@ -695,3 +695,20 @@ def test_a_list_edited_in_place_ends_the_tunnel_open_to_a_host_taken_off_it_when
     said, code, asked = keep_every_answer(lane)
     assert code == 0 and not asked and s.ALREADY in said, said[-3000:]
     assert started("poisson-team-edge") == edge_started
+
+
+def test_a_deploy_that_changes_the_cap_alone_leaves_the_edge_and_its_open_tunnels_alone(fresh: Any) -> None:
+    """The edge is restarted when the hosts file is newer than its start, so a deploy that does
+    not change the list must not write the file again."""
+    lane = fresh()
+    il.deployed(lane, hosts=f"pypi.org, {HOST_A}")
+    edge_started = started("poisson-team-edge")
+    written = lane.host("import os, sys; print(os.stat('/host' + sys.argv[1]).st_mtime_ns)", il.TEAM_FOLDER + "/egress.txt")
+    change = il.answers(lane, name=None, address=None, port=None, https=None, passphrase=None, cap="6.00", checkouts=[], hosts=None)
+    term, code = il.run(lane, "deploy", script=change)
+    assert code == 0, term.transcript[-3000:]
+    assert "month_cap_usd" in term.transcript, "the cap's change was not shown, so nothing was written"
+    assert lane.host("import os, sys; print(os.stat('/host' + sys.argv[1]).st_mtime_ns)", il.TEAM_FOLDER + "/egress.txt") == written, \
+        "the hosts file was written again by a deploy that did not change the list"
+    assert started("poisson-team-edge") == edge_started, "the edge was restarted, and its open tunnels ended, for a change of the cap"
+    assert "The edge container was restarted" not in term.transcript
