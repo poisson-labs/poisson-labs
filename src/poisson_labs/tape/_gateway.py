@@ -78,11 +78,16 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "bad_request": (400, "poisson_labs_bad_request"),
     "tape_refused": (422, "poisson_labs_tape_refused"),
     "provider_tool": (422, "poisson_labs_provider_tool"),
+    "billing_tier": (422, "poisson_labs_billing_tier"),
 }
 
 #: What the gateway says of a call that names a tool its provider runs itself.
 PROVIDER_TOOL = ("The call names {named}, which its provider runs itself and can bill beyond what the request "
                  "bounds; the lab does not yet hold such a call against the run's spending cap, so it was not sent.")
+
+#: What the gateway says of a call that names a tier its provider bills above the standard rates.
+BILLING_TIER = ("The call sets {named}, which its provider bills above the standard rates a call is held at; "
+                "the lab does not yet hold such a call against the run's spending cap, so it was not sent.")
 
 #: What a stopped job's gateway says to every request but the close of an open conversation.
 STOPPED = "The run was stopped; no further request is answered."
@@ -736,7 +741,8 @@ class Session:
         provider = "anthropic" if path == "v1/messages" else "openai"
         row = None if local else prices.price_row(model, provider=provider)
         # OpenAI's reply does not count its cache writes apart from its prompt tokens: the call is
-        # held and billed with its uncached prompt tokens at the write rate of the retention it asked.
+        # held and billed with its uncached prompt tokens at the write rate of the longest
+        # retention it asked, for the whole request or at any part's breakpoint.
         retention = prices.retention_of(doc if is_json else None) if provider == "openai" and not local else None
         if not local:
             # A tool the provider runs (a server tool, a remote MCP server, a web search) can
@@ -745,6 +751,11 @@ class Session:
             named = prices.provider_tools(doc if is_json else None, path)
             if named:
                 return self._fault("provider_tool", ", ".join(named), PROVIDER_TOOL.format(named=", ".join(named)))
+            # A tier billed above the standard rates (a faster mode, a single region) bills
+            # every token at more than the table's row, which is all a hold is made from.
+            tiers = prices.billing_tiers(doc if is_json else None, path)
+            if tiers:
+                return self._fault("billing_tier", ", ".join(tiers), BILLING_TIER.format(named=", ".join(tiers)))
         if not local and row is None:
             return self._cannot_price(model)
         if local:
