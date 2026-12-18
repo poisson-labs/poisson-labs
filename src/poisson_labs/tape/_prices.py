@@ -11,8 +11,12 @@ six, so a tally is never under what was spent.
 OpenAI's chat completions reply counts the tokens it wrote to the cache inside `prompt_tokens`
 and does not say how many they were. So for a call the gateway sent to OpenAI, every prompt token
 the reply does not report as read from the cache is billed as a cache write: at the row's
-30-minute write rate, or its 12-hour rate when the request asked to keep its cache for 12 hours
-(`retention`). The tally is then never below OpenAI's charge.
+30-minute write rate, or its 12-hour rate when the request asked to keep any of its cache for
+12 hours (`retention`). The tally is then never below OpenAI's charge.
+
+A request can also ask for what the table's rates do not cover: a tier its provider bills above
+the standard rates (`billing_tiers`), or work its provider does beyond what the request bounds
+(`provider_tools`). The gateway sends neither.
 """
 
 from __future__ import annotations
@@ -29,17 +33,41 @@ SIX_PLACES = Decimal("0.000001")
 MILLION = Decimal(1_000_000)
 PRICE_ROW_KEYS = ("provider", "model", "input_usd_per_mtok", "output_usd_per_mtok", "as_of")
 #: How long OpenAI keeps what a request writes to its cache: 30 minutes unless the request asks
-#: for 12 hours.
+#: for 12 hours, for all of it (`prompt_cache_options`) or at one content part's breakpoint.
 RETENTIONS = ("30m", "12h")
+#: The field of a chat completions content part that ends a cached prefix there, with a
+#: lifetime of its own.
+BREAKPOINT = "prompt_cache_breakpoint"
 #: The kinds of cache token a row prices at its own rate.
 CACHE_KINDS = ("cache_read", "cache_write_5m", "cache_write_1h", "cache_write_30m", "cache_write_12h")
 
 
 def retention_of(doc: Any) -> str:
-    """How long an OpenAI request asked its cache to be kept: `"12h"` when it sets
-    `prompt_cache_options.ttl` to `"12h"`, else the default, `"30m"`."""
-    options = doc.get("prompt_cache_options") if isinstance(doc, Mapping) else None
-    return "12h" if isinstance(options, Mapping) and options.get("ttl") == "12h" else "30m"
+    """The longest an OpenAI request asked any of its cache to be kept: `"12h"` when it sets
+    `prompt_cache_options.ttl` to `"12h"`, or when any part of it carries a
+    `prompt_cache_breakpoint` whose `ttl` is `"12h"`; else the default, `"30m"`.
+
+    A breakpoint covers the whole prefix before it, and each token is billed once at the
+    longest lifetime that covers it, so one 12-hour breakpoint can bill nearly all of a
+    request's input at the 12-hour write rate. The reference puts the field on the content
+    parts of every kind of message and of a prediction; it is looked for on every object of
+    the request, so a part of a kind published later is read too."""
+    if not isinstance(doc, Mapping):
+        return "30m"
+    options = doc.get("prompt_cache_options")
+    if isinstance(options, Mapping) and options.get("ttl") == "12h":
+        return "12h"
+    waiting: list[Any] = [doc]
+    while waiting:
+        value = waiting.pop()
+        if isinstance(value, Mapping):
+            held = value.get(BREAKPOINT)
+            if isinstance(held, Mapping) and held.get("ttl") == "12h":
+                return "12h"
+            waiting.extend(value.values())
+        elif isinstance(value, (list, tuple)):
+            waiting.extend(value)
+    return "30m"
 
 
 def prices_version() -> str:
@@ -397,22 +425,40 @@ def call_hold(request_bytes: int, doc: Any, path: str, row: Mapping[str, Any] | 
 #: tool search, the MCP toolset, and any tool of that kind published later.
 CALLER_TOOL_TYPES = {MESSAGES: ("custom",), CHAT_COMPLETIONS: ("function", "custom")}
 CALLER_TOOL_PREFIXES = {MESSAGES: ("bash_", "text_editor_", "computer_", "browser_", "memory_", "wait_"), CHAT_COMPLETIONS: ()}
-#: The top-level request fields that have the provider run a tool or a server for the caller, by
-#: endpoint: Anthropic's remote MCP servers and code execution container; OpenAI's web search.
-PROVIDER_TOOL_FIELDS = {MESSAGES: ("mcp_servers", "container"), CHAT_COMPLETIONS: ("web_search_options",)}
+#: The top-level request fields that have the provider do work for the caller that the request
+#: does not bound, by endpoint. Anthropic's: remote MCP servers and the code execution
+#: container; `fallbacks`, a retry on other models at their own output limits; `thread`, a
+#: conversation the provider holds, whose input the request does not carry; and `compaction`,
+#: a summarizing pass billed beside the call. OpenAI's: web search.
+PROVIDER_TOOL_FIELDS = {MESSAGES: ("mcp_servers", "container", "fallbacks", "thread", "compaction"),
+                        CHAT_COMPLETIONS: ("web_search_options",)}
+#: The messages endpoint's field whose `edits` change the conversation on the provider's side,
+#: and the prefix of the edit types that only clear what is there (tool results, thinking),
+#: of any version. An edit of any other type runs a model pass of its own (compaction) or is
+#: of a kind published later.
+CONTEXT_EDITS = "context_management"
+CLEARING_EDIT_PREFIX = "clear_"
 
 
 def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
     """What a request names that its provider runs itself, as the endpoint at `path` reads it:
-    the fields of `PROVIDER_TOOL_FIELDS` that hold a value, the type of each `tools` entry the
-    caller does not run, and, on chat completions, a search model, which searches before it
-    answers. Such a call can be billed beyond what its request bounds (a server tool can call
-    the model more than once, and a search is billed a fee of its own), so it is not held."""
+    the fields of `PROVIDER_TOOL_FIELDS` that hold a value, each `context_management` edit
+    that does more than clear, the type of each `tools` entry the caller does not run, and, on
+    chat completions, a search model, which searches before it answers. Such a call can be
+    billed beyond what its request bounds (a server tool can call the model more than once, a
+    search is billed a fee of its own, and a compaction pass is billed outside the answer's
+    own usage), so it is not held."""
     if not isinstance(doc, Mapping):
         return []
-    # A field left out or null asks for nothing, and so does an empty list of MCP servers; an
-    # empty `web_search_options` turns web search on with its defaults.
+    # A field left out or null asks for nothing, and so does an empty list (of MCP servers, of
+    # fallbacks); an empty `web_search_options` turns web search on with its defaults.
     named = [name for name in PROVIDER_TOOL_FIELDS.get(path, ()) if doc.get(name) is not None and doc.get(name) != []]
+    management = doc.get(CONTEXT_EDITS) if path == MESSAGES else None
+    edits = management.get("edits") if isinstance(management, Mapping) else None
+    for edit in edits if isinstance(edits, list) else []:
+        kind = edit.get("type") if isinstance(edit, Mapping) else None
+        if kind is not None and not (isinstance(kind, str) and kind.startswith(CLEARING_EDIT_PREFIX)):
+            named.append(f"{CONTEXT_EDITS}: {str(kind)[:64]}")
     tools = doc.get("tools")
     for tool in tools if isinstance(tools, list) else []:
         kind = tool.get("type") if isinstance(tool, Mapping) else None
@@ -424,6 +470,38 @@ def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
     model = doc.get("model")
     if path == CHAT_COMPLETIONS and isinstance(model, str) and "-search-" in f"{model}-":
         named.append(model)
+    return named
+
+
+#: The request fields that name the tier a call is billed at, by endpoint, each with the values
+#: billed at the table's standard rates or below. On chat completions `service_tier` is
+#: standard at `default`, below it at `flex`, and at `auto` whatever the project's settings
+#: name; its other values (`fast`, `priority`, `scale`) are billed above. On the messages
+#: endpoint `speed` is standard at `standard`, and `inference_geo` at `global`; fast mode and
+#: a single region each multiply every token's price. That endpoint's own `service_tier`
+#: chooses between capacities at one price and is not listed.
+STANDARD_TIERS: dict[str, dict[str, tuple[str, ...]]] = {
+    CHAT_COMPLETIONS: {"service_tier": ("auto", "default", "flex")},
+    MESSAGES: {"speed": ("standard",), "inference_geo": ("global",)},
+}
+
+
+def billing_tiers(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
+    """The tiers a request names that its provider bills above the standard rates, as the
+    endpoint at `path` reads it: each field of `STANDARD_TIERS` set to a value not listed
+    there, as `field "value"`. A field left out or null names no tier. A value the reference
+    does not list is not known to be standard and is named too; one that is not a short word
+    is named by its field alone. The price table holds the standard rates only, so no hold
+    made from it bounds such a call."""
+    if not isinstance(doc, Mapping):
+        return []
+    named = []
+    for name, standard in STANDARD_TIERS.get(path, {}).items():
+        value = doc.get(name)
+        if value is None or (isinstance(value, str) and value in standard):
+            continue
+        plain = isinstance(value, str) and 0 < len(value) <= 32 and value.replace("_", "").replace("-", "").isalnum() and value.isascii()
+        named.append(f'{name} "{value}"' if plain else name)
     return named
 
 
