@@ -112,8 +112,10 @@ Each tool keeps its own command, and `poisson` reaches each one:
 the tool's own. `poisson doctor` has a line for each tool and for the demo, and when one is
 missing or does not start it prints the one command that mends it.
 
-Trace and Tasks support Python 3.11 to 3.13. On Python 3.14 the install leaves those two out
-and `poisson doctor` says so.
+Tasks supports Python 3.11 to 3.13: on Python 3.14 the install leaves it out and `poisson doctor`
+says so. The lab leaves Trace out on 3.14 too, but Break 0.3.6 and later require Trace there (0.5.1
+or later, the first Trace that installs on 3.14), so a fresh install on 3.14 brings Trace with
+Break.
 
 To move to a newer release, run the install line again with `--upgrade`:
 
@@ -176,9 +178,9 @@ This release's tests ran against exactly these versions.
 | requests | 2.34.2 |
 | openai | 3.73.0 |
 | poisson-prove | 0.7.3 |
-| poisson-trace | 0.5.3 |
+| poisson-trace | 0.5.2 |
 | poisson-tasks | 0.4.8 |
-| poisson-break | 0.3.6 |
+| poisson-break | 0.3.5 |
 | poisson-labs-demo | 0.1.0 |
 | anthropic | 2.22.0 |
 | Python | 3.11, 3.12, 3.13 |

@@ -16,8 +16,8 @@ down` and `poisson up`: a server still running from an earlier version answers a
 does, and against it `poisson approve` and `poisson init` show every block of the setup file. A
 team server takes this version with `upgrade`, run with this version's image.
 
-Tested with: poisson-graph 0.2.2, poisson-prove 0.7.3, poisson-trace 0.5.3, poisson-tasks 0.4.8,
-poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.73.0, anthropic 2.22.0, Python
+Tested with: poisson-graph 0.2.2, poisson-prove 0.7.3, poisson-trace 0.5.2, poisson-tasks 0.4.8,
+poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.73.0, anthropic 2.22.0, Python
 3.11 to 3.13.
 
 ### Security
@@ -204,18 +204,18 @@ all of it.
   client with the tools' fixed lines only, as it answers a coding agent's: asked or not, no
   model is called and nothing is kept. The check's model calls are its runs', under the
   month's cap.
-- **A team container's hosts list is in force when `deploy` returns.** After the containers are
-  up, `deploy`, `start` and `upgrade` compare the list the running `edge` container holds with
-  `egress.txt`, and the file's time with the container's start. When the lists differ, or the
-  file is newer, they restart the `edge` container alone, so a host taken off the list is closed
-  and a host put on it is open at once, and the tunnels that were open are closed. The `lab`
-  container and its jobs are not touched. If the edge cannot be given the list, the command
-  says which hosts are let through and exits 1. A list edited by hand, by a new file or in
-  place, is in force after the next `deploy`, `start` or `upgrade`, including an `upgrade` with
-  the image the folder is on. `deploy --files-only` restarts nothing and prints the `docker
-  compose … restart edge` line when the running edge is behind the file; without the Docker
-  socket it prints the line as something to check. `deploy` writes `egress.txt` only when the
-  list changes.
+- **A team container's hosts list is in force when `deploy` returns.** After the containers are up,
+  `deploy`, `start` and `upgrade` compare the list the running `edge` container holds with
+  `egress.txt`, and the file's time with the container's start. When the lists differ, or the file
+  is newer, they restart the `edge` container alone, so a host taken off the list is closed and a
+  host put on it is open at once, and the tunnels that were open are closed. The `lab` container and
+  its jobs are not touched. If the edge cannot be given the list, the command says which hosts are
+  let through and exits 1. A list edited by hand, by a new file or in place, is in force after the
+  next `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is on when
+  it is run with the Docker socket; without the socket, that `upgrade` changes nothing and does not
+  compare the list. `deploy --files-only` restarts nothing and prints the `docker compose … restart
+  edge` line when the running edge is behind the file; without the Docker socket it prints the line
+  as something to check. `deploy` writes `egress.txt` only when the list changes.
 - **The where calls and a result preview hold no path of the machine.** The server gives Trace the
   system's Prove store by its path from the system's folder, so Trace's document in the where call
   of a run and of a comparison, and in the result record a preview shows, names `prove-runs`
@@ -273,8 +273,8 @@ all of it.
   says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
   call's worst case above what the run is expected to spend.
 - **Tested with the newest release of each tool**: poisson-graph 0.2.2 (was 0.1.2), poisson-prove
-  0.7.3 (was 0.7.1), poisson-trace 0.5.3 (was 0.5.1), poisson-tasks 0.4.8 (was 0.4.6) and
-  poisson-break 0.3.6 (was 0.3.4), and with openai 3.73.0, anthropic 2.22.0 and opentelemetry
+  0.7.3 (was 0.7.1), poisson-trace 0.5.2 (was 0.5.1), poisson-tasks 0.4.8 (was 0.4.6) and
+  poisson-break 0.3.5 (was 0.3.4), and with openai 3.73.0, anthropic 2.22.0 and opentelemetry
   1.46.2. So `poisson doctor` on a new install says no tool is newer than this lab was tested
   with.
 - **A fix on a system that cannot be recorded is held back.** It no longer runs without recording:
