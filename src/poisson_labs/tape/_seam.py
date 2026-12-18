@@ -21,10 +21,33 @@ NAME = "poisson-labs"
 #: The most Python files the recorder's own look parses.
 LOOK_LIMIT = 2_000
 _SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages", "venv", "env"})
-#: The clients the recorder's own look knows, each with the variable a run sets to the gateway:
-#: the OpenAI and Anthropic clients, and the Agents SDK's provider, which builds an OpenAI client.
+#: The clients the recorder's own look knows by their own names, wherever they are imported
+#: from, each with the variable a run sets to the gateway: the OpenAI and Anthropic clients, and
+#: the Agents SDK's provider, which builds an OpenAI client.
 _CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL", "OpenAIProvider": "OPENAI_BASE_URL",
             "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
+
+
+def _client_variable(func: Any, dotted: Any) -> str | None:
+    """The variable a run sets for the client a call builds, or `None` when the call builds no
+    client the look knows. The called name is read through the file's imports first, so a client
+    imported under another name is the client it is, and the names a package also exports its
+    client by (`openai.Client`, `anthropic.AsyncClient`) are that package's client and no other
+    package's `Client`. A name the imports do not explain is matched as written."""
+    import ast
+
+    from poisson_labs.setup._python import SHAPES
+
+    full = dotted(func)
+    if isinstance(full, str) and "." in full:
+        module, _, name = full.rpartition(".")
+        for row in SHAPES:
+            if "client" in row and module.split(".")[0] == row["module"] and name in row["client"]:
+                return str(row["address_env"])
+        if name in _CLIENTS:
+            return _CLIENTS[name]
+    called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+    return _CLIENTS.get(called) if isinstance(called, str) else None
 
 
 def _read(folder: str | os.PathLike[str]) -> dict[str, Any]:
@@ -66,15 +89,18 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     """The recorder's own look over the whole folder, for every client the setup read does not
     follow (one built inside a function, passed straight to another call, or given to the Agents
     SDK as its default client or provider): every call to `OpenAI`, `AsyncOpenAI`,
-    `OpenAIProvider`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute) whose
-    `base_url` keyword is not the address a run gives it (`address_word`), as
+    `OpenAIProvider`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute), to the same
+    classes as `openai.Client`, `openai.AsyncClient`, `anthropic.Client` and
+    `anthropic.AsyncClient`, and to any of them under the name the file imports it by, at its
+    top or inside a function, whose `base_url` keyword is not the address a run gives it
+    (`address_word`) or which is built with `**` arguments and no `base_url` of its own, as
     `(<path from the folder>:<line>, why, variable)`, the line its address is read at, in the
     order met. Python files are parsed with `ast` and nothing is run; hidden folders, caches,
     virtual environments and packages are skipped, a file that does not parse is skipped, and
     at most `LOOK_LIMIT` files are parsed."""
     import ast
 
-    from poisson_labs.setup._python import address_word, file_names
+    from poisson_labs.setup._python import client_address, file_names
 
     root = Path(os.path.abspath(folder))
     found: list[tuple[str, str, str]] = []
@@ -94,17 +120,15 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
             except (OSError, ValueError, SyntaxError, RecursionError):
                 continue
             rel = path.relative_to(root).as_posix()
-            names = file_names(tree)
+            names = file_names(tree, nested=True)
             here: list[tuple[int, str, str]] = []
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Call):
                     continue
-                called = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else None
-                variable = _CLIENTS.get(called) if isinstance(called, str) else None
-                given = next((k for k in node.keywords if k.arg == "base_url"), None) if variable else None
-                why = address_word(given.value, variable, *names) if given is not None and variable else None
-                if why is not None and given is not None and variable is not None:
-                    here.append((given.value.lineno, why, variable))
+                variable = _client_variable(node.func, names[0])
+                why, line = client_address(node, variable, *names) if variable else (None, None)
+                if why is not None and line is not None and variable is not None:
+                    here.append((line, why, variable))
             found.extend((f"{rel}:{line}", why, variable) for line, why, variable in sorted(here))
     return found
 
