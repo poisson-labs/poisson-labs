@@ -706,6 +706,38 @@ def test_f4_46_in_plain_lines_a_typed_a_accepts(box: Box, stands: Any) -> None:
     assert [s.path.rsplit("/", 2)[-2:] for s in stand.writes()] == [["change-1", "accept"]]
 
 
+NOT_ACCEPTED = ("poisson.toml has not been accepted by a person as it stands, so a change to it cannot be accepted on its own. "
+                "Accept the file first, with poisson approve.")
+
+
+def test_f4_46_an_accept_names_the_file_the_changes_were_read_against(box: Box, stands: Any) -> None:
+    """`/setup`, `a` on a change: the accept carries the digest of the setup file as the server
+    read it when the changes were shown."""
+    import hashlib
+
+    stand = stands()
+    stand.setup_text = shown = ACCEPTABLE.replace("  # confirm", "")
+    stand.changes = [change_document(1)]
+    reviewed(box, stand, "a")
+    assert [(s.path.rsplit("/", 2)[-2:], s.body) for s in stand.writes()] == \
+        [(["change-1", "accept"], {"setup_sha256": hashlib.sha256(shown.encode("utf-8")).hexdigest()})]
+
+
+def test_f4_46_a_refused_accept_says_the_servers_sentence_and_its_next_step(box: Box, stands: Any) -> None:
+    """`/setup`, `A` with two changes, and the server refuses the first accept because the file
+    is not accepted as it stands: its sentence and the approve command it names are shown, and
+    no accept is sent for the second change."""
+    stand = stands()
+    stand.setup_text = shown = ACCEPTABLE.replace("  # confirm", "")
+    stand.changes = [change_document(1), change_document(2)]
+    stand.accept_refused = (409, {"schema": "poisson.api.error/1", "error": "refused", "reason": "setup_unaccepted",
+                                  "sentence": NOT_ACCEPTED, "next": "poisson approve cs-agents-smoke-3"})
+    text = squeezed(reviewed(box, stand, "A"))
+    assert "has not been accepted by a person as it stands" in text and "next poisson approve cs-agents-smoke-3" in text, text
+    assert "nothing more was written." in text and "accepted · wrote" not in text, text
+    assert [s.path.rsplit("/", 2)[-2:] for s in stand.writes()] == [["change-1", "accept"]]
+
+
 ACCEPTABLE = """\
 [system]
 name = "cs-agents"

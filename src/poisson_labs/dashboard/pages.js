@@ -1709,6 +1709,11 @@
     }
     const changes = await ctx.maybe(`/systems/${enc(s)}/setup/changes`, { limit: 200 }, { items: [] });
     if (!ctx.alive) return;
+    if (changes && Array.isArray(changes.applied) && changes.applied.length) {
+      // Reading the changes moved a cited line in the file: the file shown is the one read after it.
+      try { setup = await ctx.get(`/systems/${enc(s)}/setup`); } catch (e) { /* the file as first read is shown */ }
+      if (!ctx.alive) return;
+    }
     const pending = (changes && changes.items) || [];
     const problems = setup.problems || [];
     const behind = setup.behind;
@@ -1724,7 +1729,7 @@
     if (pageState === "behind") {
       badgeWord = badge(`${behind || pending.length} behind`, "worse");
       parts.push(h("p", { class: "lead", "data-lead": true }, "poisson.toml tells Poisson how to call your system and what to measure. Poisson checks it against the repo when the chat opens, before any plan, and in the pull request run. These are the changes it proposes; being behind never blocks a run."));
-      pending.forEach((change, i) => parts.push(setupChange(ctx, s, change, i === 0)));
+      pending.forEach((change, i) => parts.push(setupChange(ctx, s, change, i === 0, setup)));
     } else if (pageState === "up-to-date") {
       badgeWord = badge("up to date", "neutral");
       parts.push(h("p", { class: "lead", "data-lead": true }, "poisson.toml is up to date with this repo. ", setup.checked_at ? h("span", { class: "soft" }, "Checked ", when(setup.checked_at), ".") : null));
@@ -1733,7 +1738,11 @@
       parts.push(h("p", { class: "lead", "data-lead": true }, "Whether poisson.toml is behind this repo is not known. Poisson cannot yet check poisson.toml against this repo in this version."));
     }
     parts.unshift(h("div", { class: "sheet" }, band([
-      ["accepted", "Accepted", setup.accepted_at ? when(setup.accepted_at) : h("span", { class: "mut" }, "not recorded")],
+      // The time a person accepted a file is said only of the file as it stands: the digest the
+      // lab holds as accepted is this file's. A file edited since is not the accepted one.
+      ["accepted", "Accepted", !setup.accepted_at ? h("span", { class: "mut" }, "not recorded")
+        : setup.accepted_sha256 === setup.sha256 ? when(setup.accepted_at)
+          : h("span", { class: "mut", "data-piece": "not-accepted" }, "not accepted as it stands")],
       ["checked", "Last checked against this repo", setup.checked_at ? when(setup.checked_at) : h("span", { class: "mut" }, "not checked")],
       ["behind", "Behind this repo", behind === null || behind === undefined ? h("span", { class: "notrec" }, "not known") : behind === 0 ? "up to date" : `${behind} behind`],
     ])));
@@ -1778,13 +1787,28 @@
         h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? `$${cap.cap_usd} a run` : "not given", " · ", cite(cap.cite))));
   }
 
-  function setupChange(ctx, s, change, first) {
+  function setupChange(ctx, s, change, first, setup) {
     const accept = h("button", { type: "button", class: first ? "btn" : "btn2", "data-primary": first ? true : null }, "Accept");
     const skip = h("button", { type: "button", class: "btn2" }, "Skip");
     accept.addEventListener("click", async () => {
       if (accept.disabled) return;
       accept.disabled = true; skip.disabled = true;
-      try { await ctx.post(`/systems/${enc(s)}/setup/changes/${enc(change.id)}/accept`, undefined, { lean: true }); } catch (e) { /* read again below */ }
+      // The accept names the file this change was shown against, so a file that has changed
+      // since is refused and nothing is written.
+      const shown = setup && typeof setup.sha256 === "string" ? { setup_sha256: setup.sha256 } : undefined;
+      try {
+        await ctx.post(`/systems/${enc(s)}/setup/changes/${enc(change.id)}/accept`, shown, { lean: true });
+      } catch (e) {
+        if (e instanceof CallError && e.status === 409 && (e.reason === "setup_unaccepted" || e.reason === "setup_changed")) {
+          // Nothing was written. The server's sentence says why, and names the command that
+          // accepts the whole file when no person has accepted it as it stands.
+          const next = e.doc && typeof e.doc.next === "string" ? e.doc.next : null;
+          accept.closest(".sheet").appendChild(h("p", { class: "callout", role: "status", "data-piece": "accept-refused" },
+            e.sentence || "This change was not accepted.", next ? [" ", copyButton(next, {})] : null));
+          skip.disabled = false;
+          return;
+        }
+      }
       PL.render();
     });
     skip.addEventListener("click", async () => {

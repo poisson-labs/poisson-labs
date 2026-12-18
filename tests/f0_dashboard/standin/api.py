@@ -19,6 +19,7 @@ Standard library only.
 from __future__ import annotations
 
 import copy
+import hashlib
 import datetime as dt
 import http.server
 import json
@@ -194,6 +195,10 @@ class Standin:
             elif call_of("GET", path) in ("O36", "O37"):
                 self.where[(path, query.get("scenario"))] = (status, answer)
             else:
+                if isinstance(answer, dict) and answer.get("schema") == "poisson.api.setup/1":
+                    # The server says which file a person accepted, by its digest. A recording
+                    # made before it did holds a file accepted as it stood.
+                    answer.setdefault("accepted_sha256", answer.get("sha256") if answer.get("accepted_at") else None)
                 self.one[("GET", path)] = (status, answer)
         if "/jobs?system" in self.lists:
             self.lists["/jobs"] = self.lists.pop("/jobs?system")
@@ -675,6 +680,7 @@ class Standin:
             old, new = _hunk_sides(found["hunk"])
             if old and old in setup["text"]:
                 setup["text"] = setup["text"].replace(old, new, 1)
+            setup["sha256"] = setup["accepted_sha256"] = hashlib.sha256(setup["text"].encode("utf-8")).hexdigest()
             setup["accepted_at"] = utc(self.now)
         for record in [self.one[("GET", f"/systems/{system}")][1]] + [s for s in self.lists["/systems"]["items"] if s["name"] == system]:
             record["setup_behind"] = left
