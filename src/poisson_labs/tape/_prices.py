@@ -292,7 +292,7 @@ def media_tokens(images: int, others: int, row: Mapping[str, Any] | None) -> int
 
 
 def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | None, retention: str | None = None, *,
-               choices: int = 1, more_output: int = 0, images: int = 0, others: int = 0) -> Decimal | None:
+               choices: int = 1, more_output: int = 0, images: int = 0, others: int = 0, more_input: int = 0) -> Decimal | None:
     """The most a call can cost at a price row before its answer is known: every byte of its
     request counted as an input token at the dearest rate the row bills input at, and its whole
     output limit at the dearest output rate. For a call the gateway sent, `retention` names the
@@ -301,13 +301,14 @@ def worst_case(request_bytes: int, output_limit: int, row: Mapping[str, Any] | N
     A request that asks for several answers (`choices`) is billed the output of each, so its
     limit counts that many times. `more_output` are output tokens billed beside the limit. A
     request's `images` and its `others` (parts no byte count bounds) are held as input at
-    `media_tokens`. `None` when the row cannot be read."""
+    `media_tokens`. `more_input` are input tokens billed beside the request's own (those its
+    provider adds for the tools it names). `None` when the row cannot be read."""
     held = None if row is None else rates(row)
     if held is None:
         return None
     skipped = {"output", *(f"cache_write_{one}" for one in RETENTIONS if one != retention)}
     dearest_in = max(rate for kind, rate in held.items() if kind not in skipped)
-    tokens_in = Decimal(request_bytes) + Decimal(media_tokens(images, others, row))
+    tokens_in = Decimal(request_bytes) + Decimal(media_tokens(images, others, row)) + Decimal(max(more_input, 0))
     tokens_out = Decimal(output_limit) * Decimal(max(choices, 1)) + Decimal(max(more_output, 0))
     return ((tokens_in * dearest_in + tokens_out * held["output"]) / MILLION).quantize(SIX_PLACES, rounding=ROUND_CEILING)
 
@@ -407,8 +408,8 @@ def media_parts(doc: Any) -> tuple[int, int]:
 def call_hold(request_bytes: int, doc: Any, path: str, row: Mapping[str, Any] | None, retention: str | None = None) -> Decimal | None:
     """What is held for one call before it is sent, from its request as the endpoint at `path`
     reads it: `worst_case` at the request's own output limit (the model's maximum output for a
-    request that names none), for as many answers as it asks for, with its prediction and its
-    images and other unsized parts. `None` when the row cannot be read, or carries no maximum
+    request that names none), for as many answers as it asks for, with its prediction, its
+    images and other unsized parts, and the input its provider adds for its tools. `None` when the row cannot be read, or carries no maximum
     output for a request that names no limit."""
     limit = output_limit(doc, path)
     ceiling = limit if limit is not None else max_output(row)
@@ -416,7 +417,7 @@ def call_hold(request_bytes: int, doc: Any, path: str, row: Mapping[str, Any] | 
         return None
     images, others = media_parts(doc)
     return worst_case(request_bytes, ceiling, row, retention, choices=choices(doc, path), more_output=predicted_output(doc, path),
-                      images=images, others=others)
+                      images=images, others=others, more_input=tool_tokens(doc, path))
 
 
 #: The `tools` entry types on the messages endpoint that the caller runs itself: a custom tool
@@ -438,6 +439,37 @@ PROVIDER_TOOL_FIELDS = {MESSAGES: ("mcp_servers", "container", "fallbacks", "thr
 #: of a kind published later.
 CONTEXT_EDITS = "context_management"
 CLEARING_EDIT_PREFIX = "clear_"
+
+#: Input tokens the messages endpoint bills for a request's tools beyond the request's own
+#: bytes, from Anthropic's pricing page (platform.claude.com/docs/en/about-claude/pricing, read
+#: 2026-12-18). A request with any tool is given a tool-use system prompt, at most 804 tokens on
+#: the models the page lists. Each client tool Anthropic defines adds its own, by type prefix,
+#: of any version, at the largest figure the page gives for it on any model: the bash tool 325,
+#: the text editor 974, the computer toolset about 4,590, and the browser toolset about 6,670,
+#: with about 880 more when every optional member is on. A client tool the page gives no
+#: figure for (the memory tool, a type published later) is held at the largest of these.
+TOOL_SYSTEM_PROMPT_TOKENS = 804
+CLIENT_TOOL_TOKENS = {"bash_": 325, "text_editor_": 974, "computer_": 4_590, "browser_": 6_670 + 880}
+UNPUBLISHED_TOOL_TOKENS = max(CLIENT_TOOL_TOKENS.values())
+
+
+def tool_tokens(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
+    """The input tokens a request is billed for its tools beyond its own bytes, as the endpoint
+    at `path` bills them: on the messages endpoint, the tool-use system prompt when `tools`
+    names any tool, and each Anthropic-defined client tool's own tokens. A custom tool's
+    definition is in the request's bytes, and so is a chat completions function's: those add
+    nothing here."""
+    tools = doc.get("tools") if isinstance(doc, Mapping) and path == MESSAGES else None
+    if not isinstance(tools, list) or not tools:
+        return 0
+    added = TOOL_SYSTEM_PROMPT_TOKENS
+    for tool in tools:
+        kind = tool.get("type") if isinstance(tool, Mapping) else None
+        if kind is None or kind in CALLER_TOOL_TYPES[MESSAGES] or not isinstance(kind, str):
+            continue
+        prefix = next((one for one in CLIENT_TOOL_TOKENS if kind.startswith(one)), None)
+        added += CLIENT_TOOL_TOKENS[prefix] if prefix is not None else UNPUBLISHED_TOOL_TOKENS
+    return added
 
 
 def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:

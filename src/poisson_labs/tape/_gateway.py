@@ -85,6 +85,9 @@ REFUSALS: dict[str, tuple[int, str]] = {
 PROVIDER_TOOL = ("The call names {named}, which its provider runs itself and can bill beyond what the request "
                  "bounds; the lab does not yet hold such a call against the run's spending cap, so it was not sent.")
 
+#: What the gateway says of a call whose JSON body names one field twice.
+REPEATED_NAME = ("The call's body names {named} more than once in one object, and which value its provider reads is not "
+                 "known, so it was not sent. Name each field once.")
 #: What the gateway says of a call that names a tier its provider bills above the standard rates.
 BILLING_TIER = ("The call sets {named}, which its provider bills above the standard rates a call is held at; "
                 "the lab does not yet hold such a call against the run's spending cap, so it was not sent.")
@@ -745,6 +748,13 @@ class Session:
         # retention it asked, for the whole request or at any part's breakpoint.
         retention = prices.retention_of(doc if is_json else None) if provider == "openai" and not local else None
         if not local:
+            # A body that names one field twice is read here by one of its values and sent with
+            # both, and the provider may read the other: a tier, a tool or an output limit the
+            # hold did not count. Such a call is not sent.
+            repeated = fmt.repeated_names(body) if is_json else []
+            if repeated:
+                named = ", ".join(f"`{name[:64]}`" for name in repeated[:8])
+                return self._fault("bad_request", ", ".join(name[:64] for name in repeated[:8]), REPEATED_NAME.format(named=named))
             # A tool the provider runs (a server tool, a remote MCP server, a web search) can
             # call the model again and bill fees of its own, which no hold read from the
             # request bounds: such a call is not sent, so the cap stays a hard stop.
