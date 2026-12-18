@@ -47,7 +47,6 @@ CHILD_TIMEOUT = 900
 
 #: The lab's own sentence for each reason a pin plan is not ready.
 SENTENCES = {
-    "cannot_record": "This system's calls cannot be recorded on this machine, so no pinned test can be made from it.",
     "decided_by_model": "A model decided how that conversation ended, so a replay cannot decide it again.",
     "no_scenario": "Name the scenario whose outcome rule decides this conversation, with --scenario.",
     "trace_changed": "A trace file has changed since it was read. Read it again before you pick a conversation.",
@@ -208,17 +207,6 @@ def resolve_base(folder: Path, base: Any) -> str | None:
     if sha is None:
         raise wire.Refuse("bad_request", "bad_value")
     return sha
-
-
-def records(folder: Path) -> tuple[bool, str | None]:
-    recorder = engines.recorder
-    if recorder is None:
-        return False, "cannot_record"
-    try:
-        can, reason = tuple(recorder.can_record(folder))
-    except Exception:  # noqa: BLE001 - a recorder that cannot answer records nothing
-        return False, "cannot_record"
-    return (True, None) if can else (False, reason if isinstance(reason, str) and reason else "cannot_record")
 
 
 def dry_run(lab: Any, name: str, folder: Path, scenario: str, seed: Any, cost: Any,
@@ -409,16 +397,19 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     scenario = does["scenario"]
     if kind != "finding" and scenario is not None and setup.table is not None and scenario not in setup.scenarios:
         raise unknown_scenario("pin_of.scenario")
+    told: dict[str, Any] | None = None
     if not_ready is None:
-        can, why = records(folder)
-        if not can:
-            not_ready = why or "cannot_record"
+        # A pin's job records, so it is held back as every other plan is: by the lab's own read
+        # of the folder's model clients, then by the recorder, with the line and the word.
+        unrecorded = runs.cannot_record(folder, recorded=True)
+        if unrecorded is not None:
+            not_ready, told = "cannot_record", {"reason": "cannot_record", "sentence": unrecorded[0], "next": None, "names": None,
+                                                **unrecorded[1]}
     if not_ready is None and kind == "production" and production.case_changed(lab, wire.plain(production.find_case(lab, of["production"], slug)["case"])):
         not_ready = "trace_changed"
     # A demo system's own tree runs on the demo's recorded replies, as its other jobs do.
     demo, of_demo = demo_side(folder) if recording is None else (None, None)
     replay = recording is not None or demo is not None
-    told: dict[str, Any] | None = None
     if not_ready is None and demo is not None and of_demo is None:
         not_ready, told = "no_recording", {"reason": "no_recording", "sentence": importlib.import_module("poisson_labs.demo").EDITED,
                                            "next": None, "names": None}

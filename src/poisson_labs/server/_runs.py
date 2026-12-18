@@ -142,6 +142,35 @@ def recordable_cite(folder: Path) -> str | None:
     return one if isinstance(one, str) and one and not one.startswith(("/", "~")) else None
 
 
+def cannot_record(folder: Path, *, recorded: bool) -> tuple[str, dict[str, Any]] | None:
+    """Why a plan on this folder is held back as `cannot_record`: its sentence, and the keys its
+    `not_ready` carries beside it (`cite`, the line, and `why`, the word), or `None`.
+
+    Every plan, live or replayed, recorded or not: a model client that does not take its
+    address from the variable a run sets would call wherever its code says, and on this
+    machine nothing would stop it, so its calls would pass no gateway and nothing would hold
+    them to the cap. The lab's own read of the folder says so, whatever recorder is at the
+    seam. A plan that records or replays (`recorded`) also asks the recorder at the seam."""
+    held = importlib.import_module("poisson_labs.tape").unrecordable(folder)
+    if held is not None:
+        cite = held["cite"] if isinstance(held["cite"], str) and not held["cite"].startswith(("/", "~")) else None
+        if held["why"] == "unset_address" and cite and held["variable"]:
+            sentence = SENTENCES["unset_address"].format(cite=cite, variable=held["variable"])
+        else:
+            sentence = SENTENCES["cannot_record"].format(cite=cite) if cite else SENTENCES["cannot_record_unread"]
+        return sentence, {"cite": cite, "why": held["why"]}
+    if recorded:
+        recorder = engines.recorder
+        try:
+            can, _ = recorder.can_record(folder) if recorder is not None else (False, "no_recorder")
+        except Exception:  # noqa: BLE001 - a recorder that cannot answer records nothing
+            can = False
+        if not can:
+            cite = recordable_cite(folder)
+            return (SENTENCES["cannot_record"].format(cite=cite) if cite else SENTENCES["cannot_record_unread"]), {"cite": cite}
+    return None
+
+
 def conversations(doc: dict[str, Any], scenarios: list[str] | None, replicates: int) -> int:
     """How many conversations a plan's sweep makes: its scenarios, times every other axis's
     values, times its replicates."""
@@ -365,25 +394,9 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
                 found.key_names += [row.env for row in harness.hosts if row.name == provider]
     found.key_names = list(dict.fromkeys(found.key_names))
 
-    # Every plan, live or replayed, recorded or not: a model client that does not take its
-    # address from the variable a run sets would call wherever its code says, and on this
-    # machine nothing would stop it, so its calls would pass no gateway and nothing would hold
-    # them to the cap. The lab's own read of the folder says so, whatever recorder is at the seam.
-    held = importlib.import_module("poisson_labs.tape").unrecordable(folder)
-    if held is not None:
-        cite = held["cite"] if isinstance(held["cite"], str) and not held["cite"].startswith(("/", "~")) else None
-        if held["why"] == "unset_address" and cite and held["variable"]:
-            sentence = SENTENCES["unset_address"].format(cite=cite, variable=held["variable"])
-        else:
-            sentence = SENTENCES["cannot_record"].format(cite=cite) if cite else SENTENCES["cannot_record_unread"]
-        found.refuse("cannot_record", sentence, cite=cite, why=held["why"])
-    elif record or found.replay:
-        recorder = engines.recorder
-        can, _ = recorder.can_record(folder) if recorder is not None else (False, "no_recorder")
-        if not can:
-            cite = recordable_cite(folder)
-            sentence = SENTENCES["cannot_record"].format(cite=cite) if cite else SENTENCES["cannot_record_unread"]
-            found.refuse("cannot_record", sentence, cite=cite)
+    unrecorded = cannot_record(folder, recorded=record or found.replay)
+    if unrecorded is not None:
+        found.refuse("cannot_record", unrecorded[0], **unrecorded[1])
 
     if arm_kind == "ref":
         found.says.append(UNTRACKED_LINE)

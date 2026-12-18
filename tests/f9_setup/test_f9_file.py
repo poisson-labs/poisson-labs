@@ -162,8 +162,10 @@ def test_f9_17_a_date_a_relative_path_and_a_citation_are_not_refused(served, tmp
 # ---------------------------------------------------------------- F9.18: O14 writes only its hunk
 
 def test_f9_18_o14_changes_exactly_the_hunk_and_keeps_every_byte_around_it(served, tmp_path: Path) -> None:
-    """F9.18 (OT56): with comments, blank lines, a key order of the person's own and an unknown
-    key planted outside the hunk, every byte outside it is the same after O14."""
+    """F9.18 (OT56): with comments, blank lines and a table order of the person's own outside
+    the hunk, in a file the person accepted as it stands, every byte outside it is the same
+    after O14. A key the loader does not know is no longer planted: a file that holds one is not
+    accepted, and one change is accepted only into an accepted file."""
     lab = served()
     repo = repos.chat(tmp_path / repos.SYSTEM)
     lab.up(repo.folder)
@@ -171,9 +173,12 @@ def test_f9_18_o14_changes_exactly_the_hunk_and_keeps_every_byte_around_it(serve
     text = file.read_text(encoding="utf-8")
     parts = text.split("\n[capture]\n", 1)
     capture, rest = parts[1].split("\n[", 1)
-    edited = ("# Our own notes, kept as they are.\n\n" + parts[0].replace("[system]\n", "[system]\nteam_note = \"kept\"   # ours\n", 1)
+    edited = ("# Our own notes, kept as they are.\n\n" + parts[0].replace("[system]\n", "[system]\n# team note: kept   # ours\n", 1)
               + "\n[" + rest + "\n\n\n[capture]   # moved down by hand\n" + capture + "\n")
-    file.write_text(edited, encoding="utf-8")
+    # The person's own notes and order are accepted as the file stands: one change is accepted
+    # only into a file a person has accepted.
+    lab.accept(repos.SYSTEM, edited).must_be(200)
+    assert file.read_text(encoding="utf-8") == edited
     repo.write("scenarios/cases.jsonl", repo.read("scenarios/cases.jsonl") + repos.scenario_lines(("late-parcel",)))
     found = [c for c in s.pending(repo.folder, s.registration(repo.folder)["setup_sha256"]) if c["key"] == "scenarios"]
     assert len(found) == 1, found
@@ -183,7 +188,7 @@ def test_f9_18_o14_changes_exactly_the_hunk_and_keeps_every_byte_around_it(serve
     lab.api.post(f"/systems/{repos.SYSTEM}/setup/changes/{item['id']}/accept").must_be(200)
     after = file.read_text(encoding="utf-8")
     assert after == edited.replace(old, new, 1), "O14 wrote more than its hunk"
-    for kept in ("# Our own notes, kept as they are.", 'team_note = "kept"   # ours', "[capture]   # moved down by hand"):
+    for kept in ("# Our own notes, kept as they are.", "# team note: kept   # ours", "[capture]   # moved down by hand"):
         assert kept in after
 
 

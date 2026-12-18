@@ -596,6 +596,9 @@ def setup(folder: str) -> int:
         _say("nothing was written: changes are accepted at a terminal. run poisson setup there.")
         return 0
     all_rest = False
+    # The file these changes were read against, by its digest: an accept names it, so a file
+    # that has changed since is refused and nothing is written.
+    shown = file_shown(lab, name)
     for index, change in enumerate(items, start=1):
         _change(index, len(items), change)
         while True:
@@ -629,10 +632,50 @@ def setup(folder: str) -> int:
                 _say("  this change cannot be accepted as the file is now: skip it, or edit poisson.toml.")
                 all_rest = False
                 continue
-            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", lab.decided_by())
-            _say("  accepted · wrote poisson.toml" if done.ok else f"  {done.sentence()}")
+            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", {**lab.decided_by(), **file_named(shown)})
+            if not done.ok:
+                for line in accept_refused(done):
+                    _say(f"  {line}" if not line.startswith("next  ") else line)
+                if accept_ends(done):
+                    _say("nothing more was written.")
+                    return 1
+                break
+            _say("  accepted · wrote poisson.toml")
+            shown = file_shown(lab, name)       # the file this command has just written
             break
     return 0
+
+
+def file_shown(lab: lab_client.Lab, system: Any) -> str | None:
+    """The digest of a system's setup file as the server reads it now, or `None` when it could
+    not be read."""
+    held = lab.get(f"/systems/{system}/setup")
+    if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
+        return None
+    return _document_digest(held.body)
+
+
+def file_named(shown: str | None) -> dict[str, Any]:
+    """What an accept of one change sends beside who decided: the file the change was shown
+    against, by its digest, when it could be read."""
+    return {"setup_sha256": shown} if shown is not None else {}
+
+
+def accept_ends(reply: Any) -> bool:
+    """Whether a refused accept of one change ends the look at the changes: the file is not
+    accepted as it stands, or is no longer the file the changes were read against, so no other
+    change shown can be accepted either."""
+    return isinstance(reply.body, dict) and reply.body.get("reason") in ("setup_unaccepted", "setup_changed")
+
+
+def accept_refused(reply: Any) -> list[str]:
+    """The lines a refused accept of one change says: the server's sentence, then the command it
+    names (`poisson approve` of the plan that waits on the file), when it names one."""
+    lines = [reply.sentence()]
+    step = reply.body.get("next") if isinstance(reply.body, dict) else None
+    if isinstance(step, str) and step:
+        lines.append(f"next  {step}")
+    return lines
 
 
 # --- poisson approve ------------------------------------------------------------------------------

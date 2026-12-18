@@ -349,7 +349,11 @@ class Review:
                 self._change(index, len(items), change)
             self.say(BLANK, Item(text=CHANGES_PIPED))
             return
+        from poisson_labs import setup_cli
+
         all_rest = False
+        # The file these changes were read against: an accept names it, as `poisson setup` does.
+        shown = setup_cli.file_shown(lab, quote(system, safe=""))
         for index, change in enumerate(items, start=1):
             self._change(index, len(items), change)
             while True:
@@ -372,8 +376,16 @@ class Review:
                     all_rest = False
                     continue
                 done = lab.post(f"/systems/{quote(system, safe='')}/setup/changes/{quote(str(change.get('id')), safe='')}/accept",
-                                lab.decided_by())
-                self.line("accepted · wrote poisson.toml" if done.ok else done.sentence(), prefix="  ")
+                                {**lab.decided_by(), **setup_cli.file_named(shown)})
+                if not done.ok:
+                    for line in setup_cli.accept_refused(done):
+                        self.line(line, prefix="  ")
+                    if setup_cli.accept_ends(done):
+                        self.say(Item(text=NOTHING_MORE))
+                        return
+                    break
+                self.line("accepted · wrote poisson.toml", prefix="  ")
+                shown = setup_cli.file_shown(lab, quote(system, safe=""))
                 break
         session.next = None
 
