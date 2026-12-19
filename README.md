@@ -170,19 +170,19 @@ This release's tests ran against exactly these versions.
 
 | | version |
 |---|---|
-| poisson-graph | 0.2.2 |
-| mcp | 2.3.0 |
+| poisson-graph | 0.2.3 |
+| mcp | 2.4.0 |
 | opentelemetry-api | 1.46.2 |
 | opentelemetry-sdk | 1.46.2 |
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
-| openai | 3.73.0 |
+| openai | 3.74.1 |
 | poisson-prove | 0.7.3 |
 | poisson-trace | 0.5.2 |
 | poisson-tasks | 0.4.8 |
 | poisson-break | 0.3.5 |
 | poisson-labs-demo | 0.1.0 |
-| anthropic | 2.22.0 |
+| anthropic | 2.23.0 |
 | Python | 3.11, 3.12, 3.13 |
 
 ## Not built yet
