@@ -838,12 +838,13 @@ class Session:
             # A call the local model server answered is marked: it cost nothing, and no price row names its model.
             # A call that asked for 12-hour retention says so, so its line is priced as it was billed.
             # The output limit the request named (`null` for none) is kept with the call, and
-            # the input tokens it was held at (its bytes, and what its images and other
-            # unsized parts are held at): a later plan reads both to know what one call of
-            # this agent holds against a cap.
+            # the input tokens it was held at (its bytes, what its images and other unsized
+            # parts are held at, and the tokens its tools add): a later plan reads both to know
+            # what one call of this agent holds against a cap.
             episode.model_calls.append({"namespace": namespace, "model": model, "usage": usage,
                                         "output_limit": prices.output_limit(doc if is_json else None, path),
-                                        "input_held": len(recorded) + prices.media_tokens(*prices.media_parts(doc if is_json else None), row),
+                                        "input_held": len(recorded) + prices.media_tokens(*prices.media_parts(doc if is_json else None), row)
+                                        + prices.tool_tokens(doc if is_json else None, path),
                                         **({"local": True} if local else {}),
                                         **({"cache_retention": "12h"} if retention == "12h" else {}),
                                         **({"usage": None, "counted_usd": prices.money(cost)} if counted_whole else {})})
