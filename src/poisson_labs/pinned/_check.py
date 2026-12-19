@@ -164,13 +164,16 @@ def check_environ(folder: Path, environ: Any = None) -> dict[str, str]:
     from ..server import _setup as setups
     from ..server import _tools as tools
 
-    base = dict(os.environ if environ is None else environ)
+    base = os.environ if environ is None else environ
     setup = setups.read(Path(folder))
     named: list[Any] = []
     if setup is not None and setup.table is not None:
         named = [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
-    env = tools.without_keys({name: value for name, value in base.items() if not KEYISH.search(name)},
-                             [name for name in named if isinstance(name, str)])
+    dropped = {name for name in named if isinstance(name, str)} | {tools.KEYS_FOLDER_VARIABLE}
+    # Names are chosen before any value is read: the value of a variable that is dropped is
+    # never read, a key's least of all.
+    kept = [name for name in list(base) if not (KEYISH.search(name) or tools.key_shaped(name) or name in dropped)]
+    env = {name: base[name] for name in kept}
     top = os.path.realpath(folder)
     path = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if os.path.isabs(entry)
             and not (os.path.realpath(entry) == top or os.path.realpath(entry).startswith(top.rstrip(os.sep) + os.sep))]
