@@ -1,7 +1,7 @@
 """Build the team image's files.
 
     DOCKER_HOST=<a Linux Docker Engine> python team/image/make_image.py \\
-        --out FOLDER [--wheels WHEELS] [--tags 0.1.1-t1,0.1.1-t2] [--cpus amd64,arm64] [--stand-ins]
+        --out FOLDER [--wheels WHEELS] [--tags 0.1.2-t1,0.1.2-t2] [--cpus amd64,arm64] [--stand-ins]
 
 For each tag and each CPU type it builds `poisson-labs/team:<tag>` from `team/Dockerfile` and
 writes `poisson-team-<tag>-linux-<cpu>.tar.gz` with `<file>.sha256` beside it, as they are

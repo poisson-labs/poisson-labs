@@ -60,7 +60,7 @@ PACKAGE = "poisson_labs"
 #: F1.1. Each release changes this line and adds its row to `f1_releases.json`. The letter L of
 #: `f1_versions.json` is not read here: it is the newest release already final on PyPI, so while
 #: a release is being made it is still the one before it.
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 SCRIPT = "poisson"
 ENTRY_POINT = "poisson_labs.cli:main"
 PYTHONS = ("3.11", "3.12", "3.13")
