@@ -21,8 +21,15 @@ every command line in `$FAKE_DOCKER_STATE/commands.jsonl` and answers what deplo
                                      started. `up` starts a container that is not running or whose
                                      compose.yaml changed, and leaves a running one alone. A
                                      container keeps the time it last started (`State.StartedAt`,
-                                     as Docker writes it: UTC, to the nanosecond). With
-                                     `settings.json`'s `restart_fails`, `compose restart` exits 1
+                                     as Docker writes it: UTC, to the nanosecond), and the
+                                     compose project it was started under (`-p`, else the
+                                     compose file's folder name, as Compose names it), which
+                                     `docker inspect` gives as its label; `restart` restarts
+                                     only the containers of its own project. With
+                                     `settings.json`'s `restart_fails`, `compose restart` exits 1;
+                                     with `restart_noop` it exits 0 and restarts nothing. A
+                                     container marked `started_unreadable` in containers.json
+                                     gives a start time that cannot be read
     docker exec poisson-team-edge cat /team/egress.txt
                                      the hosts list as the edge container holds it
     docker inspect NAME              a container's state and health (`settings.json`'s `health`)
@@ -106,9 +113,10 @@ def _image(state: Path, ref: str) -> dict[str, Any] | None:
 def _container_doc(name: str, held: dict[str, Any], health: str) -> dict[str, Any]:
     running = held.get("status") == "running"
     return {"Id": hashlib.sha256(name.encode()).hexdigest(), "Name": "/" + name,
-            "State": {"Status": held.get("status", "exited"), "Running": running, "StartedAt": held.get("started_at", ZERO_TIME),
+            "State": {"Status": held.get("status", "exited"), "Running": running,
+                      "StartedAt": "not a time" if held.get("started_unreadable") else held.get("started_at", ZERO_TIME),
                       "Health": {"Status": health if running else "unhealthy"}},
-            "Config": {"Image": held.get("image"), "Labels": {"com.docker.compose.project": "poisson-team"}},
+            "Config": {"Image": held.get("image"), "Labels": {"com.docker.compose.project": held.get("project", "poisson-team")}},
             "Image": held.get("image")}
 
 
@@ -240,7 +248,8 @@ def _exec(state: Path, args: list[str]) -> int:
 def _compose(state: Path, args: list[str]) -> int:
     file = _option(args, "-f", "--file")
     words = [a for a in args if not a.startswith("-")]
-    skip = {v for v in (file, _option(args, "-p", "--project-name")) if v}
+    named_project = _option(args, "-p", "--project-name")
+    skip = {v for v in (file, named_project) if v}
     words = [w for w in words if w not in skip]
     verb = words[0] if words else ""
     held = _containers(state)
@@ -255,6 +264,7 @@ def _compose(state: Path, args: list[str]) -> int:
     services = [w for w in words[1:] if not w.startswith("-")]
     chosen = [n for n in names if not services or n.rsplit("-", 1)[-1] in services]
     made_from = hashlib.sha256(text.encode()).hexdigest() if file and os.path.exists(file) else ""
+    project = named_project or (os.path.basename(os.path.dirname(os.path.abspath(file))).lower() if file else "poisson-team")
     if verb == "up":
         for n in names:
             was = held.get(n) or {}
@@ -262,13 +272,16 @@ def _compose(state: Path, args: list[str]) -> int:
             if was.get("status") != "running" or was.get("made_from") != made_from:
                 _mount(state, n, text)
                 started = _now()
-            held[n] = {"status": "running", "image": image, "made_from": made_from, "started_at": started}
+            held[n] = {"status": "running", "image": image, "made_from": made_from, "started_at": started,
+                       "project": was.get("project", project) if was.get("status") == "running" and was.get("made_from") == made_from else project}
     elif verb in ("start", "restart"):
         if verb == "restart" and _settings(state).get("restart_fails"):
             print("Error response from daemon: Cannot restart container", file=sys.stderr)
             return 1
+        if verb == "restart" and _settings(state).get("restart_noop"):
+            return 0
         for n in chosen:
-            if n in held:
+            if n in held and (verb != "restart" or held[n].get("project", "poisson-team") == project):
                 if verb == "restart" or held[n]["status"] != "running":
                     _mount(state, n, text)
                     held[n]["started_at"] = _now()
