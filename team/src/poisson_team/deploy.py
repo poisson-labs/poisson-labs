@@ -681,7 +681,10 @@ def edge_behind(folder: Path) -> bool | None:
     file put in its place is not the one the edge reads: the two lists differ. A file written in
     place is the one the edge reads, at every tunnel asked for, so the lists are equal; but a
     tunnel opened before the write stays open, to a host that may be off the list now. The file
-    being newer than the edge's start is what shows that."""
+    having changed since the edge's start is what shows that. Its change time says when, since
+    no write sets it back: a copy that keeps its source's modification time (`cp -p`, `rsync
+    -t`) does not. A change in the same instant as the start counts as after it, since times
+    kept to the second cannot tell the two apart."""
     held = docker.edge_hosts()
     if held is None:
         return None
@@ -689,10 +692,10 @@ def edge_behind(folder: Path) -> bool | None:
         return True
     started = docker.started_ns()
     try:
-        written = (folder / "egress.txt").stat().st_mtime_ns
+        written = (folder / "egress.txt").stat().st_ctime_ns
     except OSError:
         return False
-    return started is not None and written > started
+    return started is not None and written >= started
 
 
 def hosts_in_force(folder: Path) -> bool:

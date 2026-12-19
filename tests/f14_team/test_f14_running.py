@@ -584,6 +584,16 @@ REWRITE = """
     with open("/host" + sys.argv[1], "r+") as out:
         out.seek(0); out.write(sys.argv[2]); out.truncate()
 """
+#: The same file written in place, then given back the modification time it had: what `cp -p`
+#: of an older copy, or `rsync -t --inplace`, leaves.
+REWRITE_KEEPING_TIME = """
+    import os, sys
+    p = "/host" + sys.argv[1]
+    was = os.stat(p)
+    with open(p, "r+") as out:
+        out.seek(0); out.write(sys.argv[2]); out.truncate()
+    os.utime(p, ns=(was.st_atime_ns, was.st_mtime_ns))
+"""
 
 
 def listed_hosts(lane: il.Lane) -> None:
@@ -695,6 +705,32 @@ def test_a_list_edited_in_place_ends_the_tunnel_open_to_a_host_taken_off_it_when
     said, code, asked = keep_every_answer(lane)
     assert code == 0 and not asked and s.ALREADY in said, said[-3000:]
     assert started("poisson-team-edge") == edge_started
+
+
+def test_a_list_edited_in_place_with_its_old_modification_time_ends_the_open_tunnel_when_deploy_runs(fresh: Any) -> None:
+    """A copy that keeps its source's time writes the list in place with a modification time
+    older than the edge's start. Deploy still sees the edit, by the file's change time, and
+    restarts the edge, so the tunnel open to the host taken off the list ends."""
+    lane = fresh()
+    il.deployed(lane, hosts=f"pypi.org, {HOST_A}")
+    listed_hosts(lane)
+    il.docker("exec", "-d", "poisson-team-lab", "python", "-c", HOLD, HOST_A, TUNNEL, check=True)
+
+    def tunnel() -> str:
+        return il.out(il.lab_exec("cat", TUNNEL)).strip()
+
+    assert s.poll(lambda: tunnel().startswith("open"), 60, 0.5), f"the tunnel to a listed host did not open: {tunnel()!r}"
+    lab_started, edge_started = started("poisson-team-lab"), started("poisson-team-edge")
+    lane.host(REWRITE_KEEPING_TIME, il.TEAM_FOLDER + "/egress.txt", "pypi.org\n")
+    assert through_the_proxy(HOST_A, *POISSON) == {HOST_A: 403, **REFUSED}
+    assert tunnel().startswith("open")
+
+    said, code, asked = keep_every_answer(lane)
+    assert code == 0 and not asked, said[-3000:]
+    assert "The edge container was restarted" in said and "tunnels that were open are closed" in said, said[-1500:]
+    assert s.poll(lambda: tunnel() == "ended", 60, 0.5), f"the tunnel to a host taken off the list is still open: {tunnel()!r}"
+    assert started("poisson-team-edge") != edge_started
+    assert started("poisson-team-lab") == lab_started, "the lab container was restarted for a hosts change"
 
 
 def test_a_deploy_that_changes_the_cap_alone_leaves_the_edge_and_its_open_tunnels_alone(fresh: Any) -> None:
