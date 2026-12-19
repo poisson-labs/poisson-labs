@@ -1,0 +1,76 @@
+"""A pin's check is started with one environment, whichever way it is run: no key, and nothing
+that puts the folder it checks on the import path.
+
+There are two ways in. `poisson pin verify` and `POST /pins/{pin}/verify` start a Python that
+calls `check` in the folder (`check_environment`), and a developer's own test calls `check`,
+which starts the Python the conversation runs in (`_child_environ`). Both drop every variable
+shaped like a key, every variable the folder's `poisson.toml` names for a host, the model client
+or the cloud, and every `PYTHONPATH` entry that is the folder or inside it, however the entry
+reaches it. Other absolute entries are kept.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+SETUP = """[system]
+name = "cs-agents"
+
+[[hosts]]
+name = "crm"
+url = "https://crm.example.com"
+env = "CRM_AUTH"
+"""
+
+
+@pytest.fixture
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "poisson.toml").write_text(SETUP, encoding="utf-8")
+    elsewhere = tmp_path / "site-extra"
+    elsewhere.mkdir()
+    link = tmp_path / "repo-link"
+    link.symlink_to(repo, target_is_directory=True)
+    path = [str(repo), str(repo / "src"), str(link), str(elsewhere), ".", "relative/dir"]
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(path))
+    monkeypatch.setenv("CRM_AUTH", "planted-crm-credential")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-PLANTED-0000")
+    monkeypatch.setenv("SRP_PLAIN", "kept")
+    return {"repo": repo, "elsewhere": elsewhere}
+
+
+def held(env: dict[str, str], found: dict[str, Any]) -> None:
+    assert "CRM_AUTH" not in env, "a variable the setup names for a host reached the check"
+    assert "OPENAI_API_KEY" not in env
+    assert env.get("SRP_PLAIN") == "kept"
+    entries = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if entry]
+    assert entries == [str(found["elsewhere"])], f"PYTHONPATH reaching the check: {entries}"
+
+
+def test_the_servers_check_drops_the_setups_variables_and_the_folder_from_the_import_path(folder: dict[str, Any]) -> None:
+    pinjob = importlib.import_module("poisson_labs.server._pinjob")
+    held(pinjob.check_environment(folder["repo"]), folder)
+
+
+def test_check_called_from_a_developers_test_drops_the_same(folder: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    check = importlib.import_module("poisson_labs.pinned._check")
+    monkeypatch.chdir(folder["repo"])
+    env = check._child_environ(SimpleNamespace(environ={}), folder["repo"] / "poisson.toml")
+    held(env, folder)
+
+
+def test_both_ways_in_give_one_environment(folder: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    pinjob = importlib.import_module("poisson_labs.server._pinjob")
+    check = importlib.import_module("poisson_labs.pinned._check")
+    monkeypatch.chdir(folder["repo"])
+    server = pinjob.check_environment(folder["repo"])
+    child = check._child_environ(SimpleNamespace(environ={}), folder["repo"] / "poisson.toml")
+    child.pop(check.SETUP_VARIABLE, None)
+    assert child == server

@@ -149,11 +149,46 @@ said_out.flush()
 '''
 
 
+def check_environ(folder: Path, environ: Any = None) -> dict[str, str]:
+    """The environment a pin's check starts a Python with, in `folder`, from `environ` (this
+    process's own when none is given): without any key, and without the folder on the import
+    path. This is the one environment of both ways a check runs, `poisson pin verify` and a
+    developer's own test calling `check`.
+
+    Dropped are every variable whose name is shaped like a key's or a token's, the keys
+    folder's, and every variable the folder's `poisson.toml` names for a host, its model client
+    or the cloud: a check replays a recording and calls no host, so it needs none of them. Of
+    `PYTHONPATH` only absolute entries are kept, and of those none that is the folder or inside
+    it, by its real path: the folder's code is loaded by the rollout once the network is shut,
+    never before."""
+    from ..server import _setup as setups
+    from ..server import _tools as tools
+
+    base = os.environ if environ is None else environ
+    setup = setups.read(Path(folder))
+    named: list[Any] = []
+    if setup is not None and setup.table is not None:
+        named = [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
+    dropped = {name for name in named if isinstance(name, str)} | {tools.KEYS_FOLDER_VARIABLE}
+    # Names are chosen before any value is read: the value of a variable that is dropped is
+    # never read, a key's least of all.
+    kept = [name for name in list(base) if not (KEYISH.search(name) or tools.key_shaped(name) or name in dropped)]
+    env = {name: base[name] for name in kept}
+    top = os.path.realpath(folder)
+    path = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if os.path.isabs(entry)
+            and not (os.path.realpath(entry) == top or os.path.realpath(entry).startswith(top.rstrip(os.sep) + os.sep))]
+    if path:
+        env["PYTHONPATH"] = os.pathsep.join(path)
+    else:
+        env.pop("PYTHONPATH", None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
 def _child_environ(session: Any, setup: Path) -> dict[str, str]:
-    """The parent's environment, but for every variable whose name is a key's (whose value is
-    never read), with the replayer session's variables and the folder's setup."""
-    names = [name for name in list(os.environ) if not KEYISH.search(name)]
-    env = {name: os.environ[name] for name in names}
+    """The environment of the Python the conversation runs in: `check_environ` for the folder
+    of the setup, with the replayer session's variables and the folder's setup."""
+    env = check_environ(Path(setup).parent)
     env.update({str(k): str(v) for k, v in dict(session.environ).items()})
     env[SETUP_VARIABLE] = str(setup)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
