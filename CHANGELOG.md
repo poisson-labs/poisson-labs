@@ -16,8 +16,8 @@ down` and `poisson up`: a server still running from an earlier version answers a
 does, and against it `poisson approve` and `poisson init` show every block of the setup file. A
 team server takes this version with `upgrade`, run with this version's image.
 
-Tested with: poisson-graph 0.2.2, poisson-prove 0.7.3, poisson-trace 0.5.2, poisson-tasks 0.4.8,
-poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.3.0, openai 3.73.0, anthropic 2.22.0, Python
+Tested with: poisson-graph 0.2.3, poisson-prove 0.7.3, poisson-trace 0.5.2, poisson-tasks 0.4.8,
+poisson-break 0.3.5, poisson-labs-demo 0.1.0, mcp 2.4.0, openai 3.74.1, anthropic 2.23.0, Python
 3.11 to 3.13.
 
 ### Security
@@ -108,27 +108,35 @@ all of it.
 - **Masking of production conversations covers more.** This applies to reading production
   conversations, which is still switched off in this version. A value used as a key of an object is
   masked like any other, a masked number keeps its type and length, and a masked address or account
-  number is one that still reads as valid. A card number is replaced by another card number of its
-  own length, as text and as a whole number, and never by itself. A read's own flags may not name
-  the options the lab sets itself (`--store`, `--run`, `--json`, `--with-text`, `--conversation`).
-  The log of a read that fails holds Trace's lines with each personal value and key masked.
+  number is one that still reads as valid. A card number written as one run of digits, or in groups
+  split by single spaces or dashes, with no other digit right before or after it, is replaced by
+  another card number of its own length, as text and as a whole number, and never by itself. A
+  read's own flags may not name the options the lab sets itself (`--store`, `--run`, `--json`,
+  `--with-text`, `--conversation`). The log of a read that fails holds Trace's lines with each
+  personal value and key masked.
 - **A call is held at everything it can be billed.** Before a call is sent, its worst case is held
   against what is left of the cap, and a call whose worst case does not fit is not sent. The worst
-  case counts each answer a request asks for (`n`), reads the output limit only from the fields
-  the call's own endpoint takes (`max_tokens` and `max_completion_tokens` on chat completions,
-  `max_tokens` on messages), counts the unused part of a prediction as output, and holds each
-  image at the most tokens one image is billed on its model, or at the model's context window
-  where the price table has no figure for an image, and each file or document at the
-  model's context window, whether it is sent inline, by URL or by file id, and all of them
-  together at no more than that window. An agent that sends files needs a cap that holds the
-  model's context window as input (about $0.42 for `gpt-4.1-mini`). Each row of the price table
-  carries the model's context window (`max_input_tokens`, with `max_input_source` and
-  `max_input_as_of`, the provider's page and the day it was read), and 18 of its 27 rows the
-  most one image is billed (`max_image_tokens`, with `max_image_source` and `max_image_as_of`).
-  Each call's line in the run's `conversations.jsonl` says what its input was held at
-  (`input_held`). A chat completions call whose content part asks for a 12-hour cache write
-  (`prompt_cache_breakpoint` with `ttl: "12h"`) is held and tallied at the model's 12-hour
-  write rate.
+  case counts each answer a request asks for (`n`), reads the output limit only from the fields the
+  call's own endpoint takes (`max_tokens` and `max_completion_tokens` on chat completions,
+  `max_tokens` on messages), counts the unused part of a prediction as output, and holds each image
+  at the most tokens one image is billed on its model, or at the model's context window where the
+  price table has no figure for an image, and each file or document at the model's context window,
+  whether it is sent inline, by URL or by file id, and all of them together at no more than that
+  window. An agent that sends files needs a cap that holds the model's context window as input
+  (about $0.42 for `gpt-4.1-mini`). Each row of the price table carries the model's context window
+  (`max_input_tokens`, with `max_input_source` and `max_input_as_of`, the provider's page and the
+  day it was read), and 18 of its 27 rows the most one image is billed (`max_image_tokens`, with
+  `max_image_source` and `max_image_as_of`). Each call's line in the run's `conversations.jsonl`
+  says what its input was held at (`input_held`). A chat completions call whose content part asks
+  for a 12-hour cache write (`prompt_cache_breakpoint` with `ttl: "12h"`) is held and tallied at the
+  model's 12-hour write rate. A messages call that names tools is held at the input tokens Anthropic
+  adds for them, which are in no byte of the request: a tool-use system prompt of up to 804 tokens,
+  and for each client tool Anthropic defines its own (`bash_` 325, `text_editor_` 974, `computer_`
+  4,590, `browser_` 7,550 with every optional member, and 7,550 for one its pricing page gives no
+  figure for, such as the memory tool). A call whose JSON body names one field twice in one object
+  is not sent: the gateway answers 400 `poisson_labs_bad_request`, naming the field, since which of
+  the two values the provider reads is not known, and `Session.faults` keeps it as `bad_request`;
+  the run goes on.
 - **A call that names a tool its provider runs itself is not sent.** Such a tool can be billed
   beyond what the request bounds, and the lab does not yet hold it against the cap. On the
   messages endpoint that is any tool but a custom one or one the caller runs (web search, web
@@ -151,31 +159,41 @@ all of it.
   gateway.** The lab reads the system's setup and looks through the Python files of its folder, the
   tests and scripts too, for an OpenAI or Anthropic client (`OpenAI`, `AsyncOpenAI`, `Anthropic`,
   `AsyncAnthropic`, and the same classes as `openai.Client`, `openai.AsyncClient`,
-  `anthropic.Client` and `anthropic.AsyncClient`), under whatever name a file imports them by, the
-  OpenAI Agents SDK's `OpenAIProvider`, and a client given to the Agents SDK as its default. A plan
-  is held back as `cannot_record` when such a client takes its address from anything but its own
-  base-address variable, `OPENAI_BASE_URL` for the OpenAI client and the Agents SDK and
-  `ANTHROPIC_BASE_URL` for the Anthropic client, which a run sets to the gateway. This holds for
-  every plan, live, recorded or replayed. `not_ready` names the file and line (`cite`) and says why
-  (`why`): `fixed_address` for an address written in the code, `unset_address` for one taken from
-  something a run does not set, and for a client built with `**` arguments and no `base_url` of its
-  own, since what is unpacked may give it any address; the setup proposal's `recordable` says the
-  same, and in Python `poisson_labs.tape.unrecordable(folder)` gives it. A plan that was ready
-  before and is held back now names the line to change: let it read the variable, or give it no
-  address.
+  `anthropic.Client` and `anthropic.AsyncClient`), under whatever name a file imports them by from
+  `openai` or `anthropic`, the OpenAI Agents SDK's `OpenAIProvider`, and a client given to the
+  Agents SDK as its default. A plan is held back as `cannot_record` when such a client takes its
+  address from anything but its own base-address variable, `OPENAI_BASE_URL` for the OpenAI client
+  and the Agents SDK and `ANTHROPIC_BASE_URL` for the Anthropic client, which a run sets to the
+  gateway. This holds for every plan, live, recorded or replayed. `not_ready` names the file and
+  line (`cite`) and says why (`why`): `fixed_address` for an address written in the code,
+  `unset_address` for one taken from something a run does not set, and for a client built with `**`
+  arguments and no `base_url` of its own, since what is unpacked may give it any address. In Python
+  `poisson_labs.tape.unrecordable(folder)` gives the same. The setup proposal's `recordable` says it
+  only of the clients the setup read follows from the system's entry, so a client the look finds
+  elsewhere (inside a function, in a test or a script) holds the plan back while `recordable` is
+  `true` or `null`. A plan that was ready before and is held back now names the line to change: let
+  it read the variable, or give it no address.
 - **What the cap does not yet reach.** A model server or proxy on this machine that the agent
   reaches another way is not held to the cap, and its calls are not counted or recorded: a client
   given its address after it is built, or from code while the agent runs; a client of another
   library (Azure OpenAI, LiteLLM's own calls, plain HTTP); the code of a `ref` arm, or of the old
   side of a fix or comparison; and a file the look does not open, which is one in a hidden folder or
   a folder named `env`, `venv`, `node_modules` or `site-packages`, in a virtual environment, or past
-  the first 2,000 Python files of the folder. The look also reads a `base_url` set again inside a
-  function (a parameter's default, or a local name) as the module's name of the same spelling, so a
-  fixed address given there is not seen. And a call is held at the price table's standard rates
-  where a setting of the provider account, which no request field shows, bills it above them: an
-  OpenAI project's service tier, which a call with `service_tier` `auto` (the default) is billed at;
-  OpenAI's regional processing, 10% more for models released on or after 2026-03-05; and an
-  Anthropic workspace's `default_inference_geo`.
+  the first 2,000 Python files of the folder, a file that does not parse on the lab's Python or is
+  not UTF-8, and a folder reached through a symbolic link. The look reads an address name set again
+  inside a function (a parameter's default, or a local name), or at the module's top inside an `if`,
+  `try`, `with` or `for` block or by unpacking, as its first plain binding at the module's top, so a
+  fixed address given there is not seen. It does not follow a client class that is subclassed, bound
+  to another name by assignment, wrapped (`functools.partial`) or reached by `getattr`, one imported
+  renamed from the system's own module, `Client` or `AsyncClient` after `from openai import *`, or
+  one imported inside a function under a name the file's top imports from elsewhere. Nor does it
+  look for the OpenAI module's own client (`openai.base_url = …` and
+  `openai.chat.completions.create`). And a call is held at the price table's standard rates where a
+  setting of the provider account, which no request field shows, bills it above them: an OpenAI
+  project's service tier, which a call with `service_tier` `auto` (the default) is billed at;
+  OpenAI's regional processing, 10% more for models released on or after 2026-03-05; OpenAI's
+  FedRAMP, 10% more, and Private Inference, 40% more; and an Anthropic workspace's
+  `default_inference_geo`.
 - **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
   opens no conversation and answers no model or tool call, whichever of the run's processes
   asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
@@ -206,16 +224,18 @@ all of it.
   month's cap.
 - **A team container's hosts list is in force when `deploy` returns.** After the containers are up,
   `deploy`, `start` and `upgrade` compare the list the running `edge` container holds with
-  `egress.txt`, and the file's time with the container's start. When the lists differ, or the file
-  is newer, they restart the `edge` container alone, so a host taken off the list is closed and a
-  host put on it is open at once, and the tunnels that were open are closed. The `lab` container and
-  its jobs are not touched. If the edge cannot be given the list, the command says which hosts are
-  let through and exits 1. A list edited by hand, by a new file or in place, is in force after the
-  next `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is on when
-  it is run with the Docker socket; without the socket, that `upgrade` changes nothing and does not
-  compare the list. `deploy --files-only` restarts nothing and prints the `docker compose … restart
-  edge` line when the running edge is behind the file; without the Docker socket it prints the line
-  as something to check. `deploy` writes `egress.txt` only when the list changes.
+  `egress.txt`, and when the file last changed with the container's start, by its change time, which
+  a copy that keeps its source's modification time (`cp -p`, `rsync -t`) does not set back. When the
+  lists differ, or the file changed at or after the start, they restart the `edge` container alone,
+  so a host taken off the list is closed and a host put on it is open at once, and the tunnels that
+  were open are closed. The `lab` container and its jobs are not touched. If the edge cannot be
+  given the list, the command says which hosts are let through and exits 1. A list edited by hand,
+  by a new file or in place, is in force after the next `deploy`, `start` or `upgrade`, including an
+  `upgrade` with the image the folder is on when it is run with the Docker socket; without the
+  socket, that `upgrade` changes nothing and does not compare the list. `deploy --files-only`
+  restarts nothing and prints the `docker compose … restart edge` line when the running edge is
+  behind the file; without the Docker socket it prints the line as something to check. `deploy`
+  writes `egress.txt` only when the list changes.
 - **The where calls and a result preview hold no path of the machine.** The server gives Trace the
   system's Prove store by its path from the system's folder, so Trace's document in the where call
   of a run and of a comparison, and in the result record a preview shows, names `prove-runs`
@@ -272,11 +292,12 @@ all of it.
   output tokens, and its request beside them, so a run of such calls under a smaller cap stops before the first call is sent, and
   says so with the figures. Set an output limit on the agent's calls, or a cap that holds one
   call's worst case above what the run is expected to spend.
-- **Tested with the newest release of each tool**: poisson-graph 0.2.2 (was 0.1.2), poisson-prove
+- **Tested with newer releases of each tool**: poisson-graph 0.2.3 (was 0.1.2), poisson-prove
   0.7.3 (was 0.7.1), poisson-trace 0.5.2 (was 0.5.1), poisson-tasks 0.4.8 (was 0.4.6) and
-  poisson-break 0.3.5 (was 0.3.4), and with openai 3.73.0, anthropic 2.22.0 and opentelemetry
-  1.46.2. So `poisson doctor` on a new install says no tool is newer than this lab was tested
-  with.
+  poisson-break 0.3.5 (was 0.3.4), and with mcp 2.4.0, openai 3.74.1, anthropic 2.23.0 and
+  opentelemetry 1.46.2. Each is the newest release but two: poisson-trace 0.5.3 and poisson-break
+  0.3.6 came out as this release was tested, so `poisson doctor` on a new install says those two
+  are newer than this lab was tested with, which is not a failure.
 - **A fix on a system that cannot be recorded is held back.** It no longer runs without recording:
   like every other plan, it says why and names the line.
 
