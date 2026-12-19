@@ -273,7 +273,8 @@ def _compose(state: Path, args: list[str]) -> int:
                 _mount(state, n, text)
                 started = _now()
             held[n] = {"status": "running", "image": image, "made_from": made_from, "started_at": started,
-                       "project": was.get("project", project) if was.get("status") == "running" and was.get("made_from") == made_from else project}
+                       "project": was.get("project", project) if was.get("status") == "running" and was.get("made_from") == made_from else project,
+                       **({"started_unreadable": True} if was.get("started_unreadable") else {})}
     elif verb in ("start", "restart"):
         if verb == "restart" and _settings(state).get("restart_fails"):
             print("Error response from daemon: Cannot restart container", file=sys.stderr)
