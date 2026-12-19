@@ -132,6 +132,28 @@ def canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "surrogatepass")
 
 
+def repeated_names(raw: bytes) -> list[str]:
+    """The names a JSON body gives more than once within one object, at any depth, each once, in
+    the order they repeat; `[]` when the body names each field of each object once, or is not
+    JSON. A parser keeps one of two equal names and drops the other, and which one a provider's
+    parser keeps is not written down, so a body that repeats a name cannot be read the way its
+    provider will read it."""
+    seen: list[str] = []
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        names = [name for name, _ in items]
+        for name in names:
+            if names.count(name) > 1 and name not in seen:
+                seen.append(name)
+        return dict(items)
+
+    try:
+        json.loads(raw, object_pairs_hook=pairs)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return []
+    return seen
+
+
 def parsed_body(raw: bytes) -> tuple[bool, Any]:
     """`(True, the parsed JSON)` when a request's body parses as JSON, else `(False, its bytes in
     base64)`."""
