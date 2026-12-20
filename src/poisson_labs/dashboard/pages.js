@@ -747,7 +747,7 @@
     arm: "comparison", compare: "comparison", baseline: "baseline", smoke: "one conversation",
     experiment: "experiment", a: "experiment, side a", b: "experiment, side b",
     fix: "fix check", old: "fix check, the old code", new: "fix check, the change",
-    pin: "pin recording", pin_check: "pin check", demo_recording: "demo recording", propose: "setup read", import: "imported result",
+    pin: "pin recording", pin_check: "pin check", propose: "setup read", import: "imported result",
   };
 
   function kindWords(role) {
