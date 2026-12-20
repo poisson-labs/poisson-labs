@@ -164,7 +164,9 @@ LIST_CAP = 40
 CONTENT_MAX = 20_000
 
 #: The calls the four tools may make.
-READ_CALLS = ("O1", "O2", "O6", "O9", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44")
+# O49 and O50 read a system's experiments: `verdict` asks for them when no change is measured
+# against a baseline, to read the newest finished experiment in place of saying nothing is.
+READ_CALLS = ("O1", "O2", "O6", "O9", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44", "O49", "O50")
 
 PROVE_VERDICTS = ("worse", "safer", "trade", "no significant change", "too small to tell", "higher", "lower", "mixed")
 VERDICT_WORDS = (*PROVE_VERDICTS, "unchanged", "very sure", "fairly sure", "no significant difference")
