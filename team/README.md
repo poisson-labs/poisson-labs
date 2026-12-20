@@ -45,7 +45,13 @@ it to the server ("Building the image", below). The build writes
   `edge` container, under the compose project it runs in, when it holds another list, or was
   started before the file last changed (or its start time cannot be read) and so may have
   tunnels open to a host taken off it, and says the list is in force only once the edge has a
-  new start time. `deploy --files-only` restarts nothing and prints the line that does.
+  new start time. `deploy --files-only` restarts nothing and prints the line that does, under
+  the edge's own compose project when it can ask Docker; without the socket the line names
+  `poisson-team`, the project deploy starts the containers under. `start`, `upgrade` and a
+  `deploy` that writes files run `docker compose -p poisson-team up -d` first. For containers
+  started under another project (as `docker compose up -d` in the team folder starts them, under
+  the folder's name) that step fails, and the command ends with exit 1: stop those containers
+  and start them with the line deploy prints.
 - **The certificate.** With HTTPS answer 1, deploy makes a certificate for the address and prints
   its SHA-256 fingerprint. The file is `/srv/poisson-team/data/tls/cert.pem`. Browsers warn
   until a machine trusts it: either install that file as a trusted certificate on the team's
