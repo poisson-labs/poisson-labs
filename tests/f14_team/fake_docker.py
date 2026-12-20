@@ -29,7 +29,8 @@ every command line in `$FAKE_DOCKER_STATE/commands.jsonl` and answers what deplo
                                      `settings.json`'s `restart_fails`, `compose restart` exits 1;
                                      with `restart_noop` it exits 0 and restarts nothing. A
                                      container marked `started_unreadable` in containers.json
-                                     gives a start time that cannot be read
+                                     gives a start time that cannot be read, and one marked
+                                     `started_unreadable_reads: N` the next N times it is read
     docker exec poisson-team-edge cat /team/egress.txt
                                      the hosts list as the edge container holds it
     docker inspect NAME              a container's state and health (`settings.json`'s `health`)
@@ -274,7 +275,8 @@ def _compose(state: Path, args: list[str]) -> int:
                 started = _now()
             held[n] = {"status": "running", "image": image, "made_from": made_from, "started_at": started,
                        "project": was.get("project", project) if was.get("status") == "running" and was.get("made_from") == made_from else project,
-                       **({"started_unreadable": True} if was.get("started_unreadable") else {})}
+                       **({"started_unreadable": True} if was.get("started_unreadable") else {}),
+                       **({"started_unreadable_reads": was["started_unreadable_reads"]} if was.get("started_unreadable_reads") else {})}
     elif verb in ("start", "restart"):
         if verb == "restart" and _settings(state).get("restart_fails"):
             print("Error response from daemon: Cannot restart container", file=sys.stderr)
@@ -339,10 +341,17 @@ def main(argv: list[str]) -> int:
         return 0
     if verb == "inspect":
         name = [a for a in rest if not a.startswith("-") and a != fmt][-1]
-        held = _containers(state).get(name)
+        every = _containers(state)
+        held = every.get(name)
         if held is None:
             print(f"Error: No such object: {name}", file=sys.stderr)
             return 1
+        # `started_unreadable_reads`: that many reads of the start time cannot be read, then it can.
+        left = held.get("started_unreadable_reads", 0)
+        if left and fmt and "StartedAt" in fmt:
+            held = {**held, "started_unreadable": True}
+            every[name]["started_unreadable_reads"] = left - 1
+            _save_containers(state, every)
         print(_format(_container_doc(name, held, settings.get("health", "healthy")), fmt))
         return 0
     if verb == "logs":
