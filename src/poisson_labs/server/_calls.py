@@ -1039,6 +1039,12 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
+        elif kind == "compare" and demo is None and not found.replay and (not has_arm or arm["kind"] == "working_tree") \
+                and same_code(folder, baseline):
+            # The working tree still holds the uncommitted edits the baseline ran with, and
+            # nothing else: the two runs would be of the same code, and the verdict would say
+            # those edits changed nothing. Said before anything is spent.
+            not_ready, told = "same_code", {"reason": "same_code", "sentence": runs.SAME_CODE, "next": None, "names": None}
         elif dry.reason is not None:
             not_ready, told = dry.reason, {"reason": dry.reason, "sentence": dry.sentence, "next": None, **dry.data}
         elif measure is not None and kind != "smoke" and (cannot_read := runs.tool_missing()) is not None:
@@ -1123,6 +1129,12 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             says.append(runs.AGENT_ENV_LINE.format(names=", ".join(given)))
         if found is not None and not found.replay:
             says += live_lines(lab, folder, setup, keys)
+        if kind == "baseline" and found is not None and not found.replay and demo is None:
+            # A baseline of a tree with uncommitted edits holds them: the plan names the files,
+            # so the person sees it before anything starts.
+            edits = runs.uncommitted_line(tools.changed_files(folder) if tools.is_checkout(folder) else None)
+            if edits is not None:
+                says.append(edits)
         record.update(says=says, record=bool(to_record), recording=recording, hosts=hosts)
     if preview:
         # Nothing is kept: no plan to list, fetch or start, and what the dry run wrote for it is taken away.
@@ -1251,6 +1263,22 @@ def baseline_scenarios(lab: labs.Lab, baseline: dict[str, Any]) -> set[str] | No
         return {str(served["scenario"]) for _, served in lab.rows(folder, record)}
     except (wire.Refuse, KeyError, IndexError, TypeError, OSError):
         return None
+
+
+def same_code(folder: Path, baseline: dict[str, Any] | None) -> bool:
+    """Whether the working tree still holds the uncommitted edits the baseline ran with, and
+    nothing else: the same commit, and the same content beyond it. Only a baseline that ran a
+    tree with uncommitted edits is asked about: there the person's change is inside the
+    baseline, and a comparison would report no change for it. A tree with no edits compared
+    with its own baseline is a comparison of nothing with nothing, and says so truthfully. Not
+    known, and so false, for a baseline whose job kept no digest of its tree (one made by an
+    earlier version), outside a checkout, or when git cannot say."""
+    run = (baseline.get("runs") or [None])[0] if isinstance(baseline, dict) else None
+    then = run.get("commit") if isinstance(run, dict) else None
+    if not isinstance(then, dict) or then.get("dirty") is not True or not isinstance(run.get("tree"), str):
+        return False
+    now = tools.commit(folder)
+    return now is not None and now["sha"] == then.get("sha") and tools.tree_digest(folder) == run["tree"]
 
 
 def not_ready_sentence(reason: str, missing: str | None) -> str:

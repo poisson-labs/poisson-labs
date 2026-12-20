@@ -741,12 +741,54 @@
         h("tbody", {}, rows.map((row) => runRow(s, row, listed, baselineName, verdicts)))))));
   });
 
+  /** A run's kind in words, from its role, or from its plan's or its job's kind where it has no
+   * run yet. An experiment's two runs and a fix check's are each named with their side. */
+  const KINDS = {
+    arm: "comparison", compare: "comparison", baseline: "baseline", smoke: "one conversation",
+    experiment: "experiment", a: "experiment, side a", b: "experiment, side b",
+    fix: "fix check", old: "fix check, the old code", new: "fix check, the change",
+    pin: "pin recording", pin_check: "pin check", demo_recording: "demo recording", propose: "setup read", import: "imported result",
+  };
+
   function kindWords(role) {
-    if (role === "arm" || role === "compare") return "comparison";
-    if (role === "baseline") return "baseline";
-    if (role === "smoke") return "one conversation";
+    if (Object.prototype.hasOwnProperty.call(KINDS, role)) return KINDS[role];
     if (role === null || role === undefined) return h("span", { class: "notrec", title: "The lab has no record of what kind of run this was." }, "not recorded");
     return "unknown";
+  }
+
+  /** How a run's conversations ended, in one sentence, the most common outcome first: "1 of 1
+   * conversation ended forbidden_action." `null` with no outcome recorded. The server's sentence
+   * for a job's result is made by the same rule. */
+  function endedWords(rows) {
+    const ended = rows.map((x) => x && x.outcome).filter((o) => typeof o === "string" && o);
+    if (!ended.length) return null;
+    const counts = new Map();
+    for (const outcome of ended) counts.set(outcome, (counts.get(outcome) || 0) + 1);
+    const noun = ended.length === 1 ? "conversation" : "conversations";
+    return [...counts.entries()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+      .map(([outcome, n]) => `${n} of ${ended.length} ${noun} ended ${outcome}`).join("; ") + ".";
+  }
+
+  /** The experiment a run is one side of, by the run's own name (`…-experiment-N-a`), or `null`. */
+  function experimentOf(run) {
+    const found = run && (run.role === "a" || run.role === "b") ? /^(.+-experiment-\d+)-[ab]$/.exec(run.name || "") : null;
+    return found ? found[1] : null;
+  }
+
+  /** What a finished job says it found, for the Runs table: an experiment's or a fix check's
+   * verdict word, as Prove gave it, and for a run read for no change (one conversation of each
+   * scenario) how its conversations ended. `null` where the job says neither. */
+  function jobFound(job) {
+    const result = job && job.status === "done" && job.result && typeof job.result === "object" ? job.result : null;
+    if (!result) return null;
+    if (result.kind !== "comparison" && typeof result.verdict === "string" && result.verdict) {
+      return h("span", { class: "chips", "data-piece": "found" }, badge(result.verdict, toneOf(result.verdict)));
+    }
+    if (result.kind === "experiment") return h("span", { class: "mut", "data-piece": "found" }, "no verdict");
+    if (result.kind === "run" && typeof result.sentence === "string" && result.sentence) {
+      return h("span", { class: "wrap", "data-piece": "found" }, result.sentence);
+    }
+    return null;
   }
 
   function jobState(job, plan, now) {
@@ -784,6 +826,10 @@
     else if (job && (job.status === "running" || job.status === "queued") && job.progress) result = h("span", {}, `${job.progress.episodes_done} of ${job.progress.episodes_total} done`);
     else if (changeName) result = h("span", { class: "chips" }, changeChip(s, changeName, listed.has(changeName)), verdict ? badge(verdict, toneOf(verdict)) : null);
     else if (isBase) result = h("a", { class: "lnk", href: routes.baseline(s, run ? run.name : row.name) }, "the baseline");
+    else if (jobFound(job)) result = jobFound(job);
+    // One side of an experiment: its result is the experiment's, on the experiment's own row.
+    else if (experimentOf(run)) result = h("span", { class: "chips", "data-piece": "side-of" }, h("small", {}, `side ${run.role} of `), chip("run", experimentOf(run), routes.run(s, experimentOf(run)), `An experiment: ${experimentOf(run)}`));
+    else if (role === "smoke") result = h("span", { class: "mut" }, "not read for a change");
     else result = h("span", { class: "mut" }, "no change");
     const conversations = run ? run.episodes : job && job.progress ? job.progress.episodes_total : plan ? plan.episodes : null;
     return h("tr", { "data-row": row.name },
@@ -792,7 +838,7 @@
       h("td", {}, run ? kindWords(run.role) : kindWords(role)),
       h("td", {}, result),
       h("td", {}, conversations === null || conversations === undefined ? h("span", { class: "mut" }, "not known") : String(conversations)),
-      h("td", {}, job ? durationOf(job) : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
+      h("td", {}, job ? durationOf(job) : experimentOf(run) ? h("span", { class: "mut" }, "in the experiment's") : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
       h("td", {}, run || job ? money(cost) : h("span", {}, "estimate ", money(cost))),
       h("td", {}, by),
       h("td", {}, when((run && run.created_at) || (job && job.created_at) || (plan && plan.created_at))));
@@ -845,6 +891,12 @@
     if (!ctx.alive) return;
     const listed = new Set(((await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] })) || { items: [] }).items.map((x) => x.name));
     const isCompare = /-arm-\d+$/.test(run.name);
+    // A run read for no change (one conversation of each scenario) still ended some way: its
+    // conversations' outcomes, counted from the run's own rows.
+    const smokeRows = run.role === "smoke" ? await ctx.maybe(`/runs/${enc(run.name)}/rows`, { limit: 200 }) : null;
+    if (!ctx.alive) return;
+    const ended = endedWords(smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : []);
+    const sideOf = experimentOf(run);
     return show(ctx, "P4", "done", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r), badge("done", "neutral")),
       h("p", { class: "lead", "data-lead": true }, isCompare ? "This run finished. Its change is not among the 10 kept on this machine." : "This run finished."),
       h("div", { class: "sheet" }, band([
@@ -854,7 +906,9 @@
       ])),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
-        h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : "no change"),
+        sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
+          : [h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : run.role === "smoke" ? "not read for a change" : "no change")],
+        ended ? [h("dt", {}, "Outcome"), h("dd", { "data-piece": "ended" }, ended)] : null,
         h("dt", {}, "Ran"), h("dd", {}, when(run.created_at)))),
       h("p", {}, h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")));
   }
@@ -883,6 +937,15 @@
       // Each of its runs' conversations finished so far: a side not started yet has none.
       running ? Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))) : Promise.resolve(null),
     ]);
+    if (!ctx.alive) return;
+    // An experiment that has ended: its record, with Prove's word and sentence, and each side's
+    // conversations, for the result this page shows. A job the cap stopped on its first side
+    // has no record; a side that never ran has no conversations.
+    const ended = plan.kind === "experiment" && (pageState === "done" || pageState === "capped");
+    const [found, sideRows] = ended ? await Promise.all([
+      ctx.maybe(`/experiments/${enc(plan.name)}`),
+      Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))),
+    ]) : [null, null];
     if (!ctx.alive) return;
     const title = PL.titleOf(r);
     const every = setupIds(setup);
@@ -922,6 +985,9 @@
     const doneOf = h("span", { "data-piece": "done-of" }, progress ? `${progress.episodes_done} of ${progress.episodes_total}` : "");
     const spentNow = h("span", { "data-piece": "spent" }, spendOf(progress));
     const leftNow = h("span", { "data-piece": "time-left" }, leftOf(progress));
+    // A baseline of a working tree with uncommitted edits says so, with the files, above Start.
+    const editLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
+      && line.startsWith("It runs your working tree, which has uncommitted changes in "));
     const keyLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
       && (/: agreed \d{4}-\d{2}-\d{2}\.$/.test(line) || / is read from \.env, line \d+\.$/.test(line)));
     const facts = band([
@@ -948,6 +1014,7 @@
       // Where a key goes beyond a provider's own address, once a person agreed, and the file a
       // key is read from: the plan's own lines, as the server wrote them.
       keyLines.length ? ["keys", "Keys", h("ul", { class: "wrap plain", "data-piece": "keys" }, keyLines.map((line) => h("li", {}, line)))] : null,
+      editLines.length ? ["edits", "Uncommitted edits", h("ul", { class: "wrap plain", "data-piece": "edits" }, editLines.map((line) => h("li", {}, line)))] : null,
       ["where", "Where it runs", plan.where === "own_cloud" ? "your own cloud" : plan.where === "this_machine" || !plan.where ? "this machine" : String(plan.where)],
       ["planned-by", "Planned by", plannedBy(plan)],
       job ? ["started-by", "Started by", startedBy(job.started, plan)] : null,
@@ -1077,9 +1144,11 @@
         h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
 
     const calls = plan.calls ? [plan.calls.client, plan.calls.model].filter(Boolean).join(" · ") : null;
+    const resultSheet = ended && found ? experimentResult(s, found, runNames, (sideRows || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : [])), success) : null;
     return show(ctx, "P4", pageState,
       head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), title, [badgeWord, h("span", { class: "sp" }), action, primary]),
       words,
+      resultSheet,
       h("div", { class: "sheet" }, facts),
       touchSheet,
       allSheet,
@@ -1094,6 +1163,46 @@
         h("dt", {}, "Expires"), h("dd", {}, when(plan.expires_at))),
         plan.ran ? ranRow(plan.ran, "The command behind it") : null,
         plan.approve_with && plan.approve_with.command ? h("div", { class: "cmd" }, h("span", { class: "label" }, "Or in a terminal"), h("code", {}, plan.approve_with.command), copyButton(plan.approve_with.command, { quiet: true })) : null));
+  }
+
+  /** A finished experiment's result: Prove's word and sentence for the two sides, then, for each
+   * scenario, how many of each side's conversations ended on the setup's success, with the side's
+   * conversations drawn beside the count and Prove's word for the scenario. The counts are of the
+   * conversations each side's run holds; the words are Prove's own. */
+  function experimentResult(s, record, runNames, sides, success) {
+    const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
+    const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
+    const event = prove ? eventOf(prove) : null;
+    const cells = event ? (prove.by_event[event].cells || []) : [];
+    const wordOf = (id) => {
+      const cell = cells.find((c) => c && c.config && c.config.scenario === id);
+      return cell && typeof cell.verdict === "string" && cell.verdict ? cell.verdict : null;
+    };
+    const ids = [...new Set([...(Array.isArray(record.scenarios) ? record.scenarios : []), ...sides.flatMap((rows) => rows.map((x) => x.scenario))])]
+      .filter((id) => typeof id === "string");
+    const arms = record.arms || {};
+    const side = (i, id) => {
+      const mine = sides[i] ? sides[i].filter((x) => x.scenario === id) : [];
+      if (!mine.length) return h("span", { class: "mut" }, "not run");
+      const resolved = mine.filter((x) => x.outcome === success).length;
+      return h("span", { class: "wrap" }, h("span", { "data-piece": "count" }, `${resolved} of ${mine.length} ${success}`), " ", PL.runCells(s, mine, success, runNames[i], "after"));
+    };
+    const noVerdict = record.stopped === "cap" ? "It stopped at its cap before both sides finished, so it has no verdict."
+      : record.not_read ? "Prove's document for it is newer than this version of the lab reads, so no verdict is read from it."
+      : "Prove gave no verdict for it.";
+    return h("div", { class: "sheet", "data-piece": "experiment-result" },
+      h("div", { class: "verd big", "data-piece": "verdict-line" },
+        word ? badge(word, toneOf(word)) : badge("no verdict", "outline"),
+        h("p", { class: "sentence", "data-piece": "sentence" }, word ? (record.sentence || "") : noVerdict),
+        word ? h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict, from side a to side b") : null),
+      ids.length ? h("div", { class: "scroll" }, h("table", { "data-piece": "sides" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Scenario"),
+          ...["a", "b"].map((name, i) => h("th", {}, `Side ${name}`, h("small", {}, ` · ${armShort({ arm: arms[name] })}`),
+            runNames[i] ? [" ", runChip(s, runNames[i], false)] : null)),
+          h("th", {}, "Prove's word"))),
+        h("tbody", {}, ids.map((id) => h("tr", { "data-row": id }, h("td", {}, scenarioChip(s, id)),
+          h("td", { "data-side": "a" }, side(0, id)), h("td", { "data-side": "b" }, side(1, id)),
+          h("td", { "data-piece": "word" }, wordOf(id) ? badge(wordOf(id), toneOf(wordOf(id))) : h("span", { class: "mut" }, "none"))))))) : null);
   }
 
   /** Change the plan: its scenarios and its cap, planned again (`/plans/{plan}/revise`). It starts nothing. */

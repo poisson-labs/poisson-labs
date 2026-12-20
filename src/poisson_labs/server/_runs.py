@@ -636,6 +636,34 @@ def request_sizes(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, i
     return found
 
 
+#: What a baseline's plan says when the working tree holds edits no commit has: the baseline
+#: would include them, and a comparison made after it would not show them as a change.
+UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
+UNCOMMITTED_LINE = (UNCOMMITTED_START + "{files}: {names}. They become part of the baseline, so a comparison made later will not "
+                    "show them as a change. To take the baseline on the last commit, commit them or set them aside, then plan again.")
+#: How many changed files the line names before it counts the rest.
+UNCOMMITTED_NAMED = 8
+#: Why a comparison is not planned for a working tree that still holds the uncommitted edits its
+#: baseline ran with, and nothing else.
+SAME_CODE = ("The baseline ran this same code: it was taken with the uncommitted changes that are still in the working tree, and "
+             "nothing has changed since. Comparing would run the same code twice and show no change, so no comparison is "
+             "planned. To measure those changes, set them aside, take the baseline again on the last commit, bring them "
+             "back, then plan the comparison.")
+
+
+def uncommitted_line(changed: str | None) -> str | None:
+    """The baseline plan's line for a working tree with uncommitted edits, naming the files
+    (the first eight, then how many more), or `None` for a tree with none or one git cannot
+    read. A name is shown with its printable characters only."""
+    paths = [one for one in (changed or "").splitlines() if one]
+    if not paths:
+        return None
+    shown = ["".join(ch for ch in one if ch.isprintable()) for one in paths[:UNCOMMITTED_NAMED]]
+    more = len(paths) - len(shown)
+    names = ", ".join(shown) + (f" and {more} more" if more else "")
+    return UNCOMMITTED_LINE.format(files="1 file" if len(paths) == 1 else f"{len(paths)} files", names=names)
+
+
 #: The line of a plan whose run calls a host of the agent's own.
 CAP_LINE = "The cap counts model calls; your agent's own tool hosts are not counted."
 #: What a plan says when the setup names key-shaped variables its agent needs.

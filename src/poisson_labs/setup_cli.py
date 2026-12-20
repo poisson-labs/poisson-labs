@@ -729,6 +729,10 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
+    # A baseline of a working tree with uncommitted edits: the files, before anything starts.
+    for said in plan.get("says") or []:
+        if isinstance(said, str) and said.startswith(UNCOMMITTED_START):
+            out.append(f"           edits     {said}")
     # Where a key goes beyond a provider's own address, once agreed, and the file one is read from.
     for said in plan.get("says") or []:
         if isinstance(said, str) and (AGREED_LINE.search(said) or ENV_FILE_LINE.search(said)):
@@ -871,6 +875,8 @@ def accepted_text(folder: Any, document: dict[str, Any]) -> str | None:
 UNACCEPTED_HEAD = "poisson.toml has not been accepted by a person as it stands. accept these first:"
 #: The plan's lines about keys, as the server writes them: an agreed `[[hosts]]` row, and the
 #: line of `.env` a key is read from.
+#: How the plan's line about uncommitted edits starts (the server's, `server/_runs.py`).
+UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
 AGREED_LINE = re.compile(r": agreed \d{4}-\d{2}-\d{2}\.$")
 ENV_FILE_LINE = re.compile(r" is read from \.env, line \d+\.$")
 #: A plan held back for a `[[hosts]]` row no person has agreed to: what is shown, and the one
@@ -1175,6 +1181,13 @@ def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then
                 _say(f"{'log':<10}  {one['line']}")
     else:
         _say(f"{'done':<10}  {name}")
+        # What it found, where the job says: a comparison's or an experiment's verdict word and
+        # sentence, and how a smoke's conversations ended.
+        result = held.get("result") if isinstance(held.get("result"), dict) else {}
+        word, sentence = result.get("verdict"), result.get("sentence")
+        if isinstance(sentence, str) and sentence:
+            shown = "".join(ch for ch in sentence if ch.isprintable())
+            _say(f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{shown}")
         if then is not None:
             _say(f"{'next':<10}  {then}")
     failures = runs.failures_line(held.get("progress"))

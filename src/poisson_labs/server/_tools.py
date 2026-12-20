@@ -638,6 +638,33 @@ def changed_files(folder: Path) -> str | None:
     return "".join(f"{entry[3:]}\n" for entry in said.split("\0") if len(entry) > 3)
 
 
+#: What the lab and Python write into a folder as it runs: never part of the code a run reads.
+_NOT_CODE = (".poisson/", "__pycache__/")
+
+
+def tree_digest(folder: Path) -> str | None:
+    """A digest of what the working tree holds beyond its commit: each tracked file whose
+    content differs from HEAD and each file git would add (untracked, not ignored), by path
+    and content. Two trees on one commit with the same digest hold the same code. `None`
+    when git cannot say. The lab's own folder and Python's caches are left out: a run writes
+    them."""
+    changed = changed_files(folder)
+    others = git(folder, "ls-files", "--others", "--exclude-standard", "-z")
+    if changed is None or others is None:
+        return None
+    paths = sorted({*[one for one in changed.splitlines() if one], *[one for one in others.split("\0") if one]})
+    whole = hashlib.sha256()
+    for rel in paths:
+        if rel.endswith(".pyc") or any(rel.startswith(part) or f"/{part}" in rel for part in _NOT_CODE):
+            continue
+        try:
+            held = hashlib.sha256((folder / rel).read_bytes()).hexdigest()
+        except OSError:
+            held = "gone"
+        whole.update(f"{rel}\0{held}\n".encode("utf-8", "surrogateescape"))
+    return whole.hexdigest()
+
+
 def is_checkout(folder: Path) -> bool:
     """Whether the system's folder is the top of a git checkout."""
     top = git(folder, "rev-parse", "--show-toplevel")
