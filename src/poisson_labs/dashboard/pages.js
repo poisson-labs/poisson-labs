@@ -985,9 +985,10 @@
     const doneOf = h("span", { "data-piece": "done-of" }, progress ? `${progress.episodes_done} of ${progress.episodes_total}` : "");
     const spentNow = h("span", { "data-piece": "spent" }, spendOf(progress));
     const leftNow = h("span", { "data-piece": "time-left" }, leftOf(progress));
-    // A baseline of a working tree with uncommitted edits says so, with the files, above Start.
+    // A baseline of a working tree with uncommitted edits says so, with the files, above Start;
+    // so does a comparison whose baseline already ran those edits.
     const editLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
-      && line.startsWith("It runs your working tree, which has uncommitted changes in "));
+      && (line.startsWith("It runs your working tree, which has uncommitted changes in ") || line.startsWith("The baseline ran this same code: ")));
     const keyLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
       && (/: agreed \d{4}-\d{2}-\d{2}\.$/.test(line) || / is read from \.env, line \d+\.$/.test(line)));
     const facts = band([

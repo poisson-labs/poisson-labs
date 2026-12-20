@@ -762,6 +762,11 @@ def _recorded(plan: Mapping[str, Any]) -> bool:
 UNCOMMITTED = ("It runs the working tree, which has uncommitted changes in {files}; plan.says names them. They become part of "
                "the baseline, so a comparison made later will not show them as a change. Tell the person before they approve: "
                "to take the baseline on the last commit, they commit the changes or set them aside, and the plan is made again.")
+SAME_CODE_START = "The baseline ran this same code: "
+SAME_CODE = ("The baseline was taken with the uncommitted changes that are still in the working tree, and nothing has changed "
+             "since: this comparison would run the same code twice and show no change for them. Tell the person before they "
+             "approve: to measure those changes they set them aside, take the baseline again on the last commit, bring them "
+             "back, and the comparison is planned again.")
 _UNCOMMITTED = re.compile(r"^It runs your working tree, which has uncommitted changes in (1 file|[0-9]+ files): ")
 
 
@@ -809,6 +814,8 @@ def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost:
     edited = _uncommitted(plan)
     if edited is not None:
         lines.append(_line("uncommitted", edited))
+    if any(isinstance(said, str) and said.startswith(SAME_CODE_START) for said in (plan.get("says") if isinstance(plan.get("says"), list) else [])):
+        lines.append(_line("same_code", SAME_CODE))
     if catch.get("points") is not None:
         lines.append(_line("limit", CAN_CATCH.format(points=words.points_up(float(catch["points"])))))
     else:

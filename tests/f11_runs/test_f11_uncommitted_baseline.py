@@ -4,10 +4,10 @@ code is not compared with itself.
 A person edits their agent, asks whether the change made it worse, and is told there is no
 baseline. The baseline they then plan runs the edited tree. Its plan names the uncommitted files
 and says how to take the baseline on the last commit; the approve screen and the coding agent's
-plan answer say it too. A comparison planned while the working tree is still the code the
-baseline ran is not ready when the baseline ran uncommitted edits that are still all the working tree holds: the
-two runs would be of the same code, and the verdict would say those edits changed nothing. A tree
-with no edits is still compared with its own baseline: no change is the true answer there.
+plan answer say it too. A comparison planned when the baseline ran uncommitted edits that are
+still all the working tree holds says, before it starts, that it would run the same code twice
+and show no change for them. A tree with no edits says nothing of the kind: no change is the
+true answer there.
 """
 
 from __future__ import annotations
@@ -72,43 +72,49 @@ def test_many_uncommitted_files_are_named_up_to_eight_and_then_counted() -> None
     assert "1 file:" in (runs.uncommitted_line("agent/app.py\n") or "")
 
 
-def test_the_same_edited_tree_is_not_compared_with_its_own_baseline(world: Any) -> None:
-    """The order a person takes: edit, then a first baseline, then a comparison. The comparison
-    is not ready and starts nothing; once the code changes it is planned as before."""
+SAME = "The baseline ran this same code: "
+
+
+def same_lines(plan: dict) -> list[str]:
+    return [said for said in plan.get("says") or [] if said.startswith(SAME)]
+
+
+def test_a_comparison_of_the_edited_tree_its_baseline_ran_says_so_before_it_starts(world: Any) -> None:
+    """The order a person takes: edit, then a first baseline, then a comparison. The comparison's
+    plan says the baseline already holds the edits and how to measure them, on the approve screen
+    and in the plan tool too; once the code changes it says nothing of it."""
+    from poisson_labs import mcp_plan, setup_cli
+
     edit(world)
     world.baseline(scenarios=ONE)
     plan = world.planned(kind="compare", scenarios=ONE)
-    assert plan["ready"] is False and plan["not_ready"]["reason"] == "same_code", plan["not_ready"]
-    assert "same code" in plan["not_ready"]["sentence"] and "last commit" in plan["not_ready"]["sentence"]
-    world.start(plan["name"]).must_be_error(409, "refused", "not_ready")
+    said = same_lines(plan)
+    assert len(said) == 1 and "same code twice" in said[0] and "last commit" in said[0], plan.get("says")
+    assert any(line.strip().startswith("edits") and SAME in line for line in setup_cli.plan_lines(plan)), setup_cli.plan_lines(plan)
+    assert any("same code twice" in one for one in mcp_plan.plan_sentences(plan)), mcp_plan.plan_sentences(plan)
     edit(world, OTHER_PROMPT)
     again = world.planned(kind="compare", scenarios=ONE)
-    assert (again["not_ready"] or {}).get("reason") != "same_code", again["not_ready"]
+    assert same_lines(again) == [] and not any("same code twice" in one for one in mcp_plan.plan_sentences(again))
 
 
-def test_a_tree_with_no_edits_is_still_compared_with_its_own_baseline(world: Any) -> None:
-    """A baseline of a clean tree holds no edit of the person's: comparing the same clean tree
-    with it measures no change and says so, as before."""
+def test_a_tree_with_no_edits_is_compared_with_its_own_baseline_and_nothing_is_said(world: Any) -> None:
     world.baseline(scenarios=ONE)
-    plan = world.planned(kind="compare", scenarios=ONE)
-    assert (plan["not_ready"] or {}).get("reason") != "same_code" and plan["ready"] is True, plan["not_ready"]
+    assert same_lines(world.planned(kind="compare", scenarios=ONE)) == []
 
 
-def test_edits_committed_after_the_baseline_ran_them_are_no_longer_held(world: Any) -> None:
-    """The hold is for the tree as the baseline ran it. Once the commit moves, the lab no longer
-    knows the two are the same, and plans the comparison."""
+def test_edits_committed_after_the_baseline_ran_them_are_no_longer_said(world: Any) -> None:
+    """The line is for the tree as the baseline ran it. Once the commit moves, the lab no longer
+    knows the two are the same."""
     edit(world)
     world.baseline(scenarios=ONE)
-    assert world.planned(kind="compare", scenarios=ONE)["not_ready"]["reason"] == "same_code"
+    assert len(same_lines(world.planned(kind="compare", scenarios=ONE))) == 1
     world.commit("the change")
-    assert (world.planned(kind="compare", scenarios=ONE)["not_ready"] or {}).get("reason") != "same_code"
+    assert same_lines(world.planned(kind="compare", scenarios=ONE)) == []
 
 
-def test_another_model_on_the_same_code_is_still_compared(world: Any) -> None:
-    """A side that is another model, or a commit, is a change of its own: the hold is only for
-    the working tree against the baseline of that same tree."""
+def test_another_model_or_a_commit_against_that_baseline_says_nothing_of_it(world: Any) -> None:
+    """A side that is another model, or a commit, is a change of its own."""
     edit(world)
     world.baseline(scenarios=ONE)
     for arm in ({"kind": "model", "model": "gpt-4.1-mini"}, {"kind": "ref", "ref": "main"}):
-        plan = world.planned(kind="compare", arm=arm, scenarios=ONE)
-        assert (plan["not_ready"] or {}).get("reason") != "same_code", (arm, plan["not_ready"])
+        assert same_lines(world.planned(kind="compare", arm=arm, scenarios=ONE)) == [], arm

@@ -643,12 +643,12 @@ UNCOMMITTED_LINE = (UNCOMMITTED_START + "{files}: {names}. They become part of t
                     "show them as a change. To take the baseline on the last commit, commit them or set them aside, then plan again.")
 #: How many changed files the line names before it counts the rest.
 UNCOMMITTED_NAMED = 8
-#: Why a comparison is not planned for a working tree that still holds the uncommitted edits its
+#: What a comparison's plan says when the working tree still holds the uncommitted edits its
 #: baseline ran with, and nothing else.
-SAME_CODE = ("The baseline ran this same code: it was taken with the uncommitted changes that are still in the working tree, and "
-             "nothing has changed since. Comparing would run the same code twice and show no change, so no comparison is "
-             "planned. To measure those changes, set them aside, take the baseline again on the last commit, bring them "
-             "back, then plan the comparison.")
+SAME_CODE_START = "The baseline ran this same code: "
+SAME_CODE = (SAME_CODE_START + "it was taken with the uncommitted changes that are still in the working tree, and nothing has "
+             "changed since. This comparison would run the same code twice and show no change for them. To measure those "
+             "changes, set them aside, take the baseline again on the last commit, bring them back, then plan the comparison.")
 
 
 def uncommitted_line(changed: str | None) -> str | None:

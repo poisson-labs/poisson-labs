@@ -1039,12 +1039,6 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
-        elif kind == "compare" and demo is None and not found.replay and (not has_arm or arm["kind"] == "working_tree") \
-                and same_code(folder, baseline):
-            # The working tree still holds the uncommitted edits the baseline ran with, and
-            # nothing else: the two runs would be of the same code, and the verdict would say
-            # those edits changed nothing. Said before anything is spent.
-            not_ready, told = "same_code", {"reason": "same_code", "sentence": runs.SAME_CODE, "next": None, "names": None}
         elif dry.reason is not None:
             not_ready, told = dry.reason, {"reason": dry.reason, "sentence": dry.sentence, "next": None, **dry.data}
         elif measure is not None and kind != "smoke" and (cannot_read := runs.tool_missing()) is not None:
@@ -1135,6 +1129,12 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             edits = runs.uncommitted_line(tools.changed_files(folder) if tools.is_checkout(folder) else None)
             if edits is not None:
                 says.append(edits)
+        if kind == "compare" and found is not None and not found.replay and demo is None \
+                and (not has_arm or arm["kind"] == "working_tree") and same_code(folder, baseline):
+            # The working tree still holds the uncommitted edits the baseline ran with, and
+            # nothing else: the two runs would be of the same code, and the verdict would say
+            # those edits changed nothing. Said in the plan, before anything is spent.
+            says.append(runs.SAME_CODE)
         record.update(says=says, record=bool(to_record), recording=recording, hosts=hosts)
     if preview:
         # Nothing is kept: no plan to list, fetch or start, and what the dry run wrote for it is taken away.

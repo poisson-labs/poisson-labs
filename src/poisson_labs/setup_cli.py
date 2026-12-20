@@ -729,9 +729,10 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
-    # A baseline of a working tree with uncommitted edits: the files, before anything starts.
+    # A baseline of a working tree with uncommitted edits, and a comparison whose baseline already
+    # ran them: said before anything starts.
     for said in plan.get("says") or []:
-        if isinstance(said, str) and said.startswith(UNCOMMITTED_START):
+        if isinstance(said, str) and said.startswith((UNCOMMITTED_START, SAME_CODE_START)):
             out.append(f"           edits     {said}")
     # Where a key goes beyond a provider's own address, once agreed, and the file one is read from.
     for said in plan.get("says") or []:
@@ -877,6 +878,8 @@ UNACCEPTED_HEAD = "poisson.toml has not been accepted by a person as it stands. 
 #: line of `.env` a key is read from.
 #: How the plan's line about uncommitted edits starts (the server's, `server/_runs.py`).
 UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
+#: How a comparison's line starts when its baseline already ran the tree's uncommitted edits.
+SAME_CODE_START = "The baseline ran this same code: "
 AGREED_LINE = re.compile(r": agreed \d{4}-\d{2}-\d{2}\.$")
 ENV_FILE_LINE = re.compile(r" is read from \.env, line \d+\.$")
 #: A plan held back for a `[[hosts]]` row no person has agreed to: what is shown, and the one
