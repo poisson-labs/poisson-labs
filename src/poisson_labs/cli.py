@@ -585,11 +585,58 @@ NEXT = {
     ),
     "unreadable": "poisson.toml could not be read as TOML. put it right, then run poisson doctor again",
     "no_name": "poisson.toml has no [system].name. add one, then run poisson doctor again",
+    "refused": "poisson.toml cannot be loaded for a run: {problem} put it right, then run poisson doctor again",
+    "elsewhere": (
+        "another folder is already a system under this poisson.toml's [system] name, so nothing is read or planned "
+        "from here. give this folder's poisson.toml a [system] name of its own and run poisson up in it, or work in "
+        "the folder that is registered"
+    ),
     "damaged": "the record of this checkout could not be read. run: poisson mcp install --accept",
     "newer": "the record of this checkout was written by a newer poisson-labs. run: {lab}",
     "lab": "poisson-labs could not be read. run: {lab_again}",
     "agent": "{file} could not be read. put it right, then run poisson doctor again",
 }
+
+
+def _run_setup(table: Any) -> bool:
+    """Whether a setup file is one a run reads: it says so with its `schema`, or holds an
+    `[entry]`. A file that only declares what depends on what, for the downstream tool, is not:
+    no run is planned from it, and the loader's rules are not its rules."""
+    if not isinstance(table, dict):
+        return False
+    schema = table.get("schema")
+    return (isinstance(schema, str) and schema.startswith("poisson.setup/")) or isinstance(table.get("entry"), dict)
+
+
+def _run_refusal(data: bytes, name: str, folder: str) -> dict[str, Any] | None:
+    """The first thing the setup check says is wrong with a run's setup file, `{line, sentence}`,
+    or `None` when a run can load it: the check the server makes before it accepts a file, which
+    holds the text to the loader a run uses. It reads the text alone, starts no program, and
+    its sentences hold no value of the file's. A check that cannot be made refuses nothing."""
+    try:
+        from pathlib import Path
+
+        from poisson_labs.server import _setup as setups
+
+        found = setups.Setup(data).checked(name, folder=Path(folder))
+    except Exception:  # noqa: BLE001 - doctor still answers without the check
+        return None
+    for one in found:
+        line, sentence = one.get("line"), one.get("sentence")
+        if isinstance(sentence, str) and sentence:
+            return {"line": line if isinstance(line, int) and not isinstance(line, bool) else None, "sentence": sentence}
+    return None
+
+
+def _elsewhere(name: str, folder: str) -> bool:
+    """Whether the lab on this machine holds a system of this name in another folder, as for a
+    second clone of a folder that is already a system. Read from the lab's own record."""
+    try:
+        from poisson_labs import mcp_read
+
+        return mcp_read.registered_elsewhere(name, folder)
+    except Exception:  # noqa: BLE001 - doctor still answers without the lab's record
+        return False
 
 
 def _git() -> str | None:
@@ -779,6 +826,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         setup = None if found is None else os.fspath(found)
 
     state, system, above, data = "not_found", None, 0, None
+    refusal, elsewhere = None, False
     if setup is not None:
         below = os.path.relpath(start, os.path.dirname(setup))
         above = 0 if below == os.curdir else len(below.split(os.sep))
@@ -786,13 +834,21 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         try:
             with open(setup, "rb") as handle:
                 data = handle.read()
-            table = tomllib.loads(data.decode("utf-8")).get("system")
+            whole = tomllib.loads(data.decode("utf-8"))
+            table = whole.get("system")
             state = "found"
             name = table.get("name") if isinstance(table, dict) else None
             if isinstance(name, str) and name.strip() and name.isprintable():
                 system = name
         except (OSError, ValueError, RecursionError):
             pass
+        if system is not None and data is not None:
+            # A file a run reads is held to the loader a run uses: one it refuses fails to load
+            # for every plan, so the folder is not ready with it.
+            if _run_setup(whole):
+                refusal = _run_refusal(data, system, os.path.dirname(setup))
+                state = "found" if refusal is None else "refused"
+            elsewhere = _elsewhere(system, os.path.dirname(setup))
 
     record = None if setup is None else _record(setup, f7)
     held: Mapping[str, Any] = record if isinstance(record, Mapping) else {}
@@ -836,8 +892,10 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
             failed = None if step is None else "installed"
     in_the_way = (
         failed
-        or (state if state != "found" else None)
+        or (state if state not in ("found", "refused") else None)
         or (None if system is not None else "no_name")
+        or ("refused" if state == "refused" else None)
+        or ("elsewhere" if elsewhere else None)
         or (record if isinstance(record, str) else None)
         or ("agent" if broken else None)
     )
@@ -876,6 +934,8 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "unrecorded_name": unrecorded,
         "accepted_on": None if at is None else at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "broken_agents": broken,
+        "refusal": refusal,
+        "elsewhere": elsewhere,
         "lab_unreadable": not lab.readable,
         "tools": {name: tools[name].value for name in _tools.TOOLS},
         "demo": demo.value,
@@ -931,6 +991,8 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
         line("poisson.toml", f"{where}, could not be read as TOML")
     elif doc["system"] is None:
         line("poisson.toml", f"{where} · no [system].name")
+    elif state == "refused":
+        line("poisson.toml", f"{where} · system {doc['system']} · a run cannot load it: {_problem(more['refusal'])}")
     else:
         line("poisson.toml", f"{where} · system {doc['system']}")
     if state != "not_found":
@@ -948,6 +1010,8 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
             name = doc["here"] or (
                 f"{more['unrecorded_name']} · the repo poisson.toml puts the agent in · poisson mcp install --here NAME records another"
                 if more["unrecorded_name"] else "no repo name yet · poisson mcp install --here NAME")
+            if more["elsewhere"]:
+                name = f"not registered · another folder is already a system under this poisson.toml's [system] name · {name}"
             line("this checkout", name + (f" · other repos here: {others}" if others else ""))
         if isinstance(more["record"], str):
             line("accepted", "not known")
@@ -974,8 +1038,17 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
         if more["in_the_way"] == "installed":
             lines.append("not ready  " + more["step"])
         else:
-            lines.append("not ready  " + NEXT[more["in_the_way"]].format(file=file, **more["commands"]))
+            lines.append("not ready  " + NEXT[more["in_the_way"]].format(file=file, problem=_problem(more["refusal"]), **more["commands"]))
     return "\n".join(lines) + "\n"
+
+
+def _problem(refusal: Mapping[str, Any] | None) -> str:
+    """A refusal of the setup file as the screen says it: its line, then the check's sentence."""
+    if refusal is None:
+        return ""
+    at = f"line {refusal['line']}: " if refusal.get("line") is not None else ""
+    sentence = str(refusal["sentence"])
+    return at + (sentence if sentence.endswith(".") else sentence + ".")
 
 
 def _doctor(as_json: bool, folder: str | None) -> int:
