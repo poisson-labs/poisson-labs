@@ -56,8 +56,10 @@ all of it.
 - **A pin's check runs with no key, and imports its own modules.** The Python that checks a pinned
   test in your folder, whether `poisson pin verify` starts it or your own test calls `check`, is
   started with one environment: no variable shaped like a key, none that your `poisson.toml` names
-  for a host, the model client or the cloud, and no `PYTHONPATH` entry that is the folder or inside
-  it, so the folder is not first on its import path.
+  for a host, the model client or the cloud (every variable it names for a model's key included),
+  and no `PYTHONPATH` entry that is the folder or inside it, so the folder is not first on its
+  import path. The code before, checked in an export outside the folder, drops the folder's entries
+  as well as the export's.
 - **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
   and the environment its keys were read into, until someone next reads the job.
 - **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that follows
@@ -151,8 +153,9 @@ all of it.
   sends nothing; the run goes on. A tool defined inside a message (a `tool_addition` block of
   Anthropic's inline-tools beta) is read as a `tools` entry is: a server tool is refused, a client
   tool's tokens are held, and a `tool_addition` the gateway cannot read is refused; one that refers
-  to a tool the request already declares is sent. A call of a `local` arm, which a model server on
-  this machine answers, costs nothing and is not checked.
+  to a tool by name defines nothing and is sent. A `tool_addition` or `tool_removal` block is held
+  at its bytes, which carry its definition. A call of a `local` arm, which a model server on this
+  machine answers, costs nothing and is not checked.
 - **A call that names a tier billed above the standard rates is not sent.** The price table
   holds each model's standard rates. On chat completions that is `service_tier` other than
   `auto`, `default` or `flex`; on the messages endpoint, `speed` other than `standard` and
@@ -236,15 +239,20 @@ all of it.
   lists differ, or the file changed at or after the start, or the start cannot be read, they restart
   the `edge` container alone, under the compose project it runs in, so a host taken off the list is
   closed and a host put on it is open at once, and the tunnels that were open are closed. The
-  restart counts only when the edge has a new start time. The `lab` container and its jobs are not
-  touched. If the edge cannot be given the list, or is not seen to restart, the command says the
-  list is not in force and exits 1. A list edited by hand, by a new file or in place, is in force
-  after the next `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is
-  on when it is run with the Docker socket; without the socket, that `upgrade` changes nothing and
-  does not compare the list. `deploy --files-only` keeps the image digest a deploy recorded for the
-  folder, restarts nothing, and prints the `docker compose … restart edge` line when the running
-  edge is behind the file; without the Docker socket it prints the line as something to check.
-  `deploy` writes `egress.txt` only when the list changes.
+  restart counts only when the edge then started after the file last changed and, where its start
+  before the restart was read, after that too. The `lab` container and its jobs are not touched. If
+  the edge cannot be given the list, or is not seen to restart, the command says the list is not in
+  force and exits 1. A list edited by hand, by a new file or in place, is in force after the next
+  `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is on when it is
+  run with the Docker socket; without the socket, that `upgrade` changes nothing and does not
+  compare the list. `deploy --files-only` keeps the image digest a deploy recorded for the folder,
+  restarts nothing, and prints the `docker compose … restart edge` line when the running edge is
+  behind the file, under the compose project the edge runs in; without the Docker socket it prints
+  the line as something to check, under `poisson-team`, the project `deploy` starts the containers
+  under, and says so. `start`, `upgrade` and a `deploy` that writes files run `docker compose -p
+  poisson-team up -d` first, so for containers started under another project (as `docker compose up
+  -d` in the team folder starts them) that step fails and the command exits 1. `deploy` writes
+  `egress.txt` only when the list changes.
 - **Trace's documents in the where calls and a result preview hold no path of the machine.** The
   server gives Trace the system's Prove store by its path from the system's folder, so Trace's
   document in the where call of a run and of a comparison, and in the result record a preview shows,
@@ -327,15 +335,26 @@ all of it.
 
 ### Fixed
 
-- **A live plan whose cap cannot hold one call says so before you approve it.** The gateway holds
-  each call's worst case against the cap before sending it: its request, and the call's output
-  limit, or for a call that names none the most its model can answer (about $1.85 for `gpt-5.2`,
-  with room for a request). A plan under a cap below that is now not ready (`cap_under_hold`), and
-  names the model, the output limit it counted (`output_limit`), what is held for one call
-  (`held_usd`) and a cap the first call fits under (`fits_usd`). Before, the plan was ready and
-  its job stopped before its first call. When the agent's calls name an output limit, the lab
-  reads it from the system's finished conversations and counts one call at that limit; it counts
-  the largest request those calls were held at, or 32 KiB where it has none.
+- **A live plan whose cap cannot hold one call of the agent's model says so before you approve it.**
+  The gateway holds each call's worst case against the cap before sending it: its request, and the
+  call's output limit, or for a call that names none the most its model can answer (about $1.85 for
+  `gpt-5.2`, with room for a request). A plan under a cap below that is now not ready
+  (`cap_under_hold`), and names the model, the output limit it counted (`output_limit`), what is
+  held for one call (`held_usd`) and a cap the first call fits under (`fits_usd`). Before, the plan
+  was ready and its job stopped before its first call. When the agent's calls name an output limit,
+  the lab reads it from the system's finished conversations and counts one call at that limit; it
+  counts the largest request those calls were held at, or 32 KiB where it has none. The plan counts
+  the agent's model alone: a call of the simulated customer's model, a judge's, or another model the
+  agent's code calls is held by the gateway as every call is, and a run whose cap cannot hold one
+  stops before that call is sent and says which call it was (`refused_call`), but the plan does not
+  yet say so before you approve it.
+- **The step a plan held back for its cap names can be taken.** A plan over its cap, or under a cap
+  that cannot hold one call, names `poisson approve NAME --cap <amount>`, and the command took no
+  word after the plan's name. At a terminal, `poisson approve NAME --cap AMOUNT` now makes the plan
+  again under that cap, shows it and asks its question; only a `y` starts it. Away from a terminal
+  (a script, a coding agent's shell) the cap is not sent: a cap is raised by a person. When `poisson
+  approve` walks a `poisson.toml` no person accepted, the plan made again holds the cap you accepted
+  in the file, not a cap the plan was first asked for.
 - **The verdict counts the outcome your setup declares as its success, whatever its name.** The
   verdict, the statistics, an experiment's answer, the commit status and the check's summary read
   the outcome named `resolved`, and for a system with another name in `[outcomes] success` they
@@ -420,8 +439,9 @@ all of it.
   file (one never committed) is run on that commit. A code before that still cannot be run is
   reported as `code before could not run`, with exit 1, and `before.holds` null; `tells them apart`
   is only for a code before that ran and did not hold. In Python,
-  `PinnedConversationError.could_not_run` is true when a pinned test could not be run, and false
-  when it ran and did not hold.
+  `PinnedConversationError.could_not_run` is true when the conversation could not be run to its end
+  (no replayer, or a run that did not end), and false when it ran and did not hold, and when the
+  pin's own files are missing or changed.
 - **A pin plan that names a production case says the feature is not available yet.** While
   production reads are switched off it answers `not_in_this_version`, as the production calls do.
 - **The team image with the real tools builds from the repository.** `python
