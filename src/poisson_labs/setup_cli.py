@@ -38,7 +38,7 @@ from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
 USAGE = {
     "init": "poisson init [--dir FOLDER]",
     "setup": "poisson setup [--dir FOLDER]",
-    "approve": "poisson approve NAME",
+    "approve": "poisson approve NAME [--cap AMOUNT]",
 }
 HELPS = {
     "init": f"""{USAGE["init"]}
@@ -63,6 +63,10 @@ accept. A change that only moves a cited line is written at once.
 
 Shows a plan by its name and starts it only on a y you type at its question. When poisson.toml has
 not been accepted as it stands, it shows the decisions to accept first.
+
+  --cap AMOUNT   make the plan again under this cap, in dollars, and ask about that plan. The step a
+                 plan held back for its cap names. Taken at a terminal only: a cap is raised by a
+                 person.
 """,
 }
 TITLES = {"system": "how the system is called", "scenarios": "the scenarios", "outcomes": "what counts as not resolved",
@@ -121,9 +125,7 @@ def main(command: str, args: Sequence[str]) -> int:
         sys.stdout.write(HELPS[command])
         return 0
     if command == "approve":
-        if len(args) != 1 or args[0].startswith("-"):
-            raise WrongLine(f"poisson approve: give one plan's name. usage: {USAGE['approve']}")
-        return approve(args[0])
+        return approve(*approve_line(args))
     folder = _dir_flag(command, args)
     return init(folder) if command == "init" else setup(folder)
 
@@ -984,7 +986,32 @@ def _walk_system(lab: lab_client.Lab, system: str, *, command: str, head: str) -
     return with_cap(final, cap) if cap is not None else final
 
 
-def approve(name: str) -> int:
+def approve_line(args: Sequence[str]) -> tuple[str, str | None]:
+    """`poisson approve`'s words: one plan's name, then `--cap AMOUNT` (or `--cap=AMOUNT`) or
+    nothing. The amount is dollars, written as digits with at most six decimal places."""
+    words = list(args)
+    if not words or words[0].startswith("-"):
+        raise WrongLine(f"poisson approve: give one plan's name. usage: {USAGE['approve']}")
+    name, rest = words[0], words[1:]
+    if rest and rest[0].startswith("--cap="):
+        rest = ["--cap", rest[0].split("=", 1)[1], *rest[1:]]
+    if not rest:
+        return name, None
+    if len(rest) == 2 and rest[0] == "--cap" and MONEY.match(rest[1]):
+        return name, rest[1]
+    raise WrongLine(f"poisson approve: after the plan's name, only --cap and an amount in dollars. usage: {USAGE['approve']}")
+
+
+def _typed_cap(text: str) -> str | None:
+    """The `[cap] usd` of a setup file's text, as it is written there, or `None`."""
+    for line in split_blocks(text)["cap"]:
+        found = re.match(r"\s*usd\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(?:#.*)?$", line)
+        if found and MONEY.match(found.group(1)):
+            return found.group(1)
+    return None
+
+
+def approve(name: str, cap: str | None = None) -> int:
     lab = lab_client.find("cli") or lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
     if lab is None:
         _say(NO_SERVER)
@@ -997,6 +1024,10 @@ def approve(name: str) -> int:
         return 1
     plan = found.body
     terminal = at_terminal()
+    if cap is not None and not terminal:
+        # A cap is raised by a person, at a terminal: a script or a coding agent's shell sends none.
+        _say("poisson approve: a cap is given at a terminal, by a person. nothing was sent.")
+        return 1
     reason = (plan.get("not_ready") or {}).get("reason")
     #: The digest of the accepted file the plan in hand was made from, once that is known.
     stands: str | None = None
@@ -1031,7 +1062,10 @@ def approve(name: str) -> int:
             return 1
         _say(WROTE)
         stands = _document_digest(wrote.body) if isinstance(wrote.body, dict) else None
-        revised = lab.post(f"/plans/{plan['name']}/revise", {})
+        # The cap the person just accepted in the file is the cap of the plan made again, whatever
+        # cap the plan was first asked for.
+        typed = _typed_cap(text)
+        revised = lab.post(f"/plans/{plan['name']}/revise", {} if typed is None else {"cap_usd": typed})
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
             return 1
@@ -1058,6 +1092,16 @@ def approve(name: str) -> int:
             return 1
         shown = {**agreed, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
         plan = agreed
+        _plan_lines(shown)
+    if cap is not None:
+        # The cap typed on the command line is the last a person gave: the plan is made again under
+        # it, shown, and asked about. It starts only on a y, as every plan does.
+        revised = lab.post(f"/plans/{plan['name']}/revise", {"cap_usd": cap})
+        if revised.status != 201:
+            _say(f"poisson approve: {revised.sentence()}")
+            return 1
+        shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = revised.body
         _plan_lines(shown)
     while True:
         if not plan.get("ready"):
