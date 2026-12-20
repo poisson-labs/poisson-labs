@@ -869,19 +869,11 @@ def check_environment(cwd: Path) -> dict[str, str]:
     are every variable shaped like a key or a token, the keys folder's, and every variable the
     folder's setup file names for a host, its model client or the cloud. A check replays a
     recording and calls no host, so it needs none of them. Of `PYTHONPATH` only the absolute
-    folders are kept, so no entry stands for the folder the check runs in."""
-    setup = setups.read(cwd)
-    named: list[Any] = []
-    if setup is not None and setup.table is not None:
-        named = [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
-    env = tools.without_keys(os.environ, [name for name in named if isinstance(name, str)])
-    path = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if os.path.isabs(entry)]
-    if path:
-        env["PYTHONPATH"] = os.pathsep.join(path)
-    else:
-        env.pop("PYTHONPATH", None)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    return env
+    folders are kept, and of those none that is the folder or inside it. It is the
+    environment a developer's own call of `check` starts its child with (`check_environ`)."""
+    from ..pinned._check import check_environ
+
+    return check_environ(cwd)
 
 
 def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:

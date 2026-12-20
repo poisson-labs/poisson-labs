@@ -453,14 +453,49 @@ CLIENT_TOOL_TOKENS = {"bash_": 325, "text_editor_": 974, "computer_": 4_590, "br
 UNPUBLISHED_TOOL_TOKENS = max(CLIENT_TOOL_TOKENS.values())
 
 
+#: The content block of Anthropic's `inline-tools` beta that adds a tool inside a message, and
+#: what its `tool` may be: a `tool_definition`, whose `definition` is a `tools` entry of any
+#: kind (a custom tool, a client tool, a server tool), or a reference to a tool the request
+#: already declares or to one of its MCP servers' tools, which adds nothing new.
+TOOL_ADDITION = "tool_addition"
+TOOL_DEFINITION = "tool_definition"
+TOOL_REFERENCES = ("tool_reference", "mcp_tool_reference", "mcp_toolset_reference")
+
+
+def message_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> tuple[list[Any], int]:
+    """`(entries, unread)`: the `tools` entries a messages request defines inside its messages
+    and its system prompt, by a `tool_addition` block, and how many such blocks name a tool
+    this module cannot read. Chat completions has no such block."""
+    if path != MESSAGES or not isinstance(doc, Mapping):
+        return [], 0
+    entries: list[Any] = []
+    unread = 0
+    places: list[Any] = [doc.get("system")]
+    messages = doc.get("messages")
+    places += [message.get("content") for message in messages if isinstance(message, Mapping)] if isinstance(messages, list) else []
+    for place in places:
+        for part in place if isinstance(place, list) else []:
+            if not isinstance(part, Mapping) or part.get("type") != TOOL_ADDITION:
+                continue
+            tool = part.get("tool")
+            kind = tool.get("type") if isinstance(tool, Mapping) else None
+            if kind == TOOL_DEFINITION and isinstance(tool.get("definition"), Mapping):
+                entries.append(tool["definition"])
+            elif kind not in TOOL_REFERENCES:
+                unread += 1
+    return entries, unread
+
+
 def tool_tokens(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
     """The input tokens a request is billed for its tools beyond its own bytes, as the endpoint
     at `path` bills them: on the messages endpoint, the tool-use system prompt when `tools`
-    names any tool, and each Anthropic-defined client tool's own tokens. A custom tool's
+    names any tool, in `tools` or in a message, and each Anthropic-defined client tool's own
+    tokens. A custom tool's
     definition is in the request's bytes, and so is a chat completions function's: those add
     nothing here."""
-    tools = doc.get("tools") if isinstance(doc, Mapping) and path == MESSAGES else None
-    if not isinstance(tools, list) or not tools:
+    named = doc.get("tools") if isinstance(doc, Mapping) and path == MESSAGES else None
+    tools = (list(named) if isinstance(named, list) else []) + message_tools(doc, path)[0]
+    if not tools:
         return 0
     added = TOOL_SYSTEM_PROMPT_TOKENS
     for tool in tools:
@@ -475,7 +510,8 @@ def tool_tokens(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
 def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
     """What a request names that its provider runs itself, as the endpoint at `path` reads it:
     the fields of `PROVIDER_TOOL_FIELDS` that hold a value, each `context_management` edit
-    that does more than clear, the type of each `tools` entry the caller does not run, and, on
+    that does more than clear, the type of each `tools` entry the caller does not run, whether in
+    `tools` or defined in a message (`message_tools`), a `tool_addition` that cannot be read, and, on
     chat completions, a search model, which searches before it answers. Such a call can be
     billed beyond what its request bounds (a server tool can call the model more than once, a
     search is billed a fee of its own, and a compaction pass is billed outside the answer's
@@ -492,7 +528,10 @@ def provider_tools(doc: Any, path: str = CHAT_COMPLETIONS) -> list[str]:
         if kind is not None and not (isinstance(kind, str) and kind.startswith(CLEARING_EDIT_PREFIX)):
             named.append(f"{CONTEXT_EDITS}: {str(kind)[:64]}")
     tools = doc.get("tools")
-    for tool in tools if isinstance(tools, list) else []:
+    inline, unread = message_tools(doc, path)
+    if unread:
+        named.append(TOOL_ADDITION)
+    for tool in (list(tools) if isinstance(tools, list) else []) + inline:
         kind = tool.get("type") if isinstance(tool, Mapping) else None
         if kind is None or kind in CALLER_TOOL_TYPES.get(path, ()):
             continue

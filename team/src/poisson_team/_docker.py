@@ -77,12 +77,29 @@ def image_id(ref: str) -> str | None:
     return found if done.returncode == 0 and found.startswith("sha256:") else None
 
 
-def compose(folder: str, *verb: str, capture: bool = False, timeout: float = 900) -> subprocess.CompletedProcess:
-    return run("compose", "-p", PROJECT, "-f", os.path.join(folder, "compose.yaml"), *verb, capture=capture, timeout=timeout)
+def compose(folder: str, *verb: str, capture: bool = False, timeout: float = 900, project: str = PROJECT) -> subprocess.CompletedProcess:
+    return run("compose", "-p", project, "-f", os.path.join(folder, "compose.yaml"), *verb, capture=capture, timeout=timeout)
 
 
-def compose_line(folder: str, *verb: str) -> str:
-    return " ".join(["docker", "compose", "-p", PROJECT, "-f", os.path.join(folder, "compose.yaml"), *verb])
+def compose_line(folder: str, *verb: str, project: str = PROJECT) -> str:
+    return " ".join(["docker", "compose", "-p", project, "-f", os.path.join(folder, "compose.yaml"), *verb])
+
+
+PROJECT_LABEL = "com.docker.compose.project"
+
+
+def project_of(name: str = EDGE_CONTAINER) -> str:
+    """The compose project the container `name` runs under, from the label Compose gives it:
+    the project a `docker compose` line must name to act on it. Containers started by `deploy`
+    run under `PROJECT`; ones started with `docker compose up` in the team folder run under
+    that folder's name. `PROJECT` when the label cannot be read."""
+    done = run("inspect", "--format", "{{json .Config.Labels}}", name, timeout=60)
+    try:
+        labels = json.loads(out(done)) if done.returncode == 0 else None
+    except ValueError:
+        labels = None
+    found = labels.get(PROJECT_LABEL) if isinstance(labels, dict) else None
+    return found if isinstance(found, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", found) else PROJECT
 
 
 def inspect(name: str) -> dict[str, Any] | None:
