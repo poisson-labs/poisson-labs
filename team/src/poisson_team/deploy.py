@@ -48,6 +48,11 @@ PACKAGE_HOSTS = ("pypi.org", "files.pythonhosted.org")
 MODEL_HOSTS = {"OPENAI_API_KEY": "api.openai.com", "ANTHROPIC_API_KEY": "api.anthropic.com"}
 HEALTH_SECONDS = 120
 EDGE_SECONDS = 30
+#: Said under a restart line printed without the socket, which cannot read the project the edge
+#: runs in: the line names the one deploy starts the containers under.
+OTHER_PROJECT = ("  That line names poisson-team, the project deploy starts the containers under. Containers started under "
+                 "another project (as `docker compose up -d` in the team folder does, under the folder's name) restart with "
+                 "that name after -p.")
 DATA_SCHEMA = "poisson.team.data/1"
 TOML_SCHEMA = "poisson.team.toml/1"
 NOTHING = "Nothing was written."
@@ -630,7 +635,11 @@ class Deploy:
         common.say("  " + docker.compose_line(str(self.folder), "up", "-d"))
         if self.current.deployed and self.current.files.get("egress.txt") != self.egress(a):
             common.say("The hosts list changed. A running edge container takes it when it is restarted:")
-            common.say("  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE))
+            if docker.socket_answers():
+                common.say("  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE, project=docker.project_of()))
+            else:
+                common.say("  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE))
+                common.say(OTHER_PROJECT)
         elif self.current.deployed:
             for one in self.restart_said() or []:
                 common.say(one)
@@ -644,7 +653,8 @@ class Deploy:
         if not docker.socket_answers():
             line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE)
             return ["Without the Docker socket deploy cannot see which hosts list a running edge container holds. If egress.txt "
-                    "was changed since that container started, the list as written is in force once it is restarted:", line]
+                    "was changed since that container started, the list as written is in force once it is restarted:", line,
+                    OTHER_PROJECT]
         line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE, project=docker.project_of())
         if edge_behind(self.folder):
             return ["The running edge container does not hold the hosts list as it is written, or has tunnels open from before "
@@ -732,7 +742,9 @@ def hosts_in_force(folder: Path) -> bool:
     while done.returncode == 0:
         now = docker.edge_hosts()
         after = docker.started_ns()
-        if now == wanted and after is not None and (before is None or after > before):
+        # A restart counts when the edge now starts after the file last changed, and, where its
+        # start before the restart was read, after that too: an old start read only now is not one.
+        if now == wanted and after is not None and (before is None or after > before) and edge_behind(folder) is False:
             common.say("The edge container was restarted to take the hosts list as written: the list is in force now, "
                        "and tunnels that were open are closed.")
             return True

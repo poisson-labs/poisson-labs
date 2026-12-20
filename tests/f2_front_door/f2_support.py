@@ -47,7 +47,7 @@ TREE: dict[Command, frozenset[str]] = {
     ("down",): frozenset(),
     ("init",): frozenset({"--dir"}),                     # setup
     ("setup",): frozenset({"--dir"}),
-    ("approve",): frozenset(),
+    ("approve",): frozenset({"--cap"}),                # a plan held back for its cap names it
     ("github", "setup"): frozenset(),                    # the GitHub check
     ("github", "run"): frozenset(),
     ("open",): frozenset(),

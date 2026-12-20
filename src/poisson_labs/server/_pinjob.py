@@ -864,19 +864,21 @@ else:
 COULD_NOT_RUN = "The pinned test could not be run on this code."
 
 
-def check_environment(cwd: Path) -> dict[str, str]:
+def check_environment(cwd: Path, folder: Path | None = None) -> dict[str, str]:
     """What a pin's check is started with: the server's environment without any key. Dropped
     are every variable shaped like a key or a token, the keys folder's, and every variable the
     folder's setup file names for a host, its model client or the cloud. A check replays a
     recording and calls no host, so it needs none of them. Of `PYTHONPATH` only the absolute
-    folders are kept, and of those none that is the folder or inside it. It is the
-    environment a developer's own call of `check` starts its child with (`check_environ`)."""
+    folders are kept, and of those none that is the folder or inside it. The code before is
+    checked in an export outside the system's `folder`: then the entries of both are dropped,
+    and the variables both setups name. It is the environment a developer's own call of `check`
+    starts its child with (`check_environ`)."""
     from ..pinned._check import check_environ
 
-    return check_environ(cwd)
+    return check_environ(cwd, also=() if folder is None else (folder,))
 
 
-def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:
+def check_in(pin_folder: Path, cwd: Path, folder: Path | None = None) -> dict[str, Any]:
     """`check` on the code in `cwd`, in a child Python started there with no key in its
     environment (`check_environment`). The child is started with `-P`, so the folder it runs
     in is not put on its import path: a file of the checkout named like a module of the
@@ -890,7 +892,7 @@ def check_in(pin_folder: Path, cwd: Path) -> dict[str, Any]:
     hold. `pin_check` reads `ran` for the code before, where it decides nothing."""
     try:
         done = subprocess.run([sys.executable, "-P", "-c", CHECK_SCRIPT, str(pin_folder)], cwd=str(cwd),  # noqa: S603
-                              env=check_environment(cwd), stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
+                              env=check_environment(cwd, folder), stdin=subprocess.DEVNULL, capture_output=True, timeout=CHILD_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return {"holds": False, "message": COULD_NOT_RUN, "ran": False}
     for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
@@ -931,7 +933,7 @@ def pin_check(*, pin: dict[str, Any], copy: Path, folder: Path, work: Path) -> d
         if setup.is_file() and not arms.place_setup(export, setup):
             there = {"holds": False, "message": COULD_NOT_RUN, "ran": False}
         else:
-            there = check_in(Path(copy), export)
+            there = check_in(Path(copy), export, Path(folder))
     finally:
         arms.remove(export)
     return {"here": here, "before": {"commit": commit, "holds": there["holds"] if there["ran"] else None,

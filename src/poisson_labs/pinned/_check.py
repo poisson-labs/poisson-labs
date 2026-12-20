@@ -149,7 +149,7 @@ said_out.flush()
 '''
 
 
-def check_environ(folder: Path, environ: Any = None) -> dict[str, str]:
+def check_environ(folder: Path, environ: Any = None, also: Any = ()) -> dict[str, str]:
     """The environment a pin's check starts a Python with, in `folder`, from `environ` (this
     process's own when none is given): without any key, and without the folder on the import
     path. This is the one environment of both ways a check runs, `poisson pin verify` and a
@@ -160,23 +160,29 @@ def check_environ(folder: Path, environ: Any = None) -> dict[str, str]:
     or the cloud: a check replays a recording and calls no host, so it needs none of them. Of
     `PYTHONPATH` only absolute entries are kept, and of those none that is the folder or inside
     it, by its real path: the folder's code is loaded by the rollout once the network is shut,
-    never before."""
+    never before. The folders in `also` (the system's own, when the code before is checked in an
+    export of it) are dropped from the import path the same way, and the variables their setups
+    name are dropped too."""
     from ..server import _setup as setups
     from ..server import _tools as tools
 
     base = os.environ if environ is None else environ
-    setup = setups.read(Path(folder))
+    folders = [Path(folder), *(Path(one) for one in also or ())]
     named: list[Any] = []
-    if setup is not None and setup.table is not None:
-        named = [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
+    for one in folders:
+        setup = setups.read(one)
+        if setup is not None and setup.table is not None:
+            named += [row.get("env") for row in setup.host_rows()] + [setup.model_key, setup.cloud.get("key_env")]
+            named += sorted(setup.provider_key_variables())
     dropped = {name for name in named if isinstance(name, str)} | {tools.KEYS_FOLDER_VARIABLE}
     # Names are chosen before any value is read: the value of a variable that is dropped is
     # never read, a key's least of all.
     kept = [name for name in list(base) if not (KEYISH.search(name) or tools.key_shaped(name) or name in dropped)]
     env = {name: base[name] for name in kept}
-    top = os.path.realpath(folder)
+    tops = [os.path.realpath(one) for one in folders]
     path = [entry for entry in env.get("PYTHONPATH", "").split(os.pathsep) if os.path.isabs(entry)
-            and not (os.path.realpath(entry) == top or os.path.realpath(entry).startswith(top.rstrip(os.sep) + os.sep))]
+            and not any(os.path.realpath(entry) == top or os.path.realpath(entry).startswith(top.rstrip(os.sep) + os.sep)
+                        for top in tops)]
     if path:
         env["PYTHONPATH"] = os.pathsep.join(path)
     else:

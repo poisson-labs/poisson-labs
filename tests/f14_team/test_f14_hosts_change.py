@@ -443,3 +443,47 @@ def test_an_edge_whose_start_time_cannot_be_read_counts_as_behind(tmp_path: Path
     said, code = verb(folder, fake, "start")
     assert edge_restarts(fake) == 1, "an edge whose start time cannot be read was not restarted"
     assert code == 1 and "is not in force" in said, said[-2000:]
+
+
+def test_a_restart_counts_only_when_the_edge_starts_after_the_file_changed(tmp_path: Path, fakes: Any) -> None:
+    """The edge's start time before the restart could not be read, and the restart did nothing:
+    the start read afterwards is the old one, from before the edit. That is no restart, and the
+    command says the list is not in force."""
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    in_place(folder, "pypi.org\n")
+    held = json.loads((fake.state / "containers.json").read_text())
+    held[EDGE]["started_unreadable_reads"] = 2           # edge_behind's read, and the read before the restart
+    (fake.state / "containers.json").write_text(json.dumps(held))
+    fake.set(restart_noop=True)
+    said, code = verb(folder, fake, "start")
+    assert code == 1, said[-2000:]
+    assert "was restarted" not in said and "is not in force" in said, said[-2000:]
+
+
+def test_files_only_names_the_restart_under_the_project_the_edge_runs_in(tmp_path: Path, fakes: Any) -> None:
+    """Containers started with `docker compose up -d` in the team folder run under the folder's
+    name. With the socket, `--files-only` that changes the hosts list prints the restart line
+    under that project, the one that restarts the edge."""
+    fake, repo, _ = setup(tmp_path, fakes)
+    folder = tmp_path / "srv" / "my-team"
+    term, code = s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST), "--files-only")
+    assert code == 0, term.transcript[-2000:]
+    subprocess.run(["docker", "compose", "-f", str(folder / "compose.yaml"), "up", "-d"], env=fake.environ(), check=True)
+    term, code = again(folder, fake, "pypi.org", "--files-only")
+    assert code == 0, term.transcript[-2000:]
+    said = " ".join(term.transcript.split())
+    assert f"docker compose -p my-team -f {folder}/compose.yaml restart edge" in said, said[-2000:]
+    assert f"-p poisson-team -f {folder}/compose.yaml restart edge" not in said, said[-2000:]
+
+
+def test_files_only_without_the_socket_says_which_project_its_restart_line_names(tmp_path: Path, fakes: Any) -> None:
+    """Without the socket the project the edge runs in cannot be read: the line names
+    `poisson-team`, the project deploy starts the containers under, and says so."""
+    fake, folder = started_by_hand(tmp_path, fakes)
+    in_place(folder, "pypi.org\n")
+    fake.remove_socket()
+    said, code = kept(folder, fake, "--files-only")
+    assert code == 0, said[-2000:]
+    assert restart_line(folder) in said and "started under another project" in said, said[-2000:]
+
