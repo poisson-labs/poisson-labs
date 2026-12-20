@@ -74,3 +74,40 @@ def test_both_ways_in_give_one_environment(folder: dict[str, Any], monkeypatch: 
     child = check._child_environ(SimpleNamespace(environ={}), folder["repo"] / "poisson.toml")
     child.pop(check.SETUP_VARIABLE, None)
     assert child == server
+
+
+def test_the_code_before_is_checked_without_the_folder_on_the_import_path(folder: dict[str, Any], tmp_path: Path) -> None:
+    """The code before is checked in an export outside the folder. Its check drops the entries
+    that are the folder, or inside it, as well as the export's own."""
+    pinjob = importlib.import_module("poisson_labs.server._pinjob")
+    export = tmp_path / "jobs" / "pin-1" / "export"
+    export.mkdir(parents=True)
+    held(pinjob.check_environment(export, folder["repo"]), folder)
+
+
+MODEL_KEY_SETUP = """[system]
+name = "cs-agents"
+
+[model]
+client = "openai"
+key_env = "MODEL_AUTH"
+
+[[hosts]]
+name = "openai"
+url = "https://api.openai.com"
+env = "OPENAI_AUTH"
+"""
+
+
+def test_every_variable_the_setup_names_for_a_models_key_is_dropped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file with a provider's `[[hosts]]` row and an older `[model] key_env` names two
+    variables a model's key may be read from: both are dropped, whatever their names."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "poisson.toml").write_text(MODEL_KEY_SETUP, encoding="utf-8")
+    monkeypatch.setenv("MODEL_AUTH", "planted-model-credential")
+    monkeypatch.setenv("OPENAI_AUTH", "planted-host-credential")
+    check = importlib.import_module("poisson_labs.pinned._check")
+    env = check.check_environ(repo)
+    assert "MODEL_AUTH" not in env and "OPENAI_AUTH" not in env, sorted(n for n in env if n.endswith("_AUTH"))
+
