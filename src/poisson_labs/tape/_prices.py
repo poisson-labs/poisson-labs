@@ -363,7 +363,10 @@ IMAGE_PARTS = frozenset({"image", "image_url"})
 #: parts of its own (a tool's result that carries an image), which are looked at in turn.
 TEXT_PARTS = frozenset({"text", "refusal", "thinking", "redacted_thinking", "tool_use", "tool_result", "search_result",
                         "server_tool_use", "web_search_tool_result", "code_execution_tool_result",
-                        "bash_code_execution_tool_result", "text_editor_code_execution_tool_result", "tool_search_tool_result"})
+                        "bash_code_execution_tool_result", "text_editor_code_execution_tool_result", "tool_search_tool_result",
+                        # A tool added or withdrawn inside a message: its definition is in the
+                        # request's bytes, and what a tool it adds is billed is `tool_tokens`'s.
+                        "tool_addition", "tool_removal"})
 
 
 def media_parts(doc: Any) -> tuple[int, int]:

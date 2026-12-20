@@ -470,6 +470,33 @@ def test_dr_8_sides_are_proves_documents_as_printed(world: Any) -> None:
     assert reply.json["episodes"] == 2 * len(dr.SCENARIOS) * dr.REPLICATES
 
 
+def figure_in(text: str, figure: str) -> bool:
+    """Whether a document holds `figure` where a figure could have been carried into it: a value
+    that is the figure itself (a number, or a string of it), or the figure as a whole word of a
+    string that is prose. A string with no space in it (a digest, a key, a URL, a port) is
+    never prose, so a figure that happens to be part of one is not a figure carried into the
+    document. Text that is not JSON is read as prose."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = text
+    word = re.compile(rf"(?<![0-9A-Za-z.]){re.escape(figure)}(?![0-9A-Za-z]|\.[0-9])")
+
+    def holds(value: object) -> bool:
+        if isinstance(value, dict):
+            return any(holds(k) or holds(v) for k, v in value.items())
+        if isinstance(value, list):
+            return any(holds(v) for v in value)
+        if isinstance(value, bool) or value is None:
+            return False
+        if isinstance(value, (int, float)):
+            return str(value) == figure
+        held = str(value)
+        return held == figure or (" " in held and word.search(held) is not None)
+
+    return holds(doc)
+
+
 # ---------------------------------------------------------------- DR.9
 
 @pytest.mark.parametrize("which", [0, 1], ids=["the base side", "the change side"])
@@ -479,11 +506,11 @@ def test_dr_9_proves_refusal_makes_the_plan_not_ready_with_its_own_line(world: A
     held = not_ready(reply.json, "prove_refused")
     assert REFUSAL_LINE in held["sentence"] or REFUSAL_LINE in json.dumps(held), f"Prove's own line is not carried: {held}"
     for figure in NEXT_FIGURES:
-        assert figure not in reply.text, f"a figure from Prove's next: line, {figure}, is in the plan"
+        assert not figure_in(reply.text, figure), f"a figure from Prove's next: line, {figure}, is in the plan"
     assert reply.json["estimate_usd"] is None and reply.json["sides"] is None
     assert all(s["dry_run"] for s in world.asked()), "a sweep ran after Prove refused the design"
     kept = (world.home / "plans" / f"{reply.json['name']}.json").read_text(encoding="utf-8")
-    assert not any(figure in kept for figure in NEXT_FIGURES)
+    assert not any(figure_in(kept, figure) for figure in NEXT_FIGURES)
 
 
 def test_dr_9_no_dry_run_is_asked_again_at_a_size_of_the_labs_own(world: Any) -> None:

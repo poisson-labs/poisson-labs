@@ -160,3 +160,32 @@ def test_a_calls_line_says_the_input_it_was_held_at_with_its_tools_tokens(bench:
     tools = prices.tool_tokens(doc, MESSAGES)
     assert tools > 0
     assert call.get("input_held") == len(body) + tools, (call.get("input_held"), len(body), tools)
+
+
+@pytest.mark.parametrize("message", [defined(CUSTOM), addition({"type": "tool_reference", "name": "lookup"})],
+                         ids=["custom-tool-defined", "a-reference-to-a-declared-tool"])
+def test_a_tool_addition_is_held_at_its_bytes_not_at_the_context_window(bench: Any, message: dict[str, Any]) -> None:
+    """A `tool_addition` block is text: its bytes are in the request, and a tool it defines adds
+    its tokens. Under a $5.00 cap, far above that and below a context window's worth of input,
+    the call is sent, and its line's `input_held` is its bytes and its tools' tokens."""
+    prices = importlib.import_module(PRICES)
+    session = gateway(bench, "5.00")
+    wire = s.Wire(session)
+    assert wire.open(scenario="order-status").status == 200
+    doc = request(message, tools=[CUSTOM])
+    body = json.dumps(doc).encode()
+    said = wire.send("POST", f"agent/{MESSAGES}", body, HEADERS)
+    assert said.status == 200, (said.status, said.body[:300])
+    wire.close()
+    bench.close(session)
+    [line] = [json.loads(one) for one in (bench.job / "conversations.jsonl").read_text(encoding="utf-8").splitlines() if one.strip()]
+    [call] = [call for call in line["calls"] if call.get("model") == ANTHROPIC]
+    assert call.get("input_held") == len(body) + prices.tool_tokens(doc, MESSAGES), (call.get("input_held"), len(body))
+
+
+@pytest.mark.parametrize("kind", ["tool_addition", "tool_removal"])
+def test_tool_addition_and_removal_blocks_are_no_unsized_part(kind: str) -> None:
+    prices = importlib.import_module(PRICES)
+    doc = request({"role": "system", "content": [{"type": kind, "tool": {"type": "tool_reference", "name": "lookup"}}]}, tools=[CUSTOM])
+    assert prices.media_parts(doc) == (0, 0)
+
