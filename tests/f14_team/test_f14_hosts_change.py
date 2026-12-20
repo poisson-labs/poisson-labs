@@ -16,6 +16,7 @@ to do; `deploy --files-only`, which restarts nothing, prints the line that does.
 from __future__ import annotations
 
 import calendar
+import json
 import os
 import re
 import subprocess
@@ -366,3 +367,79 @@ def test_a_list_edited_in_place_with_a_modification_time_not_after_the_edges_sta
     said, code = kept(folder, fake)
     assert code == 0 and s.ALREADY in said, said[-2000:]
     assert edge_restarts(fake) == 1, "an edge started after the edit was restarted again"
+
+
+# ---------------------------------------------------------------- after a normal deploy, and a restart that is checked
+
+
+def test_files_only_after_a_normal_deploy_writes_nothing_and_names_the_restart(tmp_path: Path, fakes: Any) -> None:
+    """A team deployed with the socket records its image by digest. `--files-only` with every
+    answer kept, after a hand edit of the list, keeps that digest, so it has nothing to write
+    and asks nothing: it prints the restart line that puts the list in force."""
+    fake, repo, folder = setup(tmp_path, fakes)
+    term, code = s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    assert code == 0, term.transcript[-2000:]
+    before = {name: (folder / name).read_text() for name in ("team.toml", "compose.yaml")}
+    assert '"sha256:' in before["team.toml"], "a deploy with the socket records the image's digest"
+    by_rename(folder, "pypi.org\n")
+    term = s.Term(s.team_command("deploy", "--folder", str(folder), "--files-only"), env=fake.environ())
+    try:
+        for _ in range(9):
+            term.expect(re.compile(r"(?m)[^\n]*: $"), 120)
+            term.line("")
+        said = term.expect(re.compile(r"Write it\? \[y/N\]|restart edge"), 120).group(0)
+        if said.startswith("Write"):
+            term.line("")
+        code = term.wait(120)
+    finally:
+        term.close()
+    out = " ".join(term.transcript.split())
+    assert not said.startswith("Write"), f"--files-only asked to write files a normal deploy wrote: {out[-2000:]}"
+    assert code == 0 and restart_line(folder) in out, out[-2000:]
+    assert {name: (folder / name).read_text() for name in ("team.toml", "compose.yaml")} == before
+    assert restarts(fake) == []
+
+
+def edge_started(fake: s.FakeDocker) -> str:
+    return json.loads((fake.state / "containers.json").read_text())[EDGE]["started_at"]
+
+
+def test_the_edge_is_restarted_under_the_project_its_containers_run_in(tmp_path: Path, fakes: Any) -> None:
+    """Containers started with `docker compose up -d` in the team folder run under the folder's
+    own name as their compose project. A restart under another project restarts nothing, so the
+    edge is restarted under the project it runs in, and only a new start time says it was."""
+    fake, repo, _ = setup(tmp_path, fakes)
+    folder = tmp_path / "srv" / "my-team"
+    term, code = s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST), "--files-only")
+    assert code == 0, term.transcript[-2000:]
+    subprocess.run(["docker", "compose", "-f", str(folder / "compose.yaml"), "up", "-d"], env=fake.environ(), check=True)
+    started = edge_started(fake)
+    in_place(folder, "pypi.org\n")
+    said, code = verb(folder, fake, "start")
+    assert code == 0, said[-2000:]
+    assert edge_started(fake) != started, "the edge was not restarted: the tunnels it had open stay open"
+    assert "The edge container was restarted" in said and "tunnels that were open are closed" in said
+
+
+def test_a_restart_that_restarts_nothing_is_not_said_to_have_closed_the_tunnels(tmp_path: Path, fakes: Any) -> None:
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    in_place(folder, "pypi.org\n")
+    fake.set(restart_noop=True)
+    said, code = verb(folder, fake, "start")
+    assert code == 1, said[-2000:]
+    assert "was restarted" not in said and "is not in force" in said, said[-2000:]
+
+
+def test_an_edge_whose_start_time_cannot_be_read_counts_as_behind(tmp_path: Path, fakes: Any) -> None:
+    """With the lists equal, only the edge's start time says whether tunnels from before an edit
+    are open. When it cannot be read, the edge is taken as behind, and a restart that cannot be
+    seen to have happened ends the command with exit 1."""
+    fake, repo, folder = setup(tmp_path, fakes)
+    s.deploy(folder, fake, s.Answers(folder, [repo], hosts=FIRST))
+    held = json.loads((fake.state / "containers.json").read_text())
+    held[EDGE]["started_unreadable"] = True
+    (fake.state / "containers.json").write_text(json.dumps(held))
+    said, code = verb(folder, fake, "start")
+    assert edge_restarts(fake) == 1, "an edge whose start time cannot be read was not restarted"
+    assert code == 1 and "is not in force" in said, said[-2000:]

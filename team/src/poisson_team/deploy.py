@@ -484,6 +484,13 @@ class Deploy:
         if not self.files_only:
             self.image_id = docker.image_id(self.image_tag)
             self.host = docker.host_name()
+        else:
+            # Without asking Docker, a folder already on this image keeps the digest a deploy
+            # with the socket recorded for it: the files are the same as that deploy wrote.
+            image = self.current.toml.get("image") if isinstance(self.current.toml.get("image"), dict) else {}
+            digest = image.get("digest")
+            if image.get("tag") == self.image_tag and isinstance(digest, str) and digest.startswith("sha256:"):
+                self.image_id = digest
         a = Answers()
         try:
             self.ask_name(a)
@@ -634,10 +641,11 @@ class Deploy:
         when a running edge does not hold the list on disk, or was started before the file was
         last written; the same line, said as something to check, when there is no socket to ask
         through; `None` when the edge holds it or is not running."""
-        line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE)
         if not docker.socket_answers():
+            line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE)
             return ["Without the Docker socket deploy cannot see which hosts list a running edge container holds. If egress.txt "
                     "was changed since that container started, the list as written is in force once it is restarted:", line]
+        line = "  " + docker.compose_line(str(self.folder), "restart", docker.EDGE_SERVICE, project=docker.project_of())
         if edge_behind(self.folder):
             return ["The running edge container does not hold the hosts list as it is written, or has tunnels open from before "
                     "it was written. The list is in force, and those tunnels are closed, when it is restarted:", line]
@@ -684,18 +692,21 @@ def edge_behind(folder: Path) -> bool | None:
     having changed since the edge's start is what shows that. Its change time says when, since
     no write sets it back: a copy that keeps its source's modification time (`cp -p`, `rsync
     -t`) does not. A change in the same instant as the start counts as after it, since times
-    kept to the second cannot tell the two apart."""
+    kept to the second cannot tell the two apart. An edge whose start time cannot be read is
+    behind, since nothing then shows that it started after the file changed."""
     held = docker.edge_hosts()
     if held is None:
         return None
     if held != _hosts_written(folder):
         return True
     started = docker.started_ns()
+    if started is None:
+        return True                             # a start time that cannot be read cannot show the edge is newer
     try:
         written = (folder / "egress.txt").stat().st_ctime_ns
     except OSError:
         return False
-    return started is not None and written >= started
+    return written >= started
 
 
 def hosts_in_force(folder: Path) -> bool:
@@ -710,12 +721,18 @@ def hosts_in_force(folder: Path) -> bool:
     wanted = _hosts_written(folder)
     if edge_behind(folder) is False:
         return True
-    common.say(docker.compose_line(str(folder), "restart", docker.EDGE_SERVICE))
-    done = docker.compose(str(folder), "restart", docker.EDGE_SERVICE)
+    # The edge is restarted under the compose project it runs in: a restart under another
+    # project acts on nothing and still exits 0. The restart is taken as done only when the
+    # edge's start time is new, since after an edit in place the lists were equal already.
+    project = docker.project_of()
+    before = docker.started_ns()
+    common.say(docker.compose_line(str(folder), "restart", docker.EDGE_SERVICE, project=project))
+    done = docker.compose(str(folder), "restart", docker.EDGE_SERVICE, project=project)
     deadline = time.monotonic() + EDGE_SECONDS
     while done.returncode == 0:
         now = docker.edge_hosts()
-        if now == wanted:
+        after = docker.started_ns()
+        if now == wanted and after is not None and (before is None or after > before):
             common.say("The edge container was restarted to take the hosts list as written: the list is in force now, "
                        "and tunnels that were open are closed.")
             return True

@@ -641,9 +641,9 @@ def test_a_list_replaced_by_hand_is_named_by_files_only_and_put_in_force_by_upgr
     restart = f"docker compose -p poisson-team -f {il.TEAM_FOLDER}/compose.yaml restart edge"
 
     # `deploy --files-only` restarts nothing, with the socket or without it: it prints the line.
-    # The first run has compose.yaml to write (it names the image by its tag, not by the ID the
-    # socket gave); the runs after it are asked nothing and write nothing.
-    for socket, writes in ((True, True), (True, False), (False, False)):
+    # It keeps the image digest the deploy recorded, so it has nothing to write and is asked
+    # nothing, the first time as every time after.
+    for socket, writes in ((True, False), (True, False), (False, False)):
         said, code, asked = keep_every_answer(lane, "--files-only", socket=socket)
         assert code == 0 and asked == writes, said[-3000:]
         assert restart in said, f"deploy --files-only (socket: {socket}) named no restart for a list that is not in force:\n{said[-1500:]}"
