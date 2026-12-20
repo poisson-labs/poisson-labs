@@ -157,15 +157,32 @@ def test_f9_43_the_same_function_without_the_sdks_decorator_is_a_candidate_whate
     """F9.43: the same functions with the same bodies and no decorator, and
     the same functions under decorators of the same names that are the repo's own and not the
     SDK's, are entry candidates, though each is named `..._guardrail`: nothing is told from a
-    name. With the turn function that is three candidates, so all are shown and none is proposed
-    (F9.9)."""
+    name. Where no function takes the one argument or the two an entry is called with (here the
+    turn function is given a third), that is three candidates, so all are shown and none is
+    proposed (F9.9)."""
     repo = laid(tmp_path, guard=guard)
+    turn = repo.read(desk.ENTRY_FILE)
+    at = turn.index("def reply(") + len("def reply(")
+    assert turn[at] != ")", "the turn function takes no argument to add one before"
+    repo.write(desk.ENTRY_FILE, turn[:at] + "channel, " + turn[at:])
     proposal, file = read(repo)
     cited = {c for f in found(proposal, "entry") for c in f["cited"]}
     assert {repo.lines["entry"], repo.lines["first_check"], repo.lines["second_check"]} <= cited, entries(proposal)
     named = entries(proposal)
     assert any(v.endswith(":topic_guardrail") for v in named) and any(v.endswith(":tamper_guardrail") for v in named), named
     assert "target" not in file.get("entry", {}) and "turn_target" not in file.get("conversation", {}), "a candidate was picked"
+
+
+@pytest.mark.parametrize("guard", ["plain", "local"])
+def test_f9_43_a_candidate_that_fits_neither_kind_of_entry_is_left_out_beside_one_that_fits(tmp_path: Path, guard: str) -> None:
+    """The same functions, with no decorator or the repo's own, each take three arguments: the
+    harness calls an entry with one or with two, so none of them can be the entry. Beside the
+    turn function, which takes two, they are left out of the choice, and the turn function is
+    proposed. They are left out for their arguments, never for their names."""
+    repo = laid(tmp_path, guard=guard)
+    proposal, file = read(repo)
+    assert entries(proposal) == [desk.ENTRY], entries(proposal)
+    assert file["conversation"]["turn_target"] == desk.ENTRY
 
 
 # ---------------------------------------------------------------- F9.44: a package root inside the repo
