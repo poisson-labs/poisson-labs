@@ -53,9 +53,11 @@ all of it.
   nothing else: no provider key and no token. The file system monitor is off for every command,
   and `diff`, `show` and `log` run no external diff program and no text converter, so a
   checkout's own git configuration starts none of them on a read.
-- **A pin's check runs with no key, and imports its own modules.** The Python that checks a
-  pinned test in your folder is started without any key in its environment and without that
-  folder first on its import path.
+- **A pin's check runs with no key, and imports its own modules.** The Python that checks a pinned
+  test in your folder, whether `poisson pin verify` starts it or your own test calls `check`, is
+  started with one environment: no variable shaped like a key, none that your `poisson.toml` names
+  for a host, the model client or the cloud, and no `PYTHONPATH` entry that is the folder or inside
+  it, so the folder is not first on its import path.
 - **A finished job's keys are let go when it ends.** The server no longer keeps a job's gateway,
   and the environment its keys were read into, until someone next reads the job.
 - **A `.env` value is read as other tools read it.** An unquoted value ends at a `#` that follows
@@ -127,27 +129,30 @@ all of it.
   (`max_input_tokens`, with `max_input_source` and `max_input_as_of`, the provider's page and the
   day it was read), and 18 of its 27 rows the most one image is billed (`max_image_tokens`, with
   `max_image_source` and `max_image_as_of`). Each call's line in the run's `conversations.jsonl`
-  says what its input was held at (`input_held`). A chat completions call whose content part asks
-  for a 12-hour cache write (`prompt_cache_breakpoint` with `ttl: "12h"`) is held and tallied at the
-  model's 12-hour write rate. A messages call that names tools is held at the input tokens Anthropic
-  adds for them, which are in no byte of the request: a tool-use system prompt of up to 804 tokens,
-  and for each client tool Anthropic defines its own (`bash_` 325, `text_editor_` 974, `computer_`
+  says what its input was held at (`input_held`), the tokens its tools add included, and the output
+  limit it named (`output_limit`). A chat completions call whose content part asks for a 12-hour
+  cache write (`prompt_cache_breakpoint` with `ttl: "12h"`) is held and tallied at the model's
+  12-hour write rate. A messages call that names tools is held at the input tokens Anthropic adds
+  for them, which are in no byte of the request: a tool-use system prompt of up to 804 tokens, and
+  for each client tool Anthropic defines its own (`bash_` 325, `text_editor_` 974, `computer_`
   4,590, `browser_` 7,550 with every optional member, and 7,550 for one its pricing page gives no
   figure for, such as the memory tool). A call whose JSON body names one field twice in one object
   is not sent: the gateway answers 400 `poisson_labs_bad_request`, naming the field, since which of
   the two values the provider reads is not known, and `Session.faults` keeps it as `bad_request`;
   the run goes on.
 - **A call that names a tool its provider runs itself is not sent.** Such a tool can be billed
-  beyond what the request bounds, and the lab does not yet hold it against the cap. On the
-  messages endpoint that is any tool but a custom one or one the caller runs (web search, web
-  fetch and code execution among them), `mcp_servers`, `container`, the beta fields `fallbacks`,
-  `thread` and `compaction`, and a `context_management` edit of any type but one that clears
-  (compaction among them); on chat completions, `web_search_options`, a tool of any type but
-  `function` and `custom`, and a search model. A `context_management` that only clears tool
-  results or thinking is sent. The gateway answers such a call with 422
-  `poisson_labs_provider_tool`, naming the field or tool, and sends nothing; the run goes on. A
-  call of a `local` arm, which a model server on this machine answers, costs nothing and is not
-  checked.
+  beyond what the request bounds, and the lab does not yet hold it against the cap. On the messages
+  endpoint that is any tool but a custom one or one the caller runs (web search, web fetch and code
+  execution among them), `mcp_servers`, `container`, the beta fields `fallbacks`, `thread` and
+  `compaction`, and a `context_management` edit of any type but one that clears (compaction among
+  them); on chat completions, `web_search_options`, a tool of any type but `function` and `custom`,
+  and a search model. A `context_management` that only clears tool results or thinking is sent. The
+  gateway answers such a call with 422 `poisson_labs_provider_tool`, naming the field or tool, and
+  sends nothing; the run goes on. A tool defined inside a message (a `tool_addition` block of
+  Anthropic's inline-tools beta) is read as a `tools` entry is: a server tool is refused, a client
+  tool's tokens are held, and a `tool_addition` the gateway cannot read is refused; one that refers
+  to a tool the request already declares is sent. A call of a `local` arm, which a model server on
+  this machine answers, costs nothing and is not checked.
 - **A call that names a tier billed above the standard rates is not sent.** The price table
   holds each model's standard rates. On chat completions that is `service_tier` other than
   `auto`, `default` or `flex`; on the messages endpoint, `speed` other than `standard` and
@@ -168,11 +173,11 @@ all of it.
   line (`cite`) and says why (`why`): `fixed_address` for an address written in the code,
   `unset_address` for one taken from something a run does not set, and for a client built with `**`
   arguments and no `base_url` of its own, since what is unpacked may give it any address. In Python
-  `poisson_labs.tape.unrecordable(folder)` gives the same. The setup proposal's `recordable` says it
-  only of the clients the setup read follows from the system's entry, so a client the look finds
-  elsewhere (inside a function, in a test or a script) holds the plan back while `recordable` is
-  `true` or `null`. A plan that was ready before and is held back now names the line to change: let
-  it read the variable, or give it no address.
+  `poisson_labs.tape.unrecordable(folder)` gives the same. The setup proposal's `recordable` (with
+  `why` when its `value` is false) says it only of the clients the setup read follows from the
+  system's entry, so a client the look finds elsewhere (inside a function, in a test or a script)
+  holds the plan back while `recordable` is `true` or `null`. A plan that was ready before and is
+  held back now names the line to change: let it read the variable, or give it no address.
 - **What the cap does not yet reach.** A model server or proxy on this machine that the agent
   reaches another way is not held to the cap, and its calls are not counted or recorded: a client
   given its address after it is built, or from code while the agent runs; a client of another
@@ -186,14 +191,16 @@ all of it.
   fixed address given there is not seen. It does not follow a client class that is subclassed, bound
   to another name by assignment, wrapped (`functools.partial`) or reached by `getattr`, one imported
   renamed from the system's own module, `Client` or `AsyncClient` after `from openai import *`, or
-  one imported inside a function under a name the file's top imports from elsewhere. Nor does it
-  look for the OpenAI module's own client (`openai.base_url = …` and
-  `openai.chat.completions.create`). And a call is held at the price table's standard rates where a
-  setting of the provider account, which no request field shows, bills it above them: an OpenAI
-  project's service tier, which a call with `service_tier` `auto` (the default) is billed at;
-  OpenAI's regional processing, 10% more for models released on or after 2026-03-05; OpenAI's
-  FedRAMP, 10% more, and Private Inference, 40% more; and an Anthropic workspace's
-  `default_inference_geo`.
+  one imported under a name the file also imports from another module (in another function, in
+  another branch of a block, or again later at its top), which the look reads as one of the two. The
+  same can hold a plan back on a client of another library, such as `httpx.Client`, citing its line:
+  import one of the two under another name and the plan is ready. Nor does it look for the OpenAI
+  module's own client (`openai.base_url = …` and `openai.chat.completions.create`). And a call is
+  held at the price table's standard rates where a setting of the provider account, which no request
+  field shows, bills it above them: an OpenAI project's service tier, which a call with
+  `service_tier` `auto` (the default) is billed at; OpenAI's regional processing, 10% more for
+  models released on or after 2026-03-05; OpenAI's FedRAMP, 10% more, and Private Inference, 40%
+  more; and an Anthropic workspace's `default_inference_geo`.
 - **A stopped job stops spending at the stop.** From the moment you stop a job, its gateway
   opens no conversation and answers no model or tool call, whichever of the run's processes
   asks. A call already on its way keeps its line in the ledger, so the job's spend is what its
@@ -209,8 +216,8 @@ all of it.
 - **A revised pin plan keeps its recording.** A pin plan that replays a recording at $0 is still a
   $0 replay after `revise`. A pin plan whose dry run did not finish, or printed no cost, is not
   ready and says why (`no_estimate`; a dry run Prove refused is `prove_refused`).
-- **Each run of a fix or an experiment is listed at its own side's cost** (`spent_usd` on each
-  run). The two runs add up to what the job spent, and a side that ran on recorded replies is
+- **Each run of a fix or an experiment is listed at its own side's cost** (`cost_usd` on each run
+  record). The two runs add up to what the job spent, and a side that ran on recorded replies is
   listed at $0.
 - **A job whose second side fails has spent what both sides spent.** A fix, an experiment or a
   recording whose second side fails after its calls were billed ends at the total of its ledger.
@@ -226,21 +233,25 @@ all of it.
   `deploy`, `start` and `upgrade` compare the list the running `edge` container holds with
   `egress.txt`, and when the file last changed with the container's start, by its change time, which
   a copy that keeps its source's modification time (`cp -p`, `rsync -t`) does not set back. When the
-  lists differ, or the file changed at or after the start, they restart the `edge` container alone,
-  so a host taken off the list is closed and a host put on it is open at once, and the tunnels that
-  were open are closed. The `lab` container and its jobs are not touched. If the edge cannot be
-  given the list, the command says which hosts are let through and exits 1. A list edited by hand,
-  by a new file or in place, is in force after the next `deploy`, `start` or `upgrade`, including an
-  `upgrade` with the image the folder is on when it is run with the Docker socket; without the
-  socket, that `upgrade` changes nothing and does not compare the list. `deploy --files-only`
-  restarts nothing and prints the `docker compose … restart edge` line when the running edge is
-  behind the file; without the Docker socket it prints the line as something to check. `deploy`
-  writes `egress.txt` only when the list changes.
-- **The where calls and a result preview hold no path of the machine.** The server gives Trace the
-  system's Prove store by its path from the system's folder, so Trace's document in the where call
-  of a run and of a comparison, and in the result record a preview shows, names `prove-runs`
-  (`prove.store`, and the command under `next`). A store kept outside the system's folder is named
-  there by its folder's name. Nothing else of Trace's document changes.
+  lists differ, or the file changed at or after the start, or the start cannot be read, they restart
+  the `edge` container alone, under the compose project it runs in, so a host taken off the list is
+  closed and a host put on it is open at once, and the tunnels that were open are closed. The
+  restart counts only when the edge has a new start time. The `lab` container and its jobs are not
+  touched. If the edge cannot be given the list, or is not seen to restart, the command says the
+  list is not in force and exits 1. A list edited by hand, by a new file or in place, is in force
+  after the next `deploy`, `start` or `upgrade`, including an `upgrade` with the image the folder is
+  on when it is run with the Docker socket; without the socket, that `upgrade` changes nothing and
+  does not compare the list. `deploy --files-only` keeps the image digest a deploy recorded for the
+  folder, restarts nothing, and prints the `docker compose … restart edge` line when the running
+  edge is behind the file; without the Docker socket it prints the line as something to check.
+  `deploy` writes `egress.txt` only when the list changes.
+- **Trace's documents in the where calls and a result preview hold no path of the machine.** The
+  server gives Trace the system's Prove store by its path from the system's folder, so Trace's
+  document in the where call of a run and of a comparison, and in the result record a preview shows,
+  names `prove-runs` (`prove.store`, and the command under `next`). A store kept outside the
+  system's folder is named there by its folder's name. Nothing else of Trace's document changes. The
+  command the where calls give as `ran` still names a store outside the system's folder by its whole
+  path, so it runs as printed.
 
 ### Changed
 
@@ -384,8 +395,9 @@ all of it.
   while the tally is under the cap, the job's last line, `poisson approve`, the chat and the MCP
   `job` tool say which call it was, its model, what was held for it and what was left, and what to
   set: an output limit on that call, or a higher cap. The job carries the same as `refused_call`
-  (`namespace`, `model`, `output_limit`, `max_output_tokens`, `held_usd`, `left_usd`, `waited`).
-  "Stopped at its cap" is said only when the tally reached the cap.
+  (`namespace`, `model`, `output_limit`, `max_output_tokens`, `held_usd`, `left_usd`, `waited`), and
+  in Python a gateway's `Session.refused_call`. "Stopped at its cap" is said only when the tally
+  reached the cap.
 - **A smoke whose conversations all ended in the system's own error ends `failed`, not `done`.**
   Its `failed` reason is `all_errored`. Its last line says how many conversations errored and,
   where a model host refused the request (HTTP 400, 404 or 422), the host's own message, and that
@@ -403,11 +415,13 @@ all of it.
 - **A fix check on the demo says the demo cannot show one.** The demo's planted change is not
   committed, so there is no commit for the old code; the plan now says that, in place of asking
   for `--base`.
-- **`poisson pin verify` runs the code before with your folder's `poisson.toml`.** The file is
-  laid beside the exported code, as when the pin was recorded, so a pin whose old commit holds no
-  setup file (one never committed) is run on that commit. A code before that still cannot be run
-  is reported as `code before could not run`, with exit 1, and `before.holds` null; `tells them
-  apart` is only for a code before that ran and did not hold.
+- **`poisson pin verify` runs the code before with your folder's `poisson.toml`.** The file is laid
+  beside the exported code, as when the pin was recorded, so a pin whose old commit holds no setup
+  file (one never committed) is run on that commit. A code before that still cannot be run is
+  reported as `code before could not run`, with exit 1, and `before.holds` null; `tells them apart`
+  is only for a code before that ran and did not hold. In Python,
+  `PinnedConversationError.could_not_run` is true when a pinned test could not be run, and false
+  when it ran and did not hold.
 - **A pin plan that names a production case says the feature is not available yet.** While
   production reads are switched off it answers `not_in_this_version`, as the production calls do.
 - **The team image with the real tools builds from the repository.** `python
