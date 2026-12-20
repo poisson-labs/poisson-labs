@@ -464,6 +464,33 @@ def test_fp_12_both_sides_refused_each_takes_its_own_number(worlds: Any) -> None
     assert plan["episodes"] == 2 * 40 + 8 * 7
 
 
+def figure_in(text: str, figure: str) -> bool:
+    """Whether a document holds `figure` where a figure could have been carried into it: a value
+    that is the figure itself (a number, or a string of it), or the figure as a whole word of a
+    string that is prose. A string with no space in it (a digest, a key, a URL, a port) is
+    never prose, so a figure that happens to be part of one is not a figure carried into the
+    document. Text that is not JSON is read as prose."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = text
+    word = re.compile(rf"(?<![0-9A-Za-z.]){re.escape(figure)}(?![0-9A-Za-z]|\.[0-9])")
+
+    def holds(value: object) -> bool:
+        if isinstance(value, dict):
+            return any(holds(k) or holds(v) for k, v in value.items())
+        if isinstance(value, list):
+            return any(holds(v) for v in value)
+        if isinstance(value, bool) or value is None:
+            return False
+        if isinstance(value, (int, float)):
+            return str(value) == figure
+        held = str(value)
+        return held == figure or (" " in held and word.search(held) is not None)
+
+    return holds(doc)
+
+
 # ---------------------------------------------------------------- FP.13
 
 @pytest.mark.parametrize("which", ["old", "new"])
@@ -473,7 +500,7 @@ def test_fp_13_a_number_only_in_a_commands_text_is_not_read(worlds: Any, which: 
     assert refusal["stdout"] == "" and "--replicates @NEEDED@" in refusal["stderr"], "the fixture is not a text-only refusal"
     plan = world.planned()
     held_back(plan, "size_not_worked_out")
-    assert "137" not in world.api.get(f"/plans/{plan['name']}").text, "the number in the command's text is in the plan"
+    assert not figure_in(world.api.get(f"/plans/{plan['name']}").text, "137"), "the number in the command's text is in the plan"
     for sweep in world.sweeps():
         assert value_of(sweep["argv"], "--replicates") != ["137"], "the dry run was asked again at the number in the text"
     assert world.start(plan["name"]).is_error(409, "refused", "not_ready")
