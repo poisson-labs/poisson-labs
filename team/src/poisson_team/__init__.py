@@ -11,7 +11,7 @@ shim), `health` (the `lab` container's health check), `login` (the passphrase), 
 `lab` container's own command), `envs` (a system's environment).
 """
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 #: The project name every verb gives `docker compose`.
 PROJECT = "poisson-team"
