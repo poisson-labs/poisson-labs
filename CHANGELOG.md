@@ -249,9 +249,11 @@ all of it.
   restarts nothing, and prints the `docker compose … restart edge` line when the running edge is
   behind the file, under the compose project the edge runs in; without the Docker socket it prints
   the line as something to check, under `poisson-team`, the project `deploy` starts the containers
-  under, and says so. `start`, `upgrade` and a `deploy` that writes files run `docker compose -p
-  poisson-team up -d` first, so for containers started under another project (as `docker compose up
-  -d` in the team folder starts them) that step fails and the command exits 1. `deploy` writes
+  under, and says so. `start`, a `deploy` that writes files and an `upgrade` to a newer image run
+  `docker compose -p poisson-team up -d` first, so for containers started under another project (as
+  `docker compose up -d` in the team folder starts them) that step fails and the command exits 1;
+  take them down with `docker compose down` in the team folder, then start them with the line
+  `deploy` prints. An `upgrade` with the image the folder is on runs no `up -d`. `deploy` writes
   `egress.txt` only when the list changes.
 - **Trace's documents in the where calls and a result preview hold no path of the machine.** The
   server gives Trace the system's Prove store by its path from the system's folder, so Trace's
@@ -354,7 +356,8 @@ all of it.
   again under that cap, shows it and asks its question; only a `y` starts it. Away from a terminal
   (a script, a coding agent's shell) the cap is not sent: a cap is raised by a person. When `poisson
   approve` walks a `poisson.toml` no person accepted, the plan made again holds the cap you accepted
-  in the file, not a cap the plan was first asked for.
+  in the file, however TOML lets `[cap] usd` be written, not a cap the plan was first asked for: the
+  command reads the file with the server's own reader. `poisson --help` names `--cap AMOUNT`.
 - **The verdict counts the outcome your setup declares as its success, whatever its name.** The
   verdict, the statistics, an experiment's answer, the commit status and the check's summary read
   the outcome named `resolved`, and for a system with another name in `[outcomes] success` they
