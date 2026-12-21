@@ -135,3 +135,95 @@ def test_the_cap_typed_in_the_walk_is_the_cap_of_the_plan_made_again(served, tmp
     assert [body.get("cap_usd") for body in _o23_bodies(lab, mark)] == ["2.00"], lab.calls(since=mark)
     term.key("n")
     term.end()
+
+
+#: A `[cap] usd` in each spelling TOML reads, and the cap the server reads from it. The walk does
+#: not ask for a cap when the file holds one, so the cap the plan made again carries is the one the
+#: file holds as the server reads it, however it is spelled.
+CAP_SPELLINGS = [
+    ("[cap]\nusd = 3\n", "3"),
+    ("[cap]\nusd = 2.50  # the most one run may spend\n", "2.50"),
+    ("[ cap ]\nusd=4.00\n", "4.00"),
+    ("[cap]\nusd = 1_000\n", "1000"),
+    ("[cap]\nusd = 1_0.00\n", "10"),
+    ('[cap]\n"usd" = 2.00\n', "2"),
+    ("[cap]\n'usd' = 2.00\n", "2"),
+    ("[cap]\nusd = +2.00\n", "2"),
+    ("[cap]\nusd = 2e0\n", "2"),
+    ("[cap]\nusd = 2.0000000\n", "2"),
+    ("TOP:cap = { usd = 2.00 }\n", "2"),
+    ("TOP:cap.usd = 2.00\n", "2"),
+]
+
+#: A `[cap] usd` TOML reads that the money rule refuses: the file does not validate, so the plan is
+#: held back for that, and no plan is made again under any cap.
+REFUSED_CAPS = ["[cap]\nusd = 0\n", "[cap]\nusd = -1.00\n", '[cap]\nusd = "2.00"\n', "[cap]\nusd = true\n",
+                "[cap]\nusd = 0.0000001\n", "[cap]\nusd = inf\n", "[cap]\nusd = nan\n"]
+
+
+def _with_cap_block(text: str, block: str) -> str:
+    """The proposal's text with its bare `[cap]` table replaced by `block`; a block marked `TOP:`
+    is written before the first table instead, where a top-level key stands."""
+    lines = text.splitlines(keepends=True)
+    start = next(i for i, one in enumerate(lines) if one.strip() == "[cap]")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+    rest = lines[:start] + lines[end:]
+    if not block.startswith("TOP:"):
+        return "".join(rest).rstrip("\n") + "\n\n" + block
+    first = next(i for i, one in enumerate(rest) if one.lstrip().startswith("["))
+    return "".join(rest[:first]) + block[len("TOP:"):] + "\n" + "".join(rest[first:])
+
+
+def _walk_all_four(lab: Any, tmp_path: Path, block: str, *, held: str = "setup_unaccepted") -> tuple[s.Term, dict[str, Any], int]:
+    """A file no person accepted, holding `block` as its cap, and a plan asked for under $50.00 on
+    it, held back for `held`; `poisson approve` started and every block accepted."""
+    import tomllib
+
+    repo = repos.chat(tmp_path / repos.SYSTEM)
+    text = _with_cap_block(s.propose(repo.folder)["text"], block)
+    tomllib.loads(text)
+    (repo.folder / "poisson.toml").write_text(text, encoding="utf-8")
+    name = lab.register(repo.folder)["name"]
+    plan = lab.plan(name, cap_usd="50.00").must_be(201).json
+    assert plan["not_ready"]["reason"] == held, plan["not_ready"]
+    mark = lab.mark()
+    term = s.Term(["approve", plan["name"]], env=lab.environ(), cwd=repo.folder)
+    term.read(quiet=1.5, limit=60)
+    for _ in s.BLOCKS:
+        term.key("a")
+    return term, plan, mark
+
+
+@pytest.mark.parametrize(("block", "cap"), CAP_SPELLINGS, ids=[b for b, _ in CAP_SPELLINGS])
+def test_the_cap_the_file_holds_in_any_spelling_is_the_cap_of_the_plan_made_again(served, tmp_path: Path, block: str,
+                                                                                    cap: str) -> None:
+    """The file holds its cap, spelled as TOML allows; the plan was asked for under $50.00. After
+    the walk, the plan made again holds the file's cap, never the $50.00."""
+    from decimal import Decimal
+
+    lab = served()
+    term, plan, mark = _walk_all_four(lab, tmp_path, block)
+    try:
+        term.wait_for(s.RUN_IT)
+        sent = [body.get("cap_usd") for body in _o23_bodies(lab, mark)]
+        assert len(sent) == 1 and sent[0] is not None and Decimal(sent[0]) == Decimal(cap), (sent, lab.calls(since=mark))
+        shown = s.plain(term.out)
+        asked = shown[shown.rindex("cap $") + len("cap $"):].split()[0].replace(",", "")
+        assert Decimal(asked) == Decimal(cap), shown[-1500:]
+    finally:
+        term.key("n")
+        term.end()
+    assert "O24" not in lab.calls(since=mark), "a plan started without a y"
+
+
+@pytest.mark.parametrize("block", REFUSED_CAPS)
+def test_a_cap_the_money_rule_refuses_makes_no_plan_again(served, tmp_path: Path, block: str) -> None:
+    """The file's `[cap] usd` is one the server reads as no cap: the plan is held back because the
+    file does not validate, and `poisson approve` neither makes it again under the cap it was first
+    asked for nor starts it."""
+    lab = served()
+    term, plan, mark = _walk_all_four(lab, tmp_path, block, held="setup_invalid")
+    code = term.end()
+    sent = lab.calls(since=mark)
+    assert code == 1, (code, s.plain(term.out)[-1500:])
+    assert "O23" not in sent and "O24" not in sent, sent
