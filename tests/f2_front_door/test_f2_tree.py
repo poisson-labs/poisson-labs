@@ -82,7 +82,7 @@ def test_f2_1_the_tree_is_version_doctor_mcp_and_mcp_install_with_section_3s_fla
         ("down",): set(),
         ("init",): {"--dir"},
         ("setup",): {"--dir"},
-        ("approve",): set(),
+        ("approve",): {"--cap"},
         ("github", "setup"): set(),
         ("github", "run"): set(),
         ("open",): set(),

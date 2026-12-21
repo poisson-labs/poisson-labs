@@ -215,6 +215,48 @@ def test_f6_63_with_no_setup_file_the_next_step_is_init(labs: Any) -> None:
     assert lab.backend.of("O8", "O10") == []
 
 
+TURNS = '''"""A made-up desk agent."""
+from agents import Agent, Runner
+
+agent = Agent(name="desk", model="gpt-4.1")
+
+
+def reply(history, message):
+    return Runner.run_sync(agent, history + [{"role": "user", "content": message}]).final_output
+
+
+def reply_briefly(history, message):
+    return Runner.run_sync(agent, history + [{"role": "user", "content": "briefly: " + message}]).final_output
+
+
+def main():
+    print(Runner.run_sync(agent, input("> ")).final_output)
+'''
+
+
+def test_with_no_setup_file_and_several_entries_the_answer_lists_them_to_ask_about(labs: Any) -> None:
+    """In a folder with no `poisson.toml` whose code holds two functions that fit as the entry,
+    the answer is still `not_here`, `no_setup`, and it lists both, numbered, with the line each
+    is written at, and says to ask the person which. A function that fits neither kind of entry
+    is not listed. Nothing is registered, checked, proposed or written."""
+    lab = labs(system=None, systems=())
+    (lab.box.project / "turn.py").write_text(TURNS, encoding="utf-8")
+    doc = lab.one("setup", {}).doc
+    assert doc["result"] == "not_here" and doc["refusal"]["reason"] == "no_setup" and doc["refusal"]["next"] == "poisson init"
+    assert doc["lists"]["entries"] == [{"ref": "entry 1", "target": "turn:reply", "cited": ["turn.py:7"]},
+                                       {"ref": "entry 2", "target": "turn:reply_briefly", "cited": ["turn.py:11"]}], doc["lists"]
+    assert "2 functions" in doc["refusal"]["sentence"] and "which" in doc["refusal"]["sentence"]
+    assert lab.backend.of("O8", "O10", *NEVER) == []
+    assert not (lab.box.project / "poisson.toml").exists()
+
+
+def test_with_no_setup_file_and_one_entry_the_answer_lists_nothing(labs: Any) -> None:
+    lab = labs(system=None, systems=())
+    (lab.box.project / "turn.py").write_text(TURNS.split("def reply_briefly")[0], encoding="utf-8")
+    doc = lab.one("setup", {}).doc
+    assert doc["refusal"]["reason"] == "no_setup" and doc["lists"] is None, doc
+
+
 # --- F6.64 --------------------------------------------------------------------------------------------
 
 

@@ -181,11 +181,23 @@ class Module:
     root: str | None = None
 
 
+#: The folder a `src` layout keeps its packages under: its files are imported from it.
+SRC = "src"
+
+
 def module_name(rel: str) -> str:
+    """A file's module name as it is imported: from `src/` for a file under it, else from the
+    folder's top."""
+    parts = _path_name(rel).split(".")
+    if parts[0] == SRC and len(parts) > 1:
+        parts = parts[1:]
+    return ".".join(parts)
+
+
+def _path_name(rel: str) -> str:
+    """A file's module name from the folder's top, whatever folder it is under."""
     stem = rel[:-3] if rel.endswith(".py") else rel
     parts = stem.split("/")
-    if parts and parts[0] == "src" and len(parts) > 1:
-        parts = parts[1:]
     if parts and parts[-1] == "__init__":
         parts = parts[:-1]
     return ".".join(parts)
@@ -368,8 +380,10 @@ def _roots(trees: dict[str, ast.Module]) -> list[RootImport]:
     # Every name the folder's top answers, a package's own name among them, and every file by
     # each tail of its path, so one import is one lookup however large the repo is.
     top: set[str] = set()
+    # A file under `src/` is named from the top as it lies, `src.` first: an import of it by its
+    # package's name is answered by `src`, a package root like any other folder.
     for rel in trees:
-        parts = module_name(rel).split(".")
+        parts = _path_name(rel).split(".")
         top |= {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
     tails: dict[str, list[tuple[str, str]]] = {}
     for rel in sorted(trees):
@@ -408,8 +422,13 @@ class _Reader:
         #: The imports package roots answer; a root is taken when exactly one folder holds the import.
         self.root_imports = _roots(trees)
         self.roots = sorted({one.held[0][0] for one in self.root_imports if len({folder for folder, _ in one.held}) == 1})
+        # A file under `src/` is imported from `src` also where no import of the repo's says so
+        # (one module, or relative imports only): its name already leaves `src` out.
+        # A `src` that is itself a package (`src/__init__.py`) is imported by its own name.
+        if SRC not in self.roots and f"{SRC}/__init__.py" not in trees and any(rel.startswith(SRC + "/") for rel in trees):
+            self.roots = sorted([*self.roots, SRC])
         for rel in sorted(trees):
-            top = module_name(rel)
+            top = _path_name(rel)
             root = next((r for r in self.roots if rel.startswith(r + "/")), None)
             name = module_name(rel[len(root) + 1:]) if root is not None else top
             if not name or name in self.modules:

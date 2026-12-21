@@ -17,7 +17,7 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.1. Until 1.0 a new minor version may change commands,
+This is 0.1.2. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
@@ -37,7 +37,7 @@ about your own agent (below). Delete the folder when you are done with it.
 
 To try it without installing anything, run it through uvx:
 
-    uvx --from "poisson-labs==0.1.0" poisson look --demo
+    uvx --from "poisson-labs==0.1.2" poisson look --demo
 
 `poisson look` in one of your own repos reads it through a throwaway copy and prints its system
 map, what is downstream of your last change, and a dry-run plan. It writes nothing in the repo.
@@ -112,8 +112,10 @@ Each tool keeps its own command, and `poisson` reaches each one:
 the tool's own. `poisson doctor` has a line for each tool and for the demo, and when one is
 missing or does not start it prints the one command that mends it.
 
-Trace and Tasks support Python 3.11 to 3.13. On Python 3.14 the install leaves those two out
-and `poisson doctor` says so.
+Tasks supports Python 3.11 to 3.13: on Python 3.14 the install leaves it out and `poisson doctor`
+says so. The lab leaves Trace out on 3.14 too, but Break 0.3.6 and later require Trace there (0.5.1
+or later, the first Trace that installs on 3.14), so a fresh install on 3.14 brings Trace with
+Break.
 
 To move to a newer release, run the install line again with `--upgrade`:
 
@@ -168,19 +170,19 @@ This release's tests ran against exactly these versions.
 
 | | version |
 |---|---|
-| poisson-graph | 0.1.2 |
-| mcp | 2.3.0 |
-| opentelemetry-api | 1.46.1 |
-| opentelemetry-sdk | 1.46.1 |
+| poisson-graph | 0.2.3 |
+| mcp | 2.4.0 |
+| opentelemetry-api | 1.46.2 |
+| opentelemetry-sdk | 1.46.2 |
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
-| openai | 3.68.0 |
-| poisson-prove | 0.7.1 |
-| poisson-trace | 0.5.1 |
-| poisson-tasks | 0.4.6 |
-| poisson-break | 0.3.4 |
+| openai | 3.74.1 |
+| poisson-prove | 0.7.3 |
+| poisson-trace | 0.5.2 |
+| poisson-tasks | 0.4.8 |
+| poisson-break | 0.3.5 |
 | poisson-labs-demo | 0.1.0 |
-| anthropic | 2.20.0 |
+| anthropic | 2.23.0 |
 | Python | 3.11, 3.12, 3.13 |
 
 ## Not built yet

@@ -83,7 +83,7 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
         ("down",): set(),
         ("init",): {"--dir"},
         ("setup",): {"--dir"},
-        ("approve",): set(),
+        ("approve",): {"--cap"},
         ("github", "setup"): set(),
         ("github", "run"): set(),
         ("open",): set(),

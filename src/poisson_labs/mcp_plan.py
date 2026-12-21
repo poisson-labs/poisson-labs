@@ -159,6 +159,9 @@ OTHER_STOP = "The run stopped before it finished, so it has no verdict."
 FAILED = "The run failed before it finished, so it has no verdict. Ask again with log true for its last lines."
 NO_JOB = "No run has been started on this system yet."
 NO_FILE = "This folder holds no poisson.toml."
+NO_FILE_ENTRIES = ("This folder holds no poisson.toml. {n} functions here could be its entry, the one function Poisson calls to "
+                   "start a conversation: they are the items of lists.entries. Ask the person which one is the entry; "
+                   "poisson init, at a terminal, asks them the same by number.")
 POLL = 30
 LOG_LINES = 20
 LOG_CUT = 256
@@ -1339,12 +1342,27 @@ def _check(api: client.Api, project: str, given: Mapping[str, Any], name: str, o
                   named={"accepted": False, "accepted_at": None, "behind": None, "registered": made})
 
 
+def _entries_to_choose(project: str) -> list[dict[str, Any]]:
+    """In a folder with no setup file: the functions that could be its entry, where the read of
+    the repo finds several, each `{ref, target, cited}`. The read parses the repo's files and
+    runs nothing of it; a read that fails lists nothing."""
+    try:
+        from poisson_labs import setup as reader
+
+        found = reader.entries_to_choose(reader.propose(project))
+    except Exception:  # noqa: BLE001 - the answer is still that the folder holds no file
+        return []
+    return [{"ref": f"entry {number}", "target": one["value"], "cited": list(one.get("cited") or [])}
+            for number, one in enumerate(found[:LIST_CAP], start=1)]
+
+
 def setup_answer(given: Any, *, project: str, setup: str | None) -> Result:
     """The `setup` tool. Without `check`: the system's setup and its list of changes, and its list
     of plans for a plan that waits. With `check` true: the setup check on the file on disk and,
     when it passes and the folder is not yet a system, its registration once. With `check` a
-    text: the setup check alone. Never a setup proposal, a setup write, a change accepted or
-    skipped, or a send setting written."""
+    text: the setup check alone. In a folder with no setup file where several functions could be
+    the entry, they are listed for the coding agent to ask the person about. Never a setup
+    proposal, a setup write, a change accepted or skipped, or a send setting written."""
     try:
         asked = checked_setup(given)
     except Wrong as wrong:
@@ -1358,6 +1376,10 @@ def setup_answer(given: Any, *, project: str, setup: str | None) -> Result:
     check = asked.get("check")
     try:
         if on_disk is None and (check is True or (check is None and "system" not in asked)):
+            entries = _entries_to_choose(project) if setup is None else []
+            if entries:
+                return Result("setup", "not_here", lists={**_setup_lists(), "entries": entries},
+                              refusal=_refusal("not_here", "no_setup", NO_FILE_ENTRIES.format(n=len(entries)), "poisson init"))
             raise _Said("not_here", _refusal("not_here", "no_setup", NO_FILE, "poisson init"))
         own = _toml_name(on_disk)
         if "system" not in asked and mcp_read.folder_not_registered(project, setup):

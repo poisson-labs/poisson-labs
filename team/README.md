@@ -47,11 +47,14 @@ it to the server ("Building the image", below). The build writes
   tunnels open to a host taken off it, and says the list is in force only once the edge has a
   new start time. `deploy --files-only` restarts nothing and prints the line that does, under
   the edge's own compose project when it can ask Docker; without the socket the line names
-  `poisson-team`, the project deploy starts the containers under. `start`, `upgrade` and a
-  `deploy` that writes files run `docker compose -p poisson-team up -d` first. For containers
-  started under another project (as `docker compose up -d` in the team folder starts them, under
-  the folder's name) that step fails, and the command ends with exit 1: stop those containers
-  and start them with the line deploy prints.
+  `poisson-team`, the project deploy starts the containers under. `start`, a `deploy` that
+  writes files and an `upgrade` to a newer image run `docker compose -p poisson-team up -d`
+  first. For containers started under another project (as `docker compose up -d` in the team
+  folder starts them, under the folder's name) that step fails, and the command ends with exit
+  1: take those containers down under their own project (`docker compose down` in the team
+  folder), then start them with the line deploy prints. An `upgrade` with the image the folder
+  is on runs no `up -d`; with the socket it restarts `edge` under the project it runs in, as
+  above.
 - **The certificate.** With HTTPS answer 1, deploy makes a certificate for the address and prints
   its SHA-256 fingerprint. The file is `/srv/poisson-team/data/tls/cert.pem`. Browsers warn
   until a machine trusts it: either install that file as a trusted certificate on the team's
@@ -114,7 +117,7 @@ Docker Hub while it builds. Leave `DOCKER_HOST` out when the machine's own Docke
 engine. It writes one file, `poisson-team-<lab version>-t1-linux-<cpu>.tar.gz`, for that engine's
 CPU type, with its `.sha256`. Build on a machine of the server's CPU type, or name the type:
 `--cpus amd64`, `--cpus arm64` or both (the other type builds under emulation, and needs QEMU
-on the engine). `--tags 0.1.1-t1,0.1.1-t2` names the tags, and `--wheels FOLDER` gives the build a
+on the engine). `--tags 0.1.2-t1,0.1.2-t2` names the tags, and `--wheels FOLDER` gives the build a
 folder of wheels to use in place of the one it downloads (hatchling, poisson-graph at its pin, and
 each row of the main README's tested-with table).
 

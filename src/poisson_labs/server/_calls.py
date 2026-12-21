@@ -534,6 +534,16 @@ def o11(lab: labs.Lab, req: Request, system: str) -> Any:
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
+def invalid_setup_sentence(problem: dict[str, Any]) -> str:
+    """The refusal of a setup text, with the first thing wrong with it: the check's own
+    sentence, which holds no value of the file's, and its line where it has one. So a client
+    that shows only the refusal still says why."""
+    said = str(problem.get("sentence") or "").strip()
+    line = problem.get("line")
+    at = f" Line {line}:" if isinstance(line, int) and not isinstance(line, bool) else ""
+    return f"{wire.SENTENCES[('bad_request', 'invalid_setup')]}{at} {said}".rstrip()
+
+
 def o12(lab: labs.Lab, req: Request, system: str) -> Any:
     data = req.fields(("text", "by", "agreed_hosts", "setup_sha256"), ("text",))
     slug, folder = lab.system(system)
@@ -553,8 +563,9 @@ def o12(lab: labs.Lab, req: Request, system: str) -> Any:
             raise wire.Refuse("refused", "setup_changed")
     # The loader check the setup check runs: a file the harness's loader refuses would fail to
     # load for every run, so it is not accepted.
-    if new.problems(slug) or new.loader_problem(folder) is not None:
-        raise wire.Refuse("bad_request", "invalid_setup")
+    wrong = new.checked(slug, folder=folder)
+    if wrong:
+        raise wire.Refuse("bad_request", "invalid_setup", sentence=invalid_setup_sentence(wrong[0]))
     # The `[[hosts]]` rows the person agrees may be sent a key, each a row of this text.
     agreed = agreeing(data.get("agreed_hosts"), new)
     try:
