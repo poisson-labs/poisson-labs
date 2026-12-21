@@ -44,7 +44,7 @@ poisson up [--port N] [--foreground]
 poisson down
 poisson init [--dir FOLDER]
 poisson setup [--dir FOLDER]
-poisson approve NAME
+poisson approve NAME [--cap AMOUNT]
 poisson github setup
 poisson github run
 poisson open FILE
