@@ -332,6 +332,112 @@ def _show_block(index: int, name: str, lines: list[str], block: dict[str, Any] |
 
 # --- poisson init ---------------------------------------------------------------------------------
 
+CANNOT_WRITE = "poisson.toml cannot be written from this read yet. what is missing:"
+CANNOT_WRITE_STILL = "poisson.toml cannot be written yet. what is missing:"
+#: What a read can leave out that no setup file loads without, as the proposal's `not_found`
+#: names it: the label it is said under, and how a person supplies it.
+MISSING = {
+    "entry": ("no entry", (
+        "no function here starts a conversation with your agent through a client this read knows. "
+        "add a function at the top of a module that takes the customer's message (or the conversation so far and the "
+        "message) and calls your agent, then run poisson init again.")),
+    "entry_kind": ("no entry", (
+        "the function found takes neither one argument (the scenario's input) nor two (the conversation so far and the "
+        "customer's message). give it one of those two forms, then run poisson init again.")),
+    "scenarios": ("no scenarios", (
+        "add one record for each scenario under a folder named scenarios/, each with an id and an input, as JSON, JSON "
+        "lines, YAML or TOML. for example, scenarios/first.json holding "
+        '{"id": "first", "input": "what a customer would ask"}. then run poisson init again.')),
+    "model": ("no model", (
+        "the model's name is not written as text where the agent is built. write it there (model=\"NAME\"), or press e "
+        "at block 1 and write requested = \"NAME\" under [model], and for a conversation simuser_model = \"NAME\" under "
+        "[conversation].")),
+}
+#: The key of the check's problem each missing part gives, so a part once said is not said twice.
+_MISSING_KEYS = {"hosts": "entry", "entry.kind": "entry", "entry.target": "entry", "conversation.turn_target": "entry",
+                 "scenarios": "scenarios", "model.requested": "model", "conversation.simuser_model": "model"}
+SKILL_ROUTE = "or give the setup to your coding agent, which can write what this read cannot: poisson mcp install --for claude-code --skill"
+CHOOSE_HEAD = "{n} functions here could be the entry, the one function Poisson calls to start a conversation:"
+CHOOSE_PROMPT = "which one? type its number: "
+CHOOSE_PIPED = "at a terminal, poisson init asks which one."
+
+
+def _missing(blocks: Sequence[dict[str, Any]]) -> list[str]:
+    """The parts the read did not find that a setup file cannot be written without, in the
+    order of `MISSING`, each once."""
+    found = {gone.get("what") for block in blocks for gone in block.get("not_found") or [] if isinstance(gone, dict)}
+    out: list[str] = []
+    for what in MISSING:
+        if what in found and MISSING[what][0] not in [MISSING[one][0] for one in out]:
+            out.append(what)
+    return out
+
+
+def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = ()) -> None:
+    """What is missing and how to supply each part; then what the setup check says of the text,
+    with its line, where that is not one of those parts already said."""
+    _say(head)
+    for what in missing:
+        label, how = MISSING[what]
+        _say(f"  {label:<13} {how}")
+    for problem in problems:
+        if _MISSING_KEYS.get(str(problem.get("key") or "")) in missing:
+            continue
+        at = problem.get("line")
+        _say(f"  {'line ' + str(at) if isinstance(at, int) else 'the file':<13} {problem.get('sentence')}")
+    _say(f"  {SKILL_ROUTE}")
+
+
+def _check_problems(lab: lab_client.Lab, name: str, text: str) -> list[dict[str, Any]]:
+    """What the setup check, which holds a text to the loader a run uses, says is wrong with
+    it. A check that cannot be made says nothing: the write is then the one to refuse."""
+    held = lab.post("/setup/check", {"system": name, "text": text})
+    found = held.body.get("problems") if held.ok and isinstance(held.body, dict) else None
+    return [one for one in found if isinstance(one, dict)] if isinstance(found, list) else []
+
+
+def _missing_now(missing: Sequence[str], problems: Sequence[dict[str, Any]], *, edited: bool) -> list[str]:
+    """The parts still missing before the cap: all of them for a text nobody edited (the check
+    says only the first thing wrong), and for an edited one those the check still refuses."""
+    if not edited:
+        return list(missing)
+    refused = {_MISSING_KEYS.get(str(problem.get("key") or "")) for problem in problems}
+    labels = {MISSING[what][0] for what in refused if what in MISSING}
+    return [what for what in missing if MISSING[what][0] in labels]
+
+
+def _entries(proposal: dict[str, Any]) -> list[dict[str, Any]]:
+    from poisson_labs import setup as f9
+
+    return f9.entries_to_choose(proposal)
+
+
+def _say_entries(entries: Sequence[dict[str, Any]]) -> None:
+    _say(CHOOSE_HEAD.format(n=len(entries)))
+    for number, one in enumerate(entries, start=1):
+        _say(f"  {number}  {one['value']}   {', '.join(one.get('cited') or [])}")
+
+
+def _chosen_entry(folder: str, proposal: dict[str, Any]) -> dict[str, Any]:
+    """Where several functions fit as the entry, they are listed with a number each and the
+    person types one; the proposal is then made again for that function. One entry, or none,
+    asks nothing."""
+    entries = _entries(proposal)
+    if not entries:
+        return proposal
+    from poisson_labs import setup as f9
+
+    _say()
+    _say_entries(entries)
+    while True:
+        answer = line(CHOOSE_PROMPT)
+        if answer is None:
+            raise Ended
+        if answer.isdigit() and 1 <= int(answer) <= len(entries):
+            return f9.propose(folder, entry=entries[int(answer) - 1]["value"])
+        _say(f"  type a number from 1 to {len(entries)}.")
+
+
 
 def _proposal(lab: lab_client.Lab, name: str) -> dict[str, Any] | None:
     job = lab.post(f"/systems/{name}/setup/proposals")
@@ -423,6 +529,14 @@ def init(folder: str) -> int:
             _say()
             _say(f" {index} of 4  {TITLES[block['block']]}")
             _evidence(block)
+        entries = _entries(proposal)
+        if entries:
+            _say()
+            _say_entries(entries)
+            _say(CHOOSE_PIPED)
+        elif _missing(proposal["blocks"]):
+            _say()
+            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]))
         _say()
         _say("nothing was written: the blocks are accepted at a terminal. run poisson init there.")
         return 0
@@ -440,6 +554,12 @@ def init(folder: str) -> int:
     proposal = _proposal(lab, name)
     if proposal is None:
         return 1
+    try:
+        proposal = _chosen_entry(folder, proposal)
+    except Ended:
+        _say()
+        _say("nothing was written. poisson.toml is written once its entry is chosen and all four blocks are accepted.")
+        return 0
     blocks = {b["block"]: b for b in proposal["blocks"]}
     text = proposal["text"]
     parts = split_blocks(text)
@@ -447,8 +567,25 @@ def init(folder: str) -> int:
     left: list[str] = []
     cap: str | None = None
     all_rest = False
+    # A read that left out a part no setup file loads without says so before any block is asked
+    # about: the blocks can still be looked at and edited, and the file is written only once
+    # the part is there.
+    missing = _missing(proposal["blocks"])
+    if missing:
+        _say()
+        _say_missing(CANNOT_WRITE, missing)
     try:
         for index, name_ in enumerate(BLOCKS, start=1):
+            if name_ == "cap" and not left:
+                # Before the cap is asked for, the text as it stands is held to the loader a
+                # run uses. A text it refuses is never written, so no cap is asked for it.
+                problems = _check_problems(lab, name, unmarked(text))
+                if problems:
+                    _say()
+                    _say_missing(CANNOT_WRITE_STILL, _missing_now(missing, problems, edited=text != proposal["text"]), problems)
+                    _say()
+                    _say("nothing was written. run poisson init again once it is there.")
+                    return 1
             _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
             while True:
                 if all_rest:

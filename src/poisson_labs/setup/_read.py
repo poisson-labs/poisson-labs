@@ -138,7 +138,9 @@ class Read:
         return {key: digest(found) for key, found in sorted(self.evidence.items())}
 
 
-def read(folder: str | os.PathLike[str]) -> Read:
+def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
+    """One read of the folder. `entry` names the entry a person chose among several that fit,
+    as `module:function`; a name that is none of them chooses nothing."""
     files = listing.listing(folder)
     root = files.folder
     found = Read(root, named(root), files.whole, files.stopped)
@@ -160,7 +162,7 @@ def read(folder: str | os.PathLike[str]) -> Read:
                 scenario_files.append((rel, text))
     reader = python.read(texts)
     _scenarios(found, scenario_files)
-    _entry(found, reader)
+    _entry(found, reader, entry)
     _outcomes(found)
     _recordable(found, reader)
     _keys(found, reader, root, env_files)
@@ -185,7 +187,7 @@ def _scenarios(found: Read, files: list[tuple[str, str]]) -> None:
 # ---- how the system is called, and its parts
 
 
-def _entry(found: Read, reader: Any) -> None:
+def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     customers = {s.customer for rows in found.groups.values() for s in rows if s.customer}
     tools_named: set[tuple[str, str]] = set()
     candidates = []
@@ -199,6 +201,15 @@ def _entry(found: Read, reader: Any) -> None:
             if function.calls and not function.is_tool and not function.is_guardrail and function.symbol not in customers \
                     and (module.name, function.name) not in tools_named:
                 candidates.append(function)
+    # The harness calls an entry with one argument or with two. A function that takes neither
+    # number (a terminal loop's `main()`) is no entry while another function fits.
+    fits = [function for function in candidates if function.required in (1, 2)]
+    if fits:
+        candidates = fits
+    # Several fit: the one a person chose is the entry, and the read is of it alone.
+    picked = [function for function in candidates if function.symbol == chosen] if len(candidates) > 1 else []
+    if len(picked) == 1:
+        candidates = picked
     found.entries = candidates
     if len(candidates) == 1:
         found.entry = candidates[0]
