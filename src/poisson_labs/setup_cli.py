@@ -6,10 +6,11 @@
   The cap is typed; it has no default and is never accepted empty.
 - `poisson setup [--dir FOLDER]` shows the setup file's pending changes, one at a time,
   each accepted or skipped through the server.
-- `poisson approve NAME` shows a plan. On a setup file no person accepted as it stands, it walks
-  the decisions first, writes the setup file and makes the plan again
-  (`POST /plans/{plan}/revise`); then it asks `Run it? [y/N]`, and only `y` typed at that
-  question starts it (`POST /plans/{plan}/start`).
+- `poisson approve NAME [--cap AMOUNT]` shows a plan. On a setup file no person accepted as it
+  stands, it walks the decisions first, writes the setup file and makes the plan again
+  (`POST /plans/{plan}/revise`) under the file's cap; `--cap`, at a terminal only, makes it again
+  under the cap typed. Then it asks `Run it? [y/N]`, and only `y` typed at that question starts
+  it (`POST /plans/{plan}/start`).
 
 Keys are read one at a time, and only from a terminal: `a` accept, `e` edit in `$EDITOR`, `s` skip,
 `A` accept all remaining. With input not a terminal nothing is sent that writes or starts.
@@ -30,10 +31,13 @@ import time
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from poisson_labs.server import client as lab_client
 from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
+
+if TYPE_CHECKING:
+    from poisson_labs.server._setup import Setup
 
 USAGE = {
     "init": "poisson init [--dir FOLDER]",
@@ -289,13 +293,18 @@ def split_blocks(text: str) -> dict[str, list[str]]:
     return out
 
 
+def _read_as_the_server_does(text: str) -> Setup:
+    """The setup file's text read by the server's own reader, the one a plan's cap and a run's
+    cap come from."""
+    from poisson_labs.server._setup import Setup
+
+    return Setup(text.encode("utf-8"))
+
+
 def _has_cap(text: str) -> bool:
-    try:
-        held = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        return False
     # Only `[cap] usd` is a cap: a file that holds its cap only in `[sweep] cap_usd` has none, so
     # its cap is asked for.
+    held = _read_as_the_server_does(text).table or {}
     cap = held.get("cap") if isinstance(held.get("cap"), dict) else {}
     return "usd" in cap
 
@@ -1003,12 +1012,9 @@ def approve_line(args: Sequence[str]) -> tuple[str, str | None]:
 
 
 def _typed_cap(text: str) -> str | None:
-    """The `[cap] usd` of a setup file's text, as it is written there, or `None`."""
-    for line in split_blocks(text)["cap"]:
-        found = re.match(r"\s*usd\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*(?:#.*)?$", line)
-        if found and MONEY.match(found.group(1)):
-            return found.group(1)
-    return None
+    """The cap of a setup file's text as the server reads it, however TOML lets `[cap] usd` be
+    written, or `None` where the server reads no cap."""
+    return _read_as_the_server_does(text).cap_usd
 
 
 def approve(name: str, cap: str | None = None) -> int:

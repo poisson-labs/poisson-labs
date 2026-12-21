@@ -171,6 +171,33 @@ def test_fix_1_a_dry_run_prove_refuses_for_another_reason_is_still_tool_failed(l
     assert not sweeps(lab, dry=False), "a sweep was started on a plan Prove refused"
 
 
+def figure_in(text: str, figure: str) -> bool:
+    """Whether a document holds `figure` where a figure could have been carried into it: a value
+    that is the figure itself (a number, or a string of it), or the figure as a whole word of a
+    string that is prose. A string with no space in it (a digest, a key, a URL, a port) is
+    never prose, so a figure that happens to be part of one is not a figure carried into the
+    document. Text that is not JSON is read as prose."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        doc = text
+    word = re.compile(rf"(?<![0-9A-Za-z.]){re.escape(figure)}(?![0-9A-Za-z]|\.[0-9])")
+
+    def holds(value: object) -> bool:
+        if isinstance(value, dict):
+            return any(holds(k) or holds(v) for k, v in value.items())
+        if isinstance(value, list):
+            return any(holds(v) for v in value)
+        if isinstance(value, bool) or value is None:
+            return False
+        if isinstance(value, (int, float)):
+            return str(value) == figure
+        held = str(value)
+        return held == figure or (" " in held and word.search(held) is not None)
+
+    return holds(doc)
+
+
 @pytest.mark.parametrize("which", ["baseline", "compare"])
 def test_fix_1_a_refused_dry_run_quotes_proves_error_line_not_its_next_step(labs: Any, which: str) -> None:
     """Prove's error: line on every kind: when Prove refuses a
@@ -186,8 +213,12 @@ def test_fix_1_a_refused_dry_run_quotes_proves_error_line_not_its_next_step(labs
     p = reply.json
     assert p["ready"] is False and p["not_ready"]["reason"] == "prove_refused", (which, p["not_ready"])
     assert REFUSED_WITH_NEXT[0] in p["not_ready"]["sentence"], (which, p["not_ready"])
-    for figure in ("6417", "0.8765", "next:"):
-        assert figure not in reply.raw.decode("utf-8"), f"{which}: {figure!r} from Prove's next: line is in the plan"
+    # A figure is looked for where one could have been carried, not inside a digest, a port or
+    # a path the plan holds: those are made fresh each run and can hold any run of digits.
+    text = reply.raw.decode("utf-8")
+    for figure in ("6417", "0.8765"):
+        assert not figure_in(text, figure), f"{which}: {figure!r} from Prove's next: line is in the plan"
+    assert "next:" not in text, f"{which}: Prove's next: line is in the plan"
     assert (p["sweep"], p["estimate_usd"], p["episodes"]) == (None, None, None), (which, "figures from a refused dry run")
 
 
