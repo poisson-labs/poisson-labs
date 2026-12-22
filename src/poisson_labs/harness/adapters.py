@@ -113,7 +113,7 @@ class JudgeModel:
         """The judge model's reply to one prompt; `JudgeError` when it gives none."""
         import httpx
 
-        from .simuser import messages_reply, provider_of
+        from .simuser import messages_reply, provider_of, trust
 
         turn = [{"role": "user", "content": str(prompt)}]
         if provider_of(self.model) == "anthropic":
@@ -123,7 +123,7 @@ class JudgeModel:
             path, headers = "/chat/completions", {"authorization": f"Bearer {self.key}"}
             body = {"model": self.model, "temperature": 0, "messages": turn}
         try:
-            answer = httpx.post(self.base_url + path, json=body, headers=headers, timeout=JUDGE_TIMEOUT_S, trust_env=False)
+            answer = httpx.post(self.base_url + path, json=body, headers=headers, timeout=JUDGE_TIMEOUT_S, trust_env=False, verify=trust())
         except httpx.HTTPError as exc:
             raise JudgeError(f"the judge's call on {self.model} was not answered: {type(exc).__name__}") from exc
         if answer.status_code != 200:
