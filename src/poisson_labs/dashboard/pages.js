@@ -848,8 +848,11 @@
       }));
   }
 
+  /** How many of a side's conversations resolved, of how many. A side that ran none of them
+   * reads "not run", never "0 of 0". */
   function resolvedOf(pairs, side, success) {
     const ran = pairs.filter((p) => p[side]);
+    if (!ran.length) return "not run";
     return `${ran.filter((p) => p[side].outcome === success).length} of ${ran.length} ${success}`;
   }
 
@@ -1820,7 +1823,7 @@
       ["resolved", "Resolved now", pairs.length ? h("span", {}, resolvedOf(pairs, "after", success), h("small", {}, " · the baseline ", resolvedOf(pairs, "before", success))) : h("span", { class: "mut" }, "not run in this change")],
       ["latest", "The change", chosen ? changeChip(s, chosen.name, true) : h("span", { class: "mut" }, "no change measured")],
       ["fall", "The smallest fall it could catch", cell && typeof cell.mde_fall === "number" ? points(cell.mde_fall) : cell && cell.mde_fall_note ? cell.mde_fall_note : h("span", { class: "mut" }, "known after a comparison")],
-      ["not-resolved", "Did not resolve", pairs.length ? `${failingPairs.length} of ${pairs.filter((p) => p.after).length}` : h("span", { class: "mut" }, "not run")],
+      ["not-resolved", "Did not resolve", pairs.some((p) => p.after) ? `${failingPairs.length} of ${pairs.filter((p) => p.after).length}` : h("span", { class: "mut" }, "not run")],
       ["steps", "Steps", captured === true ? "captured" : captured === false ? h("span", { class: "mut" }, "not captured") : h("span", { class: "mut" }, "not known")],
     ]);
 
@@ -1834,8 +1837,15 @@
       if (nid) ended.set(nid, (ended.get(nid) || 0) + 1);
       else if (p.after.ended_at) unplaced.set(p.after.ended_at, (unplaced.get(p.after.ended_at) || 0) + 1);
     }
-    const runsOf = new Map();
-    for (const x of (reachRow ? reachRow.reaches : [])) for (const nid of x.nodes || []) runsOf.set(nid, `${plural(x.runs, "conversation")} reached it`);
+    // The map gives the scenario's conversations in groups, one for each set of parts a
+    // conversation went through. A part is in every group whose set holds it, so the
+    // conversations that reached it are the sum over those groups.
+    const reached = new Map();
+    for (const x of (reachRow ? reachRow.reaches : [])) {
+      if (typeof x.runs !== "number") continue;
+      for (const nid of new Set(x.nodes || [])) reached.set(nid, (reached.get(nid) || 0) + x.runs);
+    }
+    const runsOf = new Map([...reached].map(([nid, n]) => [nid, `${plural(n, "conversation")} reached it`]));
     const pathSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it takes"),
       captured === false
         ? h("div", { class: "path", "data-piece": "path", "data-state": "unknown" }, h("p", { class: "soft" },
@@ -1892,7 +1902,7 @@
             h("td", {}, p.after.outcome || h("span", { class: "mut" }, "not recorded")),
             h("td", {}, Array.isArray(full.tools_called) ? String(full.tools_called.length) : h("span", { class: "mut" }, "not listed")),
             h("td", {}, full.id ? money(full.cost_usd) : h("span", { class: "mut" }, "not listed")));
-        })))) : h("p", { class: "pad soft" }, "Every conversation of this scenario resolved in this change.")) : null;
+        })))) : h("p", { class: "pad soft" }, pairs.some((p) => p.after) ? "Every conversation of this scenario resolved in this change." : "This change ran no conversation of this scenario.")) : null;
 
     return show(ctx, "P7", "shown",
       head(crumbs(s, h("a", { href: routes.scenarios(s) }, "Scenarios")), id, [scenarioBadge, h("span", { class: "sp" }),

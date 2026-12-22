@@ -117,7 +117,7 @@
     if (kinds.has("dashed")) legend.append(h("span", {}, "Dashed: only seen in runs."));
     if (kinds.has("dotted")) legend.append(h("span", {}, "Dotted: stale."));
     legend.append(h("span", {}, "A line from a scenario: a part its recorded runs went through."));
-    legend.append(h("span", {}, "An orange count: conversations of the latest change that ended at that part."));
+    legend.append(h("span", {}, "An orange count: conversations of the latest change that did not resolve and ended at that part."));
 
     const shown = show(ctx, "P9", "map",
       head([], "System map", [h("span", { class: "sp" }), seg]),
