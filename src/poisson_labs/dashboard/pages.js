@@ -382,7 +382,7 @@
         notRun.length ? h("small", {}, ` · ${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run`) : null)],
       ["duration", "Time", durationOf(job)],
       ["cost", "Cost", money(cost)],
-      ["started-by", "Started by", startedBy(c.started, plan)],
+      ["started-by", "Started by", startedBy(c.started, plan, system && system.demo)],
       ["time", "Measured", when(c.created_at)],
     ]);
 
@@ -416,7 +416,10 @@
     }
 
     // Where it lands in the system: the path from the changed file through the parts it touched
-    // or reached to the scenarios, with the conversations that ended at a part.
+    // or reached to the scenarios the change ran. A scenario that was not run is not drawn: on a
+    // plan made by reach it is one the edit cannot reach, and the page says so above. No count
+    // of conversations is put beside a part here: the one at hand counts only those that did
+    // not resolve and whose last step was that part, which reads as "how many failed" and is not.
     const facts18 = (map && map.nodes) || {};
     const ids = [];
     const changed = new Set();
@@ -426,15 +429,10 @@
       ids.push(id);
       if (how.how === "touched") changed.add(id);
     }
-    for (const id of scenarios) ids.push(`scenario:${id}`);
-    const ended = new Map();
-    for (const p of pairs) {
-      if (!p.after || p.after.outcome === success || !p.after.ended_at) continue;
-      const id = PL.nodeIdOf(map, p.after.ended_at);
-      if (id) ended.set(id, (ended.get(id) || 0) + 1);
-    }
+    const ran = new Set(pairs.filter((p) => p.after).map((p) => p.scenario));
+    for (const id of scenarios) if (ran.has(id) && !notRun.includes(id)) ids.push(`scenario:${id}`);
     const lands = h("div", { class: "sheet", "data-piece": "where-it-lands" }, h("div", { class: "sh" }, h("span", {}, num(4), "Where it lands in the system")),
-      PL.pathDrawing(s, map, { ids, changed, ended, files: c.files || [], order: ["file", "agent", "tool", "service", "scenario"],
+      PL.pathDrawing(s, map, { ids, changed, files: c.files || [], order: ["file", "agent", "tool", "service", "scenario"],
         unknown: "Unknown: the map names no part this change touched or reached." }));
 
     // the scenario that moved: the one the primary action opens
@@ -855,13 +853,28 @@
     return `${ran.filter((p) => p[side].outcome === success).length} of ${ran.length} ${success}`;
   }
 
+  /** The scenarios of a change in the order a reader looks for them: those Prove called worse,
+   * then those it gave another word, then those with no word, then those the change did not run;
+   * within each, the ones whose resolved count moved furthest first, then by name. The counts
+   * are the ones shown beside each scenario. */
+  function worstFirst(c, pairs, scenarios, notRun, success) {
+    const key = (id) => {
+      const mine = pairs.filter((p) => p.scenario === id);
+      const ran = mine.some((p) => p.after) && !notRun.includes(id);
+      const word = cellWord(c, id);
+      const count = (side) => mine.filter((p) => p[side] && p[side].outcome === success).length;
+      return { id, rank: !ran ? 3 : word === "worse" ? 0 : word ? 1 : 2, moved: ran ? Math.abs(count("after") - count("before")) : 0 };
+    };
+    return scenarios.map(key).sort((a, b) => a.rank - b.rank || b.moved - a.moved || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((k) => k.id);
+  }
+
   function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failures) {
     const s = r.system;
     const open = r.q.get("scenario");
     const before = c.runs && c.runs.before ? c.runs.before.name : null;
     const after = c.runs && c.runs.after ? c.runs.after.name : null;
     const body = h("tbody");
-    for (const id of scenarios) {
+    for (const id of worstFirst(c, pairs, scenarios, notRun, success)) {
       const mine = pairs.filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
       const word = cellWord(c, id);
       const expanded = open === id;
@@ -1041,7 +1054,10 @@
     }
     const baselineName = system && system.baseline ? system.baseline.name : null;
     return show(ctx, "P3", "runs", head([], "Runs", [h("span", { class: "sp" }), action]),
-      h("p", { class: "lead", "data-lead": true }, "A run is one batch of simulated conversations. A baseline run measures your code as it is; a comparison run measures a change against the baseline. Nothing runs until a person presses Start or types y."),
+      h("p", { class: "lead", "data-lead": true }, "A run is one batch of simulated conversations. A baseline run measures your code as it is; a comparison run measures a change against the baseline. ",
+        system && system.demo
+          ? ["The demo’s own two runs replay recorded replies and cost $0, so ", h("code", {}, "poisson demo"), " started them without asking. Any other run starts only when a person presses Start or types y."]
+          : "Nothing runs until a person presses Start or types y."),
       h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Status", "Run", "Kind", "Result", "Conversations", "Time", "Cost", "Started by", "When"].map((t) => h("th", {}, t)))),
         h("tbody", {}, rows.map((row) => runRow(s, row, listed, baselineName, verdicts)))))));
