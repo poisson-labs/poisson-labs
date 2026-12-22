@@ -122,7 +122,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             # is the person's file as it stands now; the code beside it is the export's.
             sha, export = commits.get(side), job_folder / EXPORT_NAME[side]
             if not isinstance(sha, str) or not arms.export(folder, sha, export):
-                return _failed(worker, held, "tool_failed", "The commit could not be exported from git.")
+                return _failed(worker, held, "tool_failed", arms.why_not(folder, "The commit could not be exported from git."))
             if not arms.place_setup(export, setup_file):
                 return _failed(worker, held, "tool_failed", "The setup file could not be put beside the exported commit.")
             code, setup_file, commit = export, export / setup_file.name, {"sha": sha, "branch": None, "dirty": False}

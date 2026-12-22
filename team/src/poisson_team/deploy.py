@@ -151,7 +151,7 @@ def _git_environment() -> dict[str, str]:
         from poisson_labs import _git as gits
     except ImportError:
         env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG", "LC_ALL") if name in os.environ}
-        return {**env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+        return {**env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"}
     return gits.environment({"GIT_CONFIG_NOSYSTEM": "1"})
 
 

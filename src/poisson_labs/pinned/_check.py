@@ -163,6 +163,7 @@ def check_environ(folder: Path, environ: Any = None, also: Any = ()) -> dict[str
     never before. The folders in `also` (the system's own, when the code before is checked in an
     export of it) are dropped from the import path the same way, and the variables their setups
     name are dropped too."""
+    from .. import _git as gits
     from ..server import _setup as setups
     from ..server import _tools as tools
 
@@ -177,6 +178,9 @@ def check_environ(folder: Path, environ: Any = None, also: Any = ()) -> dict[str
     dropped = {name for name in named if isinstance(name, str)} | {tools.KEYS_FOLDER_VARIABLE}
     # Names are chosen before any value is read: the value of a variable that is dropped is
     # never read, a key's least of all.
+    # The variables that point git at another repository go too: the code under check reads
+    # the folder it runs in.
+    dropped |= set(gits.ELSEWHERE)
     kept = [name for name in list(base) if not (KEYISH.search(name) or tools.key_shaped(name) or name in dropped)]
     env = {name: base[name] for name in kept}
     tops = [os.path.realpath(one) for one in folders]

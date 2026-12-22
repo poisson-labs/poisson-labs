@@ -211,6 +211,22 @@ def main(args: list[str]) -> int:
     return Run(env, event, root).run()
 
 
+def missing_key(lab: Any, slug: str) -> str | None:
+    """The first key the keys list names missing for this system, or `None`. The list is asked
+    for the one system the check runs, so a key that only another system's folder holds is not
+    taken for found here. A server from before the list took a system refuses the field, and is
+    asked for the plain list. The plan made next keeps its own key check either way."""
+    keys = lab.get("/keys", query={"system": slug})
+    if not keys.ok:
+        keys = lab.get("/keys")
+    if not keys.ok or not isinstance(keys.json, dict):
+        return None
+    for key in keys.json.get("keys") or []:
+        if isinstance(key, dict) and key.get("found") is False and isinstance(key.get("name"), str):
+            return key["name"]
+    return None
+
+
 class Run:
     def __init__(self, env: dict[str, str], event: Event, root: Path) -> None:
         self.env, self.event, self.root = env, event, root
@@ -411,12 +427,10 @@ class Run:
                     self.end(system, Ending("reaches_none", "success", words.status_note("reaches_none")))
                     return
             report["not_run"] = not_run
-        keys = lab.get("/keys")
-        if keys.ok and isinstance(keys.json, dict):
-            missing = next((key for key in keys.json.get("keys") or [] if isinstance(key, dict) and key.get("found") is False), None)
-            if missing is not None and isinstance(missing.get("name"), str):
-                self.end(system, Ending("no_key", "pending", words.status_note("no_key", variable=missing["name"])))
-                return
+        missing = missing_key(lab, slug)
+        if missing is not None:
+            self.end(system, Ending("no_key", "pending", words.status_note("no_key", variable=missing)))
+            return
         # What is left of this month, by the server's clock.
         jobs, now = lab.items("/jobs")
         now = now or datetime.now(UTC)

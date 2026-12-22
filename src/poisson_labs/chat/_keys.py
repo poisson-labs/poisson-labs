@@ -87,6 +87,20 @@ def _row(entry: object) -> tuple[str, str, str, bool] | None:
     return text.clean(name), state, purpose, not found and _ASKABLE.fullmatch(name) is not None
 
 
+def listed(lab: Any, system: str | None) -> Any:
+    """The server's answer to the keys list for the system this chat is set up in, so a key that
+    only another system's folder holds is not shown as found here. With no system set up, or
+    from a server that does not answer for one (it is older, or does not know this system
+    yet), the plain list."""
+    from urllib.parse import quote
+
+    if system:
+        reply = lab.get(f"/keys?system={quote(str(system), safe='')}", timeout=10.0)
+        if reply.ok:
+            return reply
+    return lab.get("/keys", timeout=10.0)
+
+
 def command(session: Any, args: list[str]) -> None:
     """`/keys`: the keys a run of a system set up here needs, read from the local server's key
     report, each by its name, `missing` or where it was found, and what it is for, never a
@@ -101,7 +115,7 @@ def command(session: Any, args: list[str]) -> None:
         return
     lab = lab_client.find("chat")
     try:
-        reply = None if lab is None else lab.get("/keys", timeout=10.0)
+        reply = None if lab is None else listed(lab, getattr(session, "system", None))
     except OSError:
         reply = None
     report = reply.body.get("keys") if reply is not None and reply.ok and isinstance(reply.body, dict) else None
