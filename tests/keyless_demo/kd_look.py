@@ -113,6 +113,15 @@ def prompt_commands() -> list[str]:
     return found
 
 
+#: The stand-in browser: it writes down each address it is given and when, and opens nothing.
+OPENER = '''#!{python}
+import json, sys, time
+with open({log!r}, "a", encoding="utf-8") as f:
+    f.write(json.dumps({{"at": time.time(), "argv": sys.argv[1:]}}) + "\\n")
+sys.exit({code})
+'''
+
+
 class Looker:
     def __init__(self, tmp: Path, *, home: Path | None = None, demo: Any = None) -> None:
         self.tmp = Path(tmp)
@@ -135,6 +144,19 @@ class Looker:
         self._shim("git", f'exec "{sys.executable}" -S "{STANDINS / "git_wrap.py"}" "{self.control}" "{self.real_git}" "$@"')
         self._shim("uvx", f'exec "{sys.executable}" "{STANDINS / "uvx.py"}" "$@"')
         self.children: list[subprocess.Popen] = []
+        self.opened_log = self.control / "opened.jsonl"
+        self.opener = self.tmp / "opener"
+        self.opens(True)
+
+    def opens(self, works: bool) -> None:
+        """Whether the stand-in browser says it opened the address (exit 0) or failed to."""
+        self.opener.write_text(OPENER.format(python=sys.executable, log=str(self.opened_log), code=0 if works else 1), encoding="utf-8")
+        self.opener.chmod(0o755)
+
+    def opened(self) -> list[dict]:
+        """Each address the command gave a browser, with when. The one-time code a page is opened
+        with is left out of what a test sees (and so of what a failure prints)."""
+        return [{**one, "argv": [re.sub(r"(code=)[^&\s]+", r"\1…", a) for a in one.get("argv", [])]} for one in self._lines(self.opened_log)]
 
     def _shim(self, name: str, body: str) -> None:
         file = self.bin / name
@@ -148,7 +170,8 @@ class Looker:
         env.update({"PATH": str(self.bin) + os.pathsep + env.get("PATH", ""), "HOME": str(self.home), "TMPDIR": str(self.temp),
                     "POISSON_STANDIN_HOME": str(self.standin), "KD_LOOK_CONTROL": str(self.control),
                     "KD_LOOK_REQUESTS": str(self.requests_file), "KD_LOOK_STDIN": str(self.stdin_file),
-                    "PYTHONPATH": os.pathsep.join(path), "NO_COLOR": "1", "TERM": "dumb"})
+                    "PYTHONPATH": os.pathsep.join(path), "NO_COLOR": "1", "TERM": "dumb",
+                    "BROWSER": f"{self.opener} %s"})       # no test opens a page in the browser of whoever runs it
         if netoff:
             self.netoff_log.write_text("", encoding="utf-8")
             env["KD_NETOFF_LOG"] = str(self.netoff_log)
@@ -214,6 +237,8 @@ class Looker:
     def close(self) -> None:
         self.release()
         self.release_git()
+        for held in self.control.glob("hold-*"):            # a command a test held before a request goes on
+            held.unlink(missing_ok=True)
         for child in self.children:
             if child.poll() is None:
                 try:
@@ -295,6 +320,26 @@ def drain_until(term: Any, what: Any, seconds: float = 120.0) -> None:
     while not what():
         assert time.monotonic() < deadline, f"waited {seconds} seconds:\n{term.text[-1500:]}"
         term.until("\x00never\x00", 0.2)
+
+
+ASKED = "the demo's own command asked `Run it? [y/N]` before a free replay of the demo"
+
+
+def unasked(term: Any, what: Any, seconds: float = 180.0) -> None:
+    """Wait for `what()` while reading what the command prints, and stop at once, as a failure,
+    if it asks `Run it? [y/N]`: a command that waits for an answer nobody types would otherwise
+    hold the test until its time is up."""
+    deadline = time.monotonic() + seconds
+    while not what():
+        assert s.RUN_IT not in term.flat, f"{ASKED}:\n{term.text[-1500:]}"
+        assert time.monotonic() < deadline, f"waited {seconds} seconds:\n{term.text[-1500:]}"
+        term.until("\x00never\x00", 0.2)
+
+
+def ended_unasked(term: Any, seconds: float = 180.0) -> int | None:
+    """The command's exit code once it ends by itself, with nothing typed."""
+    unasked(term, lambda: term.child.poll() is not None, seconds)
+    return term.end(10)
 
 
 def alive(pid: int) -> bool:
