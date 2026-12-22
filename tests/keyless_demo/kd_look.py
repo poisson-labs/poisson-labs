@@ -172,6 +172,7 @@ class Looker:
                     "KD_LOOK_REQUESTS": str(self.requests_file), "KD_LOOK_STDIN": str(self.stdin_file),
                     "PYTHONPATH": os.pathsep.join(path), "NO_COLOR": "1", "TERM": "dumb",
                     "BROWSER": f"{self.opener} %s"})       # no test opens a page in the browser of whoever runs it
+        env["DISPLAY"] = ":77"                       # a display, as a desktop session has one: Linux opens no browser without
         if netoff:
             self.netoff_log.write_text("", encoding="utf-8")
             env["KD_NETOFF_LOG"] = str(self.netoff_log)
