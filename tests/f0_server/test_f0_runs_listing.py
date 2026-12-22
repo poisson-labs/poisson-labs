@@ -111,6 +111,18 @@ class World:
         file = self.home / "started"
         return len(file.read_text(encoding="utf-8").splitlines()) if file.is_file() else 0
 
+    def coarse(self) -> None:
+        """Read every file's times as a disk that stamps whole seconds gives them."""
+        real = self.tools.store_lstat
+
+        class Stamped:
+            def __init__(self, held: os.stat_result) -> None:
+                self.st_mode, self.st_size, self.st_ino = held.st_mode, held.st_size, held.st_ino
+                self.st_mtime_ns = held.st_mtime_ns // 1_000_000_000 * 1_000_000_000
+                self.st_ctime_ns = held.st_ctime_ns // 1_000_000_000 * 1_000_000_000
+
+        self.monkeypatch.setattr(self.tools, "store_lstat", lambda path, *a, **k: Stamped(real(path, *a, **k)))
+
     def later(self, seconds: float = 10.0) -> None:
         """Let time pass, as the server's clock for a store's files tells it: every file now in
         a store was last written `seconds` ago or more."""
@@ -126,9 +138,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 # ================================================================ what the keeping is for
 
 def test_an_unchanged_store_is_listed_once_however_many_answers_need_it(world: World) -> None:
-    """Eleven answers on a store nothing has touched start Prove once: while its files are
-    fresh, when they are no longer fresh (their bytes are read once more, and are the same),
-    and an hour later."""
+    """Eleven answers on a store nothing has touched start Prove once: at once, ten seconds
+    later and an hour later. The first answer finds the store just written, waits the moment
+    it takes for its files to stop being fresh, and keeps the list it is then given."""
     folder = world.system()
     first = world.listed(folder)
     assert set(first) == {"run-a", "run-b"} and world.started() == 1
@@ -142,20 +154,34 @@ def test_an_unchanged_store_is_listed_once_however_many_answers_need_it(world: W
     assert world.started() == 1, f"Prove was started {world.started()} times for one unchanged store"
 
 
-def test_a_fresh_file_rewritten_then_left_to_settle_is_read_again(world: World) -> None:
-    """A file written twice in one tick of a coarse clock, the second time after the list was
-    made, and not looked at again until it is no longer fresh: its bytes are read once more as
-    it settles, they are not the bytes the list was made from, and the list is made again."""
+def test_on_a_disk_that_stamps_whole_seconds_a_fresh_store_is_listed_every_time(world: World) -> None:
+    """On a disk whose clock ticks in whole seconds, a store written less than two seconds ago
+    cannot be vouched for by its times: every answer lists it. Once it is older, the list is
+    kept."""
     folder = world.system()
-    file = folder / "prove-runs" / "run-a" / "manifest.json"
-    assert world.listed(folder)["run-a"]["note"] == "first"
-    frozen = os.lstat(file)
-    real = os.lstat
-    world.monkeypatch.setattr(world.tools, "store_lstat", lambda path, *a, **k: frozen if os.fspath(path) == str(file) else real(path, *a, **k))
-    file.write_text(json.dumps({"status": "complete", "note": "other"}), encoding="utf-8")
+    world.coarse()
+    first = world.listed(folder)
+    assert world.listed(folder) == first and world.started() == 2, "a list of a fresh store was kept"
     world.later()
+    assert world.listed(folder) == first and world.started() == 3
+    assert world.listed(folder) == first and world.started() == 3, "a settled store was listed again"
+
+
+def test_on_such_a_disk_a_file_written_twice_in_one_second_is_read_again(world: World) -> None:
+    """Two writings of a file inside one tick of a coarse clock leave the same size and the
+    same times. The first list was not kept, so the second writing is in the next answer."""
+    folder = world.system()
+    world.coarse()
+    file = folder / "prove-runs" / "run-a" / "manifest.json"
+    if time.time() % 1 > 0.3:
+        time.sleep(1.02 - time.time() % 1)              # both writings early in one second
+    world.write_run(folder, "run-a")
+    assert world.listed(folder)["run-a"]["note"] == "first"
+    before = world.tools.tree_scan(folder / "prove-runs")
+    file.write_text(json.dumps({"status": "complete", "note": "other"}), encoding="utf-8")
     assert world.listed(folder)["run-a"]["note"] == "other"
-    assert world.listed(folder)["run-a"]["note"] == "other" and world.started() == 2
+    if world.tools.tree_scan(folder / "prove-runs")[0] != before[0]:
+        pytest.skip("the second fell across the two writings: the times moved, which this test is not about")
 
 
 def test_each_answer_has_a_document_of_its_own(world: World) -> None:
@@ -231,25 +257,6 @@ def test_a_file_changed_in_place_with_its_size_and_time_put_back_is_read_again(w
     file.write_text(json.dumps({"status": "complete", "note": "other"}), encoding="utf-8")
     os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
     assert file.stat().st_size == held.st_size and file.stat().st_mtime_ns == held.st_mtime_ns
-    assert world.listed(folder)["run-a"]["note"] == "other"
-
-
-def test_a_fresh_file_rewritten_before_the_clock_moves_is_read_again(world: World) -> None:
-    """On a disk whose clock is coarse, a file written twice in one tick has the same size and
-    the same times both times. The server reads a fresh file's bytes, so the second writing is
-    seen: here the file's size, times and place on the disk are held still, and only its bytes
-    change."""
-    folder = world.system()
-    file = folder / "prove-runs" / "run-a" / "manifest.json"
-    assert world.listed(folder)["run-a"]["note"] == "first"
-    frozen = os.lstat(file)
-    real = os.lstat
-
-    def still(path: Any, *args: Any, **more: Any) -> os.stat_result:
-        return frozen if os.fspath(path) == str(file) else real(path, *args, **more)
-
-    world.monkeypatch.setattr(world.tools, "store_lstat", still)
-    file.write_text(json.dumps({"status": "complete", "note": "other"}), encoding="utf-8")
     assert world.listed(folder)["run-a"]["note"] == "other"
 
 

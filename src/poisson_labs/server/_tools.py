@@ -332,30 +332,43 @@ def prove(folder: Path, *args: str) -> list[str]:
     return [*args, "--json", "--store", store_of(folder)]
 
 
-#: A file last changed within this long is fresh: its bytes are read, not only its size and
-#: times. A disk's clock can be as coarse as two seconds, and a file written twice within one
-#: tick of it has the same size and the same times both times.
-FRESH_NS = 2_000_000_000
+#: How long after its last change a folder or file is fresh: too lately changed for its times to
+#: vouch for it. A disk stamps a change with a clock that ticks, and two changes inside one tick
+#: leave the same times. Where the times carry a part of a second the tick is at most a hundredth
+#: of a second; where they are whole seconds it can be two seconds. Something older than the
+#: tick has times no later change can repeat.
+FRESH_NS = 100_000_000
+FRESH_WHOLE_SECONDS_NS = 2_000_000_000
+#: How long an answer waits for a store's fresh files to stop being fresh before it lists them.
+SETTLE_WAIT_S = 0.15
 
 #: The clock a store's files are held against, and the call that reads a file's size and times.
 store_clock: Callable[[], int] = time.time_ns
 store_lstat: Callable[..., os.stat_result] = os.lstat
 
 
-def tree_state(root: str | Path, read: frozenset[str] = frozenset()) -> tuple[Any, ...] | None:
-    """Everything a folder of a store holds, as it stands: each folder and file under it by its
-    place; for a folder, its place on the disk and its times of last change, which move when
-    anything is made or removed in it; for a file its size, its place on the disk, when its
-    bytes last changed and when the file itself last did (which no program can set back). A
-    fresh file is also given by the digest of its bytes, and so is each file whose place is in
-    `read`. Two equal states are the same folders and files, with nothing made, removed or
-    changed between them.
+def _fresh_until(held: Any) -> int:
+    newest = max(held.st_mtime_ns, held.st_ctime_ns)
+    whole = held.st_mtime_ns % 1_000_000_000 == 0 and held.st_ctime_ns % 1_000_000_000 == 0
+    return newest + (FRESH_WHOLE_SECONDS_NS if whole else FRESH_NS)
 
-    `None` when the state cannot say that: something under the folder cannot be read, or is a
-    link, which leads where this does not look, or a folder is fresh on a disk that stamps
-    whole seconds. A caller keeps nothing for such a folder."""
+
+def tree_scan(root: str | Path) -> tuple[tuple[Any, ...], int] | None:
+    """Everything a folder of a store holds, as it stands, and until when any of it is fresh.
+
+    The state gives each folder and file under the root by its place: a folder with its place
+    on the disk and its times of last change, which move when anything is made or removed in
+    it; a file with its size, its place on the disk, when its bytes last changed and when the
+    file itself last did (which no program can set back). No file is opened: only Prove's own
+    reader opens a file of Prove's store.
+
+    Two equal states are the same folders and files, with nothing made, removed or changed
+    between them, provided the earlier was taken when nothing in it was fresh: the second value
+    is the moment from which that holds (`store_clock`'s nanoseconds). `None` when the state
+    cannot be given: something under the root cannot be read, or is a link, which leads where
+    this does not look."""
     out: list[tuple[Any, ...]] = []
-    now = store_clock()
+    until = 0
     try:
         top = store_lstat(root)
         if not stat.S_ISDIR(top.st_mode):
@@ -366,27 +379,37 @@ def tree_state(root: str | Path, read: frozenset[str] = frozenset()) -> tuple[An
             for name in folders:
                 if stat.S_ISLNK(store_lstat(os.path.join(here, name)).st_mode):
                     return None
-            # A folder is given by its own times too: something made in it and removed again
-            # leaves its names as they were and its time of last change moved. Where the disk
-            # stamps whole seconds, a fresh folder's time cannot show that, and nothing is said.
             inside = top if here == os.fspath(root) else store_lstat(here)
-            if max(inside.st_mtime_ns, inside.st_ctime_ns) > now - FRESH_NS and inside.st_mtime_ns % 1_000_000_000 == 0 \
-                    and inside.st_ctime_ns % 1_000_000_000 == 0:
-                return None
-            out.append((place, ("folder", inside.st_ino, inside.st_mtime_ns, inside.st_ctime_ns, None)))
+            until = max(until, _fresh_until(inside))
+            out.append((place, ("folder", inside.st_ino, inside.st_mtime_ns, inside.st_ctime_ns)))
             for name in sorted(names):
-                path = os.path.join(here, name)
-                held = store_lstat(path)
+                held = store_lstat(os.path.join(here, name))
                 if not stat.S_ISREG(held.st_mode):
                     return None
-                digest = None
-                if max(held.st_mtime_ns, held.st_ctime_ns) > now - FRESH_NS or os.path.join(place, name) in read:
-                    with open(path, "rb") as file:
-                        digest = hashlib.file_digest(file, "sha256").hexdigest()
-                out.append((os.path.join(place, name), (held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns, digest)))
+                until = max(until, _fresh_until(held))
+                out.append((os.path.join(place, name), (held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns)))
     except OSError:
         return None
-    return tuple(out)
+    return tuple(out), until
+
+
+def settled_state(root: str | Path, wait: float = 0.0) -> tuple[Any, ...] | None:
+    """The state of a folder of a store (`tree_scan`) when nothing in it is fresh, so that an
+    equal state later is the same folders and files unchanged; `None` when something is fresh
+    or the state cannot be given. With `wait`, something fresh for no longer than that many
+    seconds is waited for and the folder looked at again."""
+    for _ in range(3):
+        scanned = tree_scan(root)
+        if scanned is None:
+            return None
+        state, until = scanned
+        left = until - store_clock()
+        if left < 0:
+            return state
+        if left > wait * 1_000_000_000:
+            return None
+        time.sleep(left / 1_000_000_000 + 0.001)
+    return None
 
 
 def _raise(error: OSError) -> None:
@@ -402,31 +425,16 @@ _LISTING: dict[tuple[Any, ...], threading.Lock] = {}
 _LISTED_LOCK = threading.Lock()
 
 
-def _listing_state(command: str, store: str, read: frozenset[str] = frozenset()) -> tuple[Any, ...] | None:
-    """What a list of a store's runs is made from: the store's folders and files, the program
-    that lists them, and the environment it is started in. `None` when that cannot be said."""
-    held = tree_state(store, read)
-    if held is None:
-        return None
+def _made_from(command: str) -> tuple[Any, ...] | None:
+    """What a list of runs is made from beside the store: the program that lists it, and the
+    environment it is started in. `None` when the program cannot be read."""
     try:
         real = os.path.realpath(command)
         program = os.stat(real)
     except OSError:
         return None
     environment = hashlib.sha256(repr(sorted(without_keys(os.environ).items())).encode("utf-8", "surrogateescape")).hexdigest()
-    return (real, program.st_size, program.st_ino, program.st_mtime_ns, program.st_ctime_ns), environment, held
-
-
-def _settled(command: str, store: str, kept: tuple[Any, ...], now: tuple[Any, ...]) -> bool:
-    """Whether a state taken while some files were fresh is the state now that they are not.
-    A fresh file was given with its bytes' digest; settled, it is given by its size and times
-    alone, so the two states differ though nothing changed. The files that were fresh are read
-    once more: with the same digests, sizes and times as then, nothing has changed since, and
-    from now on any change to them shows in their times."""
-    was_fresh = frozenset(place for place, facts in kept[2] if facts is not None and facts[4] is not None)
-    if not was_fresh or was_fresh == frozenset(place for place, facts in now[2] if facts is not None and facts[4] is not None):
-        return False
-    return _listing_state(command, store, was_fresh) == kept
+    return (real, program.st_size, program.st_ino, program.st_mtime_ns, program.st_ctime_ns), environment
 
 
 def _runs_read(text_and_doc: tuple[str, Any]) -> Any:
@@ -447,14 +455,17 @@ def runs_document(folder: Path) -> Any:
     Prove is not asked about it.
 
     Starting Prove takes a second or more, and most answers need this list, so the list Prove
-    last printed for a store is kept and given again while nothing it was made from has changed
-    (`_listing_state`). It is never given past a change: the state is read before every answer,
-    and a kept list whose state is not the store's now is dropped (`_settled` tells a file that
-    has only stopped being fresh from one that changed, by its bytes). A list is kept only when
-    Prove printed a document this version reads, and the state was the same before Prove was
-    started and after it ended; a listing that failed, and one made while the store was being
-    written, is given to its one answer or refused, and not kept. Answers that need the list
-    at the same moment wait for one listing. Each answer gets a document of its own."""
+    last printed for a store is kept and given again while nothing it was made from has changed:
+    the store's folders and files (`tree_scan`), the `poisson-prove` program, and the
+    environment Prove is started in. It is never given past a change: the store is looked at
+    before every answer, and a kept list whose state is not the store's now is dropped.
+
+    A list is kept only when Prove printed a document this version reads, nothing in the store
+    was fresh when Prove was started, and the store was the same after Prove ended. So a listing
+    that failed, one made while the store was being written, and one of a store whose state
+    cannot be given are given to their one answer or refused, and not kept. An answer that
+    finds the store just written waits a moment for it to stop being fresh. Answers that need
+    the list at the same moment wait for one listing. Each answer gets a document of its own."""
     command = find(PROVE)
     store = store_of(folder)
     if not os.path.isdir(store):
@@ -464,30 +475,29 @@ def runs_document(folder: Path) -> Any:
     with _LISTED_LOCK:
         lock = _LISTING.setdefault(key, threading.Lock())
     with lock:
-        before = _listing_state(command, store)
+        beside = _made_from(command)
         with _LISTED_LOCK:
             kept = _LISTED.get(key)
-        if kept is not None and before is not None and kept[0] != before and _settled(command, store, kept[0], before):
-            kept = (before, kept[1])        # the same files, now given as settled
-        with _LISTED_LOCK:
-            if kept is not None and (before is None or kept[0] != before):
-                _LISTED.pop(key, None)
-                kept = None
-            elif kept is not None:
-                _LISTED[key] = kept
-        if kept is not None:
+        scanned = tree_scan(store)
+        now = None if scanned is None or beside is None else (beside, scanned[0])
+        if kept is not None and kept[0] == now:
             with _LISTED_LOCK:
                 _LISTED.pop(key, None)
                 _LISTED[key] = kept                         # the most recently asked last
             return wire.loads_exact(kept[1])
+        with _LISTED_LOCK:
+            _LISTED.pop(key, None)                          # whatever was kept is of a store that has changed
+        settled = None if beside is None else settled_state(store, SETTLE_WAIT_S)
+        before = None if settled is None else (beside, settled)
         text, doc = document(PROVE, args, folder)
         doc = _runs_read((text, doc))
-        if before is not None and _listing_state(command, store) == before:
-            with _LISTED_LOCK:
-                _LISTED.pop(key, None)
-                _LISTED[key] = (before, text)
-                while len(_LISTED) > _LISTED_MOST:
-                    del _LISTED[next(iter(_LISTED))]
+        if before is not None:
+            after = tree_scan(store)
+            if after is not None and (_made_from(command), after[0]) == before:
+                with _LISTED_LOCK:
+                    _LISTED[key] = (before, text)
+                    while len(_LISTED) > _LISTED_MOST:
+                        del _LISTED[next(iter(_LISTED))]
         return doc
 
 

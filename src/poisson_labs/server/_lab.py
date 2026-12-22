@@ -947,11 +947,13 @@ def expires(created_at: str) -> str:
 
 
 def folder_state(folder: Path) -> tuple[Any, ...] | None:
-    """What a run's folder in the store holds as it stands (`tools.tree_state`): two equal
-    states are the same files, unchanged. `None` when that cannot be said."""
-    return tools.tree_state(folder)
+    """What a run's folder in the store holds as it stands (`tools.settled_state`): two equal
+    states are the same files, unchanged. `None` when that cannot be said: the folder cannot
+    be read, or something in it was changed too lately for its times to vouch for it. A
+    folder just written is waited for, for the moment that takes."""
+    return tools.settled_state(folder, tools.SETTLE_WAIT_S)
 
 
 def run_state(folder: Path, run_id: str) -> tuple[Any, ...] | None:
     """The state of one run's folder in the system's store."""
-    return tools.tree_state(os.path.join(tools.store_of(folder), run_id))
+    return tools.settled_state(os.path.join(tools.store_of(folder), run_id), tools.SETTLE_WAIT_S)
