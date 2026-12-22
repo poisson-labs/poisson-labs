@@ -54,3 +54,30 @@ def test_each_runs_job_says_when_its_sweep_started_and_finished(real_ran: Any, r
         filed.append(f"{(_at(finished[0]) - _at(started[0])).total_seconds():.0f}")
     assert len(filed) == 2, filed
     record_property("demo_sweep_seconds", " ".join(filed))
+
+
+def test_each_run_says_when_it_was_planned_and_when_it_finished(real_ran: Any, record_property: Any) -> None:
+    """Prove's own events for each run say when the run was planned and when it finished, and
+    the job's log when Prove was started and when the job had read its result. Filed for each
+    run, baseline first (`demo_sweep_parts`): the seconds from Prove's start to the run being
+    planned (starting Prove, importing, planning), the seconds the run's conversations took by
+    its events, and the seconds from the run's end to the job's last line."""
+    system = real_ran.ok().shown.address()[2]
+    store = real_ran.stage.cwd / system / "prove-runs"
+    jobs = real_ran.stage.lab_home() / "jobs"
+    logs = []
+    for folder in sorted(jobs.iterdir(), key=lambda one: one.stat().st_mtime):
+        log = folder / "log.jsonl"
+        if log.is_file():
+            lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+            logs.append((_at(next(one for one in lines if one.get("line") == "Prove's sweep started.")), _at(lines[-1])))
+    runs = sorted(one for one in store.iterdir() if (one / "manifest.json").is_file())
+    assert len(runs) == 2 and len(logs) == 2, (runs, logs)
+    filed = []
+    for run, (started, ended) in zip(runs, logs, strict=True):
+        events = [json.loads(line) for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        planned = _at(next(one for one in events if one.get("kind") == "planned"))
+        finished = _at(next(one for one in events if one.get("kind") == "finished"))
+        assert planned <= finished
+        filed.append(f"{(planned - started).total_seconds():.1f}:{(finished - planned).total_seconds():.1f}:{(ended - finished).total_seconds():.1f}")
+    record_property("demo_sweep_parts", " ".join(filed))
