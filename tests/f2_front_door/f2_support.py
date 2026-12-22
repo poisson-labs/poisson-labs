@@ -51,14 +51,15 @@ TREE: dict[Command, frozenset[str]] = {
     ("github", "setup"): frozenset(),                    # the GitHub check
     ("github", "run"): frozenset(),
     ("open",): frozenset(),
-    ("look",): frozenset({"--demo", "--work"}),          # the keyless demo's build: a read through a copy
+    ("demo",): frozenset({"--work", "--no-open"}),       # the keyless demo, by its own first word
+    ("look",): frozenset({"--demo", "--work", "--no-open"}),   # a read through a copy; `--demo` is `poisson demo`
     ("pin", "verify"): frozenset({"--path"}),            # a pinned test, run on both codes
     ("mcp",): frozenset({"--dir", "--setup"}),
     ("mcp", "install"): frozenset({"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"}),
 }
 COMMANDS: tuple[Command, ...] = tuple(c for c in TREE if c)
 #: The first words, as the line for a word outside the tree lists them.
-FIRST_WORDS = ("approve", "doctor", "down", "github", "init", "look", "mcp", "open", "pin", "setup", "up", "version")
+FIRST_WORDS = ("approve", "demo", "doctor", "down", "github", "init", "look", "mcp", "open", "pin", "setup", "up", "version")
 #: `--help` and `-h` work after any command.
 HELP_FLAGS = frozenset({"--help", "-h"})
 FOR_WORDS = ("claude-code", "codex", "cursor", "generic")
@@ -134,7 +135,7 @@ ALONE_COMMANDS = (
 VERSION_KEYS = ("schema", "poisson_labs", "poisson_graph", "mcp", "python")
 VERSION_SCHEMA = "poisson.cli.version/1"
 
-NO_SUCH = "poisson: no such command. the commands are: approve, doctor, down, github, init, look, mcp, open, pin, setup, up, version"
+NO_SUCH = "poisson: no such command. the commands are: approve, demo, doctor, down, github, init, look, mcp, open, pin, setup, up, version"
 
 
 def no_command(word: str) -> str:
