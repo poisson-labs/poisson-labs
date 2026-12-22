@@ -19,11 +19,13 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from poisson_labs import _git as gits
@@ -330,13 +332,83 @@ def prove(folder: Path, *args: str) -> list[str]:
     return [*args, "--json", "--store", store_of(folder)]
 
 
-def runs_document(folder: Path) -> Any:
-    """Prove's `runs/1` for the system's store. A store that is not there yet holds no run, and
-    Prove is not asked about it."""
-    find(PROVE)
-    if not os.path.isdir(store_of(folder)):
-        return {"runs": []}
-    _, doc = document(PROVE, prove(folder, "runs"), folder)
+#: A file last changed within this long is fresh: its bytes are read, not only its size and
+#: times. A disk's clock can be as coarse as two seconds, and a file written twice within one
+#: tick of it has the same size and the same times both times.
+FRESH_NS = 2_000_000_000
+
+#: The clock a store's files are held against, and the call that reads a file's size and times.
+store_clock: Callable[[], int] = time.time_ns
+store_lstat: Callable[..., os.stat_result] = os.lstat
+
+
+def tree_state(root: str | Path) -> tuple[Any, ...] | None:
+    """Everything a folder of a store holds, as it stands: each folder and file under it by its
+    place, and for a file its size, its place on the disk, when its bytes last changed and when
+    the file itself last did (which no program can set back). A fresh file is also given by the
+    digest of its bytes. Two equal states are the same files, unchanged.
+
+    `None` when the state cannot say that: something under the folder cannot be read, or is a
+    link, which leads where this does not look. A caller keeps nothing for such a folder."""
+    out: list[tuple[Any, ...]] = []
+    now = store_clock()
+    try:
+        top = store_lstat(root)
+        if not stat.S_ISDIR(top.st_mode):
+            return None
+        for here, folders, names in os.walk(root, onerror=_raise):
+            folders.sort()
+            place = os.path.relpath(here, root)
+            for name in folders:
+                if stat.S_ISLNK(store_lstat(os.path.join(here, name)).st_mode):
+                    return None
+            out.append((place, None))
+            for name in sorted(names):
+                path = os.path.join(here, name)
+                held = store_lstat(path)
+                if not stat.S_ISREG(held.st_mode):
+                    return None
+                digest = None
+                if max(held.st_mtime_ns, held.st_ctime_ns) > now - FRESH_NS:
+                    with open(path, "rb") as file:
+                        digest = hashlib.file_digest(file, "sha256").hexdigest()
+                out.append((os.path.join(place, name), (held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns, digest)))
+    except OSError:
+        return None
+    return tuple(out)
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+#: Prove's list of a store's runs as last printed, by what was asked, with the state it was
+#: made from: `{(command, arguments, folder): (state, text)}`. One list for each store asked
+#: about, the most recently asked last.
+_LISTED: dict[tuple[Any, ...], tuple[Any, str]] = {}
+_LISTED_MOST = 32
+_LISTING: dict[tuple[Any, ...], threading.Lock] = {}
+_LISTED_LOCK = threading.Lock()
+
+
+def _listing_state(command: str, store: str) -> tuple[Any, ...] | None:
+    """What a list of a store's runs is made from: the store's folders and files, the program
+    that lists them, and the environment it is started in. `None` when that cannot be said."""
+    held = tree_state(store)
+    if held is None:
+        return None
+    try:
+        real = os.path.realpath(command)
+        program = os.stat(real)
+    except OSError:
+        return None
+    environment = hashlib.sha256(repr(sorted(without_keys(os.environ).items())).encode("utf-8", "surrogateescape")).hexdigest()
+    return (real, program.st_size, program.st_ino, program.st_mtime_ns, program.st_ctime_ns), environment, held
+
+
+def _runs_read(text_and_doc: tuple[str, Any]) -> Any:
+    """A printed `runs/1` as its document, or the refusal for one this version does not read."""
+    _, doc = text_and_doc
     if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
         raise wire.Refuse("unavailable", "tool_failed")
     if doc.get("schema") != RUNS_SCHEMA:
@@ -345,6 +417,48 @@ def runs_document(folder: Path) -> Any:
         reason, said = unread(doc.get("schema"), RUNS_SCHEMA)
         raise wire.Refuse("unavailable", reason, sentence=said)
     return doc
+
+
+def runs_document(folder: Path) -> Any:
+    """Prove's `runs/1` for the system's store. A store that is not there yet holds no run, and
+    Prove is not asked about it.
+
+    Starting Prove takes a second or more, and most answers need this list, so the list Prove
+    last printed for a store is kept and given again while nothing it was made from has changed
+    (`_listing_state`). It is never given past a change: the state is read before every answer,
+    and a kept list whose state is not the store's now is dropped. A list is kept only when
+    Prove printed a document this version reads, and the state was the same before Prove was
+    started and after it ended; a listing that failed, and one made while the store was being
+    written, is given to its one answer or refused, and not kept. Answers that need the list
+    at the same moment wait for one listing. Each answer gets a document of its own."""
+    command = find(PROVE)
+    store = store_of(folder)
+    if not os.path.isdir(store):
+        return {"runs": []}
+    args = prove(folder, "runs")
+    key = (command, tuple(args), str(folder))
+    with _LISTED_LOCK:
+        lock = _LISTING.setdefault(key, threading.Lock())
+    with lock:
+        before = _listing_state(command, store)
+        with _LISTED_LOCK:
+            kept = _LISTED.get(key)
+            if kept is not None and (before is None or kept[0] != before):
+                del _LISTED[key]
+                kept = None
+        if kept is not None:
+            with _LISTED_LOCK:
+                _LISTED[key] = _LISTED.pop(key, kept)       # the most recently asked last
+            return wire.loads_exact(kept[1])
+        text, doc = document(PROVE, args, folder)
+        doc = _runs_read((text, doc))
+        if before is not None and _listing_state(command, store) == before:
+            with _LISTED_LOCK:
+                _LISTED.pop(key, None)
+                _LISTED[key] = (before, text)
+                while len(_LISTED) > _LISTED_MOST:
+                    del _LISTED[next(iter(_LISTED))]
+        return doc
 
 
 def rows(folder: Path, run_id: str) -> list[dict[str, Any]]:

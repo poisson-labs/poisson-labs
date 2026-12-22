@@ -761,11 +761,12 @@ class Lab:
         reader: `steps` when a conversation holds a step of the agent's among its stored spans, `text` when a span holds a prompt
         or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
         finished run's rows do not change, so its answer is kept for as long as Prove lists the
-        run the same way; a run still being written is read again each time."""
+        run the same way and the run's folder in the store holds the same files, unchanged
+        (`run_state`); a run still being written is read again each time."""
         key = (tools.store_of(folder), entry["run_id"])
-        listed_as = wire.dumps(entry)
+        listed_as = (wire.dumps(entry), run_state(folder, entry["run_id"]))
         kept = self._captured.get(key)
-        if kept is not None and kept[0] == listed_as:
+        if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
             return dict(kept[1])
         try:
             rows = tools.rows(folder, entry["run_id"])
@@ -783,8 +784,10 @@ class Lab:
             if steps and text:
                 break
         found = {"steps": steps, "text": text, "rows": len(rows)}
-        if entry.get("status") == "complete":
+        if entry.get("status") == "complete" and listed_as[1] is not None and run_state(folder, entry["run_id"]) == listed_as[1]:
             self._captured[key] = (listed_as, found)
+        else:
+            self._captured.pop(key, None)
         return dict(found)
 
     def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
@@ -892,19 +895,22 @@ class Lab:
 
     def stored_rows(self, folder: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
         """A run's stored conversations. A finished run's rows do not change, so the last few
-        read are kept for as long as Prove lists the run the same way: reading one conversation
-        and then another of the same run reads the store once. A run still being written is
-        read again each time."""
+        read are kept for as long as Prove lists the run the same way and the run's folder in
+        the store holds the same files, unchanged: reading one conversation and then another of
+        the same run reads the store once. A run still being written is read again each time,
+        and so is one whose folder was changed by anything, in place or not."""
         run_id = entry["run_id"]
         if entry.get("status") != "complete":
             return tools.rows(folder, run_id)
         key = (tools.store_of(folder), run_id)
-        listed_as = wire.dumps(entry)
+        listed_as = (wire.dumps(entry), run_state(folder, run_id))
         kept = self._rows_kept.get(key)
-        if kept is not None and kept[0] == listed_as:
+        if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
             return kept[1]
-        rows = tools.rows(folder, run_id)
         self._rows_kept.pop(key, None)
+        rows = tools.rows(folder, run_id)
+        if listed_as[1] is None or run_state(folder, run_id) != listed_as[1]:
+            return rows                     # read while its files could not be told unchanged: not kept
         self._rows_kept[key] = (listed_as, rows)
         while len(self._rows_kept) > self.ROWS_KEPT:
             self._rows_kept.pop(next(iter(self._rows_kept)), None)
@@ -940,16 +946,12 @@ def expires(created_at: str) -> str:
     return wire.utc(made + timedelta(hours=24))
 
 
-def folder_state(folder: Path) -> tuple[tuple[str, int, int], ...] | None:
-    """What a run's folder in the store holds as it stands: every file's place, size and time
-    of last change. `None` when it cannot be read."""
-    out = []
-    try:
-        for root, dirs, names in os.walk(folder):
-            dirs.sort()
-            for name in sorted(names):
-                held = os.stat(os.path.join(root, name))
-                out.append((os.path.relpath(os.path.join(root, name), folder), held.st_size, held.st_mtime_ns))
-    except OSError:
-        return None
-    return tuple(out)
+def folder_state(folder: Path) -> tuple[Any, ...] | None:
+    """What a run's folder in the store holds as it stands (`tools.tree_state`): two equal
+    states are the same files, unchanged. `None` when that cannot be said."""
+    return tools.tree_state(folder)
+
+
+def run_state(folder: Path, run_id: str) -> tuple[Any, ...] | None:
+    """The state of one run's folder in the system's store."""
+    return tools.tree_state(os.path.join(tools.store_of(folder), run_id))
