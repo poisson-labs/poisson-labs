@@ -134,7 +134,14 @@ tab, present only while it shows. The lead of a page is `[data-lead]`.
 | `strip` | the eight-cell strip of a row on P1 |
 | `cells` | one side's cells of a scenario, with `data-side="before"` or `"after"`. Each cell is `[data-cell]` with `data-seed` and `data-outcome` (`resolved`, `not-resolved`, `not-run`), in seed order, and has a text name (`title` or `aria-label`) |
 | `filling` | a running run's conversations finished so far (P4), a `tbody` with one `[data-row="<scenario id>"]` a scenario. In each row, one cell a run of the plan, `[data-run="<the run's name>"]` (a fix check's `<plan>-old` and `<plan>-new`, an experiment's `<plan>-a` and `<plan>-b`, a comparison's `…-arm-N`, any other plan's own name), holding that run's `cells` |
-| `stats` | the opened statistics |
+| `how-sure` | the button on a change's page that opens and closes the statistics. Its text is "How sure"; `aria-expanded` says which. `?stats=1` in the address opens it |
+| `stats` | the opened statistics, shown only while "How sure" is open: the server's fixed lines for the change (the limit sentence among them, once), the outcome-by-outcome line and the table |
+| `edit` | "The edit" on a change's page: the file's name and the diff's added and removed lines, each `[data-diff="add"]` or `[data-diff="del"]`. Over 40 lines, 40 are shown and `edit-more` ("Show all") shows the rest |
+| `what-ran`, `what-it-did`, `where-it-lands`, `every-conversation` | the blocks of a change's page under the edit, in this order from the top; the `band` of facts comes after them |
+| `pair` | in `what-it-did`, the one conversation shown before and after, with `data-scenario` and `data-seed`. Each side is `[data-side="before"]` or `"after"`, holding `reply` (the agent's last words, as captured) and `ended` (the outcome). `rule-line` is the setup rule that decided the after side; `open-conversation` links to the conversation's page |
+| `rest-line` | in `what-it-did`, the count of the requests with no verdict and the sentence that a run this size can miss a small change |
+| `reason` | in a row of `every-conversation` (`[data-row="<scenario id>"]`), why two different counts got no verdict |
+| `demo-banner`, `next` | on the demo's system only: the banner saying this was a recorded demo, and the block of what to try next. No other system's page has either |
 | `funnel-sheet` | the sheet of the funnel, with `data-state`: `drawn`, `not-captured`, `no-step-counts`, `none-failing`, `not-asked` (Trace was not asked about this change's side, and the sheet says why), `trace-refused` (it was asked and gave no answer) |
 | `funnel` | the funnel. Each row is `[data-step="N"]` holding `step-name`, `reached`, `ended`, `baseline-reached` and `bar`; opened, it holds `ends`. Above it: `trace-baseline` (why the baseline's side is missing, when it is). Under it: `trace-compare` (why Trace gives no comparison of the two sides), `cannot-say` (one for each line), and `excluded` when there is one |
 | `timeline` | the Timeline tab's panel, with `data-state`: `drawn` or `not-available` |
