@@ -593,6 +593,12 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     brief = given.get("brief")
     made = reads.verdict(asked.api, asked.name, given.get("change"))
     if made.comparison is None:
+        # No change is measured against a baseline. A finished experiment is still a result on
+        # this machine: asked for no change by name, the newest one is read, and the answer
+        # says that it is and how another is asked for.
+        newest = _newest_experiment(asked) if given.get("change") is None else None
+        if newest is not None:
+            return _experiment(asked, {"experiment": newest, "brief": brief}, which=NEWEST_EXPERIMENT)
         return _none_yet("verdict", asked, made.baseline, _empty_verdict_lists(), brief)
     o33, o35 = made.comparison, made.check
     assert o35 is not None and made.pairs is not None
@@ -654,7 +660,27 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
                   text=text, value={**comparison, "check": check}, left_out=(("prove",), ("check",)))
 
 
-def _experiment(asked: _Asked, given: Mapping[str, Any]) -> Result:
+#: `verdict`'s line when, asked for nothing by name and with no change measured, it reads an experiment.
+NEWEST_EXPERIMENT = ("No change has been measured against a baseline on this machine, so this answer reads the newest finished "
+                     "experiment: two sides compared with each other. Give experiment, its name, to read another one.")
+
+
+def _newest_experiment(asked: _Asked) -> str | None:
+    """The name of the newest experiment the system has a record of (one that finished, or
+    that its cap stopped on its second side), or `None`: no record, or a list that could not
+    be read."""
+    first = asked.api.experiments(asked.name)
+    if first is None or not first.ok:
+        return None
+    held = [one for one in asked.api.more(first, f"/systems/{quote(asked.name, safe='')}/experiments")
+            if isinstance(one, Mapping) and isinstance(one.get("name"), str)]
+    if not held:
+        return None
+    newest = max(enumerate(held), key=lambda pair: (str(pair[1].get("created_at") or ""), pair[0]))[1]
+    return newest["name"]
+
+
+def _experiment(asked: _Asked, given: Mapping[str, Any], *, which: str | None = None) -> Result:
     """`verdict` for an experiment: its record, by name or id, and nothing else is asked. The
     lab's sentences come first, in the reference form, so none holds a scenario's name, a
     model's or what the person asked; those are in `lists`, as data; then the record as the
@@ -673,7 +699,13 @@ def _experiment(asked: _Asked, given: Mapping[str, Any]) -> Result:
         "runs": record.get("runs"),
         "tested": record.get("tested"),
     }
-    return Result("verdict", "answered", brief=given.get("brief"), answer=asked.answer(f5), lists=lists, ran=_text_of(record.get("ran")),
+    answer = asked.answer(f5)
+    if which is not None:
+        # Which record was read, when none was asked for by name: first of the lines, after
+        # the started line when this call started the server.
+        at = 1 if answer["lines"] and answer["lines"][0]["about"] == "server_started" else 0
+        answer["lines"].insert(at, {"about": "which_experiment", "sentence": which, "next": None})
+    return Result("verdict", "answered", brief=given.get("brief"), answer=answer, lists=lists, ran=_text_of(record.get("ran")),
                   text=_one_line(reply.text), value=dict(record))
 
 

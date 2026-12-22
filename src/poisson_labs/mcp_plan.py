@@ -148,6 +148,9 @@ FAILED_APART = ("{n} conversations failed for reasons that are not the system's,
 TIME_LEFT = "About {s} seconds are left."
 DONE_RUN = "The run is done and its record is kept on this machine."
 DONE_COMPARISON = "The run is done. Prove's verdict: {word}."
+DONE_EXPERIMENT = ("This run is an experiment: two sides compared with each other. Call the verdict tool with experiment set "
+                   "to the name in lists.name for its lines, its counts on each side and the smallest change it could have seen.")
+DONE_OUTCOME = "How its conversations ended is in finding.sentence, as data from the run."
 CAP_STOP = "The run stopped at its cap of {cap}, so it has no verdict."
 CAP_STOP_NO_CAP = "The run stopped at its cap, so it has no verdict."
 REFUSED_CALL_STOP = "{said} The run has no verdict."
@@ -759,6 +762,27 @@ def _recorded(plan: Mapping[str, Any]) -> bool:
     return plan.get("calls") == "recorded replies" or _get(plan, "arm", "kind") == "replay" or RECORDED in says
 
 
+UNCOMMITTED = ("It runs the working tree, which has uncommitted changes in {files}; plan.says names them. They become part of "
+               "the baseline, so a comparison made later will not show them as a change. Tell the person before they approve: "
+               "to take the baseline on the last commit, they commit the changes or set them aside, and the plan is made again.")
+SAME_CODE_START = "The baseline ran this same code: "
+SAME_CODE = ("The baseline was taken with the uncommitted changes that are still in the working tree, and nothing has changed "
+             "since: this comparison would run the same code twice and show no change for them. Tell the person before they "
+             "approve: to measure those changes they set them aside, take the baseline again on the last commit, bring them "
+             "back, and the comparison is planned again.")
+_UNCOMMITTED = re.compile(r"^It runs your working tree, which has uncommitted changes in (1 file|[0-9]+ files): ")
+
+
+def _uncommitted(plan: Mapping[str, Any]) -> str | None:
+    """The line for a baseline whose working tree holds uncommitted edits, from the plan's own
+    line about them: the count, and no file's name."""
+    for said in plan.get("says") if isinstance(plan.get("says"), list) else []:
+        found = _UNCOMMITTED.match(said) if isinstance(said, str) else None
+        if found is not None:
+            return UNCOMMITTED.format(files=found.group(1))
+    return None
+
+
 def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost: Mapping[str, Any], catch: Mapping[str, Any],
                 same: bool | None, default_compare: bool) -> list[dict[str, Any]]:
     """The plan's sentences after `PLANNED`, in order, each a line. None holds a name."""
@@ -790,6 +814,11 @@ def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost:
             lines.append(_line("cost", ESTIMATED.format(estimate=estimate, cap=cap)))
     if _recorded(plan):
         lines.append(_line("recorded", RECORDED))
+    edited = _uncommitted(plan)
+    if edited is not None:
+        lines.append(_line("uncommitted", edited))
+    if any(isinstance(said, str) and said.startswith(SAME_CODE_START) for said in (plan.get("says") if isinstance(plan.get("says"), list) else [])):
+        lines.append(_line("same_code", SAME_CODE))
     if catch.get("points") is not None:
         lines.append(_line("limit", CAN_CATCH.format(points=words.points_up(float(catch["points"])))))
     else:
@@ -1104,8 +1133,21 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         return None, [], None, FAILED, None, []
     if status != "done":
         return None, [], None, None, None, []
+    if kind == "experiment" and isinstance(name, str):
+        # An experiment's job holds Prove's word and sentence for it; its lines are the verdict
+        # tool's to give, asked for by the experiment's name.
+        word = _get(result, "verdict") if _get(result, "verdict") in mcp_read._VERDICTS else None
+        said = _get(result, "sentence")
+        finding = {"kind": kind, "name": name, "verdict": word, "sentence": said if isinstance(said, str) else None, "limit": None}
+        headline = DONE_COMPARISON.format(word=word) if word is not None else DONE_RUN
+        return finding, [_line("experiment", DONE_EXPERIMENT)], word, headline, None, []
     if kind != "comparison" or not isinstance(name, str):
-        return {"kind": kind, "name": name, "verdict": None, "sentence": None, "limit": None}, [], None, DONE_RUN, None, []
+        # A run read for no change (one conversation of each scenario) still ended some way:
+        # the job's own sentence says how, and is carried as data.
+        said = _get(result, "sentence")
+        ended = said if kind == "run" and isinstance(said, str) and said else None
+        finding = {"kind": kind, "name": name, "verdict": None, "sentence": ended, "limit": None}
+        return finding, ([_line("outcome", DONE_OUTCOME)] if ended is not None else []), None, DONE_RUN, None, []
     comparison = _read(api, f"/comparisons/{quote(name, safe='')}").doc
     f5 = words.verdict(comparison, names=False)
     word = f5.word if f5.word in mcp_read._VERDICTS else None

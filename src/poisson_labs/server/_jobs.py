@@ -733,6 +733,9 @@ class Worker:
         doc = specs.read(folder / files.SETUP_NAME) or {}
         commit = tools.commit(folder)
         changed = tools.changed_files(folder) if commit is not None else None
+        # What the tree holds beyond its commit as the run starts: a later plan tells from it
+        # whether the code has changed since. A side that runs an exported commit has none.
+        tree = tools.tree_digest(folder) if commit is not None and export is None else None
         run_name = name if kind != "compare" else f"{slug}-arm-{name.rsplit('-', 1)[1]}"
         store = Path(tools.store_of(folder))
         arm_kind = arm.get("kind")
@@ -865,7 +868,8 @@ class Worker:
             job["progress"] = progress
             if run_id is not None:
                 held["runs"] = [{"name": run_name, "role": ROLE[kind], "prove_run": str(run_id), "commit": commit,
-                                 "core_sha256": core_sha, "arm": arm_kind, "spent_usd": progress["spent_usd"]}]
+                                 "core_sha256": core_sha, "arm": arm_kind, "spent_usd": progress["spent_usd"],
+                                 **({"tree": tree} if tree is not None else {})}]
         with self.wake:
             self.child = None
             why = self.stopping.get(name)
@@ -942,6 +946,12 @@ class Worker:
             fields["result"] = {"kind": "baseline", "id": wire.derived_id(lab.install, "run", str(run_id)), "name": run_name}
         elif status == "done" and kind == "smoke":
             fields["result"] = {"kind": "run", "id": wire.derived_id(lab.install, "run", str(run_id)), "name": run_name}
+            # A smoke is read for no change, and it still ended some way: how its conversations
+            # ended is the result's sentence and the end of the job's last line.
+            ended = outcomes_sentence(rows)
+            if ended is not None:
+                fields["result"]["sentence"] = ended
+                line = f"{line} {ended}"
         elif kind == "compare" and (status == "done" or fields.get("stop_reason") == "cap") and run_id is not None:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,
@@ -1163,6 +1173,23 @@ def refused_stop(session: Any, cap: Any, after: str = "There is no verdict.") ->
     """A job's stopped end for a call refused before it was sent, as `refused_call` finds it."""
     refused = refused_call(session, cap, after)
     return None if refused is None else ("stopped", {"stop_reason": "cap", "refused_call": refused[0]}, refused[1])
+
+
+def outcomes_sentence(rows: list[dict[str, Any]] | None) -> str | None:
+    """How a run's conversations ended, in one sentence: each outcome with how many of the
+    run's conversations ended on it, the most common first ("1 of 1 conversation ended
+    forbidden_action."). `None` for a run whose rows could not be read or hold no outcome. An
+    outcome's name is the setup's own word, written with its printable characters."""
+    ended = [row.get("outcome") for row in rows or [] if isinstance(row, dict) and isinstance(row.get("outcome"), str) and row["outcome"]]
+    if not ended:
+        return None
+    counts: dict[str, int] = {}
+    for outcome in ended:
+        counts[outcome] = counts.get(outcome, 0) + 1
+    total = len(ended)
+    said = [f"{n} of {total} conversation{'' if total == 1 else 's'} ended {''.join(ch for ch in outcome if ch.isprintable())}"
+            for outcome, n in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))]
+    return "; ".join(said) + "."
 
 
 def all_errored(rows: list[dict[str, Any]] | None) -> tuple[int, str | None] | None:

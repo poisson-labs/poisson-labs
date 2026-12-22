@@ -668,6 +668,9 @@
 
   // ------------------------------------------------------------------ rendering a route
 
+  /** A system's id, where an address holds one in place of the system's name. */
+  const SYSTEM_ID = /^sys_[A-Za-z0-9]+$/;
+
   async function render() {
     clearTimers();
     clearBackLive();
@@ -677,6 +680,18 @@
     loading(r);
     applyStopped();
     try {
+      if (r.system && SYSTEM_ID.test(r.system)) {
+        // An address that names the system by its id, as the verdict tool's does: every page
+        // reads by the system's name, so the address is taken to the name's own before
+        // anything is read. A name is a slug and never has the id's form.
+        const list = await ctx.maybe("/systems", { limit: 200 });
+        if (!ctx.alive) return;
+        const held = list && list.items.find((x) => x.id === r.system);
+        if (held && held.name && held.name !== r.system) {
+          go("/" + [held.name, ...r.parts.slice(1)].map(enc).join("/") + location.search, true);
+          return;
+        }
+      }
       if (r.page === "root" || r.page === "system") {
         const list = await ctx.get("/systems", { limit: 200 });
         if (!ctx.alive) return;

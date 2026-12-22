@@ -33,7 +33,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "f5_words"))
 import f5_documents as d  # noqa: E402
 
 #: O9 is the setup file as the server reads it: a run on its own names no success outcome, the setup does.
-READ_CALLS = ("O1", "O2", "O6", "O9", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44")
+# O49 and O50 read a system's experiments: `verdict` asks for them when no change is measured
+# against a baseline, to read the newest finished experiment in place of saying nothing is.
+READ_CALLS = ("O1", "O2", "O6", "O9", "O31", "O32", "O33", "O35", "O36", "O37", "O38", "O40", "O44", "O49", "O50")
 NOT_FOUND = "There is no record of that name."
 NO_BASELINE = "This system has no baseline yet."
 TEXT_SETTING = "[capture] text"
