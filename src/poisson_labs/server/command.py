@@ -40,6 +40,12 @@ STOP_SECONDS = 60.0
 #: whether the address file is removed and a server is called gone.
 ANSWER_SECONDS = 5.0
 NOT_CLEAN = "the last server did not stop cleanly."
+#: Said when another process holds the home's lock and no server's address answers: a check
+#: serves the home in its own process for as long as it runs, and writes no address.
+ALREADY_SERVED = ("poisson up: another server already serves this home, most likely a check that is still running. "
+                  "nothing was started.")
+#: How `up --foreground` ends when the home is already served, for the `up` that started it.
+ALREADY_SERVED_CODE = 3
 
 
 def _say(line: str) -> None:
@@ -171,7 +177,16 @@ def up(port: int | None, foreground: bool) -> int:
         return _fail(f"poisson up: the home folder could not be written: {home}")
 
     if foreground:
-        return _serve_here(home, wanted, folder, notes)
+        code = _serve_here(home, wanted, folder, notes)
+        if code != ALREADY_SERVED_CODE or os.environ.get("POISSON_LAB_BACKGROUND") == "1":
+            return code         # started by a background `up`, which says the line itself
+        return _fail(ALREADY_SERVED)
+    # One server for a home: asked here, before anything is started, and taken for good by the
+    # process that serves.
+    free = files.take_home(home)
+    if free is files.HELD_ELSEWHERE:
+        return _fail(ALREADY_SERVED)
+    files.release_home(free)
     if probe.ask(wanted, "/api/v1/health", timeout=1.0) is not None:
         return _taken(wanted)
     child = subprocess.Popen([sys.executable, "-m", "poisson_labs", "up", "--foreground", "--port", str(wanted)],  # noqa: S603
@@ -180,6 +195,8 @@ def up(port: int | None, foreground: bool) -> int:
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
         if child.poll() is not None:
+            if child.returncode == ALREADY_SERVED_CODE:
+                return _fail(ALREADY_SERVED)
             return _taken(wanted) if child.returncode == 1 else _fail("poisson up: the server could not be started.")
         found = probe.read_address(home)
         if found is not None and found[1] == wanted and isinstance(probe.health(wanted), dict):
@@ -203,14 +220,20 @@ def bind_engines() -> None:
 
 def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> int:
     """Serve in this process until it is interrupted or asked to stop, then remove the address
-    file. This is `up --foreground`, and it is what a background `up` starts."""
+    file. This is `up --foreground`, and it is what a background `up` starts. The home's lock is
+    held from before the port is taken until the server has closed; with the home already
+    served by another process nothing is started, and `ALREADY_SERVED_CODE` is given back."""
     from . import serve
 
     bind_engines()
     background = os.environ.get("POISSON_LAB_BACKGROUND") == "1"
+    held = files.take_home(home)
+    if held is files.HELD_ELSEWHERE:
+        return ALREADY_SERVED_CODE
     try:
         running = serve(home=home, port=port, clock=_clock)
     except OSError:
+        files.release_home(held)
         return _taken(port)
     files.write_address(home, port)
     asked = threading.Event()
@@ -231,6 +254,7 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
         running.close()
         if not by_down:
             files.remove_address(home)
+        files.release_home(held)
     return 0
 
 

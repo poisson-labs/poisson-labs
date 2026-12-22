@@ -138,10 +138,14 @@ def connect() -> Lab:
         found = None
     if found is not None:
         return Lab(found)
-    # One server for a home. A check that serves in this process writes no address file, so a
-    # second check could not find it and would serve the same home beside it, each holding the
-    # month's cap on its own. The second waits for the first to close.
+    # One server for a home. Every process that serves a home holds the home's lock, this one
+    # and `poisson up`'s alike, so a second never serves the same home beside the first, each
+    # with a worker of its own and each holding the month's cap on its own. While another
+    # holds it, this check waits: for a server's address to answer, which it then asks, or for
+    # the lock, when the other was a check that has closed.
     held = _wait_for_the_home(home)
+    if isinstance(held, Lab):
+        return held
     try:
         found = one_client.find(CLIENT, home=home, timeout=TIMEOUT)      # `poisson up` may have started meanwhile
     except ValueError:
@@ -158,39 +162,34 @@ def connect() -> Lab:
     return lab
 
 
-LOCK_NAME = "check.lock"
 LOCK_POLL = 0.5
+#: How long a waiting check gives a server's address to answer, each time it looks.
+ANSWER = 5.0
 
 
 def _wait_for_the_home(home: Path) -> Any:
     """Take the home's lock for a check that serves in its own process, waiting while another
-    check holds it. `None` where there is no file lock to take."""
-    try:
-        import fcntl
-    except ImportError:
-        return None
-    try:
-        home.mkdir(mode=0o700, parents=True, exist_ok=True)
-        handle = open(home / LOCK_NAME, "a+b")  # noqa: SIM115 - held open for as long as this process serves
-    except OSError:
-        return None
+    process holds it. The lock, or `None` where there is no file lock to take, or the server
+    to ask when one's address answers while this check waits."""
+    from poisson_labs.server import _files as files
+
     while True:
+        held = files.take_home(home)
+        if held is not files.HELD_ELSEWHERE:
+            return held
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return handle
-        except BlockingIOError:
-            time.sleep(LOCK_POLL)
-        except OSError:
-            handle.close()
-            return None
+            found = one_client.find(CLIENT, home=home, timeout=ANSWER)
+        except ValueError:
+            found = None
+        if found is not None:
+            return Lab(found)
+        time.sleep(LOCK_POLL)
 
 
 def _release(held: Any) -> None:
-    if held is not None:
-        try:
-            held.close()        # closing the file gives the lock up
-        except OSError:
-            pass
+    from poisson_labs.server import _files as files
+
+    files.release_home(held)
 
 
 def _serve_here(home: Path) -> Lab:

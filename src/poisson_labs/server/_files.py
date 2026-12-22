@@ -202,6 +202,48 @@ def ensure_install(home: Path) -> str:
     return install
 
 
+#: The home's lock: a file every process that serves the home holds locked for as long as it
+#: serves. It is the operating system's lock on an open file, so it is given up the moment its
+#: process ends, however it ends, and the file left behind holds nobody back.
+LOCK_NAME = "check.lock"
+#: `take_home`'s answer when another process holds the home.
+HELD_ELSEWHERE: Any = object()
+
+
+def take_home(home: Path) -> Any:
+    """Take the home's lock for a process about to serve the home, without waiting. The open
+    file to keep for as long as it serves, `HELD_ELSEWHERE` when another process serves the
+    home, or `None` where there is no file lock to take (the platform has none, or the home
+    cannot be written)."""
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    try:
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        handle = open(home / LOCK_NAME, "a+b")  # noqa: SIM115 - held open for as long as this process serves
+    except OSError:
+        return None
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return HELD_ELSEWHERE
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def release_home(held: Any) -> None:
+    """Give the home's lock up. Closing the file is what does it."""
+    if held is not None and held is not HELD_ELSEWHERE:
+        try:
+            held.close()
+        except OSError:
+            pass
+
+
 def write_address(home: Path, port: int) -> None:
     write_atomic(home / ADDRESS_NAME, f"http://127.0.0.1:{port}/api/v1\n".encode("ascii"), mode=0o600)
 
