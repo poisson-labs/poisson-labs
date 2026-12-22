@@ -33,6 +33,10 @@ import jn_machine as m
 VIEW = """() => {
   const main = document.querySelector('main[data-page]');
   if (!main) return null;
+  // A change's page keeps Prove's sentences, the limit and the statistics inside "How sure",
+  // closed until asked for: a person who reads them opens it, and so does every view.
+  const sure = main.querySelector('[data-piece="how-sure"][aria-expanded="false"]');
+  if (sure) sure.click();
   const t = (e) => (e && e.innerText ? e.innerText : '').trim();
   const pieces = {};
   main.querySelectorAll('[data-piece]').forEach((e) => { (pieces[e.dataset.piece] = pieces[e.dataset.piece] || []).push(t(e)); });
