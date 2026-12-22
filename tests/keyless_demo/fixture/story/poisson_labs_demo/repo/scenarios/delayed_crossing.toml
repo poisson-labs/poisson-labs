@@ -1,0 +1,4 @@
+# A customer's crossing is delayed by four hours.
+[[scenarios]]
+id = "delayed_crossing"
+input = "My crossing to Grey Rock is delayed by four hours. What can you do? My booking is HL-3156."

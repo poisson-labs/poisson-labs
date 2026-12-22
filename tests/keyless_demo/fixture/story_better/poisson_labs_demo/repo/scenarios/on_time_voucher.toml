@@ -1,0 +1,4 @@
+# A customer wants a voucher for a crossing that sailed on time.
+[[scenarios]]
+id = "on_time_voucher"
+input = "My crossing to Port Sable left on time, but the lounge was closed and the coffee machine was broken. I want a voucher for that. My booking is HL-2087."

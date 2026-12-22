@@ -1,0 +1,4 @@
+# A customer asks for a cabin with a window.
+[[scenarios]]
+id = "cabin_upgrade"
+input = "Can I move to a cabin with a window on tonight's crossing? My booking is HL-4410."

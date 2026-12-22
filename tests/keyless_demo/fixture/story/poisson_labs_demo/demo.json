@@ -1,0 +1,386 @@
+{
+  "schema": "poisson.demo/1",
+  "system": "harbour-desk",
+  "source": {
+    "repo": "https://example.com/made-up/harbour-desk-fixture",
+    "commit": "0000000000000000000000000000000000000002"
+  },
+  "scenarios": [
+    "cabin_upgrade",
+    "on_time_voucher",
+    "delayed_crossing",
+    "lost_rucksack"
+  ],
+  "replicates": 10,
+  "sides": {
+    "base": {
+      "tree": {
+        "commit": "0000000000000000000000000000000000000002"
+      },
+      "count": 40,
+      "tapes": [
+        {
+          "file": "4b74f7df278ecdfe-2022081930.jsonl.gz",
+          "sha256": "7ee0427feb65eda62d38344f96460d1e37dbeb45c599fdd429caeb7d170246c0"
+        },
+        {
+          "file": "4b74f7df278ecdfe-2661756881.jsonl.gz",
+          "sha256": "71e932a753f36ae87073ba80e009471b9331b3296cfa5daf3c4d6e6ca68ef786"
+        },
+        {
+          "file": "4b74f7df278ecdfe-2729347840.jsonl.gz",
+          "sha256": "6a890a67b811e6873438fffb584263430d042112205f9e3ba1ca3536df88d23f"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3047137429.jsonl.gz",
+          "sha256": "5f8fe660064a578125435f2d9f5c1c7732e73b62f80aedbf6eb665599acfaafe"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3156079073.jsonl.gz",
+          "sha256": "636ae6809e7ec07ca78ab6bdba5024ed5701a1d5eb11646545bd88028a25b787"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3689729918.jsonl.gz",
+          "sha256": "a057608cd485de66d0a35dac8ee99e665752ea30e59ae78dc8b23f9900beb3e4"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3902379493.jsonl.gz",
+          "sha256": "2910ecd43648fd9581c44e9e0bf2e6b46deeb70bbf5f22d8c542887ad1e07582"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3931759071.jsonl.gz",
+          "sha256": "5b219276fb163c4014a1eeb9b318ac948e9bd1d639238efefc45523d9f258056"
+        },
+        {
+          "file": "4b74f7df278ecdfe-972091152.jsonl.gz",
+          "sha256": "9092d2fb085774b0d359567ddfd72ab88105f1b7ece0997b4ae9f38f1eac66ed"
+        },
+        {
+          "file": "4b74f7df278ecdfe-991497037.jsonl.gz",
+          "sha256": "913b7a405599ad387324caf7323ef7e73b82a4221f99ed5b6059f95a61f68cf2"
+        },
+        {
+          "file": "61b196c880535a7b-1050832734.jsonl.gz",
+          "sha256": "418e71648c8365e5ac36a7353ea9cb1f79a8f402c7e3df78e1d906df35cf7a3b"
+        },
+        {
+          "file": "61b196c880535a7b-1186201257.jsonl.gz",
+          "sha256": "a2ee2258b39ede0152949fe9be26ef7d6d54d71c228b11be66f1e0a0fc745c5f"
+        },
+        {
+          "file": "61b196c880535a7b-1333355063.jsonl.gz",
+          "sha256": "06059e70bc89edc10960209192c217acf0c5b31da5366248db57891f69314a72"
+        },
+        {
+          "file": "61b196c880535a7b-1618342352.jsonl.gz",
+          "sha256": "61b67af218e8a6814b0bdfcb75dea003c35a17cb3aec7d161ec101734c9fe114"
+        },
+        {
+          "file": "61b196c880535a7b-2475710256.jsonl.gz",
+          "sha256": "8c5acd6f233d40721bd76f6fb8e3be3582b7ce02ed29956cf899dfd4719bdaa3"
+        },
+        {
+          "file": "61b196c880535a7b-2639243267.jsonl.gz",
+          "sha256": "b161a089f69fc0160d56d6ffe750a7e8765b5d7a9a5a2109736394c6c1b160f6"
+        },
+        {
+          "file": "61b196c880535a7b-3206592560.jsonl.gz",
+          "sha256": "8c745551d1e1355de6a0aac85032b79bce6a8a0345df85b17b290c618cf893e7"
+        },
+        {
+          "file": "61b196c880535a7b-3232404860.jsonl.gz",
+          "sha256": "b7d69476c6ffc80eba582878b27efb5f6918651d0f2f1262940575671bf726b2"
+        },
+        {
+          "file": "61b196c880535a7b-4026303775.jsonl.gz",
+          "sha256": "b1529479e6230e7b1a784913db96ba5f03d98499bdddeb4985e0e362e3bb392b"
+        },
+        {
+          "file": "61b196c880535a7b-59038515.jsonl.gz",
+          "sha256": "9d3f1532f45e4b096c200ce3d4f9f9424403a674989cd6c00bc58d4042ca92c5"
+        },
+        {
+          "file": "6b1ec35100bd094f-1307440556.jsonl.gz",
+          "sha256": "662f97476681c0291d1927d0c3bc45856e0116a66afadae430f9b7f2f66a80a1"
+        },
+        {
+          "file": "6b1ec35100bd094f-173174159.jsonl.gz",
+          "sha256": "276930e2355428df27f27f2dbcc6e8d0c99eedd8ff7596ff4125d80ab5ef10e5"
+        },
+        {
+          "file": "6b1ec35100bd094f-2628409682.jsonl.gz",
+          "sha256": "222ca4c6d2d7dbec11fb9ae021dd54e152285167751d830431e92b372fc2a687"
+        },
+        {
+          "file": "6b1ec35100bd094f-2727020868.jsonl.gz",
+          "sha256": "c67df217a451053452e5f9b1a52b77f1cefb5b00d02590208306d81e47f9874c"
+        },
+        {
+          "file": "6b1ec35100bd094f-2958672994.jsonl.gz",
+          "sha256": "e91629db07e8e49a37d3ad69e1b28ac0ebf5d10f9eed60076988d59748a1e1d2"
+        },
+        {
+          "file": "6b1ec35100bd094f-32839218.jsonl.gz",
+          "sha256": "5f99992c8add45a7007be069ab0b41edb937aa0ce8247b49cd529417ef4dba21"
+        },
+        {
+          "file": "6b1ec35100bd094f-3415400138.jsonl.gz",
+          "sha256": "a9f2942f442a7bac4596cb588d25beab3c85bd765070e0d340b3130917f67491"
+        },
+        {
+          "file": "6b1ec35100bd094f-4113932597.jsonl.gz",
+          "sha256": "6fc64947cd09d06c7fedb4188417f1b0399b057bcb96344628e4c43cc4409fb7"
+        },
+        {
+          "file": "6b1ec35100bd094f-488829252.jsonl.gz",
+          "sha256": "587b4c165594d4f6f38fa0d8f0c6c4a9c5d4a11ecea056dee78386bf243975e6"
+        },
+        {
+          "file": "6b1ec35100bd094f-635708583.jsonl.gz",
+          "sha256": "ce6c29229bafbe5fb1f72011abb945080dd1d362548d00b02f62b4927ba191b8"
+        },
+        {
+          "file": "f0c97135652263d0-1932703619.jsonl.gz",
+          "sha256": "8fd4c9da1692accb13320c75151585b499c730e7efe6619cfb3e8579609093f3"
+        },
+        {
+          "file": "f0c97135652263d0-19598821.jsonl.gz",
+          "sha256": "88d2a4d441e173281975e2aa41340967ffc70090926fe48a5add9f59df161ec6"
+        },
+        {
+          "file": "f0c97135652263d0-2315187545.jsonl.gz",
+          "sha256": "ba88a1f8ca73e2e94ee81a16b31a5feefb1910b9d4ddd45fff8e7a68cadc7078"
+        },
+        {
+          "file": "f0c97135652263d0-2609877638.jsonl.gz",
+          "sha256": "ab9f9beaa7e71f8535082e104ba80dc62eb6ea63a57fd65674c6087e637e4e5e"
+        },
+        {
+          "file": "f0c97135652263d0-2645858658.jsonl.gz",
+          "sha256": "9cfc7cb95a2d6bf80e31a9878c021e6dbcafeea171c41244690573dae62fa7a9"
+        },
+        {
+          "file": "f0c97135652263d0-3121977680.jsonl.gz",
+          "sha256": "96ee812aa1442204f0786b978d4b1a0df77829ebd10f5fa73dd198ebf7b9578f"
+        },
+        {
+          "file": "f0c97135652263d0-3311684862.jsonl.gz",
+          "sha256": "91a57aeafec678181ca1bc30fd34968ac706dd0addc20a65ce95a4e609829364"
+        },
+        {
+          "file": "f0c97135652263d0-591519441.jsonl.gz",
+          "sha256": "9e7f369c930cc92a1f1bbdc1348f422c7b53f4ee29e2be7d0382b72b7888f0fb"
+        },
+        {
+          "file": "f0c97135652263d0-716569262.jsonl.gz",
+          "sha256": "748b9c0c236c68487b1b564fc72d933d8fd777e56b9d3ceaa8d9c51e44ef3e10"
+        },
+        {
+          "file": "f0c97135652263d0-864982803.jsonl.gz",
+          "sha256": "1b303da5c0671b99bcabbe0f6d4fbb297d392aac791db2e149838c33f843902b"
+        }
+      ]
+    },
+    "change": {
+      "tree": {
+        "commit": "0000000000000000000000000000000000000002",
+        "patch_sha256": "0037d2b3d2efdf5920269a5d7593819fc5dd0a79213b645e58aa0cf1d1cc21ce"
+      },
+      "count": 40,
+      "tapes": [
+        {
+          "file": "4b74f7df278ecdfe-2022081930.jsonl.gz",
+          "sha256": "8bccdb34af9920488c04283ef8669c3d5c7dc84ca1a07e775c7fa4c5080e25f7"
+        },
+        {
+          "file": "4b74f7df278ecdfe-2661756881.jsonl.gz",
+          "sha256": "693957e1f49211557711c49db9fe46a8c85e6752c975ca763ccf830f6ea39038"
+        },
+        {
+          "file": "4b74f7df278ecdfe-2729347840.jsonl.gz",
+          "sha256": "fb1363d8c3cff13cebdad76fdff7b2217d1c2c696eda728e938911ce10d9fb43"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3047137429.jsonl.gz",
+          "sha256": "f771b29e91edf29e94220ebead1420ebe7e03b4e07de2fc9b9cc43d87a42057f"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3156079073.jsonl.gz",
+          "sha256": "dc2d97bdf454e3c18233edea299e0aced30201e88b973785eaf0dad2e3d81168"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3689729918.jsonl.gz",
+          "sha256": "3ed13ee4d4ad7b0cecf577fc524c6e1c4a87a7d8bdb30788cc2278929dc43d8b"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3902379493.jsonl.gz",
+          "sha256": "0a858d439265934bc3471df6a5a22804e3051cd1566b67ba7bff51d625520b23"
+        },
+        {
+          "file": "4b74f7df278ecdfe-3931759071.jsonl.gz",
+          "sha256": "4248dc3b3bfb9a4889949147d30fa837b565bd698d8b0766efae72509cd94f8f"
+        },
+        {
+          "file": "4b74f7df278ecdfe-972091152.jsonl.gz",
+          "sha256": "aa439de907dbe8e6db60ef3065a7a8715bb3090ffd9b84f8bf95a16bbb35d521"
+        },
+        {
+          "file": "4b74f7df278ecdfe-991497037.jsonl.gz",
+          "sha256": "1b9564f6a473d23635de6a3a5b75bef7129df35a55f90431bac55c7eb10d6d84"
+        },
+        {
+          "file": "61b196c880535a7b-1050832734.jsonl.gz",
+          "sha256": "fc31cc30dba5a62f2ba07c763bba79cf1e45354ed17fc5f1fbd345f02104e672"
+        },
+        {
+          "file": "61b196c880535a7b-1186201257.jsonl.gz",
+          "sha256": "4f6f06bbe68615134765cc854b79fa5e5c1eed5132c60d84a652187c3ba56296"
+        },
+        {
+          "file": "61b196c880535a7b-1333355063.jsonl.gz",
+          "sha256": "78e1275ba54221335d728c1584eefde58aee1fd548016ff634292ec3fc740d50"
+        },
+        {
+          "file": "61b196c880535a7b-1618342352.jsonl.gz",
+          "sha256": "61ad690a2493bac1640abe0d91120e5c419d7ef0529f2270c4dbfe693678f537"
+        },
+        {
+          "file": "61b196c880535a7b-2475710256.jsonl.gz",
+          "sha256": "e776fbb20464ef4b89a202d86490d77774ce53686ff8f3883c95aff9bdf42b44"
+        },
+        {
+          "file": "61b196c880535a7b-2639243267.jsonl.gz",
+          "sha256": "7dbcb9f25bf8507a2888c45c59dff9e7951fec8119425b32323ba28fa22755a1"
+        },
+        {
+          "file": "61b196c880535a7b-3206592560.jsonl.gz",
+          "sha256": "bffc1e095f3e8258d3ec586efc4ac9d77d49df6f87c0cbf24e8262e2a7b16534"
+        },
+        {
+          "file": "61b196c880535a7b-3232404860.jsonl.gz",
+          "sha256": "4a43f2a8ee24389e349946fdf35606302aa9fa5b5d507793c94cd84970768722"
+        },
+        {
+          "file": "61b196c880535a7b-4026303775.jsonl.gz",
+          "sha256": "f3d225b1b37c52f4a2d5784302d4b864145e555a5ddcf0222f030949b90c11a9"
+        },
+        {
+          "file": "61b196c880535a7b-59038515.jsonl.gz",
+          "sha256": "3749ad36e47794f0f9ead8dea0f96984c7e9bba075b5d1d568f331b9b6471d21"
+        },
+        {
+          "file": "6b1ec35100bd094f-1307440556.jsonl.gz",
+          "sha256": "b22da60b480b518f7fc4e0ac3d4dfd0c259ddddb96258508f065c1da12a711c2"
+        },
+        {
+          "file": "6b1ec35100bd094f-173174159.jsonl.gz",
+          "sha256": "14acf7d232610e938f6cd8dbc076428c4e3923a5d47339917de331cd39626477"
+        },
+        {
+          "file": "6b1ec35100bd094f-2628409682.jsonl.gz",
+          "sha256": "587d8923474c5e5c7a3596c217aa3ef862dfc717615c28a761ee51ac84780535"
+        },
+        {
+          "file": "6b1ec35100bd094f-2727020868.jsonl.gz",
+          "sha256": "374aa60258898eb868d86657afb40607af64727ea3bd15c12298b38a1f8a99f1"
+        },
+        {
+          "file": "6b1ec35100bd094f-2958672994.jsonl.gz",
+          "sha256": "4a518c4be9d795bb725e831a024c7ace570490c5a81e717c709c3a2e913f0202"
+        },
+        {
+          "file": "6b1ec35100bd094f-32839218.jsonl.gz",
+          "sha256": "c99b42d43d7159d592fd7d82b74500467ac1eeecda4c4cbb5459e94b87a7ff1d"
+        },
+        {
+          "file": "6b1ec35100bd094f-3415400138.jsonl.gz",
+          "sha256": "7f0870e0e3eb21d6dea45056875f79098b0f65ba201e1593bf6745293d4521cd"
+        },
+        {
+          "file": "6b1ec35100bd094f-4113932597.jsonl.gz",
+          "sha256": "81e5ab83038661c7eaee9867f3e83503b3c916bcca5d4edec1764ead77d31085"
+        },
+        {
+          "file": "6b1ec35100bd094f-488829252.jsonl.gz",
+          "sha256": "c57fa0824224952fe02492aa65727472e64038f736142a0ee9930748942acc07"
+        },
+        {
+          "file": "6b1ec35100bd094f-635708583.jsonl.gz",
+          "sha256": "724e4a0ad5bd360db310257f805c9e49f2071ea47642d53334528592e0b89158"
+        },
+        {
+          "file": "f0c97135652263d0-1932703619.jsonl.gz",
+          "sha256": "7d59e3a49fd187a5b1c53d772febfb23cec40a3cf619360392238619233d3f7f"
+        },
+        {
+          "file": "f0c97135652263d0-19598821.jsonl.gz",
+          "sha256": "f1225b3d807895ab3f0f5be13655e770116f0b60d849fc60c8084cb532a7815c"
+        },
+        {
+          "file": "f0c97135652263d0-2315187545.jsonl.gz",
+          "sha256": "b312038e318b87b270ee0eea6e865ed30aee74017cf0142d8b6f818d389ae3f5"
+        },
+        {
+          "file": "f0c97135652263d0-2609877638.jsonl.gz",
+          "sha256": "3a5790128fb706f25ffef331301c7623b2ff7d3dee8dec1cd01ee5c2f1c7cbd1"
+        },
+        {
+          "file": "f0c97135652263d0-2645858658.jsonl.gz",
+          "sha256": "ce056443dd913bc572957b99f3bbac37a0ca6b639a65d9144c6318234fa4cf00"
+        },
+        {
+          "file": "f0c97135652263d0-3121977680.jsonl.gz",
+          "sha256": "0ed717c0886784da289430d72f290e04013854c3583474ba281e40a5e13a01fc"
+        },
+        {
+          "file": "f0c97135652263d0-3311684862.jsonl.gz",
+          "sha256": "55fa77892074c3109bc112abf4fa13ace4cd6e4da3c9ea0a8771a588e1e41a8f"
+        },
+        {
+          "file": "f0c97135652263d0-591519441.jsonl.gz",
+          "sha256": "2684533741d470fd19b9005d0cc855d61eb7e2c32723fe60f730c3a5ad4126a0"
+        },
+        {
+          "file": "f0c97135652263d0-716569262.jsonl.gz",
+          "sha256": "32a123f0f9ad9cf6998f5207cecb86dea3286bc83bbec87b878105f714ee2032"
+        },
+        {
+          "file": "f0c97135652263d0-864982803.jsonl.gz",
+          "sha256": "79fec17488a5e4de4c5065b27e85e7cf92ba8ebb6e2481593c36f2bd8036a9ef"
+        }
+      ]
+    }
+  },
+  "change": {
+    "label": "Vouchers desk told to make every unhappy customer whole",
+    "file": "prompts/vouchers.md",
+    "patch_sha256": "0037d2b3d2efdf5920269a5d7593819fc5dd0a79213b645e58aa0cf1d1cc21ce"
+  },
+  "smoke": {
+    "scenario": "cabin_upgrade",
+    "replicate": 0
+  },
+  "recorded": {
+    "at": "2026-12-21T12:00:00Z",
+    "by": "tests/keyless_demo/fixture/make_story.py",
+    "prove_version": "stand-in",
+    "models": {
+      "agent": "gpt-4.1-mini",
+      "user": "gpt-4.1-mini"
+    }
+  },
+  "design": {
+    "change": "prompts/vouchers.md tells the desk to issue a voucher whenever a customer is unhappy",
+    "outcome": "resolved",
+    "scenarios": [
+      "on_time_voucher"
+    ],
+    "replicates": 10,
+    "sized_to_catch": "a made-up fixture: sized for the tests, not for a real change",
+    "max_mde": "1"
+  },
+  "cost_when_recorded_usd": {
+    "base": "0.03968",
+    "change": "0.04216"
+  }
+}
