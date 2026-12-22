@@ -26,6 +26,7 @@ def test_a_changes_address_by_the_systems_id_opens_the_change(dash: Dash, standi
     assert "not on this machine" not in d.main_text(page)
     assert d.path_of(page) == d.change_route(SWAP)
     held = d.comparison(standin, SWAP)
+    d.part(page, "how-sure").click()                # the verdict's sheet is inside "How sure"
     assert d.text_of(d.part(page, "badge", d.part(page, "verdict-line"))) == held["verdict"]
 
 
