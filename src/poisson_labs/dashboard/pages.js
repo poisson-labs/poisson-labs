@@ -347,14 +347,16 @@
     }
     const [list, rows, setup, map] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
-      ctx.get(`/comparisons/${enc(c.name)}/rows`, { limit: 200 }),
+      everyRow(ctx, `/comparisons/${enc(c.name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
     ]);
-    const [wording, plan, job] = await Promise.all([
+    const [wording, plan, job, system, diff] = await Promise.all([
       ctx.post("/wording", { record: c.id, part: "verdict" }).catch(() => null),
       ctx.maybe(`/plans/${enc(c.name)}`),
       ctx.maybe(`/jobs/${enc(c.name)}`),
+      ctx.maybe(`/systems/${enc(s)}`),
+      ctx.maybe(`/comparisons/${enc(c.name)}/diff`),
     ]);
     if (!ctx.alive) return;
     const success = successOf(setup);
@@ -385,11 +387,8 @@
       ["time", "Measured", when(c.created_at)],
     ]);
 
-    // Show the statistics: the last row of the verdict sheet
+    // "How sure" is closed until asked for; `?stats=1` in the address opens it as the page loads.
     const stats = r.q.get("stats") === "1";
-    const statsRow = pageState === "read" ? [
-      h("div", { class: "statsrow" }, h("a", { class: "lnk", href: statsHref(!stats), "data-piece": "stats-toggle" }, stats ? "Hide the statistics" : "Show the statistics")),
-      stats ? statsTable(c, null, pairs, success) : null] : null;
 
     // the verdict line
     let verdictSheet;
@@ -406,17 +405,15 @@
         h("p", { class: "sentence" }, "This run stopped when it reached its cost cap, so Prove gave no verdict for it.")));
     } else {
       const lines = Array.isArray(wording && wording.lines) ? wording.lines : [];
-      verdictSheet = h("div", { class: "sheet" },
+      verdictSheet = h("div", {},
         h("div", { class: "verd big", "data-piece": "verdict-line" },
           badge(c.verdict, toneOf(c.verdict)),
           h("p", { class: "sentence", "data-piece": "sentence" }, c.sentence || ""),
           h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict"),
           h("div", { class: "lines", "data-piece": "lines", style: null }, lines.map((line) => h("p", { "data-piece": "line" }, line)))),
         wordedOf(ctx, c, wording),
-        notRun.length ? h("p", { class: "leftout soft" }, `${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run.`) : null,
         c.prove && Array.isArray(c.prove.left_out) && c.prove.left_out.length
-          ? h("p", { class: "leftout", "data-piece": "left-out" }, "Prove left these out of the comparison: ", c.prove.left_out.join(", ")) : null,
-        statsRow);
+          ? h("p", { class: "leftout", "data-piece": "left-out" }, "Prove left these out of the comparison: ", c.prove.left_out.join(", ")) : null);
     }
 
     // Where it lands in the system: the path from the changed file through the parts it touched
@@ -437,7 +434,7 @@
       const id = PL.nodeIdOf(map, p.after.ended_at);
       if (id) ended.set(id, (ended.get(id) || 0) + 1);
     }
-    const lands = h("div", { class: "sheet" }, h("div", { class: "sh" }, "Where it lands in the system"),
+    const lands = h("div", { class: "sheet", "data-piece": "where-it-lands" }, h("div", { class: "sh" }, h("span", {}, num(4), "Where it lands in the system")),
       PL.pathDrawing(s, map, { ids, changed, ended, files: c.files || [], order: ["file", "agent", "tool", "service", "scenario"],
         unknown: "Unknown: the map names no part this change touched or reached." }));
 
@@ -466,7 +463,10 @@
         return b;
       }));
     const panel = h("div", { role: "tabpanel" });
-    const panelSheet = h("div", { class: "sheet" }, tablist, panel);
+    const panelSheet = h("div", { class: "sheet", "data-piece": "every-conversation" },
+      h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by request"),
+        h("small", {}, "a square is one conversation; click it to read it")),
+      tablist, panel);
 
     function drawPanel(id) {
       panel.replaceChildren();
@@ -477,21 +477,311 @@
     }
     drawPanel(tab);
 
+    /** Bring a request's row of "Every conversation" into view, on the tab that holds it. */
+    function toRow(id) {
+      const first = tablist.querySelector('[data-tabpanel="scenarios"]');
+      if (first.getAttribute("aria-selected") !== "true") first.click();
+      const row = [...panel.querySelectorAll("tr[data-row]")].find((tr) => tr.dataset.row === id);
+      if (row) row.scrollIntoView({ block: "center" });
+    }
+
+    // What it did: Prove's word and what it is about, the one conversation before and after, the
+    // requests with no verdict, and "How sure", which holds Prove's sentences, the one limit and
+    // the statistics table.
+    const demo = system && system.demo ? system.demo : null;
+    let did;
+    if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
+    else {
+      const story = storyOf(ctx, s, c, pairs, setup, success, toRow);
+      const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
+      const fold = h("div", {});
+      const drawFold = (on) => {
+        fold.replaceChildren();
+        if (!on) return;
+        const table = statsTable(c, null, pairs, success);
+        table.prepend(verdictSheet);
+        fold.append(table);
+        PL.applyStopped();
+      };
+      toggle.addEventListener("click", () => {
+        const on = toggle.getAttribute("aria-expanded") !== "true";
+        toggle.setAttribute("aria-expanded", on ? "true" : "false");
+        PL.setQuery({ stats: on ? "1" : null });
+        drawFold(on);
+      });
+      drawFold(stats);
+      did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")),
+        story.block,
+        story.rest ? h("p", { class: "restline", "data-piece": "rest-line" }, story.rest) : null,
+        h("div", { class: "statsrow" }, toggle), fold);
+    }
+
     return show(ctx, "P2", pageState,
+      demo ? demoBanner(s, demo) : null,
       head(crumbs(s, h("a", { href: routes.changes(s) }, "Changes")), `Change #${n}`,
         [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
           c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, primary]),
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
-      h("p", { class: "lead", "data-lead": true }, armWords(c)),
-      verdictSheet,
-      h("div", { class: "sheet" }, facts),
+      editSheet(c, diff, demo, commit),
+      whatRan(c, tested, notRun, plan),
+      did,
       lands,
       panelSheet,
+      h("div", { class: "sheet" }, facts),
+      demo ? nextBlock() : null,
       pageState === "read" ? paidLine("A printable memo for this change.") : null);
   }
   PL.changePage = changePage;
+
+  /** The place of a block in a change's story, before its heading. */
+  function num(n) { return h("span", { class: "num", "aria-hidden": "true" }, String(n)); }
+
+  /** Every item of one of the server's lists of rows, in its order: each page, by its cursor. */
+  async function everyRow(ctx, path) {
+    const items = [];
+    let cursor = null;
+    for (;;) {
+      const page = await ctx.get(path, cursor ? { limit: 200, cursor } : { limit: 200 });
+      const got = (page && page.items) || [];
+      items.push(...got);
+      cursor = page && typeof page.next_cursor === "string" ? page.next_cursor : null;
+      if (!cursor || !got.length) return { items };
+    }
+  }
+
+  // ------------------------------------------------------------------ a change, as a story
+
+  /** The banner of a demo system on its change page: what the demo is, the model and the day
+   * its replies were recorded (from the demo's own record), the Setup page, and the folder. */
+  function demoBanner(s, demo) {
+    const day = typeof demo.recorded_at === "string" ? demo.recorded_at.slice(0, 10) : null;
+    return h("div", { class: "sheet demo", "data-piece": "demo-banner" }, h("div", { class: "sh" }, "The keyless demo"),
+      h("p", { class: "pad" }, "A sample agent, on your machine. The model’s replies were recorded",
+        demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? ` on ${day}` : "",
+        " and are played back; the agent’s code ran here. The demo ran it, made one edit, and ran the same conversations again. ",
+        "This page is what the edit did."),
+      h("p", { class: "pad small demofoot" }, h("span", {}, "How the lab reads the agent: ", h("a", { class: "lnk", href: routes.setup(s) }, "Setup")),
+        h("span", {}, "The folder: ", h("code", {}, `./${s}`))));
+  }
+
+  /** What to do after the demo: the two commands for a repo of one's own, and the ask a coding
+   * agent takes in plain words. */
+  function nextBlock() {
+    return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
+      h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
+        " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up."),
+      h("p", { class: "pad" }, "In a coding agent, ask it: “set this repo up”"));
+  }
+
+  /** The added and removed lines of one file's diff text, each with its sign. */
+  function changedLines(text) {
+    if (typeof text !== "string") return [];
+    return text.split("\n").filter((line) => (line.startsWith("+") && !line.startsWith("+++")) || (line.startsWith("-") && !line.startsWith("---")));
+  }
+
+  /** "The edit": the change's diff as the server gives it, added and removed lines only, under
+   * each file's name. Past 40 lines, 40 are shown and "Show all" shows the rest. */
+  function editSheet(c, diff, demo, commit) {
+    const files = diff && Array.isArray(diff.files) ? diff.files : (c.files || []).map((path) => ({ path, text: null }));
+    const total = files.reduce((n, f) => n + changedLines(f.text).length, 0);
+    const body = h("div", {});
+    const draw = (most) => {
+      body.replaceChildren();
+      let left = most;
+      for (const f of files) {
+        const lines = changedLines(f.text);
+        const shown = lines.slice(0, Math.max(0, left));
+        left -= shown.length;
+        body.append(h("p", { class: "editfile" }, h("code", {}, String(f.path))));
+        if (!lines.length) body.append(h("p", { class: "pad soft" }, "No changed line is recorded for this file."));
+        else if (shown.length) {
+          body.append(h("pre", { class: "diff wrapped" }, shown.map((line) =>
+            h("span", { class: line[0] === "+" ? "add" : "rm", "data-diff": line[0] === "+" ? "add" : "del" }, `${line[0]} ${line.slice(1)}`))));
+        }
+      }
+      if (!files.length) body.append(h("p", { class: "pad soft" }, "No file is recorded for this change."));
+      if (total > most) {
+        const more = h("button", { type: "button", class: "btn2", "data-piece": "edit-more" }, "Show all");
+        more.addEventListener("click", () => draw(Infinity));
+        body.append(h("p", { class: "pad" }, more, h("span", { class: "small" }, ` ${total - most} more lines`)));
+      }
+    };
+    draw(40);
+    return h("div", { class: "sheet", "data-piece": "edit" },
+      h("div", { class: "sh" }, h("span", {}, num(1), "The edit"),
+        h("small", {}, demo && demo.change_applied_at ? "made by the demo · " : "", armShort(c),
+          commit && commit.sha ? [" against ", String(commit.sha).slice(0, 7)] : null)),
+      body);
+  }
+
+  /** "What ran": the conversations and the requests of the comparison, and what was not run. A
+   * request the plan left out because the change does not reach it says so. */
+  function whatRan(c, tested, notRun, plan) {
+    const prove = c && !c.not_read ? c.prove : null;
+    const event = prove && prove.by_event ? eventOf(prove) : null;
+    const cells = event ? prove.by_event[event].cells || [] : [];
+    const each = cells.length && cells.every((cell) => typeof cell.n_a === "number" && cell.n_a === cells[0].n_a && cell.n_b === cells[0].n_a)
+      ? cells[0].n_a : null;
+    const known = tested.conversations !== undefined && tested.conversations !== null;
+    // Left out by its reach: a comparison that named no scenario, and no part to start from.
+    const byReach = !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node;
+    return h("div", { class: "sheet", "data-piece": "what-ran" }, h("div", { class: "sh" }, h("span", {}, num(2), "What ran")),
+      h("p", { class: "pad" }, known ? `The same ${tested.conversations} conversations before and after` : "The same conversations before and after",
+        cells.length ? `: ${plural(cells.length, "request")}` : "", each !== null ? `, ${each} each` : "", ".",
+        notRun.length ? [" ", notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)]), notRun.length === 1 ? " was not run" : " were not run",
+          byReach ? `: the edit cannot reach ${notRun.length === 1 ? "it" : "them"}.` : "."] : null));
+  }
+
+  function textOfItem(item) {
+    const held = item ? item.content : null;
+    const text = held && typeof held === "object" ? held.text : held;
+    return typeof text === "string" ? text : null;
+  }
+
+  function isJson(text) {
+    if (!text.startsWith("{") && !text.startsWith("[")) return false;
+    try { JSON.parse(text); return true; } catch (e) { return false; }
+  }
+
+  /** The agent's reply in words, in a row's kept text, and the step it was written at: the first
+   * it wrote at or after the step the two sides part at, else its last. A tool call, a line with
+   * no step (the simulated customer's) and a check's own JSON document are no reply in words. */
+  function replyOf(content, partsAt) {
+    const said = [];
+    for (const item of (content && content.items) || []) {
+      if (item.role !== "output" || item.step === null || item.step === undefined) continue;
+      let text = textOfItem(item);
+      if (text === null) continue;
+      text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
+      if (!text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text)) continue;
+      said.push({ step: item.step, text });
+    }
+    if (!said.length) return null;
+    const first = typeof partsAt === "number" ? said.find((one) => typeof one.step === "number" && one.step >= partsAt) : null;
+    return first || said[said.length - 1];
+  }
+
+  /** The customer's opening message, in a row's kept text: the first `user:` line a prompt of
+   * the conversation holds. `null` where the text holds none. */
+  function customerOf(content) {
+    for (const item of (content && content.items) || []) {
+      const text = textOfItem(item);
+      if (text === null || item.role === "output") continue;
+      const found = /(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/.exec(text);
+      if (found && found[1].trim()) return found[1].trim();
+    }
+    return null;
+  }
+
+  /** The tools the agent called before the step its shown reply was written at, in the row's
+   * own order. Where the row's steps do not say, every tool the row called. */
+  function toolsBefore(doc, step) {
+    const called = (doc && Array.isArray(doc.tools_called)) ? doc.tools_called.map(String) : [];
+    const steps = doc && Array.isArray(doc.steps) ? doc.steps : null;
+    if (!steps || typeof step !== "number") return called;
+    const names = new Set(called);
+    return steps.slice(0, step).filter((one) => one && one.kind === "tool" && names.has(String(one.name))).map((one) => String(one.name));
+  }
+
+  /** The setup file's rule that decided a conversation: the first that gives its outcome to this
+   * scenario. A rule on a tool the conversation did not call is not the one. */
+  function decidingRule(setup, scenario, outcome, tools) {
+    const rules = (((setup || {}).parsed || {}).outcomes || {}).rules || [];
+    return rules.find((one) => one.outcome === outcome && typeof one.line === "number"
+      && (!Array.isArray(one.scenarios) || one.scenarios.includes(scenario))
+      && !(one.when === "tool_called" && tools.length && !tools.includes(String(one.value)))) || null;
+  }
+
+  /** "What it did". Prove's word, and how many requests it is about. Then, of the first scenario
+   * Prove called worse, in the comparison's own order, the first pair in the rows' order that
+   * ended in the success outcome before the change and not after it: each side with the
+   * customer's message, the tools called, the agent's reply and how it ended, read from the
+   * rows' own text as the conversation's page reads it. With no scenario worse: the verdict's
+   * sentence, and no conversation. */
+  function storyOf(ctx, s, c, pairs, setup, success, toRow) {
+    const prove = c.prove || {};
+    const event = prove.by_event ? eventOf(prove) : null;
+    const cells = event ? prove.by_event[event].cells || [] : [];
+    const worse = cells.filter((cell) => cell.verdict === "worse");
+    const safer = cells.filter((cell) => cell.verdict === "safer");
+    const quiet = cells.filter((cell) => cell.verdict !== "worse" && cell.verdict !== "safer");
+    const rest = quiet.length && quiet.length < cells.length
+      ? `The other ${plural(quiet.length, "request")} showed no significant change. A run this size can miss a small one.` : null;
+    const word = badge(c.verdict, toneOf(c.verdict));
+    if (!worse.length) return { block: h("div", { class: "verd" }, word, h("p", { class: "sentence" }, c.sentence || "")), rest };
+
+    const cell = worse[0];
+    const id = (cell.config || {}).scenario;
+    const of = `${worse.length} of ${plural(cells.length, "request")} got worse`;
+    const head = [
+      h("div", { class: "verd" }, word, h("p", { class: "sentence" }, safer.length ? `${of}, and ${safer.length} got better.` : `${of}.`)),
+      h("p", { class: "paircount" }, scenarioChip(s, id), h("span", {}, `${event} ${cell.events_a} of ${cell.n_a} before · ${cell.events_b} of ${cell.n_b} after`))];
+    const pair = pairs.find((p) => p.scenario === id && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+    if (!pair) return { block: head, rest };
+
+    const sides = {};
+    for (const side of ["before", "after"]) {
+      sides[side] = h("div", { class: "pairside", "data-side": side }, h("div", { class: "k" }, side === "before" ? "BEFORE THE EDIT" : "AFTER THE EDIT"),
+        h("div", { "data-wait": true }, h("p", { class: "mut" }, "Reading the conversation from this machine…")),
+        h("p", { class: "ended", "data-piece": "ended" }, "ended: ", h("code", {}, String(pair[side].outcome))));
+    }
+    const after = c.runs && c.runs.after ? c.runs.after.name : null;
+    const others = pairs.filter((p) => p.scenario === id).length - 1;
+    const more = others > 0 ? h("button", { type: "button", class: "lnk linkbtn", "data-piece": "other-pairs" }, `See the other ${plural(others, "pair")} ↓`) : null;
+    if (more) more.addEventListener("click", () => toRow(id));
+    const box = h("div", { class: "pair", "data-piece": "pair", "data-scenario": id, "data-seed": String(pair.seed) },
+      h("div", { class: "pairsides" }, sides.before, sides.after),
+      h("p", { class: "pairlinks" },
+        after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: routes.conversation(s, after, id, pair.seed, pair.after.row) }, "Open this conversation →") : null,
+        more));
+
+    (async () => {
+      const read = {};
+      for (const side of ["before", "after"]) {
+        const run = c.runs && c.runs[side] ? c.runs[side].name : null;
+        const row = pair[side].row;
+        if (!run || !row) { read[side] = {}; continue; }
+        const [doc, content] = await Promise.all([
+          ctx.maybe(`/runs/${enc(run)}/rows/${enc(row)}`),
+          PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true }).catch(() => null)]);
+        read[side] = { doc, content: content && content.captured !== false ? content : null };
+      }
+      if (!ctx.alive) return;
+      const at = (side) => (read[side].doc && read[side].doc.pair ? read[side].doc.pair.first_difference : null);
+      const partsAt = at("after") ?? at("before");
+      const asked = { before: customerOf(read.before.content), after: customerOf(read.after.content) };
+      const called = (read.after.doc && Array.isArray(read.after.doc.tools_called)) ? read.after.doc.tools_called.map(String) : [];
+      const rule = decidingRule(setup, id, pair.after.outcome, called);
+      for (const side of ["before", "after"]) {
+        const reply = replyOf(read[side].content, partsAt);
+        const parts = [];
+        if (asked[side]) {
+          const same = side === "after" && asked.after === asked.before;
+          parts.push(h("p", { class: "turnline", "data-piece": "customer" }, h("b", {}, "Customer: "), same ? h("span", { class: "mut" }, "(the same message)") : asked[side]));
+        }
+        for (const name of toolsBefore(read[side].doc, reply ? reply.step : null)) {
+          const flagged = side === "after" && rule && rule.when === "tool_called" && String(rule.value) === name;
+          parts.push(h("p", { class: "toolline", "data-piece": "tool-call", "data-tool": name, "data-flag": flagged ? String(pair.after.outcome) : null },
+            "→ ", h("code", {}, name), flagged ? h("span", { class: "flag" }, ` ⚠ ${pair.after.outcome}`) : null));
+        }
+        parts.push(reply
+          ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply" }, reply.text.replace(/\*\*/g, "")))
+          : h("p", { class: "mut" }, "The text of this conversation was not kept."));
+        sides[side].querySelector("[data-wait]").replaceWith(...parts);
+      }
+      if (rule) {
+        const failures = failuresOf(setup);
+        const as = Array.isArray(failures) && failures.includes(rule.outcome) ? "a failure" : String(rule.outcome);
+        sides.after.append(h("p", { class: "ruleline", "data-piece": "rule-line" }, rule.when === "tool_called"
+          ? ["The agent called ", h("code", {}, String(rule.value)), ", and ", h("code", {}, `poisson.toml:${rule.line}`), ` counts that call as ${as} for this request.`]
+          : ["Decided by the rule at ", h("code", {}, `poisson.toml:${rule.line}`), rule.value !== null && rule.value !== undefined ? [" (", h("code", {}, `${rule.when} ${rule.value}`), ")."] : "."]));
+      }
+      PL.applyStopped();
+    })();
+    return { block: [head, box], rest };
+  }
 
   function armShort(c) {
     const arm = c.arm || {};
@@ -581,7 +871,7 @@
           h("div", { class: "k" }, "Baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
           h("div", { class: "k" }, "This change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
         h("td", {}, movedOf(mine, success)),
-        h("td", { class: "small" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : "no word for this scenario"),
+        h("td", { class: "small reasoned" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : notRun.includes(id) ? "not run" : noWord(c, id)),
         h("td", {}, btn));
       const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" })));
       if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
@@ -606,6 +896,24 @@
       notRun.length ? h("p", { class: "pad soft" }, `${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run: `, notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)])) : null);
   }
 
+  /** Prove's cell for a scenario on the outcome the comparison is about, or `null`. */
+  function mainCell(c, id) {
+    const prove = c && !c.not_read ? c.prove : null;
+    const event = prove && prove.by_event ? eventOf(prove) : null;
+    if (!event) return null;
+    return (prove.by_event[event].cells || []).find((cell) => cell && cell.config && cell.config.scenario === id) || null;
+  }
+
+  /** Beside a scenario Prove gave no verdict: "no significant change", and, where its two counts
+   * differ, the fixed sentence that says why, with the row's own count a side and no other figure. */
+  function noWord(c, id) {
+    const cell = mainCell(c, id);
+    if (!cell) return "no word for this scenario";
+    const differ = typeof cell.events_a === "number" && typeof cell.events_b === "number" && cell.events_a !== cell.events_b
+      && typeof cell.n_a === "number" && cell.n_a === cell.n_b;
+    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${cell.n_a} a side, chance alone moves a count this far`)] : null];
+  }
+
   /** How far a scenario moved: the difference of the two resolved counts shown beside it. The
    * page works out no rate of its own. */
   function movedOf(pairs, success) {
@@ -614,12 +922,6 @@
     if (!a.length || !b.length) return h("span", { class: "mut" }, "not run");
     const diff = b.filter((p) => p.after.outcome === success).length - a.filter((p) => p.before.outcome === success).length;
     return h("span", { "data-piece": "moved" }, diff === 0 ? "the same" : diff > 0 ? `${diff} more ${success}` : `${-diff} fewer ${success}`);
-  }
-
-  function statsHref(on) {
-    const url = new URL(location.href);
-    if (on) url.searchParams.set("stats", "1"); else url.searchParams.delete("stats");
-    return url.pathname + url.search;
   }
 
   /** The statistics, held until asked: Prove's own
@@ -640,10 +942,13 @@
         const mine = (pairs || []).filter((p) => p.scenario === id);
         // Under the paired test Prove counts the pairs; otherwise each side's conversations.
         const counted = paired && has(cell.pairs) ? String(cell.pairs) : `${given(cell, "n_a")} and ${given(cell, "n_b")}`;
-        // Prove's word for the cell, and whether its stricter count (`holm`) holds it in the verdict.
+        // Prove's word for the cell, and whether Prove counts it in the verdict: `holm_one_sided`
+        // (Holm over both directions of every row). A document written before Prove had that
+        // field holds only the two-sided `holm`, and is read by it.
         const word = has(cell.verdict) ? String(cell.verdict) : "not given";
-        const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof cell.holm === "boolean"
-          ? (cell.holm ? ", counted in the verdict" : ", not counted in the verdict") : "";
+        const held = typeof cell.holm_one_sided === "boolean" ? cell.holm_one_sided : cell.holm;
+        const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof held === "boolean"
+          ? (held ? ", counted in the verdict" : ", not counted in the verdict") : "";
         rows.push(h("tr", {},
           h("td", {}, h("code", {}, id)), h("td", {}, h("code", {}, event)),
           h("td", {}, counted),
@@ -1870,8 +2175,12 @@
     return String(text).split("\n").map((line, i) => h("span", {}, h("i", { class: "lineno", "aria-hidden": "true" }, String(i + 1)), line || " "));
   }
 
-  function cite(value) {
-    return value ? h("code", {}, value) : h("span", { class: "mut" }, "no file and line given");
+  /** Where a decision is written: the `file:line` its line cites; with none, its own line of
+   * the setup file; with neither, that none is given. */
+  function cite(value, line) {
+    if (value) return h("code", {}, value);
+    if (typeof line === "number") return h("code", {}, `poisson.toml:${line}`);
+    return h("span", { class: "mut" }, "no file and line given");
   }
 
   /** An outcome word, or a list of them as the setup file gives `failure`, each in its own code. */
@@ -1887,14 +2196,22 @@
     const scen = p.scenarios || {};
     const out = p.outcomes || {};
     const cap = p.cap || {};
-    return h("div", { class: "sheet" }, h("div", { class: "sh" }, "The four decisions in poisson.toml"),
+    const at = p.lines || {};
+    const model = p.model && (p.model.requested || p.model.client) ? p.model : null;
+    // An entry that is a conversation holds its function as the turn target, with the place in
+    // the code the file cites for the agent.
+    const called = entry.target || entry.turn_target;
+    return h("div", { class: "sheet" }, h("div", { class: "sh" }, "The decisions in poisson.toml"),
       h("dl", { class: "rows", "data-piece": "decisions" },
-        h("dt", {}, "How the system is called"), h("dd", {}, h("code", {}, entry.target || "not given"), " · ", cite(entry.cite)),
-        h("dt", {}, "Its scenarios"), h("dd", {}, plural((scen.ids || []).length, "scenario"), ": ", (scen.ids || []).map((id, i) => [i ? ", " : "", h("code", {}, id)]), " · ", cite(scen.cite)),
+        h("dt", {}, "How the system is called"), h("dd", {}, called ? h("code", {}, String(called)) : "not given", " · ", cite(entry.cite, at.entry),
+          !entry.cite && entry.place ? [" · ", h("code", {}, String(entry.place))] : null),
+        model ? [h("dt", {}, "The model it calls"), h("dd", {}, model.requested ? h("code", {}, String(model.requested)) : "not given", " · ", cite(null, at.model),
+          model.client ? [" · client ", h("code", {}, String(model.client))] : null)] : null,
+        h("dt", {}, "Its scenarios"), h("dd", {}, plural((scen.ids || []).length, "scenario"), ": ", (scen.ids || []).map((id, i) => [i ? ", " : "", h("code", {}, id)]), " · ", cite(scen.cite, at.scenarios)),
         h("dt", {}, "What counts as an outcome"), h("dd", {},
-          h("div", {}, "success ", outcomeWords(out.success), " · failure ", outcomeWords(out.failure), " · otherwise ", outcomeWords(out.default), " · ", cite(out.cite)),
-          (out.rules || []).map((rule) => h("div", {}, h("code", {}, rule.when), " gives ", h("code", {}, rule.outcome), " · ", cite(rule.cite)))),
-        h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? `$${cap.cap_usd} a run` : "not given", " · ", cite(cap.cite))));
+          h("div", {}, "success ", outcomeWords(out.success), " · failure ", outcomeWords(out.failure), " · otherwise ", outcomeWords(out.default), " · ", cite(out.cite, at.outcomes)),
+          (out.rules || []).map((rule) => h("div", {}, h("code", {}, rule.when), " gives ", h("code", {}, rule.outcome), " · ", cite(rule.cite, rule.line)))),
+        h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? `$${cap.cap_usd} a run` : "not given", " · ", cite(cap.cite, at.cap))));
   }
 
   function setupChange(ctx, s, change, first, setup) {

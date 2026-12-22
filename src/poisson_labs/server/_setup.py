@@ -790,8 +790,15 @@ class Setup:
         return self.text is not None and _CONFIRM.search(self.text) is not None
 
     def parsed(self) -> dict[str, Any] | None:
-        """The four decisions of a setup file, each with the `file:line` its line cites: how the
-        system is called, the scenarios, what counts as not resolved, and the spending cap."""
+        """The decisions of a setup file: how the system is called, the model it calls, the
+        scenarios, what counts as not resolved, and the spending cap. Each has the `file:line`
+        its line cites (`cite`); `lines` gives, for each decision, the line of the setup file
+        it is written on, for a decision whose line cites nothing.
+
+        An entry that is a conversation holds its function in `[conversation] turn_target`,
+        given as `turn_target`, with `place`: the first place in the code the file cites for
+        the system's own agent. A rule also gives the `value` it looks for and the `scenarios`
+        it is scoped to, and its `line` is the line its table starts on."""
         if self.table is None:
             return None
         # `[[rule]]` since `poisson.setup/2`, `[[rules]]` before it; the cap is `[cap] usd` as
@@ -799,18 +806,39 @@ class Setup:
         rules_table = "rule" if isinstance(self.table.get("rule"), list) else "rules"
         rules = self.table.get(rules_table)
         cap_cite = self.cite("cap", "usd") if isinstance(self.table.get("cap"), dict) else None
+        turn = self.get("conversation", "turn_target")
+        turn = turn if isinstance(turn, str) else None
+        by_turn = self.get("entry", "target") is None and turn is not None
+        model = self.table.get("model")
         return {
-            "entry": {"kind": self.get("entry", "kind"), "target": self.get("entry", "target"),
+            "entry": {"kind": self.get("entry", "kind"), "target": self.get("entry", "target"), "turn_target": turn,
                       "input_kind": self.get("entry", "input_kind"), "result_kind": self.get("entry", "result_kind"),
-                      "cite": self.cite("entry", "target")},
+                      "cite": self.cite("entry", "target"), "place": self._own_place() if by_turn else None},
+            "model": {"requested": model.get("requested"), "client": model.get("client")} if isinstance(model, dict) else None,
             "scenarios": {"ids": self.scenarios, "cite": self.cite("scenarios", "id")},
             "outcomes": {"success": self.get("outcomes", "success"), "failure": self.get("outcomes", "failure"),
                          "default": self.get("outcomes", "default"),
-                         "rules": [{"outcome": rule.get("outcome"), "when": rule.get("when"), "cite": self.cite(rules_table, "when", i)}
+                         "rules": [{"outcome": rule.get("outcome"), "when": rule.get("when"), "cite": self.cite(rules_table, "when", i),
+                                    "line": self.line(rules_table, "", i), "value": rule.get("value"),
+                                    "scenarios": rule.get("scenarios")}
                                    for i, rule in enumerate(rules if isinstance(rules, list) else []) if isinstance(rule, dict)],
                          "cite": self.cite("outcomes", "failure")},
             "cap": {"cap_usd": self.cap_usd, "cite": cap_cite},
+            "lines": {"entry": self.line("conversation", "turn_target") if by_turn else self.line("entry", "target"),
+                      "model": self.line("model", "requested"), "scenarios": self.line("scenarios"),
+                      "outcomes": self.line("outcomes", "failure") or self.line("outcomes", "success"),
+                      "cap": self.line("cap", "usd")},
         }
+
+    def _own_place(self) -> str | None:
+        """The first place in the code the file cites for the system's own agent, as `path:line`."""
+        depends = (self.table or {}).get("depends")
+        own = depends.get(self.name) if isinstance(depends, dict) and self.name else None
+        cited = own.get("cited") if isinstance(own, dict) else None
+        place = cited[0] if isinstance(cited, list) and cited and isinstance(cited[0], str) else None
+        if place is not None and self.name and place.startswith(self.name + ":"):
+            place = place[len(self.name) + 1:]
+        return place
 
 
 def folder_files(folder: Path) -> list[str] | None:

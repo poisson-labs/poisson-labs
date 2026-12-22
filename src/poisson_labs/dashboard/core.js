@@ -498,9 +498,30 @@
     m.dataset.state = pageState;
     add(m, children);
     applyStopped();
+    demoLine(ctx, m, page);
     return m;
   }
   PL.show = show;
+
+  /** On a demo system, every page says so in one line above its title: that this is the keyless
+   * demo, the model and the day its replies were recorded, and where what the edit did is. The
+   * change's own page holds the whole banner, and is given no line. */
+  function demoLine(ctx, m, page) {
+    const s = ctx.route && ctx.route.system;
+    if (!s || page === "P11" || page === "P12" || m.querySelector('[data-piece="demo-banner"]')) return;
+    ctx.maybe(`/systems/${enc(s)}`).then((system) => {
+      const demo = system && system.demo;
+      if (!ctx.alive || !demo || m.dataset.page !== page || m.querySelector('[data-piece="demo-banner"]')) return;
+      const day = typeof demo.recorded_at === "string" ? demo.recorded_at.slice(0, 10) : null;
+      const latest = system.latest && system.latest.name;
+      m.prepend(h("p", { class: "demoline", "data-piece": "demo-banner", "data-size": "line" },
+        h("b", {}, "The keyless demo"),
+        h("span", {}, "a sample agent on recorded replies", demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? `, ${day}` : "",
+          ". No model is called."),
+        latest ? h("a", { class: "lnk", href: routes.change(s, latest) }, "What the edit did →") : null));
+      applyStopped();
+    });
+  }
 
   function loading(r) {
     const m = main();

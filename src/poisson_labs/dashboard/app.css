@@ -424,3 +424,34 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* a change's page as a story: the edit, what ran, the one conversation before and after */
+.editfile { padding: 10px 16px 6px; font-size: 12.5px; }
+.diff.wrapped span { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
+.restline { padding: 12px 16px; border-top: 1px solid var(--line); color: var(--soft); }
+.paircount { display: flex; gap: 6px 14px; align-items: baseline; flex-wrap: wrap; padding: 0 16px 12px; font-weight: 500; }
+.pair { margin: 0 16px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.pairsides { display: flex; flex-wrap: wrap; }
+.pairside { flex: 1 1 320px; min-width: 0; padding: 12px 14px; }
+.pairside + .pairside { border-left: 1px solid var(--line); }
+.pairside[data-side="after"] { background: var(--worse-tint); }
+.pairside .k { letter-spacing: 0.04em; }
+.turnline { margin: 0 0 8px; overflow-wrap: anywhere; }
+.replytext { white-space: pre-wrap; }
+.toolline { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--soft); }
+.toolline .flag { color: var(--worse); font-weight: 600; }
+.ended { margin: 10px 0 0; font-size: 12.5px; color: var(--soft); }
+.ruleline { margin: 6px 0 0; font-size: 12.5px; color: var(--worse); }
+.pairlinks { display: flex; gap: 8px 22px; flex-wrap: wrap; justify-content: flex-end; padding: 9px 14px; border-top: 1px solid var(--line); margin: 0; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+/* a demo system: the banner on its change page, the block of what to do next, and the one line
+   every other page of it holds */
+.sheet.demo { border-color: var(--primary); }
+main > .sheet.demo:first-child, main > .demoline:first-child { margin-top: 18px; }
+.sheet > .sh .num { display: inline-block; min-width: 1.5em; color: var(--muted); font-weight: 500; }
+td.reasoned { white-space: normal; min-width: 15em; }
+.demofoot { display: flex; gap: 6px 22px; flex-wrap: wrap; padding-top: 0; }
+.demoline { display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; margin: 0 0 18px; padding: 7px 14px; border: 1px solid var(--primary);
+  border-radius: 8px; background: var(--safer-tint); font-size: 12.5px; color: var(--soft); }
+.demoline b { color: var(--ink); }
