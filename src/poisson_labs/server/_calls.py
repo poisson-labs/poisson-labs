@@ -2033,7 +2033,7 @@ def find_row(lab: labs.Lab, folder: Path, record: dict[str, Any], key: str) -> t
 
 def o39(lab: labs.Lab, req: Request, run: str, row: str) -> Any:
     try:
-        slug, folder, record, listed = lab.run_among(run)
+        slug, folder, record = lab.run(run)
     except wire.Refuse as refused:
         return 200, imports.row(*imported_run(lab, run, refused), row)
     stored, served = find_row(lab, folder, record, row)
@@ -2061,7 +2061,7 @@ def o39(lab: labs.Lab, req: Request, run: str, row: str) -> Any:
                  if record["name"] in (held["comparison"]["before"], held["comparison"]["after"])), None)
     if side is not None:
         other_name = side[0]["comparison"][side[1]]
-        other = next((r for r in listed if r["name"] == other_name), None)
+        other = next((r for r in lab.runs(slug, folder) if r["name"] == other_name), None)
         for other_row, other_served in lab.rows(folder, other) if other is not None else []:
             if (other_served["config_hash"], other_served["replicate"]) == (served["config_hash"], served["replicate"]):
                 their_spans = tools.spans_of(other_row)

@@ -814,22 +814,15 @@ class Lab:
 
     def run(self, key: str) -> tuple[str, Path, dict[str, Any]]:
         """A run by its name or its id, with its system."""
-        slug, folder, record, _ = self.run_among(key)
-        return slug, folder, record
-
-    def run_among(self, key: str) -> tuple[str, Path, dict[str, Any], list[dict[str, Any]]]:
-        """A run by its name or its id, with its system and that system's runs as they were
-        listed to find it: an answer that needs another run of the system reads the list once."""
         held = self.folders()
         first = [slug for slug in held if key.startswith(slug + "-")] + list(held)
         for slug in dict.fromkeys(first):
             folder = held[slug]
             if setups.read(folder) is None:
                 continue
-            listed = self.runs(slug, folder)
-            for record in listed:
+            for record in self.runs(slug, folder):
                 if key in (record["name"], record["id"]):
-                    return slug, folder, record, listed
+                    return slug, folder, record
         raise wire.Refuse("not_found")
 
     @staticmethod
