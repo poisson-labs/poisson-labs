@@ -131,7 +131,7 @@ def test_every_git_the_lab_starts_holds_no_key(tmp_path: Path, monkeypatch: pyte
         asked.git(folder, "rev-parse", "HEAD")
     _held_no_key(out, keys)
     allowed = {"PATH", "HOME", "LANG", "LC_ALL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
-               "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS"}
+               "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH"}
     # A shell adds a few of its own (PWD, SHLVL, _); nothing else is there.
     assert sorted(set(_held(out)) - allowed - {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}) == []
 

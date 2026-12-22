@@ -147,7 +147,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
 
     # 1. The old code, read only: `git archive` of the old commit, and nothing else.
     if not arms.export(folder, sha, export):
-        return _failed(worker, held, "tool_failed", "The old commit could not be exported from git.")
+        return _failed(worker, held, "tool_failed", arms.why_not(folder, "The old commit could not be exported from git."))
     for rel in plans.declared_files(folder, export):
         try:
             same = (folder / rel).read_bytes() == (export / rel).read_bytes()

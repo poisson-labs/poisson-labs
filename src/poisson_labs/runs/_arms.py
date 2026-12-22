@@ -19,6 +19,9 @@ from . import _git as git
 
 _COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 EXPORT_NAME = "ref"
+#: Said when a commit could not be exported from a partial clone. git is never left to fetch
+#: what is missing, so the commit's files have to be here already.
+NOT_HELD = "This clone does not hold that commit's files, and the lab does not fetch them."
 
 
 def resolve(folder: Path, ref: str) -> str | None:
@@ -63,6 +66,12 @@ def export(folder: Path, commit: str, into: Path) -> bool:
         remove(into)
         return False
     return True
+
+
+def why_not(folder: Path, otherwise: str) -> str:
+    """The sentence for a commit that could not be exported: that the clone does not hold its
+    files, in a partial clone, and `otherwise` in any other checkout."""
+    return NOT_HELD if git.partial(folder) else otherwise
 
 
 def place_setup(into: Path, person: Path) -> bool:
