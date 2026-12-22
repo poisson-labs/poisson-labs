@@ -344,13 +344,16 @@ store_lstat: Callable[..., os.stat_result] = os.lstat
 
 def tree_state(root: str | Path, read: frozenset[str] = frozenset()) -> tuple[Any, ...] | None:
     """Everything a folder of a store holds, as it stands: each folder and file under it by its
-    place, and for a file its size, its place on the disk, when its bytes last changed and when
-    the file itself last did (which no program can set back). A fresh file is also given by the
-    digest of its bytes, and so is each file whose place is in `read`. Two equal states are the
-    same files, unchanged.
+    place; for a folder, its place on the disk and its times of last change, which move when
+    anything is made or removed in it; for a file its size, its place on the disk, when its
+    bytes last changed and when the file itself last did (which no program can set back). A
+    fresh file is also given by the digest of its bytes, and so is each file whose place is in
+    `read`. Two equal states are the same folders and files, with nothing made, removed or
+    changed between them.
 
     `None` when the state cannot say that: something under the folder cannot be read, or is a
-    link, which leads where this does not look. A caller keeps nothing for such a folder."""
+    link, which leads where this does not look, or a folder is fresh on a disk that stamps
+    whole seconds. A caller keeps nothing for such a folder."""
     out: list[tuple[Any, ...]] = []
     now = store_clock()
     try:
@@ -363,7 +366,14 @@ def tree_state(root: str | Path, read: frozenset[str] = frozenset()) -> tuple[An
             for name in folders:
                 if stat.S_ISLNK(store_lstat(os.path.join(here, name)).st_mode):
                     return None
-            out.append((place, None))
+            # A folder is given by its own times too: something made in it and removed again
+            # leaves its names as they were and its time of last change moved. Where the disk
+            # stamps whole seconds, a fresh folder's time cannot show that, and nothing is said.
+            inside = top if here == os.fspath(root) else store_lstat(here)
+            if max(inside.st_mtime_ns, inside.st_ctime_ns) > now - FRESH_NS and inside.st_mtime_ns % 1_000_000_000 == 0 \
+                    and inside.st_ctime_ns % 1_000_000_000 == 0:
+                return None
+            out.append((place, ("folder", inside.st_ino, inside.st_mtime_ns, inside.st_ctime_ns, None)))
             for name in sorted(names):
                 path = os.path.join(here, name)
                 held = store_lstat(path)

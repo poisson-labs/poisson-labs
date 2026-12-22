@@ -32,6 +32,10 @@ home = os.environ["LISTING_HOME"]
 store = sys.argv[sys.argv.index("--store") + 1]
 with open(os.path.join(home, "started"), "a") as f:
     f.write(store + "\\n")
+first = os.path.join(home, "first.py")
+if os.path.isfile(first):
+    with open(first) as f:
+        exec(f.read())
 runs = []
 for name in sorted(os.listdir(store), reverse=True):
     file = os.path.join(store, name, "manifest.json")
@@ -160,8 +164,11 @@ def test_each_answer_has_a_document_of_its_own(world: World) -> None:
     one = world.tools.runs_document(folder)
     one["runs"].clear()
     one["schema"] = "spoiled"
-    two = world.tools.runs_document(folder)
-    assert two["schema"] == "poisson-prove.runs/1" and len(two["runs"]) == 2
+    for _ in range(3):
+        two = world.tools.runs_document(folder)
+        assert two["schema"] == "poisson-prove.runs/1" and len(two["runs"]) == 2
+        two["runs"].clear()
+        two["schema"] = "spoiled"
 
 
 def test_with_no_store_there_is_no_run_and_prove_is_not_started(world: World) -> None:
@@ -260,6 +267,27 @@ def test_a_store_that_changes_while_prove_lists_it_is_listed_again(world: World)
         "    (new / 'rows.jsonl').write_text('')\n", encoding="utf-8")
     assert "run-late" not in world.listed(folder)
     assert "run-late" in world.listed(folder)
+
+
+def test_a_run_that_comes_and_goes_while_prove_lists_is_not_kept(world: World) -> None:
+    """A run folder made after the server looked at the store and gone again before Prove
+    ended: Prove listed it, and the store's folders and files are as they were before. The
+    store's folder itself says something was made and removed in it, so the list is given once
+    and not kept: the next answer does not hold a run that is not there."""
+    folder = world.system()
+    ghost = folder / "prove-runs" / "run-ghost"
+    (world.home / "first.py").write_text(
+        "import pathlib\n"
+        f"ghost = pathlib.Path({str(ghost)!r})\n"
+        "ghost.mkdir()\n"
+        "(ghost / 'manifest.json').write_text('{\"status\": \"complete\"}')\n"
+        "(ghost / 'rows.jsonl').write_text('')\n", encoding="utf-8")
+    (world.home / "during.py").write_text(f"import shutil\nshutil.rmtree({str(ghost)!r})\n", encoding="utf-8")
+    world.listed(folder)
+    (world.home / "first.py").unlink()
+    (world.home / "during.py").unlink()
+    assert not ghost.exists()
+    assert set(world.listed(folder)) == {"run-a", "run-b"}, "a run that is gone is still listed"
 
 
 def test_a_store_with_a_link_in_it_is_listed_every_time(world: World) -> None:
