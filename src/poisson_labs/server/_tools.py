@@ -342,11 +342,12 @@ store_clock: Callable[[], int] = time.time_ns
 store_lstat: Callable[..., os.stat_result] = os.lstat
 
 
-def tree_state(root: str | Path) -> tuple[Any, ...] | None:
+def tree_state(root: str | Path, read: frozenset[str] = frozenset()) -> tuple[Any, ...] | None:
     """Everything a folder of a store holds, as it stands: each folder and file under it by its
     place, and for a file its size, its place on the disk, when its bytes last changed and when
     the file itself last did (which no program can set back). A fresh file is also given by the
-    digest of its bytes. Two equal states are the same files, unchanged.
+    digest of its bytes, and so is each file whose place is in `read`. Two equal states are the
+    same files, unchanged.
 
     `None` when the state cannot say that: something under the folder cannot be read, or is a
     link, which leads where this does not look. A caller keeps nothing for such a folder."""
@@ -369,7 +370,7 @@ def tree_state(root: str | Path) -> tuple[Any, ...] | None:
                 if not stat.S_ISREG(held.st_mode):
                     return None
                 digest = None
-                if max(held.st_mtime_ns, held.st_ctime_ns) > now - FRESH_NS:
+                if max(held.st_mtime_ns, held.st_ctime_ns) > now - FRESH_NS or os.path.join(place, name) in read:
                     with open(path, "rb") as file:
                         digest = hashlib.file_digest(file, "sha256").hexdigest()
                 out.append((os.path.join(place, name), (held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns, digest)))
@@ -391,10 +392,10 @@ _LISTING: dict[tuple[Any, ...], threading.Lock] = {}
 _LISTED_LOCK = threading.Lock()
 
 
-def _listing_state(command: str, store: str) -> tuple[Any, ...] | None:
+def _listing_state(command: str, store: str, read: frozenset[str] = frozenset()) -> tuple[Any, ...] | None:
     """What a list of a store's runs is made from: the store's folders and files, the program
     that lists them, and the environment it is started in. `None` when that cannot be said."""
-    held = tree_state(store)
+    held = tree_state(store, read)
     if held is None:
         return None
     try:
@@ -404,6 +405,18 @@ def _listing_state(command: str, store: str) -> tuple[Any, ...] | None:
         return None
     environment = hashlib.sha256(repr(sorted(without_keys(os.environ).items())).encode("utf-8", "surrogateescape")).hexdigest()
     return (real, program.st_size, program.st_ino, program.st_mtime_ns, program.st_ctime_ns), environment, held
+
+
+def _settled(command: str, store: str, kept: tuple[Any, ...], now: tuple[Any, ...]) -> bool:
+    """Whether a state taken while some files were fresh is the state now that they are not.
+    A fresh file was given with its bytes' digest; settled, it is given by its size and times
+    alone, so the two states differ though nothing changed. The files that were fresh are read
+    once more: with the same digests, sizes and times as then, nothing has changed since, and
+    from now on any change to them shows in their times."""
+    was_fresh = frozenset(place for place, facts in kept[2] if facts is not None and facts[4] is not None)
+    if not was_fresh or was_fresh == frozenset(place for place, facts in now[2] if facts is not None and facts[4] is not None):
+        return False
+    return _listing_state(command, store, was_fresh) == kept
 
 
 def _runs_read(text_and_doc: tuple[str, Any]) -> Any:
@@ -426,7 +439,8 @@ def runs_document(folder: Path) -> Any:
     Starting Prove takes a second or more, and most answers need this list, so the list Prove
     last printed for a store is kept and given again while nothing it was made from has changed
     (`_listing_state`). It is never given past a change: the state is read before every answer,
-    and a kept list whose state is not the store's now is dropped. A list is kept only when
+    and a kept list whose state is not the store's now is dropped (`_settled` tells a file that
+    has only stopped being fresh from one that changed, by its bytes). A list is kept only when
     Prove printed a document this version reads, and the state was the same before Prove was
     started and after it ended; a listing that failed, and one made while the store was being
     written, is given to its one answer or refused, and not kept. Answers that need the list
@@ -443,12 +457,18 @@ def runs_document(folder: Path) -> Any:
         before = _listing_state(command, store)
         with _LISTED_LOCK:
             kept = _LISTED.get(key)
+        if kept is not None and before is not None and kept[0] != before and _settled(command, store, kept[0], before):
+            kept = (before, kept[1])        # the same files, now given as settled
+        with _LISTED_LOCK:
             if kept is not None and (before is None or kept[0] != before):
-                del _LISTED[key]
+                _LISTED.pop(key, None)
                 kept = None
+            elif kept is not None:
+                _LISTED[key] = kept
         if kept is not None:
             with _LISTED_LOCK:
-                _LISTED[key] = _LISTED.pop(key, kept)       # the most recently asked last
+                _LISTED.pop(key, None)
+                _LISTED[key] = kept                         # the most recently asked last
             return wire.loads_exact(kept[1])
         text, doc = document(PROVE, args, folder)
         doc = _runs_read((text, doc))

@@ -122,9 +122,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 # ================================================================ what the keeping is for
 
 def test_an_unchanged_store_is_listed_once_however_many_answers_need_it(world: World) -> None:
-    """Ten answers on a store nothing has touched start Prove once, or twice when the store's
-    files were fresh at the first: a list made while a file was fresh is made once more when
-    the file is no longer fresh."""
+    """Eleven answers on a store nothing has touched start Prove once: while its files are
+    fresh, when they are no longer fresh (their bytes are read once more, and are the same),
+    and an hour later."""
     folder = world.system()
     first = world.listed(folder)
     assert set(first) == {"run-a", "run-b"} and world.started() == 1
@@ -133,10 +133,25 @@ def test_an_unchanged_store_is_listed_once_however_many_answers_need_it(world: W
     world.later()
     for _ in range(5):
         assert world.listed(folder) == first
-    assert world.started() <= 2, f"Prove was started {world.started()} times for one unchanged store"
-    after = world.started()
     world.later(3600)
-    assert world.listed(folder) == first and world.started() == after, "a settled store was listed again"
+    assert world.listed(folder) == first
+    assert world.started() == 1, f"Prove was started {world.started()} times for one unchanged store"
+
+
+def test_a_fresh_file_rewritten_then_left_to_settle_is_read_again(world: World) -> None:
+    """A file written twice in one tick of a coarse clock, the second time after the list was
+    made, and not looked at again until it is no longer fresh: its bytes are read once more as
+    it settles, they are not the bytes the list was made from, and the list is made again."""
+    folder = world.system()
+    file = folder / "prove-runs" / "run-a" / "manifest.json"
+    assert world.listed(folder)["run-a"]["note"] == "first"
+    frozen = os.lstat(file)
+    real = os.lstat
+    world.monkeypatch.setattr(world.tools, "store_lstat", lambda path, *a, **k: frozen if os.fspath(path) == str(file) else real(path, *a, **k))
+    file.write_text(json.dumps({"status": "complete", "note": "other"}), encoding="utf-8")
+    world.later()
+    assert world.listed(folder)["run-a"]["note"] == "other"
+    assert world.listed(folder)["run-a"]["note"] == "other" and world.started() == 2
 
 
 def test_each_answer_has_a_document_of_its_own(world: World) -> None:

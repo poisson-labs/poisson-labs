@@ -24,13 +24,12 @@ def listings(lab: Lab) -> int:
     return verbs(lab.ran("poisson-prove")).count("runs")
 
 
-def test_answers_on_an_unchanged_store_start_prove_for_its_list_once_or_twice(lab: Lab) -> None:
-    """Six answers that each need the list of runs: Prove lists the store once, and once more
-    if the store's files were fresh at the first."""
+def test_answers_on_an_unchanged_store_start_prove_for_its_list_once(lab: Lab) -> None:
+    """Six answers that each need the list of runs: Prove lists the store once."""
     first = names(lab)
     for _ in range(5):
         assert names(lab) == first
-    assert 1 <= listings(lab) <= 2, f"Prove listed an unchanged store {listings(lab)} times"
+    assert listings(lab) == 1, f"Prove listed an unchanged store {listings(lab)} times"
 
 
 def test_a_run_this_server_finishes_is_in_the_next_answer(lab: Lab) -> None:
