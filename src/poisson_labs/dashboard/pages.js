@@ -345,13 +345,12 @@
       return show(ctx, "P2", "not-here", head(crumbs(s, h("span", {}, "#" + numberOf(name))), `Change #${numberOf(name)}`),
         empty("This change is not on this machine.", NOT_HERE_CHANGE, primaryLink("See the changes that are here", routes.changes(s))));
     }
-    const [list, rows, setup, map] = await Promise.all([
+    // Everything else the page reads, asked for together: none of it waits on another.
+    const [list, rows, setup, map, wording, plan, job, system, diff] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
       everyRow(ctx, `/comparisons/${enc(c.name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
-    ]);
-    const [wording, plan, job, system, diff] = await Promise.all([
       ctx.post("/wording", { record: c.id, part: "verdict" }).catch(() => null),
       ctx.maybe(`/plans/${enc(c.name)}`),
       ctx.maybe(`/jobs/${enc(c.name)}`),
@@ -738,16 +737,18 @@
         more));
 
     (async () => {
-      const read = {};
-      for (const side of ["before", "after"]) {
+      // Both sides are read together: the pair is on the page as soon as the slower one answers.
+      const readSide = async (side) => {
         const run = c.runs && c.runs[side] ? c.runs[side].name : null;
         const row = pair[side].row;
-        if (!run || !row) { read[side] = {}; continue; }
+        if (!run || !row) return {};
         const [doc, content] = await Promise.all([
           ctx.maybe(`/runs/${enc(run)}/rows/${enc(row)}`),
           PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true }).catch(() => null)]);
-        read[side] = { doc, content: content && content.captured !== false ? content : null };
-      }
+        return { doc, content: content && content.captured !== false ? content : null };
+      };
+      const [readBefore, readAfter] = await Promise.all([readSide("before"), readSide("after")]);
+      const read = { before: readBefore, after: readAfter };
       if (!ctx.alive) return;
       const at = (side) => (read[side].doc && read[side].doc.pair ? read[side].doc.pair.first_difference : null);
       const partsAt = at("after") ?? at("before");

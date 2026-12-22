@@ -80,6 +80,7 @@ class Lab:
         self.answers: dict[str, dict[str, Any]] = {}
         self._created: dict[str, str | None] = {}
         self._captured: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        self._rows_kept: dict[tuple[str, str], tuple[str, list[dict[str, Any]]]] = {}
         #: The pairs of a comparison that `GET /comparisons/{comparison}/rows` pages through, by
         #: (comparison, scenario), with the state of its two runs' folders they were read from:
         #: kept between pages while neither folder changes.
@@ -813,15 +814,22 @@ class Lab:
 
     def run(self, key: str) -> tuple[str, Path, dict[str, Any]]:
         """A run by its name or its id, with its system."""
+        slug, folder, record, _ = self.run_among(key)
+        return slug, folder, record
+
+    def run_among(self, key: str) -> tuple[str, Path, dict[str, Any], list[dict[str, Any]]]:
+        """A run by its name or its id, with its system and that system's runs as they were
+        listed to find it: an answer that needs another run of the system reads the list once."""
         held = self.folders()
         first = [slug for slug in held if key.startswith(slug + "-")] + list(held)
         for slug in dict.fromkeys(first):
             folder = held[slug]
             if setups.read(folder) is None:
                 continue
-            for record in self.runs(slug, folder):
+            listed = self.runs(slug, folder)
+            for record in listed:
                 if key in (record["name"], record["id"]):
-                    return slug, folder, record
+                    return slug, folder, record, listed
         raise wire.Refuse("not_found")
 
     @staticmethod
@@ -884,7 +892,30 @@ class Lab:
     def rows(self, folder: Path, run: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """Every conversation of a run: the stored record, and what a call may say of it."""
         run_id = run["prove"]["run_id"]
-        return [(row, self.row_record(run_id, row)) for row in tools.rows(folder, run_id)]
+        return [(row, self.row_record(run_id, row)) for row in self.stored_rows(folder, run["prove"])]
+
+    #: How many finished runs' rows are kept at once: a change's page reads two, its before and after.
+    ROWS_KEPT = 4
+
+    def stored_rows(self, folder: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
+        """A run's stored conversations. A finished run's rows do not change, so the last few
+        read are kept for as long as Prove lists the run the same way: reading one conversation
+        and then another of the same run reads the store once. A run still being written is
+        read again each time."""
+        run_id = entry["run_id"]
+        if entry.get("status") != "complete":
+            return tools.rows(folder, run_id)
+        key = (tools.store_of(folder), run_id)
+        listed_as = wire.dumps(entry)
+        kept = self._rows_kept.get(key)
+        if kept is not None and kept[0] == listed_as:
+            return kept[1]
+        rows = tools.rows(folder, run_id)
+        self._rows_kept.pop(key, None)
+        self._rows_kept[key] = (listed_as, rows)
+        while len(self._rows_kept) > self.ROWS_KEPT:
+            self._rows_kept.pop(next(iter(self._rows_kept)), None)
+        return rows
 
 
 def step_counts(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:

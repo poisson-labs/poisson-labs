@@ -836,24 +836,32 @@ class Story:
     def _pair_read(self, comparison: Mapping[str, Any], scenario: str, pair: Mapping[str, Any]) -> dict[str, Any] | None:
         """The pair's two replies and the tools its changed side called, read from the rows'
         kept text. `None` when either side's text cannot be read: nothing is made up."""
+        from concurrent.futures import ThreadPoolExecutor
+
         lab = self.lab
         runs = comparison.get("runs") if isinstance(comparison.get("runs"), Mapping) else {}
-        parted: dict[str, Any] = {}
-        kept: dict[str, Mapping[str, Any]] = {}
-        tools: list[str] = []
+        places: dict[str, str] = {}
         for side in ("before", "after"):
             run = (runs.get(side) or {}).get("name") if isinstance(runs.get(side), Mapping) else None
             row = pair[side].get("row") if isinstance(pair.get(side), Mapping) else None
             if not isinstance(run, str) or not isinstance(row, str):
                 return None
-            at = f"/runs/{quote(run, safe='')}/rows/{quote(row, safe='')}"
-            doc = lab.get(at)
+            places[side] = f"/runs/{quote(run, safe='')}/rows/{quote(row, safe='')}"
+        # The four reads wait on the server and on nothing of each other: they are asked together.
+        with ThreadPoolExecutor(max_workers=4) as together:
+            docs = {side: together.submit(lab.get, at) for side, at in places.items()}
+            texts = {side: together.submit(lab.get, f"{at}/content", headers={"X-Poisson-Content": "yes"}) for side, at in places.items()}
+        parted: dict[str, Any] = {}
+        kept: dict[str, Mapping[str, Any]] = {}
+        tools: list[str] = []
+        for side in ("before", "after"):
+            doc = docs[side].result()
             if doc.ok and isinstance(doc.body, dict):
                 held = doc.body.get("pair")
                 parted[side] = held.get("first_difference") if isinstance(held, dict) else None
                 if side == "after":
                     tools = [str(one) for one in doc.body.get("tools_called") or []]
-            got = lab.get(f"{at}/content", headers={"X-Poisson-Content": "yes"})
+            got = texts[side].result()
             if not got.ok or not isinstance(got.body, dict) or got.body.get("captured") is False:
                 return None
             kept[side] = got.body

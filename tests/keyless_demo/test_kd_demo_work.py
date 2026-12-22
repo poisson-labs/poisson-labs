@@ -37,3 +37,20 @@ def test_without_work_step_6_names_the_page_below(stages: Any, story_demo: Any) 
     stage = stages(story_demo)
     code, shown = stage.run("--no-open")
     assert code == 0 and kd.HOW_SURE_IS_AT in shown.flat(6), shown.text[-2500:]
+
+
+def test_the_kept_record_of_the_screen_times_each_of_the_six_steps(real_ran: Any, record_property: Any) -> None:
+    """A run that reached its closing keeps, in its folder, the lines it printed and when each
+    of the six steps began and ended. The seconds each step took on the real recording are
+    filed with the run's results (`demo_step_seconds`), beside the whole run's."""
+    import json
+
+    system = real_ran.ok().shown.address()[2]
+    record = json.loads((real_ran.stage.cwd / system / ".poisson" / "lab" / "demo-screen.json").read_text(encoding="utf-8"))
+    steps = record["steps"]
+    assert [one["step"] for one in steps] == [1, 2, 3, 4, 5, 6], steps
+    assert all(one["ended"] >= one["began"] for one in steps), steps
+    assert all(after["began"] >= before["ended"] for before, after in zip(steps, steps[1:], strict=False)), steps
+    assert record["columns"] == kd.COLUMNS and len(record["lines"]) > 60
+    record_property("demo_step_seconds", " ".join(f"{one['step']}:{one['ended'] - one['began']:.1f}" for one in steps))
+    record_property("demo_seconds", f"{real_ran.seconds:.1f}")
