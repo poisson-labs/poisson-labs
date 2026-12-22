@@ -363,7 +363,7 @@ def test_f2b_6_the_not_ready_lines(box: Box) -> None:
     assert "poisson-graph with its downstream package is needed" in last_line(box.doctor().out)
     box.world()
     assert last_line(box.doctor().out) == (
-        "not ready  no poisson.toml here. run poisson look --demo to see the lab on a recorded demo, or poisson init to set this "
+        "not ready  no poisson.toml here. run poisson demo to see the lab on a recorded demo, or poisson init to set this "
         f'repo up. the README\'s section "{README_SECTION}" says what it is'
     )
     box.setup("[system\n")
