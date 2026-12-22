@@ -74,7 +74,7 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
     tool words are first words beside them, each taking any words after it, so none has a row of
     flags. `results` is a first word too, with two forms and no flag."""
     assert COMMANDS == (("version",), ("doctor",), ("up",), ("down",), ("init",), ("setup",), ("approve",),
-                        ("github", "setup"), ("github", "run"), ("open",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))  # fmt: skip
+                        ("github", "setup"), ("github", "run"), ("open",), ("demo",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))  # fmt: skip
     assert TREE == {
         (): {"--help", "-h", "--version"},
         ("version",): {"--json"},
@@ -87,7 +87,8 @@ def test_f2_1_the_tree_is_the_tree_as_built_and_the_five_tool_words() -> None:
         ("github", "setup"): set(),
         ("github", "run"): set(),
         ("open",): set(),
-        ("look",): {"--demo", "--work"},
+        ("demo",): {"--work", "--no-open"},
+        ("look",): {"--demo", "--work", "--no-open"},
         ("pin", "verify"): {"--path"},
         ("mcp",): {"--dir", "--setup"},
         ("mcp", "install"): {"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"},
