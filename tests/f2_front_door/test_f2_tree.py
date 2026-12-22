@@ -73,7 +73,7 @@ def wrong(ran: object) -> None:
 
 def test_f2_1_the_tree_is_version_doctor_mcp_and_mcp_install_with_section_3s_flags() -> None:
     assert COMMANDS == (("version",), ("doctor",), ("up",), ("down",), ("init",), ("setup",), ("approve",), ("github", "setup"), ("github", "run"),
-                        ("open",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))
+                        ("open",), ("demo",), ("look",), ("pin", "verify"), ("mcp",), ("mcp", "install"))
     assert TREE == {
         (): {"--help", "-h", "--version"},
         ("version",): {"--json"},
@@ -86,7 +86,8 @@ def test_f2_1_the_tree_is_version_doctor_mcp_and_mcp_install_with_section_3s_fla
         ("github", "setup"): set(),
         ("github", "run"): set(),
         ("open",): set(),
-        ("look",): {"--demo", "--work"},
+        ("demo",): {"--work", "--no-open"},
+        ("look",): {"--demo", "--work", "--no-open"},
         ("pin", "verify"): {"--path"},
         ("mcp",): {"--dir", "--setup"},
         ("mcp", "install"): {"--for", "--here", "--repo", "--accept", "--repair", "--skill", "--dir"},
