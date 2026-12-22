@@ -221,7 +221,7 @@ STATES: list[tuple] = [
     ("P2", "part of the set run", p2_part, "P2", "read", ["2 scenarios were not run", "not run"], "See where it fails"),
     ("P2", "trade", p2_trade, "P2", "read", ["trade"], "See where it fails"),
     ("P2", "too small to tell", at(d.change_route(d.TOO_SMALL)), "P2", "read", ["too small to tell"], "Plan a larger run"),
-    ("P2", "no significant change", at(d.change_route(d.NO_CHANGE)), "P2", "read", ["no significant change", "This run could not have seen a change smaller than"], None),
+    ("P2", "no significant change", at(d.change_route(d.NO_CHANGE) + "?stats=1"), "P2", "read", ["no significant change", "This run could not have seen a change smaller than"], None),
     ("P2", "stopped by the cap", p2_capped, "P2", "capped", ["cap"], "Plan the rest"),
     ("P2", "not read", p2_not_read, "P2", "not-read", ["This result needs a newer version of the lab."], None),
     ("P2", "no change at this address", at(d.change_route(d.GONE)), "P2", "not-here", ["This change is not on this machine."], "See the changes that are here"),
@@ -304,9 +304,9 @@ def test_d_35_setup_behind_shows_each_change_and_its_two_actions(dash: Dash, sta
 def test_d_35_a_change_that_is_worse_is_orange_and_one_that_trades_is_split(dash: Dash, standin: Standin) -> None:
     """D.35: the badge of a change that is worse has the worse tone; a trade's has the trade
     tone; stopped by the cap has no verdict word at all."""
-    page = dash.open(d.change_route(WORSE), ready="P2")
+    page = dash.open(d.change_route(WORSE) + "?stats=1", ready="P2")     # the verdict's sheet is inside "How sure"
     assert d.part(page, "badge", d.part(page, "verdict-line")).get_attribute("data-tone") == "worse"
-    page = dash.open(p2_trade(standin), ready="P2")
+    page = dash.open(p2_trade(standin) + "?stats=1", ready="P2")
     assert d.part(page, "badge", d.part(page, "verdict-line")).get_attribute("data-tone") == "trade"
     page = dash.open(p2_capped(standin), ready="P2")
     words = [d.words(t) for t in d.part(page, "badge").all_inner_texts()]
