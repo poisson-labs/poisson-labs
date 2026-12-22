@@ -231,10 +231,12 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     return lab
 
 
-def open_page(lab: Lab, page: str) -> tuple[str | None, bool]:
+def open_page(lab: Lab, page: str, *, one_browser: bool = False) -> tuple[str | None, bool]:
     """Open the browser on one of the dashboard's pages. A one-time code is asked for here, for
     this one opening, and goes to the browser only: what is given back is the page's plain
-    address, for printing, and whether a browser took it. With no code made, no address is given."""
+    address, for printing, and whether a browser took it. With no code made, no address is given.
+    With `one_browser` only the first browser this machine offers is asked, once: when it does
+    not take the page, no other is tried."""
     import urllib.parse
     import webbrowser
 
@@ -245,7 +247,8 @@ def open_page(lab: Lab, page: str) -> tuple[str | None, bool]:
     where = urllib.parse.urlsplit(url)
     plain = urllib.parse.urlunsplit((where.scheme, where.netloc, page, "", ""))
     try:
-        opened = bool(webbrowser.open(urllib.parse.urlunsplit((where.scheme, where.netloc, page, where.query, ""))))
+        address = urllib.parse.urlunsplit((where.scheme, where.netloc, page, where.query, ""))
+        opened = bool(webbrowser.get().open(address) if one_browser else webbrowser.open(address))
     except Exception:  # noqa: BLE001 - a browser that cannot be started is the same as none
         opened = False
     return plain, opened

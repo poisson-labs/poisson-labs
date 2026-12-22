@@ -1,0 +1,919 @@
+"""The keyless demo told in six steps: what `poisson demo` prints.
+
+The fixed text here says what Poisson Labs is, what each step does and why. Every value beside
+it is read as the command runs: from the installed demo's manifest, the folder laid down, the
+setup reader, the server's plans, the runs' rows and Prove's comparison. No sentence here says
+how a demo comes out.
+
+`Screen` is the printed page: lines wrapped at the column, one line redrawn in place while a run
+goes on, and a record of what was printed with when each step began and ended. `Story` prints
+the steps. The functions between them choose and cut what is quoted, and are pure.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import textwrap
+import time
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+#: The widest the screen is laid out, and the narrowest it is wrapped to on a smaller terminal.
+WIDTH = 92
+NARROWEST = 60
+#: The record of what one whole run printed, kept beside the demo's own record in its folder.
+SCREEN_RECORD = (".poisson", "lab", "demo-screen.json")
+SCREEN_SCHEMA = "poisson.lab.demo-screen/1"
+
+# --- the fixed text -------------------------------------------------------------------------------
+
+OPENING = (
+    "Poisson Labs answers one question: did my change break my agent?",
+    "You change a prompt, a model or a tool. It plays the same customer conversations through your agent before and after the "
+    "change, and shows you the conversations that came out differently.",
+    "",
+    "This demo does that to a sample agent: an airline's customer support bot, OpenAI's open source \"Customer Service Agents "
+    "Demo\". Six steps, about a minute. Each ends with a line you can run to check it.",
+    "",
+)
+RECORDED = ("the model's replies. They were recorded from {model} on {date} and are played back here. So: no key, no call to any "
+            "model, nothing leaves this machine, $0.")
+RECORDED_UNDATED = ("the model's replies. They were recorded earlier and are played back here. So: no key, no call to any model, "
+                    "nothing leaves this machine, $0.")
+NOT_RECORDED = ("everything else. The agent's code runs here, the conversations are scored here, and the result is worked out "
+                "from this run.")
+HEADINGS = {
+    1: "Put the sample agent on this machine",
+    2: "Read the agent's code to find out how to run it",
+    3: "Run the agent as it is",
+    4: "Change the agent",
+    5: "Play the same conversations again, on the edited agent",
+    6: "What the edit did",
+}
+CLOSING = "Check it, then try your own"
+ALREADY_RUN = "This demo has already run in {folder}. Here is its result again."
+ALREADY_DONE = "Already done."
+STOPPED_AT = "The demo stopped at step {n}. Nothing after it ran."
+
+LAID = "Its code, as a git repo with one commit. It is yours to read, edit or delete."
+LAID_BEFORE = "Already done. The sample agent is in:"
+READS_THE_REPO = "This is how Poisson Labs gets into any agent. It reads the repo. It runs none of it yet."
+READ_FROM_THE_CODE = "Read from the code:"
+READ_NOTHING = "The read found nothing in this folder's code."
+A_SETUP_FILE_SAYS = "Code cannot say two things, so a setup file says them. The demo's is already written:"
+READ_BEFORE = "Already done. The demo's setup file is in the folder."
+A_RULE_DECIDES = "A rule decides every conversation. No model grades one."
+ON_YOUR_OWN_REPO = "On your own repo `poisson init` does this step, and shows you the file before a run."
+MEASURE_FIRST = "To know what a change did, first measure how the agent does today."
+PLAYED = ("Each of the {n} requests is played {times} times, because a model does not answer the same way twice. A second model "
+          "plays the customer; its replies are recorded too.")
+PLAYED_UNCOUNTED = ("Each request is played several times, because a model does not answer the same way twice. A second model "
+                    "plays the customer; its replies are recorded too.")
+BASELINE_BEFORE = "Already done. The baseline is recorded:"
+BASELINE = "This is the baseline."
+ONE_EDIT = "The demo now makes one edit for you, to one agent's instructions:"
+EDITED_NOW = "The file in your folder is edited now. Nothing is committed."
+MORE_LINES = "and {n} more lines"
+SAME_AGAIN = ("Same requests, same simulated customers, in the same order. The edit is the only difference, so any difference in "
+              "how they end comes from the edit.")
+REACHED = "{k} of the {n} requests could be touched by the edited file, so those run."
+ALL_REACHED = "That the edited file touches each of the {n} requests could not be ruled out, so all of them run."
+SKIPPED = "{names} cannot reach it and {verb} skipped."
+ONE_PAIR = "One of those {n} conversations, before and after. Same customer, same opening message:"
+READ_ONE_BELOW = "Open the page below to read one of them."
+SMALL_ONE = "A run this size can miss a small one."
+HOW_SURE = 'How sure this is, in numbers: "How sure" on the page below, or /stats in `poisson`.'
+CALLED_TOOL = "The agent called {value}, and poisson.toml:{line} counts that call as a failure for this request."
+DECIDED_BY = "Decided by the rule at poisson.toml:{line}."
+READ_BOTH = "Read both conversations in full, and the other {n} pairs:"
+READ_EVERY = "Read every conversation, before and after:"
+OPENING_IT = "(opening in your browser)"
+OPEN_IT = "Open it in a browser"
+RUN_AGAIN = ("Run it again:  delete {folder} and run `poisson demo`. The counts come out the same, because the customers and the "
+             "model's replies are recorded.")
+YOUR_OWN = "Your own agent, from its repo:"
+INSTALL_LINE = "pip install poisson-labs"
+LOOK_ROW = ("poisson look", "reads it as step 2 did. Writes nothing, runs nothing, needs no key.")
+INIT_ROW = ("poisson init", 'sets it up. In a coding agent, ask it: "set this repo up"')
+STILL_UP = "The dashboard is running. Stop it with `poisson down`."
+UP_AGAIN = "`poisson up` prints its address again."
+FOREGROUND = "Dashboard running. Ctrl-C stops it."
+#: Run with nothing installed and no browser to open, the server this command started ends with it.
+SEE_IT_LATER = ("To read every conversation in the dashboard: install Poisson Labs, then run `poisson up` in {folder}.")
+
+#: The lines a quote is cut to, and the most diff lines step 4 prints.
+QUOTE_MOST = 240
+DIFF_MOST = 12
+
+
+# --- the screen -----------------------------------------------------------------------------------
+
+
+def columns(tty: bool) -> int:
+    """The column the screen is wrapped at: 92, or the terminal's own width when it is narrower."""
+    if not tty:
+        return WIDTH
+    return max(NARROWEST, min(WIDTH, shutil.get_terminal_size((WIDTH, 24)).columns))
+
+
+class Screen:
+    """What is printed, kept line by line as it stands on the screen."""
+
+    def __init__(self, tty: bool, width: int | None = None) -> None:
+        self.tty = tty
+        self.width = width if width is not None else columns(tty)
+        self.lines: list[str] = []
+        self.steps: list[dict[str, Any]] = []
+        self._drawn: str | None = None
+
+    def say(self, text: str = "") -> None:
+        self._leave()
+        sys.stdout.write(text + "\n")
+        sys.stdout.flush()
+        self.lines.append(text)
+
+    def data(self, text: str, indent: int = 6) -> None:
+        """A path, an address or a command: printed whole, never wrapped."""
+        self.say(" " * indent + text)
+
+    def para(self, text: str, indent: int = 2, lead: str | None = None, hang: int = 0) -> None:
+        """Sentences wrapped at the column. `lead` opens the first line in place of its indent (a
+        label, or a diff line's sign), and the lines after it start under the text, `hang`
+        columns further in (a quote's lines start under its first word, past the quote mark)."""
+        first = lead if lead is not None else " " * indent
+        under = " " * (len(first) + hang)
+        for line in self.wrapped(text, first, under):
+            self.say(line)
+
+    def wrapped(self, text: str, first: str, under: str) -> list[str]:
+        made = textwrap.wrap(text, self.width, initial_indent=first, subsequent_indent=under, break_long_words=True,
+                             break_on_hyphens=False)
+        return made or [first.rstrip()]
+
+    def heading(self, number: int | None, title: str) -> None:
+        now = time.time()
+        if self.steps and "ended" not in self.steps[-1]:
+            self.steps[-1]["ended"] = now
+        if number is not None:
+            self.steps.append({"step": number, "began": now})
+        lead = f"── {number} of 6 ── {title} " if number is not None else f"── {title} "
+        self.say()
+        self.say(lead + "─" * max(3, self.width - len(lead)))
+        self.say()
+
+    # ---- one line, redrawn while a run goes on
+
+    def progress(self, line: str) -> None:
+        """The run's line as it stands now. With no terminal nothing is drawn until the run ends."""
+        if not self.tty or line == self._drawn:
+            return
+        self._draw(line)
+
+    def settle(self, line: str) -> None:
+        """The run's line as it stays."""
+        if self._drawn is None:
+            self.say(line)
+            return
+        self._draw(line)
+        self._drawn = None
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        self.lines.append(line)
+
+    def _draw(self, line: str) -> None:
+        # Drawn over the line before it, which is blanked to its end where this one is shorter.
+        pad = " " * max(0, len(self._drawn or "") - len(line))
+        sys.stdout.write(("\r" if self._drawn is not None else "") + line + pad)
+        sys.stdout.flush()
+        self._drawn = line
+
+    def _leave(self) -> None:
+        """A redrawn line is left as it stands when something else is printed, or the run ends."""
+        if self._drawn is not None:
+            sys.stdout.write("\n")
+            self.lines.append(self._drawn)
+            self._drawn = None
+
+    def leave(self) -> None:
+        self._leave()
+        sys.stdout.flush()
+
+    # ---- the record
+
+    def record(self) -> dict[str, Any]:
+        steps = [dict(step) for step in self.steps]
+        if steps and "ended" not in steps[-1]:
+            steps[-1]["ended"] = time.time()
+        return {"schema": SCREEN_SCHEMA, "columns": self.width, "lines": list(self.lines), "steps": steps}
+
+    def keep(self, folder: Path) -> None:
+        """Write what a whole run printed into the demo's folder, beside its record. A run that
+        printed only its result again keeps nothing: the first run's record stands."""
+        if [step["step"] for step in self.steps] != sorted(HEADINGS):
+            return
+        file = Path(folder).joinpath(*SCREEN_RECORD)
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            scratch = file.with_name(file.name + ".tmp")
+            scratch.write_text(json.dumps(self.record()), encoding="utf-8")
+            os.replace(scratch, file)
+        except OSError:
+            pass                        # the record is for a replay elsewhere; the demo does not fail for it
+
+
+def screen_record(folder: Path) -> dict[str, Any] | None:
+    """What the demo's whole run printed in this folder, or `None` when it holds no record."""
+    try:
+        held = json.loads(Path(folder).joinpath(*SCREEN_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return held if isinstance(held, dict) and held.get("schema") == SCREEN_SCHEMA else None
+
+
+# --- what the folder, the plan and the rows say ---------------------------------------------------
+
+
+def setup_of(folder: Path) -> tuple[dict[str, Any], str]:
+    """The folder's setup file, parsed, and its text. Empty when it cannot be read."""
+    try:
+        text = (Path(folder) / "poisson.toml").read_text(encoding="utf-8")
+        return tomllib.loads(text), text
+    except (OSError, ValueError):
+        return {}, ""
+
+
+def table_lines(text: str, table: str) -> list[int]:
+    """The line each `[[table]]` of a setup file starts on, counted from 1."""
+    return [number for number, line in enumerate(text.splitlines(), 1) if line.strip() == f"[[{table}]]"]
+
+
+def success_of(setup: Mapping[str, Any]) -> str | None:
+    """The outcome a setup file counts as success: the first, where it names several."""
+    outcomes = setup.get("outcomes")
+    held = outcomes.get("success") if isinstance(outcomes, Mapping) else None
+    if isinstance(held, list):
+        held = held[0] if held else None
+    return held if isinstance(held, str) and held else None
+
+
+def rules_of(setup: Mapping[str, Any]) -> list[dict[str, Any]]:
+    held = setup.get("rule")
+    return [one for one in held if isinstance(one, dict)] if isinstance(held, list) else []
+
+
+def all_items(lab: Any, path: str) -> list[dict[str, Any]]:
+    """Every item of one of the server's lists, in its order: each page, walked by its cursor."""
+    found: list[dict[str, Any]] = []
+    cursor = None
+    while True:
+        more = "&" if "?" in path else "?"
+        page = lab.get(f"{path}{more}limit=200" + (f"&cursor={quote(cursor, safe='')}" if cursor else ""))
+        if not page.ok or not isinstance(page.body, dict):
+            return found
+        items = [one for one in page.body.get("items") or [] if isinstance(one, dict)]
+        found += items
+        cursor = page.body.get("next_cursor")
+        if not isinstance(cursor, str) or not items:
+            return found
+
+
+def free_replay(plan: Mapping[str, Any]) -> bool:
+    """Whether a plan is one the demo may start without asking: a baseline or a comparison that
+    is ready, says it replays recorded replies, lists no key and is estimated at $0."""
+    from poisson_labs.words import _plan as said
+
+    try:
+        free = Decimal(str(plan.get("estimate_usd"))) == 0
+    except (InvalidOperation, ValueError):
+        free = False
+    says = plan.get("says") if isinstance(plan.get("says"), list) else []
+    return (plan.get("ready") is True and plan.get("kind") in ("baseline", "compare") and said.RECORDED in says
+            and not plan.get("keys") and free)
+
+
+def pick_pair(cells: Sequence[Mapping[str, Any]], pairs: Sequence[Mapping[str, Any]], success: str | None) -> tuple[str | None, dict[str, Any] | None]:
+    """The conversation the result quotes. The scenario is the first Prove called worse, in the
+    comparison's own order; the pair is its first, in the rows' order, that ended in the success
+    outcome before and in another after. No scenario worse gives none; a scenario with no such
+    pair gives the scenario alone."""
+    worse = [scenario_of(cell) for cell in cells if cell.get("verdict") == "worse"]
+    if not worse or worse[0] is None:
+        return None, None
+    for pair in pairs:
+        before, after = pair.get("before"), pair.get("after")
+        if pair.get("scenario") != worse[0] or not isinstance(before, Mapping) or not isinstance(after, Mapping):
+            continue
+        if before.get("outcome") == success and after.get("outcome") not in (None, success):
+            return worse[0], dict(pair)
+    return worse[0], None
+
+
+def scenario_of(cell: Mapping[str, Any]) -> str | None:
+    config = cell.get("config")
+    held = config.get("scenario") if isinstance(config, Mapping) else None
+    return held if isinstance(held, str) else None
+
+
+_TOOL_CALL = re.compile(r"[A-Za-z_][\w.]*\(.*\)", re.S)
+_ROLE = re.compile(r"(assistant|agent)\s*:\s*", re.I)
+
+
+def reply_of(content: Mapping[str, Any], parts_at: Any) -> str | None:
+    """The agent's reply in words, in a row's kept text: the first it wrote at or after the step
+    the two sides part at, else its last. A tool call, a line with no step (the simulated
+    customer's) and a check's own JSON document are no reply in words."""
+    said: list[tuple[Any, str]] = []
+    for item in content.get("items") or []:
+        if not isinstance(item, Mapping) or item.get("role") != "output" or item.get("step") is None:
+            continue
+        held = item.get("content")
+        text = held.get("text") if isinstance(held, Mapping) else held
+        if not isinstance(text, str):
+            continue
+        text = text.strip()
+        role = _ROLE.match(text)
+        if role:
+            text = text[role.end():].strip()
+        if not text or _TOOL_CALL.fullmatch(text) or _is_json(text):
+            continue
+        said.append((item.get("step"), text))
+    if not said:
+        return None
+    if isinstance(parts_at, int) and not isinstance(parts_at, bool):
+        for step, text in said:
+            if isinstance(step, int) and step >= parts_at:
+                return text
+    return said[-1][1]
+
+
+def _is_json(text: str) -> bool:
+    if not text.startswith(("{", "[")):
+        return False
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
+
+
+def plain(text: str) -> str:
+    """A reply on one line, with Markdown's bold marks taken out. Nothing else is changed."""
+    return " ".join(text.replace("**", "").split())
+
+
+def sentences(text: str) -> list[str]:
+    return [one for one in re.split(r"(?<=[.!?])\s+", plain(text)) if one]
+
+
+def cut(mine: str, theirs: str, most: int = QUOTE_MOST) -> str:
+    """A reply cut to the two sentences from the first that differs from the other side's, at
+    most `most` characters, with "…" where it is cut."""
+    a, b = sentences(mine), sentences(theirs)
+    if not a:
+        return ""
+    at = next((i for i in range(len(a)) if i >= len(b) or a[i] != b[i]), len(a) - 1)
+    taken = a[at:at + 2]
+    body = " ".join(taken)
+    before, after = at > 0, at + len(taken) < len(a)
+    room = most - (2 if before else 0) - 2
+    if len(body) > room:
+        body = body[:room + 1].rsplit(" ", 1)[0] if " " in body[:room + 1] else body[:room]
+        after = True
+    return ("… " if before else "") + body + (" …" if after else "")
+
+
+def deciding_rule(setup: Mapping[str, Any], text: str, scenario: str, outcome: Any, tools: Sequence[str]) -> tuple[dict[str, Any], int] | None:
+    """The first rule of the setup file that gives a conversation of this scenario this outcome,
+    and the line it starts on. A rule on a tool the conversation did not call is not the one."""
+    lines = table_lines(text, "rule")
+    for n, rule in enumerate(rules_of(setup)):
+        scoped = rule.get("scenarios")
+        if rule.get("outcome") != outcome or (isinstance(scoped, list) and scenario not in scoped):
+            continue
+        if rule.get("when") == "tool_called" and tools and rule.get("value") not in tools:
+            continue
+        if n < len(lines):
+            return rule, lines[n]
+    return None
+
+
+def changed_lines(diff: str) -> list[tuple[str | None, str, str]]:
+    """A `git diff`'s added and removed lines, each with the file it is of and its sign."""
+    found: list[tuple[str | None, str, str]] = []
+    file: str | None = None
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            named = line[4:].strip()
+            file = named[2:] if named.startswith("b/") else None if named == "/dev/null" else named
+        elif line.startswith("--- "):
+            named = line[4:].strip()
+            if file is None and named != "/dev/null":
+                file = named[2:] if named.startswith("a/") else named
+        elif line.startswith("diff "):                 # the next file's header
+            file = None
+        elif line[:1] in ("+", "-"):
+            found.append((file, line[0], line[1:]))
+    return found
+
+
+def relative(folder: Path, here: Path, name: str) -> str:
+    """The demo's folder as it is printed: from the folder the command ran in, never from the
+    home folder."""
+    try:
+        inside = os.path.relpath(os.path.realpath(folder), os.path.realpath(here))
+    except ValueError:
+        inside = name
+    if inside == "." or inside.startswith(".."):
+        inside = name
+    return "./" + inside
+
+
+def _count(held: Any) -> int | None:
+    return held if isinstance(held, int) and not isinstance(held, bool) else None
+
+
+def _things(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# --- the steps ------------------------------------------------------------------------------------
+
+
+class Stop(Exception):
+    """The demo cannot go on: the lines say why. Exit 1."""
+
+    def __init__(self, *lines: str) -> None:
+        super().__init__(*lines)
+        self.lines = tuple(line for line in lines if line)
+
+
+class Story:
+    """The six steps of one run, printed on a screen.
+
+    `host` is the command's own side of it: `git(args, cwd)` runs one git command, `read(folder)`
+    is the setup reader's proposal for the folder with its setup file set aside, `running(job)`
+    is told the job being waited for, and `ask()` reads the answer to `Run it? [y/N]`.
+
+    `how_sure` is given for a throwaway demo: the line step 6 ends with in place of the one
+    that names the page below, which a throwaway never has."""
+
+    def __init__(self, screen: Screen, lab: Any, host: Any, *, system: str, folder: Path, shown: str, how_sure: str | None = None) -> None:
+        self.screen, self.lab, self.host = screen, lab, host
+        self.system, self.name = system, quote(system, safe="")
+        self.folder, self.shown = Path(folder), shown
+        self.throwaway, self.how_sure = how_sure is not None, how_sure or HOW_SURE
+        self.setup, self.setup_text = setup_of(self.folder)
+        self.success = success_of(self.setup)
+        held = self.setup.get("scenarios")
+        self.scenarios = [one for one in held if isinstance(one, dict)] if isinstance(held, list) else []
+
+    @property
+    def path(self) -> str:
+        """The folder as a command names it."""
+        import shlex
+
+        return shlex.quote(self.shown[2:] if self.shown.startswith("./") else self.shown)
+
+    # ---- the opening
+
+    @staticmethod
+    def opening(screen: Screen, manifest: Mapping[str, Any] | None) -> None:
+        for line in OPENING:
+            if line:
+                screen.para(line, indent=0)
+            else:
+                screen.say()
+        recorded = manifest.get("recorded") if isinstance(manifest, Mapping) and isinstance(manifest.get("recorded"), Mapping) else {}
+        models = recorded.get("models") if isinstance(recorded.get("models"), Mapping) else {}
+        model, at = models.get("agent"), recorded.get("at")
+        said = (RECORDED.format(model=model, date=at[:10]) if isinstance(model, str) and isinstance(at, str) and len(at) >= 10
+                else RECORDED_UNDATED)
+        screen.para(said, lead=f"  {'Recorded':<13} ")
+        screen.para(NOT_RECORDED, lead=f"  {'Not recorded':<13} ")
+
+    # ---- 1 and 2
+
+    def step_1(self, *, done: bool) -> None:
+        s = self.screen
+        s.heading(1, HEADINGS[1])
+        s.para(LAID_BEFORE if done else LAID)
+        s.data(self.shown)
+        s.say()
+        s.data(f"Look:  ls {self.path}", indent=2)
+
+    def step_2(self, *, done: bool) -> None:
+        s = self.screen
+        s.heading(2, HEADINGS[2])
+        if done:
+            s.para(READ_BEFORE)
+            s.say()
+            s.data(f"Look:  cat {self.path}/poisson.toml", indent=2)
+            return
+        s.para(READS_THE_REPO)
+        s.say(f"  {READ_FROM_THE_CODE}")
+        self._read_from_code()
+        s.say()
+        s.para(A_SETUP_FILE_SAYS)
+        self._setup_file_says()
+        s.say()
+        s.data(f"Look:  cat {self.path}/poisson.toml", indent=2)
+        s.para(ON_YOUR_OWN_REPO)
+
+    def _read_from_code(self) -> None:
+        """One line for each thing the setup reader found, with the place it cites. What it did
+        not find has no line: nothing is filled in from the setup file."""
+        s = self.screen
+        entry: tuple[str, str] | None = None
+        model: tuple[str, str] | None = None
+        tools: list[str] = []
+        proposal = self.host.read(self.folder)
+        for block in (proposal.get("blocks") or []) if isinstance(proposal, Mapping) else []:
+            for finding in (block.get("findings") or []) if isinstance(block, Mapping) else []:
+                if not isinstance(finding, Mapping):
+                    continue
+                what, value = finding.get("what"), finding.get("value")
+                cited = [one for one in finding.get("cited") or [] if isinstance(one, str)]
+                if what == "tool" and isinstance(value, str):
+                    tools.append(value)
+                elif what == "entry" and entry is None and cited:
+                    entry = (str(value), cited[0])
+                elif what == "model" and model is None and cited and isinstance(value, str):
+                    model = (value, cited[0])
+        label = "      {:<29} "
+        if entry is not None:
+            s.para(entry[1], lead=label.format("where a conversation starts"))
+        if model is not None:
+            s.para(f"{model[1]}    {model[0]}", lead=label.format("the model it calls"))
+        if tools:
+            named = ", ".join(tools[:2]) + (f", and {len(tools) - 2} more" if len(tools) > 2 else "")
+            s.para(f"{len(tools)}: {named}", lead=label.format("the tools it can use"))
+        if entry is None and model is None and not tools:
+            s.para(READ_NOTHING, indent=6)
+
+    def _setup_file_says(self) -> None:
+        s = self.screen
+        label, under = "      {:<29} ", " " * 36
+        at = table_lines(self.setup_text, "scenarios")
+        where = f", poisson.toml:{at[0]}" if at else ""
+        s.para(f"{_things(len(self.scenarios), 'request', 'requests')}{where}", lead=label.format("what customers ask for"))
+        inputs = [one["input"] for one in self.scenarios if isinstance(one.get("input"), str) and one["input"].strip()]
+        if inputs:
+            s.para(f'e.g. "{" ".join(min(inputs, key=len).split())}"', lead=under)
+        rules = rules_of(self.setup)
+        at = table_lines(self.setup_text, "rule")
+        where = f", poisson.toml:{at[0]}" if at else ""
+        counted = f"what counts as {self.success}" if self.success else "what counts as success"
+        s.para(f"{_things(len(rules), 'rule', 'rules')} on what the agent did{where}", lead=label.format(counted))
+        first = next((rule for rule in rules if self.success is not None and rule.get("outcome") == self.success), None)
+        if first is not None:
+            scoped = first.get("scenarios")
+            who = f"{scoped[0]}: " if isinstance(scoped, list) and scoped else ""
+            if first.get("when") == "tool_called":
+                s.para(f"e.g. {who}{first.get('value')} was called", lead=under)
+            else:
+                s.para(f"e.g. {who}{first.get('when')} {first.get('value')}", lead=under)
+        if rules:
+            s.para(A_RULE_DECIDES, lead=under)
+
+    # ---- one run: its plan, whether it may start by itself, and its one line
+
+    def run(self, kind: str, step: int, *, before_start: Callable[[Mapping[str, Any]], None] | None = None) -> dict[str, Any] | None:
+        """One of the demo's two runs, waited for to its end: `{plan, job, result, seconds}`.
+        `None` when the plan had to be asked about and nobody said yes."""
+        s, lab = self.screen, self.lab
+        made = lab.post(f"/systems/{self.name}/plans", {"kind": kind, "where": "this_machine"})
+        if made.status != 201 or not isinstance(made.body, dict):
+            raise Stop(made.sentence(), STOPPED_AT.format(n=step))
+        plan = made.body
+        if not (free_replay(plan) and self.host.is_the_demos(self.folder)):
+            if not self._asked(plan, kind, step):
+                return None
+        if before_start is not None:
+            before_start(plan)
+        began = time.monotonic()
+        started = lab.post(f"/plans/{quote(str(plan.get('name')), safe='')}/start", lab.decided_by())
+        if started.status != 202 or not isinstance(started.body, dict):
+            raise Stop(started.sentence(), STOPPED_AT.format(n=step))
+        job = str(started.body["name"])
+        self.host.running(job)
+        total = _count(plan.get("episodes"))
+        body: dict[str, Any] = {}
+        while True:
+            held = lab.get(f"/jobs/{quote(job, safe='')}", timeout=60.0)
+            body = held.body if held.ok and isinstance(held.body, dict) else {}
+            if body.get("status") not in ("queued", "running"):
+                break
+            at = body.get("progress") if isinstance(body.get("progress"), dict) else {}
+            done = _count(at.get("episodes_done")) or 0
+            total = _count(at.get("episodes_total")) or total
+            s.progress(f"      {done} of {total} conversations" if total is not None else "      running")
+            time.sleep(0.2)
+        self.host.running(None)
+        if body.get("status") != "done":
+            s.leave()
+            failed = body.get("failed") if isinstance(body.get("failed"), dict) else {}
+            said = failed.get("sentence") if isinstance(failed.get("sentence"), str) else self.host.DID_NOT_FINISH
+            raise Stop(said, STOPPED_AT.format(n=step))
+        result = body.get("result") if isinstance(body.get("result"), dict) else {}
+        return {"plan": plan, "job": body, "result": result, "seconds": time.monotonic() - began}
+
+    def _asked(self, plan: Mapping[str, Any], kind: str, step: int) -> bool:
+        """A plan that is not the demo's own free replay is printed and asked about, as every
+        other run is. Whether a person typed `y`."""
+        s = self.screen
+        s.leave()
+        for line in self.host.plan_sentences(plan, compare=kind == "compare"):
+            s.para(line, indent=0)
+        if not plan.get("ready"):
+            not_ready = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+            raise Stop(str(not_ready.get("sentence") or ""), STOPPED_AT.format(n=step))
+        if not sys.stdin.isatty():
+            s.say(self.host.NEEDS_A_TERMINAL)
+            return False
+        typed = self.host.ask()
+        s.lines.append(self.host.RUN_IT + typed.rstrip("\n"))
+        return typed.strip() == "y"
+
+    def ran(self, n: int, seconds: float) -> None:
+        self.screen.settle(f"      {n} of {n} conversations   {max(1, round(seconds))} s")
+
+    # ---- 3
+
+    def step_3(self) -> str | None:
+        """The baseline's run. Gives the run's name, or `None` when it was not started."""
+        s = self.screen
+        s.heading(3, HEADINGS[3])
+        s.para(MEASURE_FIRST)
+
+        def played(plan: Mapping[str, Any]) -> None:
+            sweep = plan.get("sweep") if isinstance(plan.get("sweep"), dict) else {}
+            times = _count((sweep.get("plan") or {}).get("replicates")) if isinstance(sweep.get("plan"), dict) else None
+            covers = plan.get("covers") if isinstance(plan.get("covers"), list) else self.scenarios
+            s.para(PLAYED.format(n=len(covers), times=times) if times and covers else PLAYED_UNCOUNTED)
+            s.say()
+
+        ended = self.run("baseline", 3, before_start=played)
+        if ended is None:
+            return None
+        run = ended["result"].get("name")
+        if not isinstance(run, str):
+            raise Stop(self.host.DID_NOT_FINISH, STOPPED_AT.format(n=3))
+        rows = all_items(self.lab, f"/runs/{quote(run, safe='')}/rows")
+        self.ran(len(rows), ended["seconds"])
+        s.say()
+        self._baseline_rows(rows)
+        return run
+
+    def step_3_done(self) -> None:
+        """The baseline was recorded by an earlier run of the command: its rows are shown again."""
+        s = self.screen
+        s.heading(3, HEADINGS[3])
+        s.para(BASELINE_BEFORE)
+        s.say()
+        runs = [one for one in all_items(self.lab, f"/systems/{self.name}/runs") if one.get("role") == "baseline" and isinstance(one.get("name"), str)]
+        if runs:
+            self._baseline_rows(all_items(self.lab, f"/runs/{quote(runs[0]['name'], safe='')}/rows"))
+
+    def _baseline_rows(self, rows: Sequence[Mapping[str, Any]]) -> None:
+        """One row for each request: how many of its conversations ended in the success outcome,
+        its id and its goal from the setup file, highest count first, then the total."""
+        s = self.screen
+        counts: dict[str, list[int]] = {str(one.get("id")): [0, 0] for one in self.scenarios}
+        for row in rows:
+            held = counts.setdefault(str(row.get("scenario")), [0, 0])
+            held[1] += 1
+            held[0] += 1 if self.success is not None and row.get("outcome") == self.success else 0
+        goals = {str(one.get("id")): " ".join(str(one.get("goal") or "").split()) for one in self.scenarios}
+        ordered = sorted(counts.items(), key=lambda item: -item[1][0])
+        wide_count = max((len(f"{k} of {n}") for _, (k, n) in ordered), default=0)
+        wide_name = max((len(name) for name in counts), default=0)
+        for name, (k, n) in ordered:
+            goal = goals.get(name, "")
+            if goal.startswith("The customer"):
+                goal = "a customer" + goal[len("The customer"):]
+            lead = f"      {f'{k} of {n}':<{wide_count}}   {name:<{wide_name}}   "
+            room = s.width - len(lead)
+            if room < 24:               # a narrow terminal, or a long id: the goal goes under the row
+                s.say(lead.rstrip())
+                lead, room = " " * 12, s.width - 12
+            lines = textwrap.wrap(goal, room, break_on_hyphens=False) or [""]
+            if len(lines) > 2:
+                second = lines[1]
+                while len(second) + 1 > room and " " in second:
+                    second = second.rsplit(" ", 1)[0]
+                lines = [lines[0], second.rstrip(" ,;:.") + "…"]
+            s.say((lead + lines[0]).rstrip())
+            for more in lines[1:]:
+                s.say(" " * len(lead) + more)
+        total = sum(k for k, _ in counts.values())
+        s.say(f"      {total} of {len(rows)} {self.success or 'ended in success'}. {BASELINE}")
+
+    # ---- 4
+
+    def step_4(self) -> None:
+        """The demo's one edit, as the folder holds it now: the lines of `git diff` there."""
+        s = self.screen
+        s.heading(4, HEADINGS[4])
+        edit = self.host.edit(self.folder)
+        if edit is None:
+            raise Stop(self.host.edit_not_made(self.folder), STOPPED_AT.format(n=4))
+        s.para(ONE_EDIT)
+        s.para(f'"{edit["label"]}"')
+        s.say()
+        code, out = self.host.git(["diff", "--no-color", "--no-ext-diff"], self.folder)
+        changed = changed_lines(out) if code == 0 else []
+        file = None
+        for named, sign, text in changed[:DIFF_MOST]:
+            if named != file:
+                file = named
+                s.data(str(file))
+            s.para(" ".join(text.split()), lead=f"      {sign} ")
+        if not changed:
+            s.data(str(edit["file"]))
+        if len(changed) > DIFF_MOST:
+            s.data(MORE_LINES.format(n=len(changed) - DIFF_MOST))
+        s.say()
+        s.para(EDITED_NOW)
+        s.data(f"Look:  git -C {self.path} diff", indent=2)
+
+    # ---- 5
+
+    def step_5(self) -> str | None:
+        """The comparison's run. Gives the comparison's name, or `None` when it was not started."""
+        s = self.screen
+        s.heading(5, HEADINGS[5])
+        s.para(SAME_AGAIN)
+
+        def reach(plan: Mapping[str, Any]) -> None:
+            covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
+            left = [str(one.get("scenario") if isinstance(one, dict) else one) for one in plan.get("leaves_out") or []]
+            n = len(covers) + len(left)
+            if left:
+                s.para(REACHED.format(k=len(covers), n=n) + " " + SKIPPED.format(names=_and(left), verb="is" if len(left) == 1 else "are"))
+            elif n:
+                s.para(ALL_REACHED.format(n=n))
+            s.say()
+
+        ended = self.run("compare", 5, before_start=reach)
+        if ended is None:
+            return None
+        n = _count((ended["job"].get("progress") or {}).get("episodes_total")) if isinstance(ended["job"].get("progress"), dict) else None
+        n = n or _count(ended["plan"].get("episodes")) or 0
+        self.ran(n, ended["seconds"])
+        named = ended["result"].get("name")
+        return named if isinstance(named, str) else None
+
+    # ---- 6
+
+    def step_6(self, comparison: Mapping[str, Any]) -> tuple[int, bool]:
+        """What the edit did, from the comparison's own document and its rows. Gives how many
+        pairs the quoted scenario has, and whether one was quoted."""
+        from poisson_labs import words
+
+        s = self.screen
+        s.heading(6, HEADINGS[6])
+        event, panel = words.event_of(comparison.get("prove"))
+        counted = event or self.success or "resolved"
+        cells = [cell for cell in (panel.get("cells") or []) if isinstance(cell, Mapping)] if isinstance(panel, Mapping) else []
+        worse = [cell for cell in cells if cell.get("verdict") == "worse"]
+        safer = [cell for cell in cells if cell.get("verdict") == "safer"]
+        rest = [cell for cell in cells if cell.get("verdict") not in ("worse", "safer")]
+        files = [one for one in comparison.get("files") or [] if isinstance(one, str)] if isinstance(comparison.get("files"), list) else []
+        edited = f"The edit to {Path(files[0]).name}" if len(files) == 1 else "The edit"
+        n = len(cells)
+        if worse and safer:
+            did = f"made {len(worse)} of the {n} requests worse and {len(safer)} better"
+        elif worse:
+            did = f"made {len(worse)} of the {n} requests worse"
+        elif safer:
+            did = f"made {len(safer)} of the {n} requests better"
+        else:
+            did = f"changed none of the {n} requests in a way this run could see"
+        word = str(comparison.get("verdict") or "").replace("_", " ").upper()
+        s.para(f"{edited} {did}.", lead=f"  {word}   " if word else "  ")
+        moved = [*worse, *safer][:3]
+        if moved:
+            s.say()
+            wide = max(len(str(scenario_of(cell))) for cell in moved)
+            for cell in moved:
+                s.para(f"{counted} {cell.get('events_a')} of {cell.get('n_a')} before the edit, {cell.get('events_b')} of {cell.get('n_b')} after",
+                       lead=f"      {str(scenario_of(cell)):<{wide}}   ")
+        pairs = all_items(self.lab, f"/comparisons/{quote(str(comparison.get('name')), safe='')}/rows")
+        scenario, pair = pick_pair(cells, pairs, event or self.success)
+        count, quoted = len([one for one in pairs if one.get("scenario") == scenario]) if scenario is not None else 0, False
+        if scenario is not None:
+            read = self._pair_read(comparison, scenario, pair) if pair is not None else None
+            if read is not None:
+                s.say()
+                s.para(ONE_PAIR.format(n=count))
+                s.say()
+                self._quote(scenario, pair or {}, read)
+                quoted = True
+            elif not self.throwaway:
+                s.say()
+                s.para(READ_ONE_BELOW)
+        s.say()
+        if rest and (worse or safer):
+            others = "The other request" if len(rest) == 1 else f"The other {len(rest)} requests"
+            s.para(f"{others} showed no significant change. {SMALL_ONE}")
+        elif rest:
+            s.para(SMALL_ONE)
+        s.para(self.how_sure)
+        return count, quoted
+
+    def _pair_read(self, comparison: Mapping[str, Any], scenario: str, pair: Mapping[str, Any]) -> dict[str, Any] | None:
+        """The pair's two replies and the tools its changed side called, read from the rows'
+        kept text. `None` when either side's text cannot be read: nothing is made up."""
+        lab = self.lab
+        runs = comparison.get("runs") if isinstance(comparison.get("runs"), Mapping) else {}
+        parted: dict[str, Any] = {}
+        kept: dict[str, Mapping[str, Any]] = {}
+        tools: list[str] = []
+        for side in ("before", "after"):
+            run = (runs.get(side) or {}).get("name") if isinstance(runs.get(side), Mapping) else None
+            row = pair[side].get("row") if isinstance(pair.get(side), Mapping) else None
+            if not isinstance(run, str) or not isinstance(row, str):
+                return None
+            at = f"/runs/{quote(run, safe='')}/rows/{quote(row, safe='')}"
+            doc = lab.get(at)
+            if doc.ok and isinstance(doc.body, dict):
+                held = doc.body.get("pair")
+                parted[side] = held.get("first_difference") if isinstance(held, dict) else None
+                if side == "after":
+                    tools = [str(one) for one in doc.body.get("tools_called") or []]
+            got = lab.get(f"{at}/content", headers={"X-Poisson-Content": "yes"})
+            if not got.ok or not isinstance(got.body, dict) or got.body.get("captured") is False:
+                return None
+            kept[side] = got.body
+        parts_at = parted.get("after") if parted.get("after") is not None else parted.get("before")
+        replies = {side: reply_of(kept[side], parts_at) for side in ("before", "after")}
+        if replies["before"] is None or replies["after"] is None:
+            return None
+        return {"replies": replies, "tools": tools}
+
+    def _quote(self, scenario: str, pair: Mapping[str, Any], read: Mapping[str, Any]) -> None:
+        s = self.screen
+        lead, under = "      {:<10} ", " " * 18
+        asked = next((one.get("input") for one in self.scenarios if one.get("id") == scenario), None)
+        if isinstance(asked, str) and asked.strip():
+            s.para(f'"{" ".join(asked.split())}"', lead=lead.format("Customer"), hang=1)
+            s.say()
+        replies = read["replies"]
+        for label, side, other in (("Before", "before", "after"), ("After", "after", "before")):
+            s.para(f'"{cut(replies[side], replies[other])}"', lead=lead.format(label), hang=1)
+            outcome = pair[side].get("outcome")
+            line = f"ended: {outcome}"
+            if side == "after":
+                rule = deciding_rule(self.setup, self.setup_text, scenario, outcome, read["tools"])
+                if rule is not None and rule[0].get("when") == "tool_called":
+                    line += ". " + CALLED_TOOL.format(value=rule[0].get("value"), line=rule[1])
+                elif rule is not None:
+                    line += ". " + DECIDED_BY.format(line=rule[1])
+            s.para(line, lead=under)
+            if side == "before":
+                s.say()
+
+    # ---- the closing
+
+    def closing(self, address: str | None, *, opened: bool, count: int, quoted: bool, installed: bool, stays_up: bool, foreground: bool) -> None:
+        """How the demo ends. `address` is the change's page, or `None` when the server this
+        command started ends with it and there is no page to give."""
+        s = self.screen
+        s.heading(None, CLOSING)
+        if address is not None:
+            s.para(READ_BOTH.format(n=count - 1) if quoted and count > 1 else READ_EVERY)
+            note = OPENING_IT if opened else OPEN_IT
+            line = f"      {address}          {note}"
+            if len(line) <= s.width:
+                s.say(line)
+            else:
+                s.data(address)
+                s.data(note)
+        else:
+            s.para(SEE_IT_LATER.format(folder=self.shown))
+        s.say()
+        s.para(RUN_AGAIN.format(folder=self.shown))
+        s.say()
+        s.para(YOUR_OWN)
+        if not installed:
+            s.data(INSTALL_LINE)
+        for command, what in (LOOK_ROW, INIT_ROW):
+            s.para(what, lead=f"      {command:<16} ")
+        if foreground:
+            s.say()
+            s.say(f"  {FOREGROUND}")
+        elif stays_up:
+            s.say()
+            s.para(STILL_UP if opened else f"{STILL_UP} {UP_AGAIN}")

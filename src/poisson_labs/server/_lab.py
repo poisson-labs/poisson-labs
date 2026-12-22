@@ -238,6 +238,16 @@ class Lab:
                                                    "body_sha256": held.get("body_sha256"),
                                                    **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
 
+    def drop_plan(self, name: str) -> None:
+        """Forget a plan nobody started: the plan, its file, and the key that made it, so the
+        same key makes a plan again and never answers one that is gone."""
+        held = self.plans.pop(name, None)
+        if held is None:
+            return
+        for key in [key for key, made in self.keys.items() if made.get("kind") == "plan" and made.get("name") == name]:
+            del self.keys[key]
+        (self.home / "plans" / f"{name}.json").unlink(missing_ok=True)
+
     def job_folder(self, name: str) -> Path:
         return self.home / "jobs" / name
 

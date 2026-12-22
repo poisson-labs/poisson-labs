@@ -438,7 +438,9 @@ def shown(folder: Path, *, baseline_done: bool, measured: bool) -> dict[str, Any
     """What a demo system's record says of the demo, for the surfaces that show it, or `None`
     for a folder that is no demo system. `edited` names the demo's edit, from the record, while
     it is in the tree and no comparison has measured it. `apply` names the patch and the one
-    command that applies it when the first baseline is done and the edit was not made."""
+    command that applies it when the first baseline is done and the edit was not made. `model`
+    and `recorded_at` are the model whose replies the demo plays back and when they were
+    recorded, from the demo's manifest; `None` where it does not say."""
     found = of(folder)
     held = record(folder) if found is not None else None
     if found is None or held is None:
@@ -448,4 +450,8 @@ def shown(folder: Path, *, baseline_done: bool, measured: bool) -> dict[str, Any
     edited = {"label": found.label, "file": found.file} if applied is not None and side == "change" and not measured else None
     apply = ({"patch": str(found.patch), "command": found.apply_command()}
              if applied is None and baseline_done and side == "base" and not measured else None)
-    return {"version": found.version, "change_applied_at": applied, "edited": edited, "apply": apply}
+    recorded = found.manifest.get("recorded") if isinstance(found.manifest.get("recorded"), dict) else {}
+    models = recorded.get("models") if isinstance(recorded.get("models"), dict) else {}
+    return {"version": found.version, "change_applied_at": applied, "edited": edited, "apply": apply,
+            "model": models.get("agent") if isinstance(models.get("agent"), str) else None,
+            "recorded_at": recorded.get("at") if isinstance(recorded.get("at"), str) else None}
