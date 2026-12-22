@@ -104,9 +104,12 @@ def test_d_16_the_page_follows_an_altered_verdict_while_the_counts_stay(dash: Da
 # ---------------------------------------------------------------- D.17
 
 def shown_numbers(page: Any) -> list[str]:
-    """Every number in the page's own text, outside names, times and commands."""
+    """Every number in the page's own text, outside names, times and commands. A figure the
+    page shortens for reading keeps the whole figure in `data-figure`: the whole figure is the
+    number read here, and `test_d_how_sure_figures.py` holds each shortening to it."""
     text = page.evaluate("""() => {
         const copy = document.querySelector('main[data-page]').cloneNode(true);
+        copy.querySelectorAll('[data-figure]').forEach(e => { e.textContent = e.dataset.figure; });
         copy.querySelectorAll('time, code, pre, [data-chip], [data-piece="title"], [data-piece="breadcrumb"], [data-piece="ran"], [data-line="ran"], [data-piece="paid-line"]')
             .forEach(e => e.remove());
         document.body.appendChild(copy); const t = copy.innerText; copy.remove(); return t; }""")
