@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,6 +17,9 @@ GIT = "git"
 READS_ONLY = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
 ALLOWED = ("archive", "rev-parse", "ls-files", "status", "diff")
 TIMEOUT = 60
+#: How a repository's own configuration says it is a partial clone: a remote that promises what
+#: is not here, or the extension that names one.
+_PARTIAL = re.compile(r"^\s*(?:promisor\s*=\s*true\b|partialclone\s*=)", re.IGNORECASE | re.MULTILINE)
 
 
 def _checked(args: tuple[str, ...]) -> None:
@@ -50,6 +54,20 @@ def is_checkout(folder: Path) -> bool:
     """Whether the folder is the top of a git checkout."""
     top = ask(folder, "rev-parse", "--show-toplevel")
     return top is not None and os.path.realpath(top.strip()) == os.path.realpath(folder)
+
+
+def partial(folder: Path) -> bool:
+    """Whether the folder is a partial clone: one made without everything its history names.
+    Read from the repository's own configuration file, where `git clone --filter` writes it;
+    `False` when the folder is no checkout or the file cannot be read."""
+    said = ask(folder, "rev-parse", "--git-common-dir")
+    if not said or not said.strip():
+        return False
+    try:
+        held = (Path(folder) / said.strip() / "config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return _PARTIAL.search(held) is not None
 
 
 def stream(folder: Path, *args: str) -> subprocess.Popen[bytes]:

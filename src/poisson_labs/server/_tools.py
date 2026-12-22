@@ -191,10 +191,13 @@ def without_keys(env: Any, named: Any = (), declared: Any = ()) -> dict[str, str
     """An environment for a child the lab starts, without any key: no variable in `named`, and
     none whose name is shaped like a key or a token, but for the names in `declared`. The
     job's gateway holds the keys and puts each on the request it belongs to; no tool the lab
-    runs needs one."""
+    runs needs one. The variables that point git at another repository are dropped too, declared
+    or not: a tool run in the system's folder reads that folder with its own git, as the lab's
+    own git does."""
     kept, dropped = {str(name) for name in declared or ()}, {str(name) for name in named or () if name}
     dropped.add(KEYS_FOLDER_VARIABLE)        # where key files are kept: a child that could read it could read them
-    return {name: value for name, value in dict(env).items() if name in kept or not (name in dropped or key_shaped(name))}
+    return {name: value for name, value in dict(env).items()
+            if name not in gits.ELSEWHERE and (name in kept or not (name in dropped or key_shaped(name)))}
 
 
 def run(tool: str, args: list[str], cwd: Path, *, timeout: float = TOOL_TIMEOUT) -> Ran:

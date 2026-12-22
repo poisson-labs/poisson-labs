@@ -758,7 +758,7 @@ class Worker:
         if export is not None:
             sha = arm.get("commit")
             if not isinstance(sha, str) or not arms.export(folder, sha, export):
-                return self._failed(held, "tool_failed", "The commit could not be exported from git.")
+                return self._failed(held, "tool_failed", arms.why_not(folder, "The commit could not be exported from git."))
             # The setup is the person's file as it stands now; the code beside it is the export's.
             if not arms.place_setup(export, setup_file):
                 return self._failed(held, "tool_failed", "The setup file could not be put beside the exported commit.")

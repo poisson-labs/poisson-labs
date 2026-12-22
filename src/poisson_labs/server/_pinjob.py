@@ -675,7 +675,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
         code, setup_file, commit = folder, folder / files.SETUP_NAME, here
         if at is not None:
             if not arms.export(folder, at, export) or not arms.place_setup(export, folder / files.SETUP_NAME):
-                return "failed", {}, "The code before could not be exported with git archive."
+                return "failed", {}, arms.why_not(folder, "The code before could not be exported with git archive.")
             if does.get("fault") is not None and (folder / "break.toml").is_file():
                 arms.place_setup(export, folder / "break.toml")
             code, setup_file, commit = export, export / files.SETUP_NAME, {"sha": at, "branch": None, "dirty": False}
