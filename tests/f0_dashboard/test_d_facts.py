@@ -17,6 +17,13 @@ NEWER = "This result needs a newer version of the lab."
 CATCH = "the smallest change Prove could catch here"
 
 
+def sure(name: str) -> str:
+    """A change's page with "How sure" open. The verdict's sheet (its badge, Prove's sentence,
+    the server's lines with the limit, the model-worded sentence and what Prove left out) is
+    inside it, and it is closed until asked for: `?stats=1` asks."""
+    return d.change_route(name) + "?stats=1"
+
+
 def verdict_line(page: Any) -> Any:
     return d.part(page, "verdict-line")
 
@@ -32,7 +39,7 @@ def test_d_62_the_verdict_line_shows_o41s_lines_as_given(dash: Dash, standin: St
     """D.62: P2's verdict line shows O41's `lines` as given, each whole and in order, the one
     limit sentence among them."""
     given = d.wording(standin, name)["lines"]
-    page = dash.open(d.change_route(name), ready="P2")
+    page = dash.open(sure(name), ready="P2")
     assert lines_shown(page) == [d.words(line) for line in given]
     assert sum(bool(d.LIMIT_SENTENCE.fullmatch(line)) for line in lines_shown(page)) == 1
     asked = [r.body for r in standin.calls("O41")]
@@ -45,7 +52,7 @@ def test_d_62_the_page_follows_altered_lines(dash: Dash, standin: Standin) -> No
     planted = ["2 of 9 scenarios got worse after \"planted\"", "The other 7 showed no significant change.",
                "This run could not have seen a change smaller than 16.9 points."]
     d.set_wording(standin, SWAP, lines=planted)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(sure(SWAP), ready="P2")
     assert lines_shown(page) == planted
     text = d.main_text(page)
     assert "63.7" not in text and "63.8" not in text and "64 points" not in text, "the page worded the limit from Prove's own figure"
@@ -54,7 +61,7 @@ def test_d_62_the_page_follows_altered_lines(dash: Dash, standin: Standin) -> No
 def test_d_62_with_no_lines_no_limit_is_worded(dash: Dash, standin: Standin) -> None:
     """D.62: with `lines: null`, no limit is worded at all."""
     d.set_wording(standin, SWAP, lines=None)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(sure(SWAP), ready="P2")
     assert lines_shown(page) == []
     text = d.text_of(verdict_line(page)).lower()
     assert "could not have seen" not in text and "smaller than" not in text and "points" not in text
@@ -74,7 +81,7 @@ def test_d_16_the_badge_and_the_sentence_are_o33s(dash: Dash, standin: Standin, 
     """D.16: on P2 the badge's word and the verdict line's sentence equal O33's `verdict` and
     `sentence`."""
     held = d.comparison(standin, name)
-    page = dash.open(d.change_route(name), ready="P2")
+    page = dash.open(sure(name), ready="P2")
     assert d.text_of(d.part(page, "badge", verdict_line(page))) == held["verdict"]
     assert d.text_of(d.part(page, "sentence", verdict_line(page))) == d.words(held["sentence"])
     assert "prove" in d.text_of(d.part(page, "tool", verdict_line(page))).lower()
@@ -87,7 +94,7 @@ def test_d_16_the_page_follows_an_altered_verdict_while_the_counts_stay(dash: Da
         body["verdict"], body["sentence"] = "safer", "Planted: the verdict is the call's own field."
 
     standin.alter("GET", f"/comparisons/{WORSE}", change)
-    page = dash.open(d.change_route(WORSE), ready="P2")
+    page = dash.open(sure(WORSE), ready="P2")
     assert d.text_of(d.part(page, "badge", verdict_line(page))) == "safer"
     assert d.text_of(d.part(page, "sentence", verdict_line(page))) == "Planted: the verdict is the call's own field."
     assert d.part(page, "badge", verdict_line(page)).get_attribute("data-tone") == "safer"
@@ -299,7 +306,7 @@ def test_d_19_a_comparison_that_is_not_read_shows_no_verdict_and_no_figure(dash:
 def test_d_20_what_prove_left_out_is_listed_when_there_is_any(dash: Dash, standin: Standin) -> None:
     """D.20: `prove.left_out`, when not empty, is listed on P2."""
     standin.alter("GET", f"/comparisons/{SWAP}", lambda body, seen: body["prove"].update(left_out=["planted_outcome", "handed_off"]))
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(sure(SWAP), ready="P2")
     left = d.part(page, "left-out")
     assert left.count() == 1
     assert "planted_outcome" in d.text_of(left) and "handed_off" in d.text_of(left)
@@ -376,7 +383,7 @@ def test_d_23_with_no_model_sentence_nothing_says_a_model_worded_it(dash: Dash, 
     """D.23: with O41 answering `sentence: null`, no model-worded sentence and no "worded by"
     line is shown, and nothing says a model was missing."""
     assert d.wording(standin, SWAP)["sentence"] is None
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(sure(SWAP), ready="P2")
     assert d.part(page, "worded").count() == 0 and d.part(page, "worded-by").count() == 0
     text = d.main_text(page).lower()
     assert "worded by" not in text and "no model" not in text and "model is not" not in text
@@ -389,7 +396,7 @@ def test_d_23_a_model_sentence_is_shown_with_who_worded_it(dash: Dash, standin: 
     the numbers are."""
     given = d.wording(standin, SWAP)
     assert given["sentence"] and given["worded_by"]["model"]
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(sure(SWAP), ready="P2")
     assert d.text_of(d.part(page, "worded")) == d.words(given["sentence"])
     by = d.text_of(d.part(page, "worded-by"))
     assert f"worded by {given['worded_by']['model']} on this machine" in by and "Prove" in by
