@@ -1,7 +1,8 @@
 # The keyless demo's tests
 
 Tests for the keyless demo (`poisson_labs.demo`) and for `poisson look` (`poisson_labs.look`):
-the invariants KD.1 to KD.51.
+the invariants KD.1 to KD.67, KD.71 and KD.72. (KD.68 to KD.70 are the dashboard's pages, in
+`tests/f0_dashboard`.)
 
 **A disagreement between a test and the lab is a defect to raise. A test is never bent to fit.**
 
@@ -34,6 +35,21 @@ repo or the wheel on PyPI are here too, marked as waiting.
 - A file that `git diff-index` lists, but whose bytes equal the commit's, is no edit.
 - The proposed `poisson.toml` the look writes in its copy is kept out of the copy's own list of
   edits, so "your last change" is about the person's edits alone.
+- `poisson demo` and `poisson look --demo` are one command. On the demo's free replay it asks
+  nothing: the server still starts no plan by itself (KD.16), and the command asks for both
+  starts itself, only while the plan it was given replays recorded replies, lists no key, is
+  estimated at $0, and the folder is the demo as laid (KD.62). Anything else is asked about as
+  before, and with nobody at a terminal is not started.
+- The verdict word the command prints is Prove's own word in capitals (`worse`, `safer`,
+  `unchanged`). The command prints no detection limit and no figure in points (KD.60); the limit
+  sentence is the chat's, the MCP result's and the page's (KD.19).
+- Step 6's conversation is the first pair, in the order the server lists a comparison's rows,
+  of the first scenario Prove called worse, that ended in the success outcome before the edit
+  and in another after it. Its quoted words are held to be part of what that conversation's
+  record holds, cut to at most 240 characters.
+- The screen has `Look:` lines on steps 1, 2 and 4, the steps that leave something to look at.
+- With `--work` the demo is the throwaway it was: no browser, the folder removed, and the ending
+  the "For agents" prompt quotes.
 
 ## Run them
 
@@ -123,7 +139,10 @@ A test reaches the lab through these alone.
 | what the Changes page is served (O7 or O19 in brief) naming the edit's label and file after the patch; the dashboard's script holding "edited by the demo" | `test_kd_change.py` |
 | the chat: `/plan baseline` with `Run it? [y/N]` at a terminal, `/verdict`, and "1 Use the demo repo" on a first run; the MCP `job` tool | `test_kd_lay.py`, `test_kd_runs.py`, `test_kd_first_run.py` |
 | `src/poisson_labs/for_agents/PROMPT.md` and `HANDOFF.txt`, in the wheel; `docs/for-agents.md` | `test_kd_prompt.py` |
-| `poisson look [--work FOLDER] [DIR]` and `poisson look --demo [--work FOLDER]`, in the command tree | `test_kd_look.py`, `test_kd_look_demo.py` |
+| `poisson look [--work FOLDER] [DIR]`, and `poisson demo [--work FOLDER] [--no-open]` with `poisson look --demo` as the same command, in the command tree | `test_kd_look.py`, `test_kd_look_demo.py`, `test_kd_demo_*.py` |
+| the six steps' screen: the opening sentence, headings `── N of 6 ── <title> ─…`, the closing `── Check it, then try your own ─…` with the change page's address `http://localhost:<port>/<system>/changes/<n>`; the fixed words are in `kd_demo.py` | `test_kd_demo_flow.py`, `test_kd_demo_screen.py` |
+| the browser opened through `webbrowser` (so `BROWSER` names a stand-in), the server's port from `POISSON_LAB_TEST_PORT`, `security` found on `PATH` | `test_kd_demo_browser.py`, `test_kd_demo_yes.py` |
+| `scripts/export_demo.py OUT`, run in the folder the demo ran in: writes `terminal.json`, `change.json`, `conversation.json`, `setup.json` and `manifest.json` into `OUT` and nothing else (the keys each holds are in `test_kd_demo_export.py`) | `test_kd_demo_export.py` |
 
 ## How they work
 
@@ -152,6 +171,23 @@ A test reaches the lab through these alone.
   made-up machine, with the sample repo: planted global git settings whose hooks, filters,
   monitor and signing program each leave a marker, every module trapped, key-shaped markers in
   the environment and in ignored files, and a planted package index.
+- **The stage** (`kd_demo.Stage`): `poisson demo` at a pseudo-terminal 92 columns wide on a
+  made-up machine: a home folder whose path holds a made-up user name, the lab's server on a
+  port of the test's own (stopped when the test ends), a stand-in browser and keychain that
+  write down how they were called, and the request spy (`standins/look/spy`), which can hold the
+  command before a request it is about to send or change what it reads of an answer. Every run
+  of the look or the demo in this folder is given the stand-in browser: no test opens a page in
+  the browser of whoever runs it.
+- **The story demos** (`fixture/story/`, `fixture/story_better/`): Harbour Line, a made-up ferry
+  support desk with four requests, ten conversations each, long goals and a rule file of its
+  own, so that nothing the screen prints can come from the lab's source or from the airline
+  demo. In the first the edit makes one request worse; in the second it makes one safer. A
+  third, made in `conftest.py`, has an agent whose model the setup reader does not find.
+  `fixture/make_story.py` is how their tapes were made (record mode against
+  `kd_story_provider.Provider`, a scripted provider on loopback); no test runs it.
+- **The real recording** is read where it can be: the `poisson-labs-demo` wheel installed in the
+  environment, or the one in the folder of wheels (`POISSON_LABS_INDEX`), laid out as an install
+  lays it (`kd_wheel.real`). A test that needs it fails and says so where there is neither.
 - **The prompt** is held to the reference text to the character (`fixture/for_agents/`).
 - **Markers.** Key-shaped markers are hunted in every byte the lab, Prove and the job kept,
   tapes decompressed and their bodies decoded.
@@ -170,6 +206,9 @@ A test reaches the lab through these alone.
 - The chat's screens round the demo's lines: the tests answer a first run's questions as they
   come and wait for `1 Use the demo repo`.
 - The look's layout beyond its fixed sentences and part headings (`kd_look.py`).
+- The demo's screen beyond its fixed words (`kd_demo.py`): each test reads the lines under a
+  step's heading, joined as a wrapped sentence is read, and holds the values in them.
+- Whether the server a demo started is still up after Ctrl-C in a run. No run's process may be.
 
 ## The files
 
@@ -182,7 +221,13 @@ A test reaches the lab through these alone.
 | `test_kd_tapes.py` | KD.26, KD.27 |
 | `test_kd_prompt.py` | KD.29 to KD.31 |
 | `test_kd_look.py` | KD.32 to KD.46 |
-| `test_kd_look_demo.py` | KD.47 to KD.49 |
+| `test_kd_look_demo.py` | KD.47 to KD.49, on the throwaway demo (`--work`) |
+| `test_kd_look_stays.py` | the demo that stays in its folder: what is left, run again, Ctrl-C, refusals, a server already up |
+| `test_kd_demo_flow.py` | KD.52 to KD.57: the six steps in order, the `Look:` lines, what steps 2, 3, 5 and 6 print against the reader, the setup file, the plan and Prove |
+| `test_kd_demo_screen.py` | KD.58 to KD.61: 92 columns, no home folder or user name, no figure, under 90 seconds |
+| `test_kd_demo_yes.py` | KD.62 to KD.66: where the command starts a run itself and where it still asks, no key looked for, no terminal, the MCP client, a deleted demo's waiting plans |
+| `test_kd_demo_browser.py` | KD.67, KD.72: when the browser is opened, and the command run from uv's cache |
+| `test_kd_demo_export.py` | KD.71: the export script's five pieces |
 | `test_kd_fresh.py` | KD.50 (waits) |
 | `test_kd_real.py` | KD.13 to KD.21 on the real recording and real Prove, and the laid setup file not behind its own repo (waits) |
 | `test_kd_setup_current.py` | the lay keeps what an accept keeps, so the untouched demo's setup file is not behind |
