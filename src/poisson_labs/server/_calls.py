@@ -321,13 +321,31 @@ def key_lines(folder: Path, keys: list[dict[str, Any]]) -> list[str]:
 
 
 def o5(lab: labs.Lab, req: Request) -> Any:
-    found: dict[str, dict[str, Any]] = {}
+    """The keys list. Asked for a system (`?system=NAME`), it is that system's own report: what a
+    plan made there finds for its run. Asked for none, it is one row for each key any system
+    needs, and a key is called found only when every system that needs it finds it: a folder's
+    `.env` is that folder's alone, so a key held there is not found for the system beside it."""
+    asked = req.one("system")
+    if asked is not None:
+        _, folder = lab.system(asked)
+        setup = setups.read(folder)
+        return 200, {"schema": "poisson.api.keys/1", "keys": key_report(folder, setup) if setup is not None else []}
+    rows: dict[str, list[dict[str, Any]]] = {}
     for folder in lab.folders().values():
         setup = setups.read(folder)
         for key in key_report(folder, setup) if setup is not None else []:
-            if key["name"] not in found or (key["found"] and not found[key["name"]]["found"]):
-                found[key["name"]] = key
-    return 200, {"schema": "poisson.api.keys/1", "keys": list(found.values())}
+            rows.setdefault(key["name"], []).append(key)
+    keys = []
+    for held in rows.values():
+        if all(key["found"] for key in held):
+            # Where every system finds it. When they differ, one reads its own `.env` and
+            # another the machine's place, which holds for both: that is the one named.
+            places = list(dict.fromkeys(key["where"] for key in held))
+            where = places[0] if len(places) == 1 else next((place for place in places if place != "env_file"), places[0])
+            keys.append({**held[0], "found": True, "where": where})
+        else:
+            keys.append({**held[0], "found": False, "where": None})
+    return 200, {"schema": "poisson.api.keys/1", "keys": keys}
 
 
 # --- systems: list, read, register ----------------------------------------------------------------
@@ -2362,7 +2380,7 @@ ROUTES: dict[tuple[str, str], tuple[Any, str | None, bool, tuple[str, ...]]] = {
     ("O2", "/contract"): (o2, None, False, ()),
     ("O3", "/whoami"): (o3, "read", False, ()),
     ("O4", "/doctor"): (o4, "read", False, ()),
-    ("O5", "/keys"): (o5, "read", False, ()),
+    ("O5", "/keys"): (o5, "read", False, ("system",)),
     ("O6", "/systems"): (o6, "read", False, LIST_QUERY),
     ("O7", "/systems/{system}"): (o7, "read", False, ()),
     ("O8", "/systems"): (o8, "plan", True, ()),
