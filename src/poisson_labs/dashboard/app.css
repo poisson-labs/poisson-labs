@@ -188,6 +188,16 @@ td:first-child, th:first-child { padding-left: 16px; }
 td:last-child, th:last-child { padding-right: 16px; }
 tr:last-child td { border-bottom: 0; }
 td.wrap { white-space: normal; }
+/* The statistics: ten columns of names and figures. They wrap, so the table is never wider than
+   its sheet; a name breaks only where it must. */
+table.figures th, table.figures td { white-space: normal; padding-left: 7px; padding-right: 7px; font-size: 12.5px; height: 40px; }
+table.figures th { font-size: 11px; }
+table.figures th:nth-child(3), table.figures td:nth-child(3), table.figures td:nth-child(7), table.figures td:nth-child(8), table.figures [data-figure] { white-space: nowrap; }
+table.figures code { overflow-wrap: anywhere; }
+table.figures td:first-child, table.figures th:first-child { padding-left: 16px; }
+table.figures td:last-child, table.figures th:last-child { padding-right: 16px; }
+table.figures code { font-size: 11.5px; }
+table.figures [data-figure] { border-bottom: 1px dotted var(--muted); cursor: help; }
 .small { font-size: 12px; color: var(--soft); }
 .sep td { height: 36px; background: var(--well); font-size: 12.5px; color: var(--soft); }
 

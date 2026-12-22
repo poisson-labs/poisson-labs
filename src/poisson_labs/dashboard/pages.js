@@ -941,14 +941,48 @@
     return h("span", { "data-piece": "moved" }, diff === 0 ? "the same" : diff > 0 ? `${diff} more ${success}` : `${-diff} fewer ${success}`);
   }
 
+  /** One of Prove's figures for a person to read. A figure with four decimals or fewer is shown
+   * as given. A longer one is shown to three decimals, with the whole figure, as given, in its
+   * title and in `data-figure`. Two things rounding must not do: put a figure on 0 or on 1
+   * that is not 0 or 1 (0.9999999999999999 reads ">0.999", 0.0000000000012 reads "<0.001"); and,
+   * for a p or a q, put it on the level it is read at or on the level's other side (read at
+   * 0.05, 0.04996 is shown as 0.04996). `level` is that level, for a p or a q. */
+  function figure(value, level) {
+    const whole = String(value);
+    const x = Number(whole);
+    const plain = /^-?\d+(?:\.(\d+))?$/.exec(whole);
+    if (!Number.isFinite(x) || (plain && (!plain[1] || plain[1].length <= 4))) return whole;
+    const side = (v) => (typeof level === "number" ? Math.sign(v - level) : 0);
+    let shown = whole;
+    for (let places = 3; places <= 15; places++) {
+      const text = x.toFixed(places);
+      const rounded = Number(text);
+      if (places === 3 && rounded === 0 && x !== 0) { shown = x > 0 ? "<0.001" : ">-0.001"; break; }
+      if (places === 3 && Math.abs(rounded) === 1 && Math.abs(x) !== 1) {
+        shown = x > 0 ? (x < 1 ? ">0.999" : "<1.001") : (x > -1 ? "<-0.999" : ">-1.001");
+        break;
+      }
+      if (side(rounded) === side(x)) { shown = text; break; }
+    }
+    if (shown === whole) return whole;
+    return h("span", { "data-figure": whole, title: whole }, shown);
+  }
+
+  /** A name that may break after each underscore or hyphen, where a narrow column must break it. */
+  function breakable(name) {
+    return (String(name).match(/[^_-]*[_-]?/g) || []).filter(Boolean).map((part, i) => [i ? h("wbr") : null, part]);
+  }
+
   /** The statistics, held until asked: Prove's own
-   * fields for each cell of its `diff/1`, as given, and under them the test, the level it was
-   * read at, who chose the method, the power, and the runs. */
+   * fields for each cell of its `diff/1`, and under them the test, the level it was
+   * read at, who chose the method, the power, and the runs. A long figure is shortened for
+   * reading (`figure`); the whole figure stays in its title. */
   function statsTable(c, scenario, pairs, success) {
     const prove = c && !c.not_read ? c.prove : null;
     const rows = [];
     const has = (v) => v !== null && v !== undefined;
-    const given = (cell, k) => (has(cell[k]) ? String(cell[k]) : (cell[k + "_note"] || "not given"));
+    const level = prove && typeof prove.q === "number" ? prove.q : undefined;
+    const given = (cell, k, at) => (has(cell[k]) ? figure(cell[k], at) : (cell[k + "_note"] || "not given"));
     const paired = !!prove && prove.method === "mcnemar_bh";
     const powers = new Set();
     for (const [event, held] of Object.entries((prove && prove.by_event) || {})) {
@@ -958,7 +992,8 @@
         if (scenario && id !== scenario) continue;
         const mine = (pairs || []).filter((p) => p.scenario === id);
         // Under the paired test Prove counts the pairs; otherwise each side's conversations.
-        const counted = paired && has(cell.pairs) ? String(cell.pairs) : `${given(cell, "n_a")} and ${given(cell, "n_b")}`;
+        const count = (k) => (has(cell[k]) ? String(cell[k]) : (cell[k + "_note"] || "not given"));
+        const counted = paired && has(cell.pairs) ? String(cell.pairs) : `${count("n_a")} and ${count("n_b")}`;
         // Prove's word for the cell, and whether Prove counts it in the verdict: `holm_one_sided`
         // (Holm over both directions of every row). A document written before Prove had that
         // field holds only the two-sided `holm`, and is read by it.
@@ -967,13 +1002,13 @@
         const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof held === "boolean"
           ? (held ? ", counted in the verdict" : ", not counted in the verdict") : "";
         rows.push(h("tr", {},
-          h("td", {}, h("code", {}, id)), h("td", {}, h("code", {}, event)),
+          h("td", {}, h("code", {}, breakable(id))), h("td", {}, h("code", {}, breakable(event))),
           h("td", {}, counted),
           h("td", {}, mine.length ? `${resolvedOf(mine, "before", success)} → ${resolvedOf(mine, "after", success)}` : "not listed"),
           h("td", {}, given(cell, "rate_a"), " → ", given(cell, "rate_b")),
-          h("td", {}, has(cell.ci_lo) && has(cell.ci_hi) ? `${cell.ci_lo} to ${cell.ci_hi}` : "not given"),
-          h("td", {}, given(cell, "p")),
-          h("td", {}, given(cell, "q")),
+          h("td", {}, has(cell.ci_lo) && has(cell.ci_hi) ? [figure(cell.ci_lo), " to ", figure(cell.ci_hi)] : "not given"),
+          h("td", {}, given(cell, "p", level)),
+          h("td", {}, given(cell, "q", level)),
           h("td", {}, given(cell, "mde_fall")),
           h("td", {}, word + counts)));
       }
@@ -981,7 +1016,7 @@
     const runs = (prove && prove.runs) || {};
     const chosen = prove && prove.method_chosen;
     return h("div", { "data-piece": "stats" },
-      h("div", { class: "scroll" }, h("table", {},
+      h("div", { class: "scroll" }, h("table", { class: "figures" },
         h("thead", {}, h("tr", {}, ["Scenario", "Event", paired ? "Pairs" : "Conversations, before and after", "Resolved before and after", "Rate before and after", `${prove && prove.interval_level ? Math.round(prove.interval_level * 100) + "%" : "The"} interval`, "p", "q", "Smallest fall it could catch", "Prove"].map((t) => h("th", {}, t)))),
         h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: "10" }, "Prove gave no cells for this."))))),
       h("p", { class: "legendrow" },
