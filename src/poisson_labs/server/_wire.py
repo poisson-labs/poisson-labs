@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-CONTRACT = "1.2"
+CONTRACT = "1.3"
 TENANT = "local"
 
 #: Lowercase Crockford base 32.
@@ -316,6 +316,7 @@ SENTENCES: dict[tuple[str, str | None], str] = {
     ("unavailable", "schema"): "A tool printed a document this version of the lab does not know. A newer version of the lab is needed.",
     ("unavailable", "demo_missing"): "The demo repo is not in this version of the lab.",
     ("unavailable", "write_failed"): "A file could not be written. Nothing was changed.",
+    ("unavailable", "file_store"): "The lab's home folder is not there.",
 }
 
 #: The fixed sentence of each Poisson Cloud feature the local server can name: the live calls'

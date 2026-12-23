@@ -1,4 +1,4 @@
-"""The open calls of contract 1.1, as contract 1.2 has them. The open calls 1.2 adds are in
+"""The open calls of contract 1.1, as contract 1.3 has them. The open calls 1.2 adds are in
 `_new` and its families.
 
 Each function answers one call from the user's files and the tools' documents. Every number in
@@ -171,6 +171,8 @@ def paged(lab: labs.Lab, req: Request, kind: str, items: list[dict[str, Any]], *
 
 
 def o1(lab: labs.Lab, req: Request) -> Any:
+    if not lab.home_is_there():
+        raise wire.Refuse("unavailable", "file_store")
     return 200, {"schema": "poisson.api.health/1", "ok": True, "started_at": lab.started_at}
 
 
@@ -532,7 +534,7 @@ def engine_job(lab: labs.Lab, req: Request, kind: str, slug: str | None, asks: A
                   started_at=None, ended_at=None,
                   progress={"episodes_done": None, "episodes_total": None, "spent_usd": None, "cap_usd": None,
                             "failed_not_agent": None, "eta_s": None},
-                  result=None, stop_reason=None, queued_behind=None, where="this_machine")
+                  result=None, stop_reason=None, queued_behind=None, where="this_machine", record=None)
     lab.jobs[name] = {"job": record, "plan": None, "runs": [], "comparison": None, "idempotency_key": req.key,
                       "body_sha256": req.digest, "call": req.call, "asks": asks}
     lab.save_job(name)
@@ -1554,7 +1556,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
                started_at=None, ended_at=None,
                progress={"episodes_done": 0, "episodes_total": record.get("episodes"), "spent_usd": None,
                          "cap_usd": record["cap_usd"], "failed_not_agent": 0, "eta_s": None},
-               result=None, stop_reason=None, queued_behind=None, where=record["where"])
+               result=None, stop_reason=None, queued_behind=None, where=record["where"], record=None)
     lab.jobs[name] = {"job": job, "plan": name, "runs": [], "comparison": None, "idempotency_key": req.key,
                       "body_sha256": req.digest, "call": req.call, **({"commit": sha} if from_action else {})}
     record["job"] = name
@@ -2332,7 +2334,7 @@ def o42(lab: labs.Lab, req: Request) -> Any:
 
 
 def o43(lab: labs.Lab, req: Request, record: str) -> Any:
-    return 200, results.preview(lab, record)
+    return 200, results.preview(lab, record, req.one("system"))
 
 
 def o45(lab: labs.Lab, req: Request) -> Any:
@@ -2418,7 +2420,7 @@ ROUTES: dict[tuple[str, str], tuple[Any, str | None, bool, tuple[str, ...]]] = {
     ("O40", "/runs/{run}/rows/{row}/content"): (o40, "content", False, ("max_bytes",)),
     ("O41", "/wording"): (o41, "read", False, ()),
     ("O42", "/imports"): (o42, "write", True, ()),
-    ("O43", "/results/{record}/preview"): (o43, "read", False, ()),
+    ("O43", "/results/{record}/preview"): (o43, "read", False, ("system",)),
     ("O44", "/comparisons/{comparison}/rows"): (o44, "read", False, (*LIST_QUERY, "scenario")),
     ("O45", "/session/code"): (o45, "session", True, ()),
     ("O46", "/results/format"): (o46, None, False, ()),

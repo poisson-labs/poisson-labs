@@ -548,8 +548,37 @@ class Worker:
             if told is None or Decimal(billed) > Decimal(told):
                 fields["progress"] = {**progress, "spent_usd": billed}
         ended = {**job, "ended_at": fields.pop("ended_at", None) or self.lab.stamp(), **fields}
+        ended["record"] = self._record(self.lab.jobs[name], ended)
         self.lab.save_job(name, ended)
         job.update(ended)
+
+    def _record(self, held: dict[str, Any], ended: dict[str, Any]) -> dict[str, Any] | None:
+        """The result record an ending job made, `{id, send, system_id}`: the id the preview call
+        answers for it when it is asked with the job's system, and the send setting and the
+        system's id as `poisson.toml` holds them now, under the lab's lock, which a change of the
+        setting takes too. It is written with the job's end and never moves.
+
+        `None` for a job that made no such record: any kind but a comparison, a fix, a baseline
+        and a smoke; one that failed or was stopped with no comparison made, though it kept part
+        of a run; one of the demo's system; and one whose setup file cannot be read now."""
+        lab = self.lab
+        compared = lab.made_comparison(held, ended)
+        measured = ended.get("kind") in ("baseline", "smoke") and ended.get("status") == "done" and bool(held.get("runs"))
+        if not (compared or measured):
+            return None
+        try:
+            slug = ended["system"]
+            folder = lab.folders().get(slug)
+            if folder is None or importlib.import_module("poisson_labs.demo").record(folder) is not None:
+                return None
+            setup = setups.read(folder)
+            if setup is None or setup.table is None:
+                return None
+            made = lab.comparison_id(slug, held) if compared else wire.derived_id(lab.install, "run", held["runs"][0]["prove_run"])
+            id = setup.get("system", "id")
+            return {"id": lab.result_id(made), "send": setup.cloud["send"], "system_id": id if isinstance(id, str) else None}
+        except Exception:  # noqa: BLE001 - the job has ended, whatever its record could not be read from
+            return None
 
     def _begin(self, name: str) -> None:
         with self.lab.lock:

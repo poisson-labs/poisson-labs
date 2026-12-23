@@ -90,6 +90,13 @@ class Lab:
 
         _runner.load(self)
 
+    def home_is_there(self) -> bool:
+        """Whether the home folder this server started on is still in its place: it holds the
+        token or the install id the server read from it. A folder made again under the same path,
+        by a job's next write or by a person, holds neither."""
+        return (files.read_token(self.home) == self.token
+                or (files.read_text(self.home / files.INSTALL_NAME) or "").strip() == self.install)
+
     # ---- the clock, and who made a record
 
     def now(self) -> datetime:
@@ -152,7 +159,7 @@ class Lab:
             held.setdefault("failed", None)
             self.jobs[name] = held
             if held["job"].get("status") in ("running", "queued"):
-                held["job"].update(status="failed", ended_at=self.stamp(), stop_reason=None, result=None)
+                held["job"].update(status="failed", ended_at=self.stamp(), stop_reason=None, result=None, record=None)
                 progress = held["job"].get("progress")
                 if held.get("plan") is not None and isinstance(progress, dict):
                     # What it spent before the server went from under it is in its ledger.
@@ -602,13 +609,20 @@ class Lab:
         done = [h for h in self.jobs_of(slug) if h["job"].get("kind") == "baseline" and h["job"].get("status") == "done" and h.get("runs")]
         return max(done, key=self._newest_first) if done else None
 
+    @staticmethod
+    def made_comparison(held: dict[str, Any], job: dict[str, Any]) -> bool:
+        """Whether a job made a comparison the lab counts: a compare or a fix job that holds one
+        and ended `done` or at the cap; and a fix job whose comparison of its new side against
+        the baseline was made before Trace refused and the job ended `failed`. `job` is the job
+        as it ended, which `held` may not hold yet."""
+        kind, status = job.get("kind"), job.get("status")
+        return (kind in ("compare", "fix") and isinstance(held.get("comparison"), dict)
+                and (status == "done" or (status == "stopped" and job.get("stop_reason") == "cap")
+                     or (kind == "fix" and status == "failed")))
+
     def comparisons(self, slug: str) -> list[dict[str, Any]]:
-        """Every comparison the lab made: each `done` compare job, and each the cap stopped; and
-        the comparison a fix job made of its new side against the baseline, which is
-        made also when Trace refused and the job ended `failed`."""
-        made = [h for h in self.jobs_of(slug) if h["job"].get("kind") in ("compare", "fix") and isinstance(h.get("comparison"), dict)
-                and (h["job"].get("status") == "done" or (h["job"].get("status") == "stopped" and h["job"].get("stop_reason") == "cap")
-                     or (h["job"].get("kind") == "fix" and h["job"].get("status") == "failed"))]
+        """Every comparison the lab made, the newest first."""
+        made = [h for h in self.jobs_of(slug) if self.made_comparison(h, h["job"])]
         return sorted(made, key=self._newest_first, reverse=True)
 
     def listed(self, slug: str) -> list[dict[str, Any]]:
@@ -630,11 +644,21 @@ class Lab:
         own = f"{names.get(comparison['before'], comparison['before'])}..{names.get(comparison['after'], comparison['after'])}"
         return wire.derived_id(self.install, "cmp", own)
 
-    def comparison(self, key: str) -> tuple[str, dict[str, Any]]:
-        """A listed comparison by its name or its id. One past the 10 newest is not found."""
-        for slug in self.folders():
+    def result_id(self, made: str) -> str:
+        """The id of the result record of a comparison, a run or a downstream answer, from the
+        id of what it describes."""
+        return wire.derived_id(self.install, "res", made)
+
+    def comparison(self, key: str, system: str | None = None) -> tuple[str, dict[str, Any]]:
+        """A listed comparison by its name or its id. One past the 10 newest is not found. With
+        `system`, a system's name, only that system's are looked through, and one is also found
+        by the id of its result record."""
+        for slug in self.folders() if system is None else (system,):
             for held in self.listed(slug):
-                if held["job"]["name"] == key or self.comparison_id(slug, held) == key:
+                if held["job"]["name"] == key:
+                    return slug, held
+                id = self.comparison_id(slug, held)
+                if key == id or (system is not None and key == self.result_id(id)):
                     return slug, held
         raise wire.Refuse("not_found")
 
@@ -801,16 +825,17 @@ class Lab:
         cost = entry.get("cost") if isinstance(entry, dict) else None
         return wire.money(cost.get("total_usd")) if isinstance(cost, dict) else None
 
-    def run(self, key: str) -> tuple[str, Path, dict[str, Any]]:
-        """A run by its name or its id, with its system."""
-        held = self.folders()
+    def run(self, key: str, system: str | None = None) -> tuple[str, Path, dict[str, Any]]:
+        """A run by its name or its id, with its system. With `system`, a system's name, only
+        that system's are looked through, and one is also found by the id of its result record."""
+        held = {slug: folder for slug, folder in self.folders().items() if system in (None, slug)}
         first = [slug for slug in held if key.startswith(slug + "-")] + list(held)
         for slug in dict.fromkeys(first):
             folder = held[slug]
             if setups.read(folder) is None:
                 continue
             for record in self.runs(slug, folder):
-                if key in (record["name"], record["id"]):
+                if key in (record["name"], record["id"]) or (system is not None and key == self.result_id(record["id"])):
                     return slug, folder, record
         raise wire.Refuse("not_found")
 
