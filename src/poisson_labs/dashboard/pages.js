@@ -9,7 +9,7 @@
   const PL = window.PL;
   const { h, chip, badge, toneOf, money, when, plural, copyButton, ranRow, startedBy, plannedBy, head, band, paidLine, empty,
           primaryLink, planButton, changeChip, runChip, scenarioChip, partChip, conversationChip, enc, routes, show, error,
-          numberOf, armOf, compareOf, runsOfPlan, CallError } = Object.assign({}, PL, { routes: PL.routes, CallError: PL.CallError });
+          numberOf, armOf, compareOf, runsOfPlan, demoOwn, CallError } = Object.assign({}, PL, { routes: PL.routes, CallError: PL.CallError });
 
   const EIGHT = ["safer", "worse", "trade", "no significant change", "too small to tell", "higher", "lower", "mixed"];
   const NOT_HERE_CHANGE = ["The lab keeps the 10 most recent changes measured here. This one is older, or was measured on another machine."];
@@ -468,7 +468,7 @@
     function drawPanel(id) {
       panel.replaceChildren();
       if (id === "code") return codePanel(ctx, s, c, map, panel, changed);
-      if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel);
+      if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel, system && system.demo);
       panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failuresOf(setup)));
       PL.applyStopped();
     }
@@ -489,7 +489,7 @@
     let did;
     if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
     else {
-      const story = storyOf(ctx, s, c, pairs, setup, success, toRow);
+      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo);
       const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
       const fold = h("div", {});
       const drawFold = (on) => {
@@ -642,45 +642,104 @@
     try { JSON.parse(text); return true; } catch (e) { return false; }
   }
 
-  /** The agent's reply in words, in a row's kept text, and the step it was written at: the first
-   * it wrote at or after the step the two sides part at, else its last. A tool call, a line with
-   * no step (the simulated customer's) and a check's own JSON document are no reply in words. */
-  function replyOf(content, partsAt) {
-    const said = [];
-    for (const item of (content && content.items) || []) {
-      if (item.role !== "output" || item.step === null || item.step === undefined) continue;
-      let text = textOfItem(item);
-      if (text === null) continue;
-      text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
-      if (!text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text)) continue;
-      said.push({ step: item.step, text });
-    }
-    if (!said.length) return null;
-    const first = typeof partsAt === "number" ? said.find((one) => typeof one.step === "number" && one.step >= partsAt) : null;
-    return first || said[said.length - 1];
+  /** An output's text when it is the agent's reply in words. A tool call and a check's own JSON
+   * document are no reply in words. */
+  function wordsOf(item) {
+    let text = textOfItem(item);
+    if (text === null) return null;
+    text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
+    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text) ? null : text;
   }
 
-  /** The customer's opening message, in a row's kept text: the first `user:` line a prompt of
-   * the conversation holds. `null` where the text holds none. */
-  function customerOf(content) {
+  function cutShort(item) { return !!(item && item.content && typeof item.content === "object" && item.content.truncated); }
+
+  /** The name the lab's harness gives a simulated customer's turn among a conversation's spans. */
+  const CUSTOMER_TURN = "simulated_user.turn";
+  /** The most of each kept text the quoted pair is read with (the most the server gives), and
+   * the most of a tool's own output shown under its call; the rest is in its title. */
+  const CONTENT_MOST = 20000;
+  const RESULT_MOST = 400;
+
+  /** The customer turn each step of a conversation is in, counted from 0. A turn is everything
+   * the agent does between two messages of the customer: the first runs from the opening
+   * message, and each turn of the simulated customer among the conversation's spans starts the
+   * next. A step is placed by its own span; a step whose span is not known (a tool call holds
+   * no text) is in the turn of the step before it. */
+  function turnsOf(doc, content) {
+    const spans = ((doc && doc.spans) || []).filter((one) => one && typeof one === "object");
+    const place = new Map(spans.map((one, n) => [one.id, n]));
+    const customers = spans.map((one, n) => (one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined) ? n : -1)).filter((n) => n >= 0);
+    const at = new Map();
     for (const item of (content && content.items) || []) {
+      if (item && Number.isInteger(item.step) && place.has(item.span_id) && !at.has(item.step)) at.set(item.step, place.get(item.span_id));
+    }
+    const turns = [];
+    let turn = 0;
+    for (let n = 0; n < ((doc && doc.steps) || []).length; n += 1) {
+      if (at.has(n)) turn = Math.max(turn, customers.filter((c) => c < at.get(n)).length);
+      turns.push(turn);
+    }
+    return turns;
+  }
+
+  /** What a tool gave back for the call at `step`: the last `tool:` message the next step's
+   * model call was sent. `null` when that step holds no prompt, or its text was cut. */
+  function resultOf(content, step) {
+    for (const item of (content && content.items) || []) {
+      if (!item || item.step !== step + 1 || item.role !== "prompt") continue;
       const text = textOfItem(item);
-      if (text === null || item.role === "output") continue;
-      const found = /(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/.exec(text);
-      if (found && found[1].trim()) return found[1].trim();
+      if (text === null || cutShort(item)) return null;
+      const found = ("\n" + text).lastIndexOf("\ntool:");
+      if (found < 0) return null;
+      return text.slice(found + "tool:".length).trim() || null;
     }
     return null;
   }
 
-  /** The tools the agent called before the step its shown reply was written at, in the row's
-   * own order. Where the row's steps do not say, every tool the row called. */
-  function toolsBefore(doc, step) {
-    const called = (doc && Array.isArray(doc.tools_called)) ? doc.tools_called.map(String) : [];
-    const steps = doc && Array.isArray(doc.steps) ? doc.steps : null;
-    if (!steps || typeof step !== "number") return called;
-    const names = new Set(called);
-    return steps.slice(0, step).filter((one) => one && one.kind === "tool" && names.has(String(one.name))).map((one) => String(one.name));
+  /** One side of a pair in one customer turn: the customer's message, the agent's reply in
+   * words (its last of that turn) with the step it was written at, and each tool it called in
+   * that turn before the reply, with what the tool gave back. */
+  function sideOf(doc, content, turns, turn) {
+    const mine = new Set(turns.map((held, n) => (held === turn ? n : -1)).filter((n) => n >= 0));
+    let customer = null;
+    let reply = null;
+    for (const item of (content && content.items) || []) {
+      if (!item || !mine.has(item.step)) continue;
+      if (item.role === "prompt" && customer === null && !cutShort(item)) {
+        const said = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
+        if (said.length && said[said.length - 1][1].trim()) customer = said[said.length - 1][1].trim();
+      } else if (item.role === "output") {
+        const words = wordsOf(item);
+        if (words !== null) reply = { step: item.step, text: words };
+      }
+    }
+    const steps = (doc && doc.steps) || [];
+    const called = new Set(((doc && doc.tools_called) || []).map(String));
+    const tools = [...mine].sort((x, y) => x - y)
+      .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || n < reply.step))
+      .map((n) => ({ name: String(steps[n].name), step: n, result: resultOf(content, n) }));
+    return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, tools,
+             turns: turns.length ? turns[turns.length - 1] + 1 : 0 };
   }
+
+  /** What a pair of conversations is quoted by: both sides in the same customer turn. Each side
+   * is its row's document and its kept text. The turn is the first in which the two sides' steps
+   * differ by name; where they never differ, the last turn both have. The outcome is not part
+   * of this: it is the whole conversation's. The terminal's step 6 works the same rule
+   * (`demo_story.same_turn`), and a test holds the two to the same answer on every pair. */
+  function sameTurn(before, after) {
+    const sides = { before, after };
+    const turns = { before: turnsOf(before.doc, before.content), after: turnsOf(after.doc, after.content) };
+    const names = (side, turn) => ((sides[side].doc && sides[side].doc.steps) || []).filter((_, n) => turns[side][n] === turn).map((one) => String(one.name));
+    const last = (side) => (turns[side].length ? turns[side][turns[side].length - 1] : 0);
+    const both = Math.min(last("before"), last("after"));
+    let turn = both;
+    for (let k = 0; k <= both; k += 1) {
+      if (JSON.stringify(names("before", k)) !== JSON.stringify(names("after", k))) { turn = k; break; }
+    }
+    return { turn, before: sideOf(before.doc, before.content, turns.before, turn), after: sideOf(after.doc, after.content, turns.after, turn) };
+  }
+  PL.sameTurn = sameTurn;
 
   /** The setup file's rule that decided a conversation: the first that gives its outcome to this
    * scenario. A rule on a tool the conversation did not call is not the one. */
@@ -697,7 +756,7 @@
    * customer's message, the tools called, the agent's reply and how it ended, read from the
    * rows' own text as the conversation's page reads it. With no scenario worse: the verdict's
    * sentence, and no conversation. */
-  function storyOf(ctx, s, c, pairs, setup, success, toRow) {
+  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo) {
     const prove = c.prove || {};
     const event = prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
@@ -722,53 +781,66 @@
     for (const side of ["before", "after"]) {
       sides[side] = h("div", { class: "pairside", "data-side": side }, h("div", { class: "k" }, side === "before" ? "BEFORE THE EDIT" : "AFTER THE EDIT"),
         h("div", { "data-wait": true }, h("p", { class: "mut" }, "Reading the conversation from this machine…")),
-        h("p", { class: "ended", "data-piece": "ended" }, "ended: ", h("code", {}, String(pair[side].outcome))));
+        h("p", { class: "ended", "data-piece": "ended" }, "The whole conversation", h("span", { "data-piece": "turns" }), " ended: ", h("code", {}, String(pair[side].outcome))));
     }
     const after = c.runs && c.runs.after ? c.runs.after.name : null;
     const others = pairs.filter((p) => p.scenario === id).length - 1;
     const more = others > 0 ? h("button", { type: "button", class: "lnk linkbtn", "data-piece": "other-pairs" }, `See the other ${plural(others, "pair")} ↓`) : null;
     if (more) more.addEventListener("click", () => toRow(id));
+    const open = after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: routes.conversation(s, after, id, pair.seed, pair.after.row) }, "Read both conversations, step by step →") : null;
     const box = h("div", { class: "pair", "data-piece": "pair", "data-scenario": id, "data-seed": String(pair.seed) },
       h("div", { class: "pairsides" }, sides.before, sides.after),
-      h("p", { class: "pairlinks" },
-        after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: routes.conversation(s, after, id, pair.seed, pair.after.row) }, "Open this conversation →") : null,
-        more));
+      h("p", { class: "pairlinks" }, open, more));
 
     (async () => {
       // Both sides are read together: the pair is on the page as soon as the slower one answers.
       const readSide = async (side) => {
         const run = c.runs && c.runs[side] ? c.runs[side].name : null;
         const row = pair[side].row;
-        if (!run || !row) return {};
+        if (!run || !row) return { doc: null, content: null };
         const [doc, content] = await Promise.all([
           ctx.maybe(`/runs/${enc(run)}/rows/${enc(row)}`),
-          PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true }).catch(() => null)]);
-        return { doc, content: content && content.captured !== false ? content : null };
+          PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true, query: { max_bytes: CONTENT_MOST } }).catch(() => null)]);
+        return { doc: doc || null, content: content && content.captured !== false ? content : null };
       };
       const [readBefore, readAfter] = await Promise.all([readSide("before"), readSide("after")]);
       const read = { before: readBefore, after: readAfter };
       if (!ctx.alive) return;
-      const at = (side) => (read[side].doc && read[side].doc.pair ? read[side].doc.pair.first_difference : null);
-      const partsAt = at("after") ?? at("before");
-      const asked = { before: customerOf(read.before.content), after: customerOf(read.after.content) };
+      const told = sameTurn(read.before, read.after);
+      box.dataset.turn = String(told.turn);
       const called = (read.after.doc && Array.isArray(read.after.doc.tools_called)) ? read.after.doc.tools_called.map(String) : [];
       const rule = decidingRule(setup, id, pair.after.outcome, called);
       for (const side of ["before", "after"]) {
-        const reply = replyOf(read[side].content, partsAt);
+        const mine = told[side];
         const parts = [];
-        if (asked[side]) {
-          const same = side === "after" && asked.after === asked.before;
-          parts.push(h("p", { class: "turnline", "data-piece": "customer" }, h("b", {}, "Customer: "), same ? h("span", { class: "mut" }, "(the same message)") : asked[side]));
+        if (mine.customer) {
+          const same = side === "after" && mine.customer === told.before.customer;
+          parts.push(h("p", { class: "turnline", "data-piece": "customer" }, h("b", {}, told.turn === 0 ? "Customer: " : `Customer, message ${told.turn + 1}: `),
+            same ? h("span", { class: "mut" }, "(the same message)") : mine.customer));
         }
-        for (const name of toolsBefore(read[side].doc, reply ? reply.step : null)) {
-          const flagged = side === "after" && rule && rule.when === "tool_called" && String(rule.value) === name;
-          parts.push(h("p", { class: "toolline", "data-piece": "tool-call", "data-tool": name, "data-flag": flagged ? String(pair.after.outcome) : null },
-            "→ ", h("code", {}, name), flagged ? h("span", { class: "flag" }, ` ⚠ ${pair.after.outcome}`) : null));
+        for (const tool of mine.tools) {
+          const flagged = side === "after" && rule && rule.when === "tool_called" && String(rule.value) === tool.name;
+          parts.push(h("p", { class: "toolline", "data-piece": "tool-call", "data-tool": tool.name, "data-flag": flagged ? String(pair.after.outcome) : null },
+            "→ ", h("code", {}, tool.name), flagged ? h("span", { class: "flag" }, ` ⚠ ${pair.after.outcome}`) : null));
+          if (flagged && tool.result) {
+            // What the call did, in the tool's own words: the reply after it can read as a
+            // refusal while the call has already been made.
+            const whole = tool.result.replace(/\s+/g, " ");
+            parts.push(h("p", { class: "toolresult", "data-piece": "tool-result", "data-tool": tool.name },
+              h("span", { class: "k" }, demo ? "the sample tool’s own output, which is sample data: " : "the tool’s own output: "),
+              h("span", { "data-piece": "tool-result-text", title: whole }, whole.length > RESULT_MOST ? `${whole.slice(0, RESULT_MOST).replace(/\s+\S*$/, "")} …` : whole)));
+          }
         }
-        parts.push(reply
-          ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply" }, reply.text.replace(/\*\*/g, "")))
-          : h("p", { class: "mut" }, "The text of this conversation was not kept."));
+        if (open && side === "after" && mine.step !== null) {
+          const flaggedAt = mine.tools.find((tool) => rule && rule.when === "tool_called" && String(rule.value) === tool.name);
+          open.href = `${routes.conversation(s, after, id, pair.seed, pair.after.row)}?step=${(flaggedAt ? flaggedAt.step : mine.step) + 1}`;
+        }
+        parts.push(mine.reply
+          ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply", "data-step": String(mine.step) }, mine.reply.replace(/\*\*/g, "")))
+          : h("p", { class: "mut", "data-piece": "no-reply" }, read[side].content ? "The agent wrote no reply in words at this point." : "The text of this conversation was not kept."));
         sides[side].querySelector("[data-wait]").replaceWith(...parts);
+        const turns = sides[side].querySelector('[data-piece="turns"]');
+        if (mine.turns > 1) turns.textContent = ` (${mine.turns} customer messages)`;
       }
       if (rule) {
         const failures = failuresOf(setup);
@@ -799,16 +871,21 @@
     return PL.duration(Math.round((b - a) / 1000));
   }
 
-  /** A change's Run tab: the four stages, the log, the command it ran. */
-  async function runPanel(ctx, s, c, plan, job, after, before, panel) {
+  /** A change's Run tab: the four stages, the log, the command it ran. The second stage is the
+   * yes a person gave, and is named for it. A run the demo's own command started was started
+   * without asking, so its second stage says that and names no approval. */
+  async function runPanel(ctx, s, c, plan, job, after, before, panel, demo) {
     const log = job ? await ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : null;
     if (!ctx.alive) return;
     const stage = (name, done, ...words) => h("div", { "data-stage": name, "data-done": done ? "true" : "false" }, h("b", {}, name), h("span", { class: "small" }, words));
     const started = job && job.started;
     panel.replaceChildren(
       h("div", { class: "stages", "data-piece": "stages" },
-        stage("Plan", !!plan, plan ? ["made ", when(plan.created_at), " · ", plannedBy(plan)] : "no plan is recorded for it"),
-        stage("Approve", !!(job && job.started_at), job && job.started_at ? ["approved ", when((started && started.at) || job.started_at), " · ", startedBy(c.started, plan)] : "not recorded"),
+        stage("Plan", !!plan, plan ? ["made ", when(plan.created_at), " · ", demo && demoOwn(plan) ? ["by ", h("code", {}, "poisson demo")] : plannedBy(plan)] : "no plan is recorded for it"),
+        demo && demoOwn(plan) && c.started && c.started.client === "cli"
+          ? stage("Start", !!(job && job.started_at), job && job.started_at
+            ? ["started by ", h("code", {}, "poisson demo"), " without asking ", when((started && started.at) || job.started_at), " · recorded replies · ", money((c.tested || {}).cost_usd ?? null)] : "not recorded")
+          : stage("Approve", !!(job && job.started_at), job && job.started_at ? ["approved ", when((started && started.at) || job.started_at), " · ", startedBy(c.started, plan, demo)] : "not recorded"),
         stage("Simulate", !!(job && job.ended_at), job && job.started_at ? [runChip(s, after, false), " · ", durationOf(job)] : [runChip(s, after, false)]),
         stage("Compare", true, ["measured ", when(c.created_at), " against ", before ? runChip(s, before, true) : "a baseline not recorded"])),
       h("dl", { class: "rows" },
@@ -1987,6 +2064,16 @@
     if (/-arm-\d+$/.test(runName)) comparison = await ctx.maybe(`/comparisons/${enc(compareOf(runName))}`);
     if (comparison && comparison.runs && comparison.runs.after && comparison.runs.after.name !== runName) comparison = null;
     const pairDoc = doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
+    // Which side of a change this conversation is. Before is the baseline's and After the
+    // change's, whichever of the two is opened; a conversation with no other side has neither.
+    const side = !pairDoc ? null : run && run.role === "baseline" ? "before" : "after";
+    // The change the two belong to, asked Trace about for both: the opened run's own when it is
+    // the change's, the other side's when the opened one is the baseline's.
+    let pairComparison = comparison;
+    if (side === "before" && /-arm-\d+$/.test(doc.pair.run)) {
+      pairComparison = await ctx.maybe(`/comparisons/${enc(compareOf(doc.pair.run))}`);
+      if (pairComparison && !(pairComparison.runs && pairComparison.runs.before && pairComparison.runs.before.name === runName)) pairComparison = null;
+    }
     const list = await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] });
     if (!ctx.alive) return;
     const success = successOf(setup);
@@ -2007,7 +2094,13 @@
     // agent's name, so the first such step is not where the conversation ended.
     const stepAt = doc.ended_at ? steps.map((x) => x.name).lastIndexOf(doc.ended_at) : -1;
 
-    const view = { ctx, s, runName, doc, pairDoc, comparison, captured, messages: null, textRead: null, timings: null, title, success };
+    const view = { ctx, s, runName, doc, pairDoc, comparison, pairComparison, side, captured, messages: null, textRead: null, timings: null, title, success,
+                   marked: /^\d+$/.test(r.q.get("step") || "") ? Number(r.q.get("step")) - 1 : null };
+    const otherWords = side === "before" ? "After" : "Before";
+    const sideLine = side ? h("p", { class: "lead", "data-piece": "side-line", "data-side": side },
+      side === "before" ? "This is the Before side: the baseline’s conversation, on the code as it was. " : "This is the After side: the change’s conversation. ",
+      `${otherWords} is the same request and the same try on ${side === "before" ? "the change" : "the baseline"}: `,
+      h("a", { class: "lnk", "data-piece": "other-side", href: routes.conversation(s, doc.pair.run, pairDoc.scenario, pairDoc.seed, pairDoc.id) }, `open the ${otherWords} side`), ".") : null;
     const tablist = h("div", { class: "subtabs", role: "tablist", "aria-label": "How to read this conversation" });
     const panel = h("div", { role: "tabpanel" });
     const tabsOf = [["transcript", "Transcript"], ["timeline", "Timeline"]].map(([id, words]) => {
@@ -2067,10 +2160,12 @@
         [badge(resolved ? success : "not resolved", resolved ? "neutral" : "worse"), h("span", { class: "sp" }),
           place >= 0 && failing.length ? h("span", { class: "small", "data-piece": "place" }, `${place + 1} of ${failing.length} that did not resolve`) : null,
           copyAsText, primary]),
+      sideLine,
       toolLine ? h("div", { class: "sheet" }, toolLine) : null,
       h("div", { class: "sheet" }, band([
         ["ended-at", "The step it ended at", doc.ended_at ? h("span", {}, h("code", {}, doc.ended_at), stepAt >= 0 ? h("small", {}, ` step ${stepAt + 1}`) : null) : h("span", { class: "mut" }, "no step recorded")],
-        ["steps", "Steps", h("span", {}, String(steps.length), pairDoc ? h("small", {}, ` · the baseline's ${(pairDoc.steps || []).length}`) : null)],
+        ["steps", "Steps", side ? h("span", { "data-piece": "steps-sides" }, `Before ${(side === "before" ? steps : pairDoc.steps || []).length} · After ${(side === "after" ? steps : pairDoc.steps || []).length}`)
+          : h("span", {}, String(steps.length))],
         ["cost", "Cost", money(doc.cost_usd)],
         ["change", "Change", comparison ? changeChip(s, comparison.name, listed.has(comparison.name)) : isBase ? h("span", {}, "the baseline") : h("span", { class: "mut" }, "no change")],
         ["run", "Run", runChip(s, runName, isBase)],
@@ -2085,17 +2180,19 @@
     return shown;
   });
 
-  /** The Transcript: step, this change, the baseline, aligned by step, with where they part
-   * marked. Its text is read through the row's `content` call, with the content header on that call alone, only once
-   * this tab is opened; the baseline's side shows its steps and tools. */
+  /** The Transcript: each step of the two sides of a change beside each other, Before (the
+   * baseline's) on the left and After (the change's) on the right whichever of the two was
+   * opened, with where they part marked. A conversation with no other side has one column of
+   * text. The text is read through each row's `content` call, with the content header on those
+   * calls alone, only once this tab is opened. */
   function drawTranscript(view, panel) {
     const { ctx, doc } = view;
     const box = h("div", { "data-piece": "transcript", "data-state": "no-text" });
     panel.append(box);
-    if (!view.captured) return fillTranscript(view, box, null);
+    if (!view.captured) return fillTranscript(view, box, null, null);
     box.append(h("p", { class: "pad mut" }, "Reading the text from this machine…"));
     if (!view.textRead) {
-      view.textRead = PL.call(ctx, "GET", `/runs/${enc(view.runName)}/rows/${enc(doc.id)}/content`, { content: true }).then(
+      const mine = PL.call(ctx, "GET", `/runs/${enc(view.runName)}/rows/${enc(doc.id)}/content`, { content: true }).then(
         (content) => {
           // Text that was not captured is a 200 with `captured: false`, no
           // items, and the setup key that turns capture on.
@@ -2103,8 +2200,13 @@
           view.messages = errorMessages(content); view.content = content; return content;
         },
         () => null);
+      const theirs = view.side && doc.pair
+        ? PL.call(ctx, "GET", `/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}/content`, { content: true }).then(
+          (content) => (content && content.captured === false ? null : content), () => null)
+        : Promise.resolve(null);
+      view.textRead = Promise.all([mine, theirs]);
     }
-    view.textRead.then((content) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content); });
+    view.textRead.then(([content, pairContent]) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content, pairContent); });
   }
 
   function errorMessages(content) {
@@ -2124,18 +2226,23 @@
     return typeof c.text === "string" ? c.text : null;
   }
 
-  function fillTranscript(view, box, content) {
-    const { doc, pairDoc } = view;
+  function fillTranscript(view, box, content, pairContent) {
+    const { doc, pairDoc, side } = view;
     box.replaceChildren();
     const steps = doc.steps || [];
     const other = (pairDoc && pairDoc.steps) || [];
     const first = doc.pair ? doc.pair.first_difference : null;
-    const byStep = new Map();
-    for (const item of (content && content.items) || []) {
-      const k = item.step === null || item.step === undefined ? "none" : item.step;
-      if (!byStep.has(k)) byStep.set(k, []);
-      byStep.get(k).push(item);
-    }
+    const byStepOf = (held) => {
+      const byStep = new Map();
+      for (const item of (held && held.items) || []) {
+        const k = item.step === null || item.step === undefined ? "none" : item.step;
+        if (!byStep.has(k)) byStep.set(k, []);
+        byStep.get(k).push(item);
+      }
+      return byStep;
+    };
+    const byStep = byStepOf(content);
+    const theirByStep = byStepOf(pairContent);
     const turn = (item) => {
       const text = textOf(item);
       const c = item.content !== undefined ? item.content : item;
@@ -2144,27 +2251,45 @@
         c && c.truncated ? h("div", { class: "cut", "data-piece": "truncated" }, typeof c.truncated === "string" ? `cut: ${c.truncated}` : "cut: the local server sends at most a set size of each text, and this one was longer") : null);
     };
     box.dataset.state = content ? "text" : "no-text";
+    if (side) box.dataset.side = side;
     if (content) box.append(h("p", { class: "pad soft" }, "this text is read from your own disk and does not leave this machine"));
     else box.append(h("p", { class: "pad soft" }, "Text was not captured for this run, so only its steps, tools and outcome are shown. ",
       `${view.setting || "[capture] content"} = true in poisson.toml turns text on.`));
+    // One cell of a side: the opened conversation's with its text; the other side's with its
+    // text where it was read, else its step alone.
+    const mineCell = (i) => {
+      const step = steps[i];
+      return h("div", { "data-step": i, "data-part": i === first ? "true" : null, "data-marked": i === view.marked ? "true" : null },
+        i === first ? h("p", { class: "partmark", "data-piece": "they-part" }, side ? "They part here: from this step the two conversations go different ways."
+          : "They part here: from this step the baseline's conversation goes another way.") : null,
+        step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step"));
+    };
+    const theirCell = (i) => {
+      const theirs = other[i];
+      return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null },
+        theirs ? [h("div", {}, h("code", {}, theirs.name), " ", h("span", { class: "mut" }, theirs.kind)), (theirByStep.get(i) || []).map(turn)]
+          : h("span", { class: "mut" }, pairDoc ? "no step" : "no baseline conversation is paired with this one"));
+    };
+    const opened = h("small", { class: "openedmark", "data-piece": "opened" }, " · the one you opened");
+    const heads = !side ? ["This conversation", "The baseline's"]
+      : [["Before · the baseline", side === "before" ? opened : null], ["After · the change", side === "after" ? opened : null]];
     const grid = h("div", { class: "three" },
-      h("div", { class: "hd" }, "Step"), h("div", { class: "hd" }, "This conversation"),
-      h("div", { class: "hd" }, pairDoc ? ["The baseline's, ", pairDoc.seed === null || pairDoc.seed === undefined ? "the same try" : `seed ${pairDoc.seed}`] : "The baseline's"));
+      h("div", { class: "hd" }, "Step"), h("div", { class: "hd", "data-column": side ? "before" : "this" }, heads[0]), h("div", { class: "hd", "data-column": side ? "after" : "pair" }, heads[1]));
     if (byStep.has("none")) grid.append(h("div", { class: "whole" }, byStep.get("none").map(turn)));
     const n = Math.max(steps.length, other.length);
     for (let i = 0; i < n; i += 1) {
-      const step = steps[i];
-      const theirs = other[i];
-      grid.append(h("div", { class: "st" }, `Step ${i + 1}`),
-        h("div", { "data-step": i, "data-part": i === first ? "true" : null },
-          i === first ? h("p", { class: "partmark", "data-piece": "they-part" }, "They part here: from this step the baseline's conversation goes another way.") : null,
-          step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step")),
-        h("div", { "data-baseline-step": i, "data-part": i === first ? "true" : null },
-          theirs ? h("div", {}, h("code", {}, theirs.name), " ", h("span", { class: "mut" }, theirs.kind)) : h("span", { class: "mut" }, pairDoc ? "no step" : "no baseline conversation is paired with this one")));
+      const cells = side === "before" ? [mineCell(i), theirCell(i)] : side === "after" ? [theirCell(i), mineCell(i)] : [mineCell(i), theirCell(i)];
+      grid.append(h("div", { class: "st" }, `Step ${i + 1}`), ...cells);
     }
-    box.append(grid, h("p", { class: "pad soft" }, "Tools called: ", (doc.tools_called || []).length ? doc.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none",
-      " · outcome ", h("code", {}, doc.outcome || "not recorded"),
-      pairDoc ? [" · the baseline's: ", h("code", {}, pairDoc.outcome || "not recorded")] : null));
+    const called = (held) => ((held.tools_called || []).length ? held.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
+    const sideWords = (label, held) => [h("b", {}, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    box.append(grid, side
+      ? h("p", { class: "pad soft", "data-piece": "sides-ended" }, sideWords("Before", side === "before" ? doc : pairDoc), h("br"), sideWords("After", side === "after" ? doc : pairDoc))
+      : h("p", { class: "pad soft" }, "Tools called: ", called(doc), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
+    if (view.marked !== null) {
+      const at = grid.querySelector('[data-marked="true"]');
+      if (at) at.scrollIntoView({ block: "center" });
+    }
     PL.applyStopped();
   }
 

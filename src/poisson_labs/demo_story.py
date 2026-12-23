@@ -40,8 +40,8 @@ OPENING = (
     "You change a prompt, a model or a tool. It plays the same customer conversations through your agent before and after the "
     "change, and shows you the conversations that came out differently.",
     "",
-    "This demo does that to a sample agent: an airline's customer support bot, OpenAI's open source \"Customer Service Agents "
-    "Demo\". Six steps, about a minute. Each ends with a line you can run to check it.",
+    "This demo does that to a sample agent: an airline's customer support bot, a fork of OpenAI's open source \"Customer Service "
+    "Agents Demo\". Six steps, about a minute. The files, the edit and the conversations stay here for you to check.",
     "",
 )
 RECORDED = ("the model's replies. They were recorded from {model} on {date} and are played back here. So: no key, no call to any "
@@ -70,11 +70,11 @@ READ_FROM_THE_CODE = "Read from the code:"
 READ_NOTHING = "The read found nothing in this folder's code."
 A_SETUP_FILE_SAYS = "Code cannot say two things, so a setup file says them. The demo's is already written:"
 READ_BEFORE = "Already done. The demo's setup file is in the folder."
-A_RULE_DECIDES = "A rule decides every conversation. No model grades one."
+A_RULE_DECIDES = "Actions, errors and turn limits decide. No model grades."
 ON_YOUR_OWN_REPO = "On your own repo `poisson init` does this step, and shows you the file before a run."
 MEASURE_FIRST = "To know what a change did, first measure how the agent does today."
-PLAYED = ("Each of the {n} requests is played {times} times, because a model does not answer the same way twice. A second model "
-          "plays the customer; its replies are recorded too.")
+PLAYED = ("Each of the {n} requests is played {times} times, because a model does not answer the same way twice. Every try is in the "
+          "recording, with a second model's replies as the customer.")
 PLAYED_UNCOUNTED = ("Each request is played several times, because a model does not answer the same way twice. A second model "
                     "plays the customer; its replies are recorded too.")
 BASELINE_BEFORE = "Already done. The baseline is recorded:"
@@ -82,12 +82,16 @@ BASELINE = "This is the baseline."
 ONE_EDIT = "The demo now makes one edit for you, to one agent's instructions:"
 EDITED_NOW = "The file in your folder is edited now. Nothing is committed."
 MORE_LINES = "and {n} more lines"
-SAME_AGAIN = ("Same requests, same simulated customers, in the same order. The edit is the only difference, so any difference in "
-              "how they end comes from the edit.")
-REACHED = "{k} of the {n} requests could be touched by the edited file, so those run."
-ALL_REACHED = "That the edited file touches each of the {n} requests could not be ruled out, so all of them run."
-SKIPPED = "{names} cannot reach it and {verb} skipped."
-ONE_PAIR = "One of those {n} conversations, before and after. Same customer, same opening message:"
+SAME_AGAIN = ("Same requests, in the same order. The two versions were recorded separately, so one conversation can differ by "
+              "chance. That is why each request is played {times} times: the result is what changed across them.")
+SAME_AGAIN_UNCOUNTED = ("Same requests, in the same order. The two versions were recorded separately, so one conversation can "
+                        "differ by chance. That is why each request is played many times: the result is what changed across them.")
+REACHED = "{k} of the {n} requests run."
+ALL_REACHED = "All {n} requests run: none could be left out."
+SKIPPED = "{names} {verb} skipped: none of {its} recorded conversations used what the edit touches."
+ONE_PAIR = "One of those {n} conversations, before and after, at the same opening message:"
+ONE_PAIR_LATER = "One of those {n} conversations, before and after, at the customer's message {turn} of each:"
+ENDED = "the whole conversation ended: {outcome}"
 READ_ONE_BELOW = "Open the page below to read one of them."
 SMALL_ONE = "A run this size can miss a small one."
 HOW_SURE = 'How sure this is, in numbers: "How sure" on the page below, or /stats in `poisson`.'
@@ -112,6 +116,8 @@ SEE_IT_LATER = ("To read every conversation in the dashboard: install Poisson La
 #: The lines a quote is cut to, and the most diff lines step 4 prints.
 QUOTE_MOST = 240
 DIFF_MOST = 12
+#: The most of each kept text the quoted pair is read with: the most the server gives.
+CONTENT_MOST = 20000
 
 
 # --- the screen -----------------------------------------------------------------------------------
@@ -324,34 +330,117 @@ def scenario_of(cell: Mapping[str, Any]) -> str | None:
 
 _TOOL_CALL = re.compile(r"[A-Za-z_][\w.]*\(.*\)", re.S)
 _ROLE = re.compile(r"(assistant|agent)\s*:\s*", re.I)
+_USER = re.compile(r"(?:^|\n)user:[ \t]*(.*?)(?=\n(?:assistant|system|tool|user|developer):|\Z)", re.S)
+#: The name the lab's harness gives a simulated customer's turn among a conversation's spans.
+CUSTOMER_TURN = "simulated_user.turn"
 
 
-def reply_of(content: Mapping[str, Any], parts_at: Any) -> str | None:
-    """The agent's reply in words, in a row's kept text: the first it wrote at or after the step
-    the two sides part at, else its last. A tool call, a line with no step (the simulated
-    customer's) and a check's own JSON document are no reply in words."""
-    said: list[tuple[Any, str]] = []
-    for item in content.get("items") or []:
-        if not isinstance(item, Mapping) or item.get("role") != "output" or item.get("step") is None:
-            continue
-        held = item.get("content")
-        text = held.get("text") if isinstance(held, Mapping) else held
-        if not isinstance(text, str):
-            continue
-        text = text.strip()
-        role = _ROLE.match(text)
-        if role:
-            text = text[role.end():].strip()
-        if not text or _TOOL_CALL.fullmatch(text) or _is_json(text):
-            continue
-        said.append((item.get("step"), text))
-    if not said:
+def _text(item: Mapping[str, Any]) -> str | None:
+    held = item.get("content")
+    text = held.get("text") if isinstance(held, Mapping) else held
+    return text if isinstance(text, str) else None
+
+
+def _cut_short(item: Mapping[str, Any]) -> bool:
+    held = item.get("content")
+    return isinstance(held, Mapping) and bool(held.get("truncated"))
+
+
+def _words(item: Mapping[str, Any]) -> str | None:
+    """An output's text when it is the agent's reply in words. A tool call and a check's own JSON
+    document are no reply in words."""
+    text = _text(item)
+    if text is None:
         return None
-    if isinstance(parts_at, int) and not isinstance(parts_at, bool):
-        for step, text in said:
-            if isinstance(step, int) and step >= parts_at:
-                return text
-    return said[-1][1]
+    text = text.strip()
+    role = _ROLE.match(text)
+    if role:
+        text = text[role.end():].strip()
+    return None if not text or _TOOL_CALL.fullmatch(text) or _is_json(text) else text
+
+
+def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
+    """The customer turn each step of a conversation is in, counted from 0. A turn is everything
+    the agent does between two messages of the customer: the first runs from the opening message,
+    and each turn of the simulated customer among the conversation's spans starts the next. A
+    step is placed by its own span; a step whose span is not known (a tool call holds no text)
+    is in the turn of the step before it."""
+    spans = [one for one in doc.get("spans") or [] if isinstance(one, Mapping)]
+    place = {one.get("id"): n for n, one in enumerate(spans)}
+    customers = [n for n, one in enumerate(spans) if one.get("name") == CUSTOMER_TURN and one.get("parent") is None]
+    at: dict[int, int] = {}
+    for item in content.get("items") or []:
+        if isinstance(item, Mapping) and isinstance(item.get("step"), int) and item.get("span_id") in place:
+            at.setdefault(item["step"], place[item["span_id"]])
+    turns: list[int] = []
+    turn = 0
+    for n in range(len(doc.get("steps") or [])):
+        if n in at:
+            turn = max(turn, sum(1 for c in customers if c < at[n]))
+        turns.append(turn)
+    return turns
+
+
+def _result_of(content: Mapping[str, Any], step: int) -> str | None:
+    """What a tool gave back for the call at `step`: the last `tool:` message the next step's
+    model call was sent. `None` when that step holds no prompt, or its text was cut."""
+    for item in content.get("items") or []:
+        if not isinstance(item, Mapping) or item.get("step") != step + 1 or item.get("role") != "prompt":
+            continue
+        text = _text(item)
+        if text is None or _cut_short(item):
+            return None
+        found = ("\n" + text).rfind("\ntool:")
+        if found < 0:
+            return None
+        return text[found + len("tool:"):].strip() or None
+    return None
+
+
+def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence[int], turn: int) -> dict[str, Any]:
+    """One side of a pair in one customer turn: the customer's message, the agent's reply in
+    words (its last of that turn) with the step it was written at, and each tool it called in
+    that turn before the reply, with what the tool gave back."""
+    mine = [n for n, held in enumerate(turns) if held == turn]
+    customer: str | None = None
+    reply: tuple[int, str] | None = None
+    for item in content.get("items") or []:
+        if not isinstance(item, Mapping) or item.get("step") not in mine:
+            continue
+        if item.get("role") == "prompt" and customer is None and not _cut_short(item):
+            said = _USER.findall(_text(item) or "")
+            if said and said[-1].strip():
+                customer = said[-1].strip()
+        elif item.get("role") == "output":
+            words = _words(item)
+            if words is not None:
+                reply = (item["step"], words)
+    steps = doc.get("steps") or []
+    called = {str(one) for one in doc.get("tools_called") or []}
+    tools = [{"name": str(steps[n].get("name")), "step": n, "result": _result_of(content, n)}
+             for n in mine if isinstance(steps[n], Mapping) and steps[n].get("kind") == "tool" and str(steps[n].get("name")) in called
+             and (reply is None or n < reply[0])]
+    return {"customer": customer, "reply": reply[1] if reply else None, "step": reply[0] if reply else None, "tools": tools,
+            "turns": turns[-1] + 1 if turns else 0}
+
+
+def same_turn(before: tuple[Mapping[str, Any], Mapping[str, Any]], after: tuple[Mapping[str, Any], Mapping[str, Any]]) -> dict[str, Any]:
+    """What a pair of conversations is quoted by: both sides in the same customer turn. Each side
+    is its row's document and its kept text. The turn is the first in which the two sides' steps
+    differ by name; where they never differ, the last turn both have. The outcome is not part of
+    this: it is the whole conversation's. The dashboard's change page works the same rule
+    (`PL.sameTurn`), and a test holds the two to the same answer on every pair."""
+    turns = {"before": turns_of(*before), "after": turns_of(*after)}
+    sides = {"before": before, "after": after}
+
+    def names(side: str, turn: int) -> list[str]:
+        steps = sides[side][0].get("steps") or []
+        return [str(steps[n].get("name")) for n, held in enumerate(turns[side]) if held == turn]
+
+    last = {side: (turns[side][-1] if turns[side] else 0) for side in sides}
+    both = min(last.values())
+    turn = next((k for k in range(both + 1) if names("before", k) != names("after", k)), both)
+    return {"turn": turn, **{side: _side_of(*sides[side], turns[side], turn) for side in sides}}
 
 
 def _is_json(text: str) -> bool:
@@ -375,15 +464,19 @@ def sentences(text: str) -> list[str]:
 
 def cut(mine: str, theirs: str, most: int = QUOTE_MOST) -> str:
     """A reply cut to the two sentences from the first that differs from the other side's, at
-    most `most` characters, with "…" where it is cut."""
+    most `most` characters, with "…" where it is cut. Where the two together are longer, the first
+    is given whole; only a single sentence longer than that is cut inside."""
     a, b = sentences(mine), sentences(theirs)
     if not a:
         return ""
     at = next((i for i in range(len(a)) if i >= len(b) or a[i] != b[i]), len(a) - 1)
     taken = a[at:at + 2]
-    body = " ".join(taken)
-    before, after = at > 0, at + len(taken) < len(a)
+    before = at > 0
     room = most - (2 if before else 0) - 2
+    if len(" ".join(taken)) > room and len(taken[0]) <= room:
+        taken = taken[:1]               # the second sentence does not fit: the first is given whole
+    body = " ".join(taken)
+    after = at + len(taken) < len(a)
     if len(body) > room:
         body = body[:room + 1].rsplit(" ", 1)[0] if " " in body[:room + 1] else body[:room]
         after = True
@@ -754,14 +847,17 @@ class Story:
         """The comparison's run. Gives the comparison's name, or `None` when it was not started."""
         s = self.screen
         s.heading(5, HEADINGS[5])
-        s.para(SAME_AGAIN)
 
         def reach(plan: Mapping[str, Any]) -> None:
+            sweep = plan.get("sweep") if isinstance(plan.get("sweep"), dict) else {}
+            times = _count((sweep.get("plan") or {}).get("replicates")) if isinstance(sweep.get("plan"), dict) else None
+            s.para(SAME_AGAIN.format(times=times) if times else SAME_AGAIN_UNCOUNTED)
             covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
             left = [str(one.get("scenario") if isinstance(one, dict) else one) for one in plan.get("leaves_out") or []]
             n = len(covers) + len(left)
             if left:
-                s.para(REACHED.format(k=len(covers), n=n) + " " + SKIPPED.format(names=_and(left), verb="is" if len(left) == 1 else "are"))
+                one = len(left) == 1
+                s.para(REACHED.format(k=len(covers), n=n) + " " + SKIPPED.format(names=_and(left), verb="is" if one else "are", its="its" if one else "their"))
             elif n:
                 s.para(ALL_REACHED.format(n=n))
             s.say()
@@ -817,7 +913,8 @@ class Story:
             read = self._pair_read(comparison, scenario, pair) if pair is not None else None
             if read is not None:
                 s.say()
-                s.para(ONE_PAIR.format(n=count))
+                turn = read["turn"]
+                s.para(ONE_PAIR.format(n=count) if turn == 0 else ONE_PAIR_LATER.format(n=count, turn=turn + 1))
                 s.say()
                 self._quote(scenario, pair or {}, read)
                 quoted = True
@@ -834,8 +931,9 @@ class Story:
         return count, quoted
 
     def _pair_read(self, comparison: Mapping[str, Any], scenario: str, pair: Mapping[str, Any]) -> dict[str, Any] | None:
-        """The pair's two replies and the tools its changed side called, read from the rows'
-        kept text. `None` when either side's text cannot be read: nothing is made up."""
+        """The pair's two replies to the same customer turn (`same_turn`) and the tools its
+        changed side called, read from the rows' kept text. `None` when either side's text
+        cannot be read, or either wrote no reply in that turn: nothing is made up."""
         from concurrent.futures import ThreadPoolExecutor
 
         lab = self.lab
@@ -850,39 +948,34 @@ class Story:
         # The four reads wait on the server and on nothing of each other: they are asked together.
         with ThreadPoolExecutor(max_workers=4) as together:
             docs = {side: together.submit(lab.get, at) for side, at in places.items()}
-            texts = {side: together.submit(lab.get, f"{at}/content", headers={"X-Poisson-Content": "yes"}) for side, at in places.items()}
-        parted: dict[str, Any] = {}
-        kept: dict[str, Mapping[str, Any]] = {}
-        tools: list[str] = []
+            texts = {side: together.submit(lab.get, f"{at}/content?max_bytes={CONTENT_MOST}", headers={"X-Poisson-Content": "yes"})
+                     for side, at in places.items()}
+        read: dict[str, tuple[Mapping[str, Any], Mapping[str, Any]]] = {}
         for side in ("before", "after"):
-            doc = docs[side].result()
-            if doc.ok and isinstance(doc.body, dict):
-                held = doc.body.get("pair")
-                parted[side] = held.get("first_difference") if isinstance(held, dict) else None
-                if side == "after":
-                    tools = [str(one) for one in doc.body.get("tools_called") or []]
-            got = texts[side].result()
+            doc, got = docs[side].result(), texts[side].result()
+            if not doc.ok or not isinstance(doc.body, dict):
+                return None
             if not got.ok or not isinstance(got.body, dict) or got.body.get("captured") is False:
                 return None
-            kept[side] = got.body
-        parts_at = parted.get("after") if parted.get("after") is not None else parted.get("before")
-        replies = {side: reply_of(kept[side], parts_at) for side in ("before", "after")}
+            read[side] = (doc.body, got.body)
+        told = same_turn(read["before"], read["after"])
+        replies = {side: told[side]["reply"] for side in ("before", "after")}
         if replies["before"] is None or replies["after"] is None:
             return None
-        return {"replies": replies, "tools": tools}
+        return {"replies": replies, "tools": [str(one) for one in read["after"][0].get("tools_called") or []], "turn": told["turn"]}
 
     def _quote(self, scenario: str, pair: Mapping[str, Any], read: Mapping[str, Any]) -> None:
         s = self.screen
         lead, under = "      {:<10} ", " " * 18
         asked = next((one.get("input") for one in self.scenarios if one.get("id") == scenario), None)
-        if isinstance(asked, str) and asked.strip():
+        if read["turn"] == 0 and isinstance(asked, str) and asked.strip():     # the opening message is the request's own
             s.para(f'"{" ".join(asked.split())}"', lead=lead.format("Customer"), hang=1)
             s.say()
         replies = read["replies"]
         for label, side, other in (("Before", "before", "after"), ("After", "after", "before")):
             s.para(f'"{cut(replies[side], replies[other])}"', lead=lead.format(label), hang=1)
             outcome = pair[side].get("outcome")
-            line = f"ended: {outcome}"
+            line = ENDED.format(outcome=outcome)
             if side == "after":
                 rule = deciding_rule(self.setup, self.setup_text, scenario, outcome, read["tools"])
                 if rule is not None and rule[0].get("when") == "tool_called":

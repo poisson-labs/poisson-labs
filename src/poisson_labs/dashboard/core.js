@@ -1108,6 +1108,6 @@
   Object.assign(PL, { pathDrawing, nodeIdOf, runCells, acrossBars });
 
   Object.assign(PL, { h, add, svg, icon, chip, badge, toneOf, notRecorded, money, when, clock, plural, copyText, copyButton, ranRow,
-                      startedBy, plannedBy, head, band, paidLine, empty, primaryLink, planButton, changeChip, runChip, scenarioChip,
+                      startedBy, plannedBy, demoOwn, head, band, paidLine, empty, primaryLink, planButton, changeChip, runChip, scenarioChip,
                       partChip, conversationChip, enc, titleOf, conversationTitle, escapeRe });
 })();
