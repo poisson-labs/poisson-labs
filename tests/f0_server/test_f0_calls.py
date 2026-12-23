@@ -28,7 +28,8 @@ PLAN = {"system", "kind", "arm", "from_node", "scenarios", "where", "does", "cal
         "says", "record", "recording",                                     # the runs layer's lines
         "measure",                                                         # what the estimate was measured from
         "hosts"}                                                           # every host the run calls
-JOB = {"system", "kind", "status", "started", "started_at", "ended_at", "progress", "result", "stop_reason", "queued_behind", "where"}
+JOB = {"system", "kind", "status", "started", "started_at", "ended_at", "progress", "result", "stop_reason", "queued_behind", "where",
+       "record"}                                                           # contract 1.3: the result record the job made
 RUN = {"system", "role", "episodes", "cost_usd", "captured", "started", "commit", "prove",
        "agent_version", "not_versioned"}                                   # contract 1.2: the agent version
 COMPARISON = {"runs", "arm", "started", "label", "files", "verdict", "sentence", "prove", "tested", "setup_behind", "stopped",
@@ -110,15 +111,19 @@ def test_f0_43_a_record_has_the_record_keys_then_exactly_the_tables(made: Any, c
 @pytest.mark.parametrize("call", sorted(LISTS, key=lambda c: int(c[1:])))
 def test_f0_43_a_list_has_the_list_keys_and_its_kind(made: Any, call: str) -> None:
     """F0.43: each list is `poisson.api.list/1` with exactly the list's keys (O13's also
-    `applied`), the `kind` the table gives, and each item the table's keys."""
-    _, session = made
+    `applied`), the `kind` the table gives, and each item the table's keys. A job whose file
+    holds no `record`, ended by a server older than contract 1.3, may be listed without it."""
+    lab, session = made
     kind, keys = LISTS[call]
     for body in body_of(session, call):
         assert body["schema"] == "poisson.api.list/1" and body["kind"] == kind, (call, body.get("kind"))
         assert set(body) == LIST_KEYS | ({"applied"} if call == "O13" else set()) | ({"ran"} if call == "O38" else set())  # `ran`: contract 1.2
         for item in body["items"]:
             if keys is not None:
-                assert set(item) - set(RECORD_KEYS) - {"schema"} == keys, (call, sorted(item))
+                got = set(item) - set(RECORD_KEYS) - {"schema"}
+                if call == "O25" and "record" not in json.loads((lab.home / "jobs" / item["name"] / "job.json").read_text(encoding="utf-8"))["job"]:
+                    got |= {"record"}
+                assert got == keys, (call, sorted(item))
 
 
 def test_f0_43_the_keys_inside_the_documents(made: Any) -> None:

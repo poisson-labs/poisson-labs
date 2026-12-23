@@ -21,7 +21,9 @@ ROWS = proofs.PROOFS + proofs.good()
 
 
 def _id(p: proofs.Proof) -> str:
-    return f"{p.finding}-{p.test}-{p.plant or p.plugin or p.kind}".replace(",", "+")
+    """The row's name. Two backends can hold the same plant for the same test, so one that is not the usual backend is named."""
+    where = "" if p.loader == proofs.Proof.loader else f"-{p.loader}"
+    return f"{p.finding}-{p.test}-{p.plant or p.plugin or p.kind}{where}".replace(",", "+")
 
 
 @pytest.fixture(scope="module")

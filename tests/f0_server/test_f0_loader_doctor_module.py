@@ -183,7 +183,7 @@ def test_f0_70_the_plugin_runs_groups_o_and_l_and_skips_ot23_alone(shared: Share
     from poisson_contract_tests import catalogue
 
     got = shared.outcomes
-    assert sorted(got) == sorted([f"OT{n}" for n in range(1, catalogue.COUNTS["O"] + 1)] + [f"LT{n}" for n in range(1, catalogue.COUNTS["L"] + 1)])
+    assert sorted(got) == sorted(e.id for e in catalogue.ENTRIES if e.group in ("O", "L"))
     assert sorted(i for i, outcome in got.items() if outcome == "skipped") == ["OT23"]
 
 
