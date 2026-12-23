@@ -15,9 +15,12 @@ Pieces these tests find, beside the folder's list (`README.md`): in `edit`, `no-
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -56,7 +59,15 @@ def checked(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Ran, str
     d.must_be_built()
     found = kd_wheel.real(tmp_path_factory.mktemp("checked-demo"))
     assert found is not None, kd_wheel.NO_REAL_DEMO
-    ran = Ran(tmp_path_factory.mktemp("checked-page"), None if kd_wheel.real_is_installed() else found).ok()
+    # The page of where conversations ended asks Trace: the server is started with it in reach,
+    # whether or not the environment these tests run in has its own commands on PATH.
+    trace = Path(sys.executable).parent / "poisson-trace"
+    assert trace.is_file(), "poisson-trace is not installed beside this Python"
+    reach = tmp_path_factory.mktemp("trace-in-reach")
+    (reach / trace.name).symlink_to(trace)
+    with pytest.MonkeyPatch.context() as environ:
+        environ.setenv("PATH", os.environ["PATH"] + os.pathsep + str(reach))
+        ran = Ran(tmp_path_factory.mktemp("checked-page"), None if kd_wheel.real_is_installed() else found).ok()
     folder = str(ran.stage.folder())
     edit = subprocess.run(["git", "-C", folder, "diff"], capture_output=True, text=True, timeout=30, check=True).stdout
     subprocess.run(["git", "-C", folder, "checkout", "--", "."], capture_output=True, timeout=30, check=True)
