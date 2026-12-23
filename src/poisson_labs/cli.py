@@ -15,7 +15,9 @@ terminal chat (`poisson_labs.chat`); the commands are listed in `poisson --help`
 - `doctor` reads, and changes nothing. It starts `git version` and each installed tool's own
   `--version` command, and nothing else. When the local server's address file is there, it asks
   that loopback address whether the server answers. Nothing else here starts a program or opens
-  a connection, but for `up` and `down`.
+  a connection, but for `up` and `down`, and the three commands of `poisson_labs.cloud`.
+- `login`, `logout` and `cloud` are that package's, and are commands only where `_cloud_is_open`
+  says so. Everywhere else each is a word the command does not know.
 - `prove`, `trace`, `tasks`, `break` and `graph` hand everything after the word to that tool's
   own script in this environment, unchanged. The lab's process is replaced, so the output, the
   terminal, the signals and the exit code are the tool's. Before it hands over, the lab loads
@@ -190,6 +192,13 @@ COMMANDS = "approve, break, demo, doctor, down, github, graph, init, look, mcp, 
 TOOL_WORDS = {"prove": "poisson-prove", "trace": "poisson-trace", "tasks": "poisson-tasks",
               "break": "poisson-break", "graph": "poisson-graph"}  # fmt: skip
 OPTIONS = "--help, -h, --version"
+#: The commands of `poisson_labs.cloud`, and what the help says of them in a version that names them.
+CLOUD_WORDS = ("login", "logout", "cloud")
+CLOUD_HELP = """
+  login         signs you in to Poisson Cloud. You approve it in your browser.
+  logout        signs you out, and removes the sign-in from this machine.
+  cloud         says whether you are signed in, and what an admin needs to add this folder's system.
+"""
 #: `poisson production …` is not a command of this version and is not listed. Whatever follows
 #: the word, it answers the line the server's production paths give (`server._production.NOT_YET`).
 PRODUCTION_NOT_YET = "Reading production traces is not available yet."
@@ -270,6 +279,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 3
 
 
+def _cloud_is_open() -> bool:
+    """Whether `login`, `logout` and `cloud` are commands here: this version names them, an address
+    is set, or a sign-in is kept, which `logout` must be able to end."""
+    from poisson_labs import _released
+
+    if _released.CLOUD or os.environ.get("POISSON_CLOUD_ADDRESS"):
+        return True
+    from poisson_labs.cloud import _keep
+
+    return _keep.kept()
+
+
+def _help() -> str:
+    from poisson_labs import _released
+
+    return HELP + (CLOUD_HELP if _released.CLOUD else "")
+
+
 def _own(args: list[str]) -> int:
     """Everything that is not the MCP server's."""
     if not args:
@@ -279,22 +306,31 @@ def _own(args: list[str]) -> int:
         # Inside a team container `login` is refused, whatever follows the word. Nothing is
         # read, asked or stored.
         raise _WrongLine(NEVER_SIGNED_IN)
+    if word in CLOUD_WORDS and _cloud_is_open():
+        if os.environ.get(TEAM_VARIABLE):
+            raise _WrongLine(NEVER_SIGNED_IN)
+        from poisson_labs.cloud import _commands
+
+        try:
+            return _commands.main(word, rest, _say)
+        except _commands.WrongLine as wrong:
+            raise _WrongLine(str(wrong)) from None
     wants_help = any(one in ("--help", "-h") for one in args)
     if word in ("--help", "-h", "--version", "help"):
         if wants_help:
-            _say(HELP)
+            _say(_help())
             return 0
         if rest:
             raise _WrongLine(
                 f"poisson {word}: an argument was given that it does not take. usage: poisson {word}"
             )
         if word == "help":  # what `poisson --help` prints, and never the chat
-            _say(HELP)
+            _say(_help())
             return 0
         return _version(False)
     if word == "--dir" or word.startswith("--dir="):
         if wants_help:
-            _say(HELP)
+            _say(_help())
             return 0
         return _chat(_alone_dir(args))
     if word in ("version", "doctor"):

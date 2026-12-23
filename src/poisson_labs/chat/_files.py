@@ -94,17 +94,34 @@ class Files:
         self._started = datetime.now(UTC).strftime("%Y-%m-%dT%H-%M-%S.%fZ")
         self._transcript: Path | None = None
         self._recall: list[str] | None = None
+        self._sign_in: tuple[int, int] | None = None
+        self._tokens: set[str] = set()
 
     # what is never written
 
     def _secrets(self) -> list[str]:
         """The value of each variable whose name ends in `_KEY`, `_TOKEN` or `_SECRET`, and of
-        the variable the model access reads a key from. A variable set to nothing hides nothing."""
+        the variable the model access reads a key from, and the token of a sign-in to Poisson
+        Cloud. A variable set to nothing hides nothing."""
         names = {name for name in self._environ if name.endswith(_KEY_ENDINGS)}
         chosen = _read_json(self.state / "model.json")
         if isinstance(chosen, dict) and isinstance(chosen.get("key_env"), str):
             names.add(chosen["key_env"])
-        return [value for value in (self._environ.get(name, "") for name in names) if value]
+        return [value for value in (self._environ.get(name, "") for name in names) if value] + sorted(self._cloud_tokens())
+
+    def _cloud_tokens(self) -> set[str]:
+        """The token of the sign-in kept on this machine, and of any kept earlier in this session.
+        The keychain is asked once for each sign-in, not at each line, and never while none is kept."""
+        from poisson_labs.cloud import _keep
+
+        now_kept = _keep.version()
+        if now_kept is not None and now_kept != self._sign_in:
+            account = _keep.account()
+            token = _keep.token(account["kept"]) if account is not None else None
+            if token:
+                self._tokens.add(token)
+            self._sign_in = now_kept
+        return self._tokens
 
     def holds_key(self, line: str) -> bool:
         return any(secret in line for secret in self._secrets())
