@@ -126,7 +126,7 @@ what poisson-trace 0.5.2 prints, with poisson-prove 0.7.3, for the same rows. On
 `prove.version` (0.7.3); no other key or value moved.
 """
 
-__version__ = "1.2.20"
+__version__ = "1.3.0"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
-CONTRACT = "1.2"
+CONTRACT = "1.3"

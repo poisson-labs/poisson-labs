@@ -17,10 +17,10 @@ from .. import calls
 from .. import fixture as fixture_module
 from ..fixture import Fixture
 from ..loader import need
-from ..plugin import TEST_INSTALL
+from ..plugin import TEST_INSTALL, needs_a_checkout
 from ..wire import (MONEY, UTC, VERDICT_WORDS, Api, Num, documents, fields, holds, q, same_document, send,
                     strings, walk)
-from . import support
+from . import at_cloud, support
 from .support import (Session, bare, changes, downstream_commands, fixture_files, make_plan, names, names_field, passed,
                       passed_instant, passed_path, plan, run_to_end, snapshot, start, wait)
 
@@ -83,6 +83,7 @@ RESULT = {
               "outcomes": {"success": None, "failure": None, "default": None}, "rules": {"outcome": None, "when": None},
               "axes": None, "sweep": {"t_unit": None, "horizon": None, "replicates": None}, "scenario_ids": None},
     "receipt": None,
+    "pr": {"number": None, "branch": None, "commit": None, "base_branch": None, "base_commit": None, "url": None},
     "consent": {"schema": None, "install": None, "system_ids": None, "switch": None, "value": None, "at": None,
                 "format": None, "by": None},
 }
@@ -148,7 +149,9 @@ def _other(scene: str, contract_loader: Any, tmp_path: Path, sink: Any,
     work.mkdir()
     b = contract_loader.start(fx.folder, work, env)
     try:
-        yield Api(b.address, b.token, TEST_INSTALL), fx, b
+        api = Api(b.address, b.token, TEST_INSTALL)
+        needs_a_checkout(api.get("/contract", token=None).must_be(200).json)
+        yield api, fx, b
     finally:
         b.close()
 
@@ -597,9 +600,12 @@ def test_OT68_downstream_result_is_the_receipt_alone(api, fx):
 
 
 def test_OT69_reserved_call_is_not_in_this_version(api, fx, contract_loader, contract_document):
-    """Every reserved cloud call (C1 to C6, C8, C10, C12, C17, C19, C20 and C16's `POST`) and C24, reserved at 1.2, answers 404 `not_in_this_version`; and on a full backend so does C9, O20 with `where` `hosted` or `cheapest`, which makes no plan (on the local server it answers 402, which LT3 holds). Amended at 1.2."""
-    assert len(calls.RESERVED) == 16 and calls.RESERVED[-1].id == "C24"
-    for call in calls.RESERVED:
+    """Every reserved cloud call (C3 to C6, C8, C10, C12, C17, C19, C16's `POST` and `POST /content`) and C24, reserved at 1.2, answers 404 `not_in_this_version`, and so do C1, C2 and C20's `GET` and `PUT` on a backend that does not serve them (restated at 1.3); and on a full backend so does C9, O20 with `where` `hosted` or `cheapest`, which makes no plan (on the local server it answers 402, which LT3 holds). Amended at 1.2."""
+    assert [c.id for c in calls.RESERVED] == ["C3", "C4", "C5", "C6", "C8", "C10", "C12", "C16", "C17", "C19", "C20", "C24"]
+    served = {c["id"] for c in contract_document["calls"] if c["served"] is True}
+    taken = [c for c in calls.AT_A_CLOUD_ADDRESS if c.id in ("C1", "C2", "C20")]
+    assert len(taken) == 4
+    for call in calls.RESERVED + tuple(c for c in taken if c.id not in served):
         bare(api, call, fx).must_be_error(404, "not_in_this_version")
     assert calls.PATHLESS["C9"][0] == "reserved"
     c9_live = any(c["id"] == "C9" and c["served"] is True for c in contract_document["calls"])
@@ -693,7 +699,17 @@ def creating_posts(fx: Fixture, backend: Any, held: str) -> dict[str, tuple[str,
 
 
 def test_OT72_creating_post_carries_an_install(api, fx, backend, contract_document):
-    """Each open `POST` that makes a record (O8, O11, O20, O23, O24, O42, and since 1.2 O51, O55 and O58 where `GET /contract` says each is served) with no `X-Poisson-Install` answers 400 `bad_request` and makes no system, plan or job: O20 and O23 from `chat`, `cli`, `mcp` and `action`, the others from `chat`, `cli` and `action`; from `dashboard` O20 makes a plan whose `install` is the backend's own."""
+    """Each open `POST` that makes a record (O8, O11, O20, O23, O24, O42, and since 1.2 O51, O55 and O58 where `GET /contract` says each is served) with no `X-Poisson-Install` answers 400 `bad_request` and makes no system, plan or job: O20 and O23 from `chat`, `cli`, `mcp` and `action`, the others from `chat`, `cli` and `action`; from `dashboard` O20 makes a plan whose `install` is the backend's own. Restated at 1.3: where C22.3 is served, a member's session that sends an `X-Poisson-Install` is refused 403 `not_allowed` and makes no project, and the project it makes without one has `install` `null`; a backend with no checkout is asked that alone."""
+    if "C22.3" in at_cloud.served(contract_document):
+        admin = at_cloud.signed_in(api, backend)
+        held = admin.items("/projects")
+        for install in (api.install, fx.install):
+            at_cloud.new_project(admin, at_cloud.OTHER_SYSTEM, at_cloud.OTHER_SYSTEM, install=install).must_be_error(403, "not_allowed")
+        assert admin.items("/projects") == held, "a session's call that carried an install made a project"
+        made = at_cloud.new_project(admin, at_cloud.OTHER_SYSTEM, at_cloud.OTHER_SYSTEM).must_be(201).json
+        assert "install" in made and made["install"] is None, made
+    if at_cloud.no_checkout(contract_document):
+        return
     path = f"/systems/{q(fx.system)}/plans"
     held = plan(api, fx, "compare")["name"]
     posts = creating_posts(fx, backend, held)
@@ -750,8 +766,21 @@ def test_OT73_by_kept_or_refused(api, fx, backend):
         assert names(named, "/jobs") == before
 
 
-def test_OT74_idempotency_key_replays_or_refuses(api, fx, backend):
-    """O20 again with the same key and body answers the first plan with `Idempotent-Replayed: true` and makes no second plan; the same key with another body answers 409 `refused`, `key_reused`, and makes none; with no `Idempotency-Key` at all it answers 400 `bad_request` and makes none, and so does each other open `POST` that makes a record (O8, O11, O23, O24, O42): no system, plan or job is made and the plan is not revised."""
+def test_OT74_idempotency_key_replays_or_refuses(api, fx, backend, contract_document):
+    """O20 again with the same key and body answers the first plan with `Idempotent-Replayed: true` and makes no second plan; the same key with another body answers 409 `refused`, `key_reused`, and makes none; with no `Idempotency-Key` at all it answers 400 `bad_request` and makes none, and so does each other open `POST` that makes a record (O8, O11, O23, O24, O42): no system, plan or job is made and the plan is not revised. Restated at 1.3: run on the creating `POST`s that take a key: where C22.3 is served it is held to the same, and C25 and C26, which take none, answer with no key; a backend with no checkout is asked that alone."""
+    if "C22.3" in at_cloud.served(contract_document):
+        admin, system = at_cloud.signed_in(api, backend), at_cloud.OTHER_SYSTEM
+        held = [p["name"] for p in admin.items("/projects")]
+        one = at_cloud.new_project(admin, system, system, key="contract-tests-ot74-project").must_be(201)
+        two = at_cloud.new_project(admin, system, system, key="contract-tests-ot74-project").must_be(201)
+        assert one.header("Idempotent-Replayed") in (None, "false") and two.header("Idempotent-Replayed") == "true" and two.json == one.json
+        at_cloud.new_project(admin, "cs-third", "cs-third", key="contract-tests-ot74-project").must_be_error(409, "refused", "key_reused")
+        at_cloud.new_project(admin, "cs-third", "cs-third", key=None).must_be_error(400, "bad_request")
+        assert sorted(p["name"] for p in admin.items("/projects")) == sorted([*held, system])
+    if "C25" in at_cloud.served(contract_document):
+        assert at_cloud.poll(api, at_cloud.start_sign_in(api)["poll"]).must_be(200).json["status"] == "pending"
+    if at_cloud.no_checkout(contract_document):
+        return
     path = f"/systems/{q(fx.system)}/plans"
     before = names(api, path)
     key = "contract-tests-ot74-key"
@@ -1073,14 +1102,18 @@ def test_OT88_session_code_only_for_terminal_clients(api, fx, backend):
     assert not _open(late), "a code 61 seconds old opened a session"
 
 
-def test_OT89_result_format_names_every_field(api, fx):
-    """O46 answers `text/markdown` and `text/html` with no token and no error, and each names every field of the contract's result record table, which is every field O43 can emit, each as a word of its own (`t` is not named by a letter of another word)."""
+def test_OT89_result_format_names_every_field(api, fx, contract_document):
+    """O46 answers `text/markdown` and `text/html` with no token and no error, and each names every field of the contract's result record table, which is every field O43 can emit, `pr` among them since 1.3, each as a word of its own (`t` is not named by a letter of another word)."""
     for path, type_ in (("/results/format", "text/markdown"), ("/results/format.html", "text/html")):
         reply = api.get(path, token=None).must_be(200)
         assert reply.content_type == type_
         missing = sorted(f for f in _field_names(RESULT) if not names_field(reply.text, f))
         assert missing == [], f"{path} does not name {missing}"
     text = api.get("/results/format", token=None).must_be(200).text
+    if at_cloud.no_checkout(contract_document):  # it serves no O43: the records it takes are the kept ones
+        for name in fx.added["records"]["files"]:
+            assert all(names_field(text, k) for k in at_cloud.record_of(at_cloud.preview(api, fx, name))), name
+        return
     for record in (fx.comparison("model_swap")["name"], fx.baseline["name"], fx.captured_run["name"]):
         emitted = set(_preview(api, record).must_be(200).json)
         assert all(names_field(text, k) for k in emitted), f"{record}: O43 emits a field the format does not name"

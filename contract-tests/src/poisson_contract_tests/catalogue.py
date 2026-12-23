@@ -1,12 +1,13 @@
-"""The 276 contract tests of contract 1.2, by name: 1.1 final's 222, the 50 that 1.2 adds, and the four
-that 1.2.13 adds (OT125 to OT128).
+"""The 311 contract tests of contract 1.3, by name: 1.1 final's 222, the 50 that 1.2 adds, the four that
+1.2.13 adds (OT125 to OT128), and the 35 more of 1.3: 27 new ones, and eight of group F split in two (an
+`a` that runs on the calls 1.3 gives a shape, a `b` that waits for the rest).
 
 One row per test: its id, its contract name, the parts of the contract it checks, and
 the contract's own sentence of what it holds, word for word but for its references to other
 parts, which the third column carries. Each part is named in plain words, one name per part,
 listed in `PARTS`; a call or flag the row checks follows its part's name in parentheses. A row
 1.2 amends keeps its sentence and adds "(amended at 1.2: …)", the contract's words for what it
-now holds. `listed` is the part of the contract that lists the test. The plugin refuses to
+now holds; one 1.3 restates says "(restated at 1.3: …)" the same way. `listed` is the part of the contract that lists the test. The plugin refuses to
 collect a test whose function is not `test_<id>_<name>` for a row here, and the harness checks
 every row has exactly one test.
 
@@ -58,7 +59,8 @@ PARTS: tuple[str, ...] = (
     "creating calls need a key", "reason words in 1.2", "never spends in 1.2",
     "calls refused to the MCP client", "the GitHub action", "imported records",
     "the maker's name stays local", "step timings", "the hazard ratio worth catching",
-    "no scenario filter", "the result file", "1.2's additions",
+    "no scenario filter", "the result file", "1.2's additions", "1.3's additions",
+    "signing in", "session-only calls",
 )
 
 
@@ -77,11 +79,13 @@ class Entry:
 
     @property
     def number(self) -> int:
-        return int(self.id[2:])
+        return int(self.id[2:].rstrip("ab"))
 
     @property
     def listed(self) -> str:
         n = self.number
+        if self.id.endswith("a") or (self.group == "O" and n >= 129) or (self.group == "F" and n >= 117) or (self.group, n) == ("L", 17):
+            return "1.3's additions"
         if (self.group, n) in (("L", 16), ("K", 16)) or (self.group == "O" and n >= 93) or (self.group == "F" and n >= 101):
             return "1.2's additions"
         if self.group == "O":
@@ -106,22 +110,22 @@ class Entry:
 
 
 _ROWS = """
-OT1|health_contract_and_format_need_no_token|request headers, calls that need a token|O1, O2 and O46 answer with no token; every other open call answers `no_token`
-OT2|bad_token_refused|the error document, the token|a token that maps to no tenant answers `bad_token` on every call
-OT3|contract_document_lists_every_call|the contract document, 1.2's additions|`GET /contract` gives the version, every call of the call table with `served` and `max_bytes`, the feature words, the tool schema ids, and `limits` with `tenants` and `tokens` (amended at 1.2: also `tools_waiting`, and O47 to O67 and C24 among the calls; `contract` is `1.<n>`)
+OT1|health_contract_and_format_need_no_token|request headers, calls that need a token|O1, O2 and O46 answer with no token; every other open call answers `no_token` (restated at 1.3: every other open call the backend serves; one it does not serve answers 404 first)
+OT2|bad_token_refused|the error document, the token|a token that maps to no tenant answers `bad_token` on every call (restated at 1.3: every served call that takes a token, C1, C2 and C27 among them; not a call that takes none, nor one a signed-in member's session alone makes)
+OT3|contract_document_lists_every_call|the contract document, 1.2's additions|`GET /contract` gives the version, every call of the call table with `served` and `max_bytes`, the feature words, the tool schema ids, and `limits` with `tenants` and `tokens` (amended at 1.2: also `tools_waiting`, and O47 to O67 and C24 among the calls; `contract` is `1.<n>`) (restated at 1.3: C25 to C37 are listed, and `limits` carries `checkout`)
 OT4|every_body_has_schema_first|schema first|every JSON body, success or error, has `schema` as its first key; a call the call table names as answering another type answers that type, and its errors are the JSON error document
 OT5|unknown_path_is_not_in_this_version|the error document|a path outside the call table answers 404 `not_in_this_version`
 OT6|unknown_field_refused|the error document, unknown request fields|a body or query field the version does not know answers 400 `unknown_field` and changes nothing
-OT7|error_document_shape|the error document|every error has the five keys and an `error` word from the closed list
+OT7|error_document_shape|the error document|every error has the five keys and an `error` word from the closed list (restated at 1.3: the closed list of `error` words gains `too_many_tries`)
 OT8|response_names_contract_version|the version header|every response carries `X-Poisson-Contract`
-OT9|every_record_carries_the_six_keys|record ownership|`id`, `name`, `tenant`, `install`, `by`, `created_at` on every record of every call (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers)
+OT9|every_record_carries_the_six_keys|record ownership|`id`, `name`, `tenant`, `install`, `by`, `created_at` on every record of every call (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers) (restated at 1.3: `install` is an id or, on a record a session made, `null`)
 OT10|tenant_is_the_tokens|record ownership|a request that names a tenant is refused; no record of another tenant is ever returned
-OT11|whoami_names_tenant_and_scopes|the open calls (O3), token scopes|O3 gives the tenant, `by`, the scopes and the feature words
-OT12|ids_match_the_pattern|the id form|every `id` is `<kind>_<26 characters>` of the stated alphabet (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers)
+OT11|whoami_names_tenant_and_scopes|the open calls (O3), token scopes|O3 gives the tenant, `by`, the scopes and the feature words (restated at 1.3: a member's token; a machine's is FT123's and a session's FT132's)
+OT12|ids_match_the_pattern|the id form|every `id` is `<kind>_<26 characters>` of the stated alphabet (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers) (restated at 1.3: 26 characters of the stated alphabet, or 32 lowercase hexadecimal digits)
 OT13|ids_survive_a_restart|how ids are made|a run's and a comparison's id are the same after the backend restarts over the same files
-OT14|name_and_id_fetch_the_same_record|a name or an id in a path|a record fetched by name equals the one fetched by id
+OT14|name_and_id_fetch_the_same_record|a name or an id in a path|a record fetched by name equals the one fetched by id (restated at 1.3: not asked of C22.1's projects, which cannot be fetched alone until C22.2 is served)
 OT15|every_list_pages_to_the_end|the list document, page size and cursor|for every list call: `limit` is honoured, following `next_cursor` reaches every record once, and the last page's is `null`
-OT16|list_order_is_newest_first_and_stable|list order|order is `created_at` then `id`, the same on every walk
+OT16|list_order_is_newest_first_and_stable|list order|order is `created_at` then `id`, the same on every walk (restated at 1.3: not asked of C22.1, which is in slug order)
 OT17|limit_over_200_refused|page size and cursor|answered `bad_request`
 OT18|bad_cursor_refused|page size and cursor|a cursor the backend did not give answers `bad_request`
 OT19|plan_makes_no_job|a plan is never a start|after O20 and O23 the jobs list is unchanged
@@ -172,14 +176,14 @@ OT63|downstream_brief_keeps_asked_counts_receipt|the open calls (O19), the downs
 OT64|downstream_refusal_carries_the_tools_word|the downstream command (F13)|a partial clone, a run-layer folder holding other files, and an unknown checkout each answer `refused` with DWN1's word in `reason`
 OT65|run_layer_written_after_a_run|the downstream command (F2), F12|after a job ends, `.poisson/upstream/` holds the layer with that run, and holds nothing else of the backend's
 OT66|unmatched_files_are_not_dropped|the downstream command (F7)|with a changed file in a repo the setup does not describe, `counts.unmatched_no_node` is above zero in O19's answer, brief or whole
-OT67|result_preview_is_allowlist_only|the result record allowlist, the result record's fields|O43 for every record kind holds only fields the result format names, and no planted prompt, output, path or key marker (amended at 1.2.11: where a record says why a Trace field is null, it is one of the contract's reasons, `not_captured` for a run with failures and no captured steps)
+OT67|result_preview_is_allowlist_only|the result record allowlist, the result record's fields|O43 for every record kind holds only fields the result format names, and no planted prompt, output, path or key marker (amended at 1.2.11: where a record says why a Trace field is null, it is one of the contract's reasons, `not_captured` for a run with failures and no captured steps) (restated at 1.3: the allow-list gains `pr`)
 OT68|downstream_result_is_the_receipt_alone|downstream receipts, the result record's fields|O43 for a downstream answer holds the `poisson.walk_receipt/1` and no name, path or citation
-OT69|reserved_call_is_not_in_this_version|reserved cloud calls, 1.2's additions|every reserved cloud call answers 404 `not_in_this_version` (amended at 1.2: C24 among the reserved calls)
+OT69|reserved_call_is_not_in_this_version|reserved cloud calls, 1.2's additions|every reserved cloud call answers 404 `not_in_this_version` (amended at 1.2: C24 among the reserved calls) (restated at 1.3: C1, C2 and C20's `GET` and `PUT` leave the list on a backend that serves them; `POST /content` stays)
 OT70|wording_never_changes_a_number|the open calls (O41), 1.2's additions|O41's sentence, when not `null`, holds no number, bound or verdict word absent from the tool's document, and says which model worded it (amended at 1.2: O41's sentence, when not `null`, holds no number at all, and no bound or verdict word absent from the tool's document, and says which model worded it)
 OT71|wording_absent_is_null_not_an_error|the open calls (O41)|with no model, O41 answers 200 with `sentence: null`
-OT72|creating_post_carries_an_install|request headers, record ownership|a creating `POST` with no `X-Poisson-Install` from any client word but `dashboard` answers `bad_request` and makes nothing; from `dashboard` the record carries the backend's own install
+OT72|creating_post_carries_an_install|request headers, record ownership|a creating `POST` with no `X-Poisson-Install` from any client word but `dashboard` answers `bad_request` and makes nothing; from `dashboard` the record carries the backend's own install (restated at 1.3: on a full backend also, and on a backend with no checkout alone: a session's call that carries an install is refused, and the project it makes has `install` `null`)
 OT73|by_kept_or_refused|record ownership|where the token names no person, O24 with `by` gives a job whose `by.name` is that name; where it names one, a `by` that differs answers `not_allowed`
-OT74|idempotency_key_replays_or_refuses|idempotency keys|the same key and body answers the first answer with `Idempotent-Replayed: true` and makes nothing new; the same key with another body answers 409 `refused`, `key_reused`, and makes nothing
+OT74|idempotency_key_replays_or_refuses|idempotency keys|the same key and body answers the first answer with `Idempotent-Replayed: true` and makes nothing new; the same key with another body answers 409 `refused`, `key_reused`, and makes nothing (restated at 1.3: of the creating `POST`s that take a key; C22.3 is held to it where it is served, and C25 and C26 take none)
 OT75|money_is_a_money_string|wire conventions|every `_usd` field of every open call matches `^[0-9]+(\\.[0-9]{1,6})?$`; a number, a sign or a seventh place in a request answers `bad_request`
 OT76|success_codes_are_fixed|success codes|every open call answers 200 for a read or a change, 201 for a record made, 202 for a job started or queued (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers)
 OT77|plan_says_what_the_comparison_changes|what runs and comparisons carry|O20 with `arm` `{kind: model, model}` gives a plan, and after it a comparison, that carry that `arm` unchanged; with no `arm` it is `working_tree`; an unknown kind answers `bad_request`, `unknown_arm`, and makes no plan
@@ -194,7 +198,7 @@ OT85|downstream_body_uses_stage_1_names|the downstream call's body|O19 accepts `
 OT86|send_change_writes_a_consent_record|send consent records|O17 changing `send` writes a `poisson.consent/1` with `switch: send`, the value and `by`, and the next O43 preview carries it in `consent`
 OT87|keyed_tool_names_hold_no_clear_name|keyed tool names, keys stay with the user|with `tool_names: keyed`, O43 says `keyed` and holds none of the fixture's tool names in clear; no body of any call holds the key
 OT88|session_code_only_for_terminal_clients|the open calls (O45), the local server's token|O45 answers a code for `chat` and `cli` that opens one session within 60 seconds; `mcp`, `action`, `runner` and `dashboard` answer `not_allowed`
-OT89|result_format_names_every_field|the open calls (O46), the result record's fields|O46 answers `text/markdown` and `text/html` with no token, and names every field O43 can emit
+OT89|result_format_names_every_field|the open calls (O46), the result record's fields|O46 answers `text/markdown` and `text/html` with no token, and names every field O43 can emit (restated at 1.3: O46 names `pr`)
 OT90|baseline_alone_adds_no_figure|the open calls (O31), the smallest change Prove could catch|O31 names the baseline's `commit` and the comparisons measured against it, and holds no number outside Prove's own document for it except counts of records, costs and times
 OT91|result_carries_seed_and_starter_kind|the result record's fields|(1.1) in O43's preview every row's `seed` equals O38's `seed` for that row, or is `null` where O38's is; every run's `started_by` is `person`, `scheduler`, `runner`, `action` or `null`: `person` for a run a person approved, the maker word for a run whose `started.by.id` is one, `null` for a run with `started: null`; a `downstream` record holds neither field; O46 names both
 OT92|result_never_names_who_started|the result record's fields, the result record allowlist, 1.2's additions|(1.1) after O24 with `by` set to a planted name, O43's preview for the job's run and its comparison holds `started_by: "person"` and holds that name nowhere, nor the starter's id, the client word, the trigger or the plan's name from `started` (amended at 1.2: a fixture run nobody started may say `started_by: "person"` or `null`; only `setup.model.client` may hold the word `client`)
@@ -234,7 +238,13 @@ OT125|api_wording_only_when_asked_and_kept|the open calls' keys in 1.2 (O41)|(1.
 OT126|plan_names_its_hosts_and_what_the_cap_counts|the plan in 1.2|(1.2.13) a plan of a live run carries `hosts`, each `[[hosts]]` row in the setup file's order as `{name, url, for}`, the address with no query and no credential, `for` `model` or `tool`; a plan with a tool host says "The cap counts model calls; your agent's own tool hosts are not counted."; a row over plain http to a host that is not this machine is a problem, "[[hosts]] {name}: plain http goes only to this machine; use https.", and no plan of it is ready
 OT127|action_holds_the_month_cap_and_starts_one_sweep|never spends in 1.2|(1.2.13) O24 from `action` with `month_cap_usd` below the plan's cap, or nothing left, answers 409 `refused`, `over_month_cap`, and no job exists; equal starts; while an `action` job of the same system and commit is queued or running, a second answers 409 `refused`, `running`
 OT128|setup_changed_since_the_plan_starts_nothing|the plan in 1.2|(1.2.13) O24 for a plan whose `poisson.toml` changed after it was made answers 409 `refused`, `setup_changed`, "poisson.toml changed after this plan was made, so it is not the plan you approved. Plan again.", and no job exists
-LT1|every_live_cloud_call_answers_402|the 402 answer|each live cloud call answers 402 with the cloud-feature document
+OT129|health_is_ok_or_unavailable|the open calls (O1), 1.3's additions|(1.3) O1 answers 200 with `ok: true`; after `backend.unhealthy()`, 503 `unavailable` with the error document; never 200 with `ok: false`
+OT130|result_pr_is_six_keys_or_null|the result record's fields, 1.3's additions|(1.3) O43 for a record a pull-request check made carries `pr` with exactly the six keys and no `title`; every other record's `pr` is `null`; nothing else of `started` is in either
+OT131|records_backend_says_what_it_serves|the contract document, 1.3's additions|(1.3) where `limits.checkout` is `false`, O1, O2, O3 and O46 are served, and each open call `GET /contract` says is not served answers 404 `not_in_this_version`
+OT132|job_names_its_record|the job record, 1.3's additions|(1.3) an ended job's `record` is `null` or `{id, send, system_id}`: `id` the one O43 answers for the record the job made; `send` and `system_id` the setup file's when the job ended, not when it started, and neither moves afterwards; `null` while a job runs, for one that failed or that a person stopped with part of a run kept, for a proposal and an import; a comparison the cap stopped has one
+OT133|keys_answer_for_the_system_asked|the open calls (O5), 1.3's additions|(1.3) with two systems that need one key, and the key in one's `.env` alone, O5 with `?system=` calls it found for that system and missing for the other, in the same shape; without the field it is missing; an unknown system is 404 `not_found`
+OT135|preview_answers_for_the_system_asked|the open calls (O43), 1.3's additions|(1.3) two systems hold the same Prove runs: O43 with `?system=` answers each one's own record under the one id, built from its own setup file; a name of the other's, a downstream answer, and a system there is none of are 404 `not_found`; with no `system` the answer is as it was
+LT1|every_live_cloud_call_answers_402|the 402 answer|each live cloud call answers 402 with the cloud-feature document (restated at 1.3: its list named: the seven calls of 1.0, C7, C11, C13, C14, C15, C16's `GET` and C18)
 LT2|cloud_feature_document_shape|the 402 answer, cloud feature sentences|the five keys, a feature word from `GET /contract`, the fixed sentence, `next` `https://poissonlabs.ai/platform/`
 LT3|hosted_plan_answers_402|hosted plans on the local server|O20 with `where` `hosted` or `cheapest` answers 402 and makes no plan
 LT4|comparisons_held_to_ten_and_say_so|lists short on purpose|with 12 in the fixture, O32 returns the 10 newest in all, and `more_on_cloud` is a cloud-feature object
@@ -250,20 +260,23 @@ LT13|part_history_is_this_machines_ten|local history|with 12 comparisons in the 
 LT14|registration_read_where_stage_1_wrote_it|where a system is registered|a folder holding `.poisson/lab/registration.json` is registered with that record's `here`, `repos` and `accepted_at`, and O19's envelope shows them; the server writes its registration nowhere else
 LT15|runner_and_local_products_calls_not_served|the full backend's own calls, runner calls on the local server, 1.2's additions|every call of C21 and C22, but the two that are also open calls (O45, O46), answers 404 `not_in_this_version` (amended at 1.2: also: every system of O6 and O7 carries `project: null`)
 LT16|cookie_call_without_a_client_word_is_the_dashboards|leaving out the client headers|a call with the session cookie and no `X-Poisson-Client` is answered as the dashboard's; without the cookie it answers 400
-FT1|every_live_cloud_call_is_served|the cloud calls|none answers 402 or `not_in_this_version`
-FT2|result_stored_unchanged|storing a sent result|C1 answers a digest equal to the digest of the bytes sent
-FT3|result_sent_twice_is_stored_once|the cloud calls (C1), the result upload's limits|the same id twice leaves one record
-FT4|result_with_an_unnamed_field_refused|storing a sent result|a record with a field outside the format is refused and nothing is stored
-FT5|have_reports_what_is_held|the cloud calls (C2)|C2 returns exactly the ids already stored
-FT6|tenants_never_mix|record ownership|a record stored under one token is never returned to another tenant's token, by id, name or list|2|2
+LT17|calls_made_only_at_a_cloud_address_not_served_at_home|two addresses, 1.3's additions|(1.3) C1, C2, C20, C22.1, C22.3 and C25 to C37 each answer 404 `not_in_this_version` on the local server, never 402
+FT1|every_live_cloud_call_is_served|the cloud calls|none answers 402 or `not_in_this_version` (restated at 1.3: its list gains C1, C2, C20's `GET` and `PUT`, C22.1, C22.3, C25, C26 and C27)
+FT2|result_stored_unchanged|storing a sent result|C1 answers a digest equal to the digest of the bytes sent (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file)
+FT3|result_sent_twice_is_stored_once|the cloud calls (C1), the result upload's limits|the same id twice leaves one record (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file; the same key answers the first receipt, and another key that receipt or a refusal)
+FT4|result_with_an_unnamed_field_refused|storing a sent result|a record with a field outside the format is refused and nothing is stored (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file)
+FT5|have_reports_what_is_held|the cloud calls (C2)|C2 returns exactly the ids already stored (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file)
+FT6a|tenants_never_mix_in_what_is_sent|record ownership, 1.3's additions|(1.3, half of FT6) an id one tenant holds is not in another tenant's `have`, and the same id sent under the other tenant is stored there as its own, 201, never `held_differs`|2|2
+FT6b|tenants_never_mix_by_name_and_by_list|record ownership|a record stored under one token is never returned to another tenant's token, by id, name or list (1.3: this half runs where C35 is served)|2|2
 FT7|history_answers_from_stored_results|the cloud calls (C3), C4|after storing two comparisons of like changes, C3 and C4 return the earlier one
 FT8|downstream_history_takes_the_receipt_alone|downstream receipts|C5 answers for a receipt, and refuses a body with any other key
 FT9|timeline_and_pull_requests_page|the cloud calls (C7), C14, paging|C7 and C14 pass OT15 and OT16
 FT10|same_name_from_two_installs_is_ambiguous|a name or an id in a path|two installs' `cs-agents-compare-3` fetched by name answer `ambiguous_name` with both ids; each is fetched by id
 FT11|hosted_plan_served_with_estimate|the cloud calls (C9)|C9 builds a plan with a time and cost estimate, and a started job records `by`
 FT12|mcp_client_cannot_start_hosted_either|starts refused to the MCP client, the cloud calls (C9)|OT21 and OT22 hold on the full backend for hosted plans
-FT13|consent_change_names_who|training consent records|C20's `PUT` without `by` is refused; with it, a consent record exists that names the switch, `results_for_training` or `content_for_training`
-FT14|content_refused_without_consent|content to the cloud|`POST /content` while `content_for_training` is off is refused and stores nothing
+FT13|consent_change_names_who|training consent records|C20's `PUT` without `by` is refused, 400, and with another member's `by`, 403; with the acting member's, a consent record exists that names the switch, one of `send_records`, `send_content`, `pooled_statistics` and `training` (restated at 1.3: the four switch words, and a signed-in member's session)
+FT14a|send_content_cannot_be_turned_on|the consent state, 1.3's additions|(1.3, half of FT14) `PUT /consent` for `send_content` on answers 409 `refused`, `not_available_yet`, and the state is unchanged
+FT14b|content_refused_without_consent|content to the cloud|`POST /content` while `send_content` is off is refused and stores nothing (1.3: frozen for the content step; not run while the call is reserved)
 FT15|runner_calls_refuse_other_clients|who may call the runner|every call under `/runner/` answers `not_allowed` for any client word but `runner`
 FT16|permit_without_cap_refused_and_recorded|the runner calls (C21.1)|with no change cap, C21.1 answers `refused`, `no_trigger_cap`, a refusal id whose record exists, the fixed sentence and the cap command; no ledger line, no job
 FT17|permit_without_price_refused|the runner's money rules|no `price_per_episode_usd` and no reference, or a reference not ended `whole`, answers `no_estimate`
@@ -296,8 +309,9 @@ FT43|runner_money_is_strings|runner money strings, wire conventions|every `_usd`
 FT44|runner_key_is_the_canonical_key|the runner's idempotency key|on each of the six `POST` calls, an `Idempotency-Key` other than the body's canonical key answers `idempotency_key_mismatch`; a call without one answers `bad_request` (amended in 1.1: the six `POST` calls; C21.7 takes no key, FT92)
 FT45|runner_word_reaches_nothing_else|the runner client word|O24, O28, C22.6 and C22.21 with `X-Poisson-Client: runner` answer `not_allowed` and change nothing
 FT46|attribution_is_a_saved_kind|what the control plane does|a filed attribution is listed in its project's results with kind `attribution`, and C22.17 serves its report
-FT47|projects_listed_with_their_type|the full backend's own calls (C22.1), the open calls (O6), the id form, 1.2's additions|C22.1 lists projects, each with `type`, `onboarding_flow`, `result_kinds`, `schedule`, `triggers`, `hud`; every system `GET /systems` lists names the project it belongs to in `project`, `{id, name}` of a project C22.1 lists, and that project's id (`prj_…`) is never the system's (`sys_…`) (amended at 1.1 final: 1.0 and 1.1 said the two calls list the same records, which no backend could serve beside OT12, FT82 and FT90) (amended at 1.2: also: a system's `project.name` is the system's own `name`, and O6 and C22.1 list the same names)
-FT48|project_type_checked|the full backend's own calls (C22.3)|C22.3 with a type outside the three answers `bad_request`, `invalid_type`, and writes nothing
+FT47a|projects_listed_in_slug_order|the full backend's own calls (C22.1), 1.3's additions|(1.3, half of FT47) C22.1 lists projects with 1.3's keys, in slug order
+FT47b|projects_listed_with_their_type|the full backend's own calls (C22.1), the open calls (O6), the id form, 1.2's additions|C22.1 lists projects, each with `type`, `onboarding_flow`, `result_kinds`, `schedule`, `triggers`, `hud`; every system `GET /systems` lists names the project it belongs to in `project`, `{id, name}` of a project C22.1 lists, and that project's id (`prj_…`) is never the system's (`sys_…`) (amended at 1.1 final: 1.0 and 1.1 said the two calls list the same records, which no backend could serve beside OT12, FT82 and FT90) (amended at 1.2: also: a system's `project.name` is the system's own `name`, and O6 and C22.1 list the same names) (1.3: this half waits for the minor that gives a project these keys again)
+FT48|project_type_checked|the full backend's own calls (C22.3)|C22.3 with a type outside the three answers `bad_request`, `invalid_type`, and writes nothing (restated at 1.3: frozen; not run until C22.3 takes `type`)
 FT49|trigger_spend_follows_the_ledger|the full backend's own calls (C22.5)|with a planted ledger, C22.5's `spent_usd` is `TRG1.17`'s sum as a money string, and `remaining_usd` is cap less spent less reported, never below zero
 FT50|spending_settings_need_approve|the full backend's own calls (Scopes)|C22.6, C22.9 with `enabled: true`, C22.21 and C22.26 answer `not_allowed` for the `mcp` and `runner` clients and change nothing
 FT51|schedule_needs_a_cap_and_a_good_expression|the full backend's own calls (C22.9)|C22.9 on with no cron cap answers `no_trigger_cap` and leaves the schedule; a bad expression answers `invalid_cron_expression`
@@ -314,7 +328,7 @@ FT61|comment_copies_the_words|the full backend's own calls (C22.19)|C22.19's Mar
 FT62|prices_and_cap_are_strings|the full backend's own calls (C22.20 to C22.23), wire conventions|C22.20 to C22.23 answer and take money strings; a number answers `bad_request`
 FT63|ledger_answers_totals_never_lines|the full backend's own calls (C22.24)|C22.24 holds `total_usd`, `ceiling_usd` and a count, and no line
 FT64|slot_holder_shown_and_released_by_a_person|the full backend's own calls (C22.25), C22.26|C22.25 names the holder; C22.26 frees a lease, records `by`, completes the run `lost`, alerts once
-FT65|onboarding_records_read|the full backend's own calls (C22.27 to C22.30)|C22.27 to C22.30 answer the stored records, and `not_found` for a project that has none yet
+FT65|onboarding_records_read|the full backend's own calls (C22.27 to C22.30)|C22.27 to C22.30 answer the stored records, and `not_found` for a project that has none yet (restated at 1.3: the project just registered is made with 1.3's body, by a signed-in admin)
 FT66|onboard_plan_is_a_plan|the full backend's own calls (C22.31)|O20 with `kind: "onboard"` makes no job; O24 on it needs `approve` and refuses the `mcp` client
 FT67|confirm_needs_who|the full backend's own calls (C22.32), record ownership|C22.32 without `by` (on a backend whose token names no person) answers `bad_request` and writes nothing
 FT68|env_is_a_job|the full backend's own calls (C22.33)|C22.33 answers 202 with an `env` job, polled by O26
@@ -325,9 +339,11 @@ FT72|sign_in_code_once_for_60_seconds|the full backend's own calls (C22.38), C22
 FT73|clone_watch_from_never_before_its_log|the full backend's own calls (C22.8)|C22.8 records `watch_from` at registration and refuses one earlier than the clone's oldest log entry
 FT74|change_settings_round_trip|the full backend's own calls (C22.7), record ownership|C22.7's `PUT` then `GET` returns what was set, money as strings, and `PUT` needs `approve`
 FT75|prove_page_reads_no_json|the full backend's own calls (C22.40), Prove's page structure unread|C22.40 answers a URL; no body holds a `viewpair` schema id, and Prove was run without `--json`
-FT76|senders_install_is_kept|record ownership|a record made with another install's `X-Poisson-Install` carries that install, through C1 and C22.15 alike
+FT76a|sent_records_keep_the_senders_install|record ownership, 1.3's additions|(1.3, half of FT76) a record made with another install's `X-Poisson-Install` carries that install through C1, read from C35's list
+FT76b|reported_checks_keep_the_senders_install|record ownership|a record made with another install's `X-Poisson-Install` carries that install, through C22.15 (1.3: the other half of FT76)
 FT77|machine_made_records_name_their_maker|record ownership|a scheduled run's records carry `by.id` `scheduler`, a runner's `runner`, an action-reported check's `action`, each with `name: null`
-FT78|two_consent_switches_kept_apart|the two training switches|turning `results_for_training` on leaves `content_for_training` off, and `POST /content` is still refused
+FT78a|four_switches_kept_apart|the consent state, 1.3's additions|(1.3, half of FT78) turning any one switch on leaves the other three as they were, and `send_records` on for one project leaves another project's off
+FT78b|content_still_refused_with_the_other_switches_on|the two training switches|with every other switch on, `send_content` is still off and `POST /content` is still refused (1.3: frozen for the content step; not run while the call is reserved)
 FT79|comment_text_served_posting_reserved|the cloud calls (C16)|C16's `GET` answers the comment's Markdown, equal to C22.19's; C16's `POST` answers `not_in_this_version`
 FT80|ended_takes_spoiled_and_its_spend_counts|the runner calls (C21.4), the runner's money rules|C21.4 with `ended: "spoiled"` answers 200, frees the slot, and completes the run record as spoiled; lines planted for its gateway run count as the change trigger's spend, and the next permit's `trigger_left_usd` is less by them; an `ended` word outside the four answers `bad_request` and frees nothing, for the arm's own lease and for a lease that does not exist (amended at 1.1 final: the second lease; the body before the lease)
 FT81|spoiled_arm_never_prices_an_estimate|the runner's money rules|C21.1 with no `price_per_episode_usd` and a `reference` naming an arm that ended `spoiled` answers `refused`, `no_estimate`, whatever that arm spent; the same reference after an arm that ended `whole` prices it
@@ -345,27 +361,50 @@ FT92|settings_read_makes_nothing_and_takes_no_key|the runner settings read|C21.7
 FT93|settings_read_is_the_runners_and_holds_no_more|the runner settings read|C21.7 answers `not_allowed` for every client word but `runner`; `not_found` for a project that does not exist; `bad_request` with no `project`; `unknown_field` for another query field; and its body holds no planted key, prompt, output or path marker, and no clone's local path
 FT94|change_settings_hold_every_orchestrator_field|the full backend's own calls (C22.7)|(1.1) C22.7's `GET` answers all twenty-two fields of its table and `sources`, a field never set as `null` and `enabled` as `false`; a `PUT` of the twelve added fields then `GET` returns what was set, durations as whole seconds; a `PUT` of 1.0's ten alone leaves the twelve as they were; a duration that is not a whole number of seconds answers `bad_request` and changes nothing
 FT95|source_watch_from_recorded_once|the full backend's own calls (C22.7)|(1.1) a source first named in a `PUT` is answered with a `watch_from` in UTC at that instant; a second `PUT` naming it leaves `watch_from` unchanged; no `PUT` moves it earlier; C22.8's clones are not among `sources`
-FT96|result_stored_with_or_without_seed_and_starter|the result record's fields, storing a sent result|(1.1) C1 stores, unchanged and with a matching digest, a record whose runs carry `started_by` and whose rows carry `seed`, and a record that carries neither; a `started_by` outside the four words, or one holding a planted name, is refused and nothing is stored
+FT96|result_stored_with_or_without_seed_and_starter|the result record's fields, storing a sent result|(1.1) C1 stores, unchanged and with a matching digest, a record whose runs carry `started_by` and whose rows carry `seed`, and a record that carries neither; a `started_by` outside the four words, or one holding a planted name, is refused and nothing is stored (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file)
 FT97|change_trigger_on_needs_a_cap|the full backend's own calls (C22.7)|(1.1 final) with no change cap, C22.7's `PUT` with `enabled: true` answers 409 `refused`, `no_trigger_cap`, with the cap command in `next`, and a `GET` then shows `enabled: false` and every other field as before; with a change cap set, the same `PUT` is accepted
 FT98|change_settings_refuse_what_the_runner_cannot_use|the full backend's own calls (C22.7), 1.2's additions|(1.1 final) C22.7's `PUT`, sent one bad value at a time, answers 400 `bad_request` with reason `invalid_<that field>` and the field's name in the sentence, and a `GET` then shows nothing changed, for: each `_s` duration at zero, below zero and not whole; `longest_wait_s` shorter than `quiet_s` (with `quiet_s` set in an earlier `PUT`, and in the same one); `pairs` at 0; `min_runs` below 0; `lease_hours` at 0; an event of a third `kind`; a `q`, `power` or `accepted_change` with a sign, an exponent, two points or a letter; the same `PUT` with each value good is accepted (amended at 1.2: also the edges of a number string: no digit on one side of the point, a comma, an event with no `kind`)
 FT99|change_settings_need_who|the full backend's own calls (C22.7), record ownership, 1.2's additions|(1.1 final) C22.7's `PUT` without `by` (on a backend whose token names no person) answers 400 `bad_request` and a `GET` then shows nothing changed; with `by` it is accepted (amended at 1.2: also `by` as `null` and as empty text)
-FT100|project_name_is_its_slug|the full backend's own calls (C22.3), names people type|(1.1 final) C22.3 with a `name` outside `^[a-z0-9]+(-[a-z0-9]+)$` (a capital, a space, a leading or trailing dash, two dashes together, an underscore) answers 400 `bad_request`, `invalid_name`, and the projects list is unchanged; every project's `name` in C22.1 and C22.2, C22.7's `project` and C21.7's `project.name` matches the pattern and is the same text for one project
+FT100a|project_name_outside_the_pattern_refused|the full backend's own calls (C22.3), names people type, 1.3's additions|(1.3, half of FT100) C22.3 with a `name` outside the pattern answers 400 `bad_request`, `invalid_name`, and the projects list is unchanged; every project's `name` in C22.1 matches the pattern
+FT100b|project_name_is_one_text_everywhere|the full backend's own calls (C22.3), names people type|every project's `name` in C22.1 and C22.2, C22.7's `project` and C21.7's `project.name` matches the pattern and is the same text for one project (1.3: this half runs where C22.2, C22.7 and C21.7 are served)
 FT101|held_key_with_another_trigger_is_key_reused|key reuse before trigger|a runner call resent with a held key and another trigger block answers 409 `refused`, `key_reused`, and changes nothing; a first call of that try with another block answers `trigger_differs`
 FT102|settings_read_for_a_malformed_project_is_not_found|an unknown project|C21.7 with `no such project`, `a&b=c`, `x?y#z`, a name with a capital and `a+b` answers 404 `not_found` each time
-FT103|c22_creating_post_needs_a_key|creating calls need a key|C22.3, C22.8, C22.10, C22.15 and C22.23 without `Idempotency-Key` answer 400 `bad_request` and make nothing
+FT103a|new_project_needs_a_key|creating calls need a key, 1.3's additions|(1.3, half of FT103) C22.3 without `Idempotency-Key` answers 400 `bad_request` and makes nothing
+FT103b|c22_other_creating_posts_need_a_key|creating calls need a key|C22.8, C22.10, C22.15 and C22.23 without `Idempotency-Key` answer 400 `bad_request` and make nothing (1.3: the other half of FT103)
 FT104|ended_for_another_arms_lease_is_not_found|the runner calls (C21.4), 1.2's additions|C21.4 with another arm's lease answers 404 `not_found` and frees nothing; with a bad `ended` word and that lease, 400
 FT105|record_must_agree_with_its_body|the runner calls (C21.5), the runner outcome's keys|C21.5 whose `outcome.change_set` or `outcome.try` differs from the body's answers 400 `bad_request` and files nothing
 FT106|runner_body_unknown_field_refused|the general rules for the runner|each of the six runner `POST`s with a field outside its body answers 400 `unknown_field` and writes nothing
 FT107|caps_refuse_manual_and_zero|the full backend's own calls (C22.6), C22.21|C22.6 for `manual` answers `refused`, `no_cap_on_manual`; C22.21 with zero or less answers `bad_request`; neither changes a cap
-FT108|result_limits_held|the result upload's limits, the error document|C1 with a body over 32 MB answers 413 `too_large`; with an unknown schema, 400 `bad_request`, `schema`; nothing is stored
+FT108|result_limits_held|the result upload's limits, the error document|C1 with a body over 32 MB answers 413 `too_large`; with an unknown schema, 400 `bad_request`, `schema`; nothing is stored (restated at 1.3: the test makes its project and turns `send_records` on first; with no checkout the record is the fixture's kept file)
 FT109|only_red_and_blocking_alert|what the control plane does|an attribution that is not red sends no alert; nothing alerts while `change` is not in `on_triggers`; a filed attribution puts `attribution` among the project's `result_kinds`
 FT110|reported_check_is_a_trigger_and_a_result_file|a check run's result file|C22.15 takes `{schema, trigger, result_file, cost_usd}` with the `pr` shape of a reported check and no viewpair; a `pr` without `number`, `branch` or `commit` answers `missing_ci_metadata`
 FT111|rerun_adds_a_row_and_the_newest_is_the_checks|a check run's result file|a second bundle for the same pull request and commit makes a second row, listed first; the same bundle twice is stored once
 FT112|reported_cost_counted_once|a check run's result file|a reported check's `cost_usd` is in C22.5's `reported_usd` once, and in no ledger total; C22.15 is never refused for the `ci` cap
 FT113|ledger_total_is_the_months|the month's total|C22.24's `total_usd` equals the month's lines and leaves out the fixture's line of the month before
 FT114|audit_rows_carry_their_keys_and_a_missed_slot_is_a_row|audit rows|every row of every audit carries `id`, `name` and `created_at`; after the clock passes a slot, the `cron` audit holds a row with `status: "missed"`; C22.19 answers a refused check by its row
-FT115|consent_state_names_both_switches|the consent state|`GET /consent` answers both switches as `true` or `false` and the records newest first
-FT116|c22_refusal_sentences_are_fixed|the full backend's refusal sentences|C22.7's `invalid_<field>` and `no_trigger_cap` and C22.3's `invalid_name` each carry the contract's fixed sentence, the field's or the name's own text in its place
+FT115|consent_state_names_the_four_switches|the consent state|`GET /consent` answers the four switches, `send_records` by project, each `false` with no record, and the records newest first (restated and renamed at 1.3)
+FT116a|invalid_name_sentence_is_fixed|the full backend's refusal sentences, 1.3's additions|(1.3, half of FT116) C22.3's `invalid_name` carries the contract's fixed sentence, the name in its place
+FT116b|c22_7_refusal_sentences_are_fixed|the full backend's refusal sentences|C22.7's `invalid_<field>` and `no_trigger_cap` each carry the contract's fixed sentence, the field's own text in its place (1.3: the other half of FT116)
+FT117|device_start_answers_a_code_and_no_filled_address|signing in, 1.3's additions|(1.3) C25 with no token answers `poll`, `user_code`, `verification_uri`, `expires_in`, `interval`, and no key that holds the code inside an address; the same answer for a team that exists and one that does not
+FT118|poll_is_pending_then_two_tokens|signing in, 1.3's additions|(1.3) before the approval C26 answers `pending`; after it, 201 with two different tokens, `expires_at`, `team` and `by`; each token answers O3 under its own client word
+FT119|second_poll_ends_both_tokens|signing in, 1.3's additions|(1.3) a second C26 with the used value answers `replayed`, and both tokens then answer 401
+FT120|unknown_or_lapsed_poll_is_expired|signing in, 1.3's additions|(1.3) an unknown value, and a value past its life, each answer 409 `expired`; `team_required` is answered once with `teams`, and the next poll says `expired`
+FT121|token_bound_to_its_client_word|signing in, 1.3's additions|(1.3) the terminal's token under `mcp`, and the MCP token under `cli`, each answer 403 `not_allowed`
+FT122|logout_ends_the_terminals_token_and_its_pair|signing in, 1.3's additions|(1.3) one C27 with the terminal's token answers `poisson.api.logout/1`, and both tokens of that sign-in then answer 401; a second sign-in of the same member keeps both of its tokens; C27 with the MCP token alone ends that token, and the terminal's still answers O3
+FT123|whoami_answers_a_send_only_token|signing in, 1.3's additions|(1.3) O3 with a machine token answers its tenant, `by: null` and `scopes: ["send"]`
+FT124|no_token_makes_a_session_only_call|session-only calls, 1.3's additions|(1.3) every session-only call the backend serves answers 403 `not_allowed` to a member's, the MCP server's and a machine's token, and to a bad token alike, and changes nothing|1|2
+FT125|result_refused_without_its_project|the cloud calls (C1), 1.3's additions|(1.3) C1 for a `system.id` with no project answers `project_unknown` with the fixed sentence; with the project made and its switch off, `sending_off`; C2 holds neither afterwards
+FT126|held_id_with_other_bytes_is_refused|the cloud calls (C1), 1.3's additions|(1.3) the same `id` with other bytes answers 409 `held_differs` with the held `sha256`, and the first bytes sent again still answer 200 with the first receipt, its `sha256` and `received_at` unchanged
+FT127|machine_token_sends_for_its_project_alone|the cloud calls (C1), 1.3's additions|(1.3) a machine token's C1 for another project's system, and for an unknown one, both answer 403
+FT128|listed_calls_are_served_or_not_in_this_version|session-only calls, 1.3's additions|(1.3) each of C28 to C37 that `GET /contract` says is not served answers 404 `not_in_this_version`, and each it says is served answers anything but that 404 to a call with the two client headers and nothing else
+FT129|replay_of_a_removed_record_is_record_gone|session-only calls, 1.3's additions|(1.3) a key replayed after its record was removed answers 409 `refused`, `record_gone`, and makes nothing (run where C36 is served)
+FT130|replayed_token_post_shows_no_token|session-only calls, 1.3's additions|(1.3) `POST /tokens` replayed answers the record with `token: null` (run where C33 is served)
+FT131|c1_says_nothing_of_another_project|the cloud calls (C1), 1.3's additions|(1.3) a machine token of one project, sending a record with another project's system id, is answered 403 whether that project exists, is on or is off; sending its own project's record under an id the other project holds, it is stored, 201, and the other project's copy still answers its own receipt; sending a key the other project's send used, with other bytes, it is answered as a first call
+FT132|whoami_for_a_session_names_role_and_team|session-only calls, 1.3's additions|(1.3) O3 with a session answers `scopes` empty, `role` and `team`; with the cookie under another client word, 403; with an `Authorization` header beside the cookie, the token's answer
+FT133|replay_after_the_switch_is_off_is_refused|the cloud calls (C1), 1.3's additions|(1.3) a record sent and receipted, the project's switch turned off, the same bytes and key sent again: 409 `sending_off`, and nothing new is stored
+FT134|viewer_reads_projects_and_changes_nothing|session-only calls, 1.3's additions|(1.3) a viewer's session gets C22.1's list and O3, and 403 on C20's two and C22.3
+FT135|device_poll_refuses_the_guest_seat_and_a_password|signing in, 1.3's additions|(1.3) C26 answers `read_only` for the viewer and `password_not_allowed` for a member who signed in by password, with no token in either answer
+FT136|deleted_record_same_bytes_gone_other_bytes_stored|the cloud calls (C1), 1.3's additions|(1.3) a record sent, then deleted: the same bytes answer 409 `refused`, `record_gone`, also after the key's 24 hours, and C2 does not hold the id; the same id with other bytes answers 201 with a `received_at` of its own
 KT1|mcp_server_lists_only_working_tools_and_none_starts|the MCP server starts nothing, screens and tools, 1.2's additions|it lists no tool outside the product spec's nine, and lists each only once it works (one at stage 1; `history` not while C3 is reserved); its source builds no request to O24 or O28; across a session calling every listed tool the fake backend sees neither (amended at 1.2: no tool outside the product spec's list, which is fourteen with `fix_check`, `pin`, `pins`, `production` and the agent versions tool; each listed only once it works)
 KT2|open_calls_go_home_cloud_calls_go_to_cloud|two addresses, 1.2's additions|signed in, every open call reaches the home address and every cloud call the cloud address; signed out, both reach home (amended at 1.2: O2 and O3 are left out: they go to the address asked about)
 KT3|cloud_feature_shown_once_not_retried|showing a cloud feature|on a 402 the client shows the sentence and `next`, and sends that call once
@@ -397,5 +436,5 @@ def _parse() -> tuple[Entry, ...]:
 ENTRIES: tuple[Entry, ...] = _parse()
 BY_ID: dict[str, Entry] = {e.id: e for e in ENTRIES}
 BY_FUNCTION: dict[str, Entry] = {e.function: e for e in ENTRIES}
-COUNTS = {"O": 128, "L": 16, "F": 116, "K": 16}  # contract 1.2, and OT125 to OT128 (1.2.13)
-assert {g: sum(1 for e in ENTRIES if e.group == g) for g in "OLFK"} == COUNTS, "the catalogue is not 276"
+COUNTS = {"O": 134, "L": 17, "F": 144, "K": 16}  # contract 1.3
+assert {g: sum(1 for e in ENTRIES if e.group == g) for g in "OLFK"} == COUNTS, "the catalogue is not what COUNTS says"

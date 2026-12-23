@@ -5,7 +5,8 @@ A row's label names the change it proves:
 
   Z1  FT97 to FT100 as the contract names them. The checks the additions put inside FT94 and
       FT74 are FT98's and FT99's, the reason is `invalid_<field>`, and FT94's whole-second refusal
-      carries it. C22.3 refuses a name that is not a slug, `invalid_name` (FT100)
+      carries it. C22.3 refuses a name that is not a slug, `invalid_name`
+      (FT100a since 1.3, on the stand-in cloud: `proofs_cloud.py`)
   Z2  an unlisted key of C21.5's `outcome` answers 400 `unknown_field`, the error word (FT38, FT86)
   Z3  C21.4 checks its body before its lease: a bad `ended` word with an unknown lease is 400 (FT80)
   Z4  a system's `project` is `{id, name}` of a listed project, its `prj_` id never the system's
@@ -23,6 +24,8 @@ from __future__ import annotations
 from proofs import Proof, R, W
 
 FULL = {"loader": "proof_full:full"}
+#: The same backend as a later minor has it: 1.3 gives a project fewer keys, and FT47's second half waits.
+LATER = {"loader": "proof_full:later"}
 
 
 def added(finding, test, plant, what) -> Proof:
@@ -64,16 +67,9 @@ PROOFS = [
     added("Z1", "FT99", "settings_by_refused_after_write", "C22.7 writes the fields of a `PUT` with no `by`, then answers 400"),
     kept("Z1", "FT74", "", "the settings round trip, and `approve`, with `by` on every `PUT`"),
     # ---- Z1, FT100: a project's name is its slug (old: no such test)
-    added("Z1", "FT100", "typed_name_kept", "C22.3 takes `cs-Returns` and answers the name as given"),
-    added("Z1", "FT100", "typed_name_slugged", "C22.3 takes a name that is not a slug and registers the project under a slug it makes"),
-    added("Z1", "FT100", "name_pattern_loose", "C22.3 takes an underscore, two dashes together and a dash at either end"),
-    added("Z1", "FT100", "invalid_name_unreasoned", "C22.3 refuses the name as 400 `bad_request` with no reason"),
-    added("Z1", "FT100", "invalid_name_as_unknown_field", "C22.3 refuses the name as 400 `unknown_field`"),
-    added("Z1", "FT100", "invalid_name_registered", "C22.3 answers `invalid_name` and registers the folder all the same"),
-    added("Z1", "FT100", "every_name_refused", "C22.3 answers `invalid_name` for a slug too"),
-    added("Z1", "FT100", "project_titled_by_id", "C22.2 asked by id answers the name in another text (`Cs-Agents`)"),
-    added("Z1", "FT100", "settings_project_titled", "C22.7's `project` is not the slug"),
-    added("Z1", "FT100", "settings_read_project_titled", "C21.7's `project.name` is not the slug"),
+    added("Z1", "FT100b", "project_titled_by_id", "C22.2 asked by id answers the name in another text (`Cs-Agents`)"),
+    added("Z1", "FT100b", "settings_project_titled", "C22.7's `project` is not the slug"),
+    added("Z1", "FT100b", "settings_read_project_titled", "C21.7's `project.name` is not the slug"),
     # ---- Z2: `unknown_field` is the error word
     R("Z2", "FT38", "", "an outcome's unlisted key answers 400 `unknown_field`, the error word", **FULL),
     R("Z2", "FT86", "", "an outcome's nineteenth key answers 400 `unknown_field`, the error word", **FULL),
@@ -82,15 +78,15 @@ PROOFS = [
     # ---- Z3: the body before the lease
     W("Z3", "FT80", "end_lease_before_body", "C21.4 looks the lease up first: a bad `ended` word with an unknown lease answers 404", **FULL),
     # ---- Z4, FT47: `{id, name}` of a listed project
-    kept("Z4", "FT47", "", "each system's `project` is `{id, name}` of a listed project, a `prj_` id beside the system's `sys_` id"),
-    W("Z4", "FT47", "system_project_as_id", "the system names its project by the project's id alone, not `{id, name}`", **FULL),
-    W("Z4", "FT47", "system_project_as_name", "the system names its project by the project's name alone, not `{id, name}`", **FULL),
-    W("Z4", "FT47", "o7_lacks_project", "O6 lists each system's `project` and O7 answers the system without it", **FULL),
-    check("Z4", "FT47", "system_project_named_otherwise", "`project` holds a listed project's id and a name C22.1 does not list it under"),
-    check("Z4", "FT47", "system_project_is_null", "`project` is `null`, as on the local server"),
-    check("Z4", "FT47", "system_names_no_project", "a system has no `project`"),
-    check("Z4", "FT47", "system_names_another_project", "a system names a project C22.1 does not list"),
-    check("Z4", "FT47", "project_shares_system_id", "a project and its system share one id"),
+    Proof("Z4", "FT47b", "", "each system's `project` is `{id, name}` of a listed project, a `prj_` id beside the system's `sys_` id", "kept", **LATER),
+    W("Z4", "FT47b", "system_project_as_id", "the system names its project by the project's id alone, not `{id, name}`", **LATER),
+    W("Z4", "FT47b", "system_project_as_name", "the system names its project by the project's name alone, not `{id, name}`", **LATER),
+    W("Z4", "FT47b", "o7_lacks_project", "O6 lists each system's `project` and O7 answers the system without it", **LATER),
+    Proof("Z4", "FT47b", "system_project_named_otherwise", "`project` holds a listed project's id and a name C22.1 does not list it under", "check", **LATER),
+    Proof("Z4", "FT47b", "system_project_is_null", "`project` is `null`, as on the local server", "check", **LATER),
+    Proof("Z4", "FT47b", "system_names_no_project", "a system has no `project`", "check", **LATER),
+    Proof("Z4", "FT47b", "system_names_another_project", "a system names a project C22.1 does not list", "check", **LATER),
+    Proof("Z4", "FT47b", "project_shares_system_id", "a project and its system share one id", "check", **LATER),
     # ---- Z4, LT15: on the local server `project` is `null`
     W("Z4", "LT15", "local_system_names_project", "the local server's systems name a project, `{id, name}`"),
     W("Z4", "LT15", "local_system_lacks_project", "the local server's systems have no `project` key"),

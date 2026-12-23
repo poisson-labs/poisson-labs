@@ -17,7 +17,7 @@ from ..fixture import Fixture, parse_utc, same_money, utc
 from ..loader import need
 from ..plugin import TEST_INSTALL
 from ..wire import ID, JOB_STATUSES, MONEY, PROJECT_NAME, RECORD_KEYS, UTC, Api, Reply, documents, holds, money_fields, q, send, strings, walk
-from . import result_files
+from . import at_cloud, result_files
 from .support import Run, change_set, fixture_files, ident, names, names_field, outside_tools, plan, run_to_end, start
 
 BY = "Sam Tester"
@@ -25,6 +25,8 @@ KINDS = ("manual", "ci", "cron", "change")
 
 # GAPS.md, B17: C22.3's `repo`, `deps` and `build` values are not typed; the tests send a folder,
 # an empty list and false.
+#: What a test of 1.1's project waits for: 1.3's project has its own keys and none of these, and C22.3 takes none of them.
+PROJECT_KEYS = "a project has the keys 1.1 gave it"
 NEW_PROJECT = {"name": "cs-returns", "type": "agent", "deps": [], "build": False}
 # GAPS.md, B18: C22.12's body is `{…, by}`; the tests send the fields C22.11 answers, with `kind` for the destination's kind.
 # The reports' base is on a host that is not the destination's, so nothing but the destination puts its host in an answer (FT54).
@@ -108,12 +110,12 @@ def refused_settings(quiet_s: int, longest_wait_s: int) -> list[tuple[dict, str]
     return cases
 
 
-def systems_name_their_projects(api: Api) -> None:
+def systems_name_their_projects(api: Api, admin: Api) -> None:
     """Every system `GET /systems` lists names the project it belongs to in `project`: `{id, name}` of a
     project C22.1 lists, whose id (`prj_…`) is never the system's (`sys_…`). O7 answers the same `project`.
     Contract 1.2 states the rest (which was GAPS.md, C66): each project has one system and the
     two share the slug, so a system's `project.name` is the system's own `name`, and the two lists hold the same names."""
-    projects, systems = api.items("/projects"), api.items("/systems")
+    projects, systems = admin.items("/projects"), api.items("/systems")
     assert projects, "C22.1 lists no project"
     assert systems, "`GET /systems` lists no system"
     by_id = {p["id"]: p for p in projects}
@@ -138,10 +140,10 @@ def systems_name_their_projects(api: Api) -> None:
     assert sorted(p["name"] for p in projects) == sorted(s["name"] for s in systems), "C22.1 and `GET /systems` list other names"
 
 
-def project_names_are_one_slug(api: Api) -> list[str]:
+def project_names_are_one_slug(api: Api, admin: Api) -> list[str]:
     """Every project's `name` in C22.1 and C22.2, C22.7's `project` and C21.7's `project.name` matches the
     pattern and is the same text for one project, whichever form (name or id) asked for it."""
-    projects = api.items("/projects")
+    projects = admin.items("/projects")
     assert projects, "C22.1 lists no project"
     for p in projects:
         name = p["name"]
@@ -274,26 +276,30 @@ def opens_session(link: str) -> Reply:
 
 # ---- projects ------------------------------------------------------------------------
 
+@pytest.mark.later(PROJECT_KEYS)
 @pytest.mark.needs("C22.1")
-def test_FT47_projects_listed_with_their_type(api, fx):
+def test_FT47b_projects_listed_with_their_type(api, fx, backend):
     """C22.1 lists projects, each with the record keys, `type` (one of the three), `onboarding_flow`, `result_kinds`, `schedule`, `triggers` and `hud`, the fixture's project among them; every system `GET /systems` lists carries `project`, exactly `{id, name}` of a project C22.1 lists, a `prj_` id that is not the system's `sys_` id, and O7 answers the same `project`; and (amended at 1.2) a system's `project.name` is the system's own `name`, and O6 and C22.1 list the same names."""
-    projects = api.items("/projects")
+    admin = at_cloud.signed_in(api, backend)
+    projects = admin.items("/projects")
     assert projects, "C22.1 lists no project"
     for p in projects:
         for key in RECORD_KEYS + ["type", "onboarding_flow", "result_kinds", "schedule", "triggers", "hud"]:
             assert key in p, f"project {p.get('name')} lacks `{key}`"
         assert p["type"] in ("agent", "robotics", "rl")
     assert fx.project in [p["name"] for p in projects]
-    systems_name_their_projects(api)
+    systems_name_their_projects(api, admin)
 
 
+@pytest.mark.later(PROJECT_KEYS)
 @pytest.mark.needs("C22.1", "C22.3")
 def test_FT48_project_type_checked(api, fx, backend):
     """C22.3 with a `type` outside `agent`, `robotics`, `rl` answers 400 `bad_request`, `invalid_type`, and the projects list is unchanged."""
-    before = api.items("/projects")
-    body = {**NEW_PROJECT, "repo": str(Path(need(backend, "root")) / "second"), "type": "chatbot"}
-    api.post("/projects", body).must_be_error(400, "bad_request", "invalid_type")
-    assert api.items("/projects") == before
+    admin = at_cloud.signed_in(api, backend)
+    before = admin.items("/projects")
+    body = {**NEW_PROJECT, "system": NEW_PROJECT["name"], "repo": str(Path(need(backend, "root")) / "second"), "type": "chatbot", "by": admin.member}
+    admin.post("/projects", body).must_be_error(400, "bad_request", "invalid_type")
+    assert admin.items("/projects") == before
 
 
 # ---- triggers, settings, schedule ----------------------------------------------------
@@ -588,7 +594,7 @@ def test_FT65_onboarding_records_read(api, fx, backend):
     declared = api.get(f"{P(fx)}/declared-names").must_be(200).json
     for name in fx.tools[:1] + fx.scenarios[:1]:
         assert holds(declared, name), f"the declared names lack `{name}`"
-    made = api.post("/projects", {**NEW_PROJECT, "repo": str(Path(need(backend, "root")) / "second")}).must_be(201).json
+    made = at_cloud.new_project(at_cloud.signed_in(api, backend), NEW_PROJECT["name"], NEW_PROJECT["name"]).must_be(201).json
     for tail in tails:
         api.get(f"/projects/{q(made['name'])}/{tail}").must_be_error(404, "not_found")
 
@@ -656,7 +662,7 @@ def test_FT70_data_boundary_only_reads(api, fx, backend):
     assert fixture_files(backend, fx) == before
 
 
-@pytest.mark.needs("C22.37")
+@pytest.mark.needs("C22.37", "O43")
 def test_FT71_format_served_and_names_every_field(api, fx):
     """C22.37 answers `text/markdown` and `text/html` with no token, and names, each as a word of its own, every field of the result record and every key O43's previews emit outside the tools' own documents."""
     md = api.get("/results/format", token=None).must_be(200)
@@ -861,20 +867,11 @@ def test_FT99_change_settings_need_who(api, fx):
 
 
 @pytest.mark.needs("C22.1", "C22.2", "C22.3", "C22.7", "C21.7")
-def test_FT100_project_name_is_its_slug(api, fx, backend):
-    """C22.3 with a `name` outside `^[a-z0-9]+(-[a-z0-9]+)*$` (a capital, a space, a leading dash, a trailing dash, two dashes together, an underscore, and a name as a person types it) answers 400 `bad_request`, `invalid_name`, and the projects and systems lists are unchanged; every project's `name` in C22.1 and in C22.2, C22.7's `project` and C21.7's `project.name`, asked by name and by id, matches the pattern and is the same text for one project; a slug is then registered, answered as its `name`, and the same holds with it listed."""
-    repo = str(Path(need(backend, "root")) / "second")
-    before = (api.items("/projects"), names(api, "/systems"))
-    for what, name in NOT_SLUGS.items():
-        assert not PROJECT_NAME.match(name), name
-        refused = api.post("/projects", {**NEW_PROJECT, "name": name, "repo": repo})
-        assert refused.is_error(400, "bad_request", "invalid_name"), \
-            f"C22.3 with {what} in the name ({name!r}) answered {refused.status} {refused.error!r} {refused.reason!r}, not 400 `bad_request`, `invalid_name`"
-        refused.must_be_error(400, "bad_request", "invalid_name")
-        assert (api.items("/projects"), names(api, "/systems")) == before, f"the refused name {name!r} made something"
-    listed = project_names_are_one_slug(api)
+def test_FT100b_project_name_is_one_text_everywhere(api, fx, backend):
+    """Every project's `name` in C22.1 and in C22.2, C22.7's `project` and C21.7's `project.name`, asked by name and by id, matches the pattern and is the same text for one project; a slug is then registered, answered as its `name`, and the same holds with it listed."""
+    admin = at_cloud.signed_in(api, backend)
+    listed = project_names_are_one_slug(api, admin)
     assert fx.project in listed and PROJECT_NAME.match(NEW_PROJECT["name"]) and NEW_PROJECT["name"] not in listed
-    made = api.post("/projects", {**NEW_PROJECT, "repo": repo}).must_be(201).json
+    made = at_cloud.new_project(admin, NEW_PROJECT["name"], NEW_PROJECT["name"]).must_be(201).json
     assert made["name"] == NEW_PROJECT["name"], f"C22.3 given the slug {NEW_PROJECT['name']!r} answers the name {made['name']!r}"
-    assert sorted(project_names_are_one_slug(api)) == sorted(listed + [NEW_PROJECT["name"]])
-
+    assert sorted(project_names_are_one_slug(api, admin)) == sorted(listed + [NEW_PROJECT["name"]])

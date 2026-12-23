@@ -28,23 +28,28 @@ SOURCE = Path(__file__).resolve().parent / "fixture"
 #: `added.<its name>`) and lines of `script/wording.json`; `files/` is laid over every built folder, and
 #: `scenes/<scene>/` over that scene's.
 SOURCE_1_2 = Path(__file__).resolve().parent / "fixture_1_2"
+#: What contract 1.3's tests add, in the same layout: the fixture's comparisons as kept result records.
+SOURCE_1_3 = Path(__file__).resolve().parent / "fixture_1_3"
+ADDED = (SOURCE_1_2, SOURCE_1_3)
 SCHEMA = "poisson.contract_fixture/1"
 
 
 def _additions() -> dict[str, dict]:
-    """Every block of `fixture_1_2/`, by its file's name."""
-    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(SOURCE_1_2.glob("*.json"))} \
-        if SOURCE_1_2.is_dir() else {}
+    """Every block of `fixture_1_2/` and `fixture_1_3/`, by its file's name."""
+    files = [p for source in ADDED for p in sorted(source.glob("*.json"))]
+    names = [p.stem for p in files]
+    assert len(set(names)) == len(names), f"two of the added files share a name, and one would hide the other: {sorted(names)}"
+    return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in files}
 
 
 def _manifest() -> dict:
-    """`fixture.json` with contract 1.2's additions merged in: their scenes beside the base's, each
+    """`fixture.json` with the additions of contract 1.2 and 1.3 merged in: their scenes beside the base's, each
     block under `added`."""
     manifest = json.loads((SOURCE / "fixture.json").read_text(encoding="utf-8"))
     manifest["added"] = {}
     for name, block in _additions().items():
         for scene, spec in block.get("scenes", {}).items():
-            assert scene not in manifest["scenes"], f"fixture_1_2/{name}.json names the scene {scene!r} again"
+            assert scene not in manifest["scenes"], f"{name}.json names the scene {scene!r} again"
             manifest["scenes"][scene] = {**spec, "added": True}
         manifest["added"][name] = block.get("manifest", {})
     return manifest
@@ -73,8 +78,9 @@ def build(scene: str, dest: Path) -> Path:
     flags = spec.get("flags", {})
     dest = Path(dest)
     shutil.copytree(SOURCE, dest, ignore=shutil.ignore_patterns("scenes", "__pycache__"))
-    if (SOURCE_1_2 / "files").is_dir():
-        shutil.copytree(SOURCE_1_2 / "files", dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    for source in ADDED:
+        if (source / "files").is_dir():
+            shutil.copytree(source / "files", dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     wording = {k: v for block in _additions().values() for k, v in block.get("wording", {}).items()}
     if wording:
         rel = manifest["script"]["wording"]

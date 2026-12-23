@@ -21,8 +21,7 @@ import pytest
 from ..fixture import same_money, utc
 from ..loader import need
 from ..wire import ID, UTC, Api, holds, q, strings
-from . import result_files
-from . import test_group_f_cloud as C
+from . import at_cloud, result_files
 from . import test_group_f_product as F
 from .support import Run, names, plan
 
@@ -37,8 +36,6 @@ INVALID_FIELD = "Trigger settings not saved: {field} can't be {value}. "
 QUIET_ZERO = "Trigger settings not saved: quiet_s can't be 0. It must be a whole number of seconds above 0."
 WAIT_SHORTER = ("Trigger settings not saved: quiet_s of {quiet} is longer than longest_wait_s of {longest}. "
                 "Raise the longest wait or shorten the quiet time.")
-INVALID_NAME = ("Project not created: \"{name}\" isn't a valid project name. Use lowercase letters and numbers joined by single "
-                "hyphens, such as cs-agents.")
 
 
 def change_rows(api: Api, fx: Any, cs: dict) -> list[dict]:
@@ -94,12 +91,11 @@ def test_FT102_settings_read_for_a_malformed_project_is_not_found(api, fx):
 
 # ---- every C22 creating POST needs a key -----------------------------------------------------
 
-@pytest.mark.needs("C22.1", "C22.3", "C22.8", "C22.10", "C22.15", "C22.16", "C22.22", "C22.23")
-def test_FT103_c22_creating_post_needs_a_key(api, fx, backend):
-    """C22.3, C22.8, C22.10, C22.15 and C22.23, each a good request but for its missing `Idempotency-Key`, answer 400 `bad_request`, and afterwards the projects, the clones, the plans, the `ci` and `cron` audits and the prices are as they were; each of the five then answers 201 with a key."""
-    p, root = F.P(fx), Path(need(backend, "root"))
+@pytest.mark.needs("C22.1", "C22.8", "C22.10", "C22.15", "C22.16", "C22.22", "C22.23")
+def test_FT103b_c22_other_creating_posts_need_a_key(api, fx, backend):
+    """C22.8, C22.10, C22.15 and C22.23, each a good request but for its missing `Idempotency-Key`, answer 400 `bad_request`, and afterwards the projects, the clones, the plans, the `ci` and `cron` audits and the prices are as they were; each of the four then answers 201 with a key."""
+    p, admin = F.P(fx), at_cloud.signed_in(api, backend)
     sent = {
-        "C22.3": ("/projects", {**F.NEW_PROJECT, "repo": str(root / "second")}, {}),
         "C22.8": (f"{p}/clones", {F.CLONE["id"]: "clone-ft103", F.CLONE["repo"]: "cs-agents", F.CLONE["oldest"]: utc(fx.now - timedelta(days=3))}, {}),
         "C22.10": (f"{p}/triggers/cron/run", {"at": utc(fx.now)}, {}),
         "C22.15": (f"{p}/ci-runs", F.ci_bundle(fx, "worse"), {"client": "action"}),
@@ -108,7 +104,7 @@ def test_FT103_c22_creating_post_needs_a_key(api, fx, backend):
     }
 
     def state() -> list:
-        return [api.items("/projects"), api.get(f"{p}/clones").must_be(200).json, names(api, f"/systems/{q(fx.system)}/plans"),
+        return [admin.items("/projects"), api.get(f"{p}/clones").must_be(200).json, names(api, f"/systems/{q(fx.system)}/plans"),
                 api.items(f"{p}/audits/ci"), api.items(f"{p}/audits/cron"), api.get("/prices").must_be(200).json]
 
     before = state()
@@ -212,9 +208,10 @@ def test_FT107_caps_refuse_manual_and_zero(api, fx):
 # ---- C1's limits -------------------------------------------------------------------------------
 
 @pytest.mark.needs("C1", "C2")
-def test_FT108_result_limits_held(api, fx):
+def test_FT108_result_limits_held(api, fx, backend):
     """C1 with a body one byte over 32 MiB answers 413 `too_large`; a result record whose `schema` is not `poisson.api.result/1` answers 400 `bad_request` with the reason `schema`; C2 then says neither is held, and the same record with its own schema is stored, 201."""
-    record = C.record_of(C.preview(api, fx.comparison("worse")["name"]))
+    at_cloud.taking(api, fx, backend)
+    record = at_cloud.record_of(at_cloud.preview(api, fx, fx.comparison("worse")["name"]))
     head = json.dumps({**record, "id": "res_ft108big"}).encode()
     big = head[:-1] + b', "pad": "' + b"x" * (C1_OVER - len(head) - 11) + b'"}'
     assert len(big) > C1_OVER - 1
@@ -223,7 +220,7 @@ def test_FT108_result_limits_held(api, fx):
     api.post("/results", other).must_be_error(400, "bad_request", "schema")
     have = api.post("/results/have", {"ids": [record["id"], "res_ft108big"]}).must_be(200).json["have"]
     assert have == [], f"C2 says {have} is held after C1 refused it"
-    C.store(api, C.as_bytes(record)).must_be(201)
+    at_cloud.store(api, at_cloud.as_bytes(record)).must_be(201)
 
 
 # ---- what alerts -------------------------------------------------------------------------------
@@ -360,29 +357,47 @@ def test_FT114_audit_rows_carry_their_keys_and_a_missed_slot_is_a_row(api, fx, b
 # ---- GET /consent ------------------------------------------------------------------------------
 
 @pytest.mark.needs("C20")
-def test_FT115_consent_state_names_both_switches(api, fx, backend):
-    """C20's `GET` answers `poisson.api.consent_state/1` with `results_for_training` and `content_for_training`, each `false` before any record; after the first is turned on, the second turned on and the first turned off, each a `PUT` a few seconds after the last, the first is `false` and the second `true`, and `records` holds the three, newest first."""
-    body = api.get("/consent").must_be(200).json
-    assert body["schema"] == "poisson.api.consent_state/1", body.get("schema")
-    assert body["results_for_training"] is False and body["content_for_training"] is False, body
-    for switch, value in (("results_for_training", True), ("content_for_training", True), ("results_for_training", False)):
+def test_FT115_consent_state_names_the_four_switches(api, fx, backend):
+    """C20's `GET` answers `poisson.api.consent_state/1` with `locked`, `format`, `terms`, `basis` and one entry for each of `send_records` (by project), `send_content`, `pooled_statistics` and `training`, each `false` with no record; after three changes a few seconds apart the switches stand as they were last set, and `records` holds the three, newest first, and pages with `limit` and `next_cursor` to the same three."""
+    project = need(backend, "project")(fx.system, fx.project, False)["name"]
+    admin = at_cloud.signed_in(api, backend)
+    reply = admin.get("/consent").must_be(200)
+    state = reply.json
+    assert reply.first_key == "schema" and state["schema"] == "poisson.api.consent_state/1"
+    assert {"locked", "format", "terms", "basis", "switches", "records", "limit", "next_cursor"} <= set(state), sorted(state)
+    assert sorted(s["switch"] for s in state["switches"]) == sorted(at_cloud.SWITCHES)
+    for entry in state["switches"]:
+        per = "project" if entry["switch"] == "send_records" else "tenant"
+        assert entry["per"] == per and entry["available"] is (entry["switch"] != "send_content"), entry
+        if entry["available"]:
+            assert all(set(entry[k]) == {"id", "text"} and entry[k]["text"] for k in ("text_on", "text_off")), entry
+        for one in entry["projects"] if per == "project" else [entry]:
+            assert one["value"] is False and one["in_effect"] is False and one["changed_at"] is None and one["record"] is None, one
+    assert state["records"] == [] and state["next_cursor"] is None
+    asked = [("send_records", True, project), ("training", True, None), ("send_records", False, project)]
+    for switch, value, named in asked:
         backend.advance(5)
-        api.put("/consent", C.consent_body(switch, value, C.PERSON)).must_be(200)
-    body = api.get("/consent").must_be(200).json
-    assert body["results_for_training"] is False and body["content_for_training"] is True, body
-    records = body["records"]
-    assert [(r["switch"], r["value"]) for r in records] == [("results_for_training", False), ("content_for_training", True),
-                                                          ("results_for_training", True)], f"`records` is not the three, newest first: {records}"
+        at_cloud.change(admin, at_cloud.state_of(admin), switch, value, named).must_be(200)
+    state = at_cloud.state_of(admin)
+    assert at_cloud.values(state) == {("send_records", project): False, ("send_content", None): False,
+                                      ("pooled_statistics", None): False, ("training", None): True}
+    records = state["records"]
+    assert [(r["switch"], r["value"]) for r in records] == [a[:2] for a in reversed(asked)], f"`records` is not the three, newest first: {records}"
     times = [r["at"] for r in records]
     assert times == sorted(times, reverse=True), times
+    walked, cursor = [], None
+    for _ in range(len(asked)):
+        page = admin.get("/consent", query={"limit": 1, **({"cursor": cursor} if cursor else {})}).must_be(200).json
+        walked, cursor = walked + page["records"], page["next_cursor"]
+    assert walked == records and cursor is None
 
 
 # ---- C22's three sentences -----------------------------------------------------------------------
 
 @pytest.mark.scene("no_change_cap")
-@pytest.mark.needs("C22.1", "C22.3", "C22.7")
-def test_FT116_c22_refusal_sentences_are_fixed(api, fx, backend):
-    """C22.7's `invalid_<field>` sentence is "Trigger settings not saved: {field} can't be {value}. {rule}", word for word for `quiet_s` at 0 (the contract's own example), and with that start and a rule after it for `pairs` at 0 and `q` as `five`; a wait shorter than the quiet time is "Trigger settings not saved: quiet_s of 600 is longer than longest_wait_s of 300. Raise the longest wait or shorten the quiet time."; with no change cap, `enabled: true` is refused with `no_trigger_cap`'s sentence; and C22.3 with the name `cs-Returns` is refused with `invalid_name`'s sentence holding that name."""
+@pytest.mark.needs("C22.7")
+def test_FT116b_c22_7_refusal_sentences_are_fixed(api, fx):
+    """C22.7's `invalid_<field>` sentence is "Trigger settings not saved: {field} can't be {value}. {rule}", word for word for `quiet_s` at 0 (the contract's own example), and with that start and a rule after it for `pairs` at 0 and `q` as `five`; a wait shorter than the quiet time is "Trigger settings not saved: quiet_s of 600 is longer than longest_wait_s of 300. Raise the longest wait or shorten the quiet time."; and with no change cap, `enabled: true` is refused with `no_trigger_cap`'s sentence."""
     def said(body: dict, reason: str) -> str:
         reply = api.put(F.settings_path(fx), {**body, "by": BY})
         assert reply.reason == reason, f"a `PUT` of {body} answered {reply.status} {reply.reason!r}, not `{reason}`"
@@ -396,7 +411,3 @@ def test_FT116_c22_refusal_sentences_are_fixed(api, fx, backend):
             f"the `invalid_{field}` sentence is {sentence!r}; it starts {start!r} and gives the rule"
     assert said({"quiet_s": 600, "longest_wait_s": 300}, "invalid_longest_wait_s") == WAIT_SHORTER.format(quiet=600, longest=300)
     assert said({"enabled": True}, "no_trigger_cap") == NO_TRIGGER_CAP
-    name = "cs-Returns"
-    refused = api.post("/projects", {**F.NEW_PROJECT, "name": name, "repo": str(Path(need(backend, "root")) / "second")})
-    refused.must_be_error(400, "bad_request", "invalid_name")
-    assert refused.json["sentence"] == INVALID_NAME.format(name=name), refused.json["sentence"]

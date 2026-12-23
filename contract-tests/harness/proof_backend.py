@@ -22,6 +22,7 @@ import http.server
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -43,7 +44,7 @@ SCOPES = ["read", "plan", "write", "approve", "content", "send", "runner"]
 #: The open calls whose `POST` makes a record.
 CREATING = ("O8", "O11", "O20", "O23", "O24", "O42", "O51", "O55", "O58")  # and 1.2's three
 #: Query fields each call knows, beside a list's `limit` and `cursor`.
-QUERY = {"O25": {"system"}, "O36": {"scenario", "timings_of"}, "O37": {"scenario", "timings_of", "max_mde_hr"},
+QUERY = {"O5": {"system"}, "O43": {"system"}, "O25": {"system"}, "O36": {"scenario", "timings_of"}, "O37": {"scenario", "timings_of", "max_mde_hr"},
          "O38": {"scenario", "step", "outcome"},
          "O40": {"max_bytes"}, "O44": {"scenario"}, "C21.7": {"project"}, "C22.18": {"paper", "to", "with_conversation"}}
 QUERY["O62"] = {"against"}  # 1.2: O62's one query field (proof_new_calls.py serves O47 to O67)
@@ -164,6 +165,8 @@ class ProofBackend(NewCalls, FakeBackend):
         self.consent: list[dict] = []
         self.codes: dict[str, dict] = {}
         self.sessions: set[str] = set()
+        self._fails_after: int | None = None
+        self._file_send = self.setup_now().get("cloud", {}).get("send")
         self.keys: dict[str, tuple[bytes, tuple]] = {}
         self.downstream_ids: dict[str, dict] = {}
         self.imported: dict[str, dict] = {}       # 1.2: records read from a result file
@@ -288,7 +291,7 @@ class ProofBackend(NewCalls, FakeBackend):
             self._server = None
 
     def version(self) -> str:
-        return "1.2" if planted("contract_1_2") else CONTRACT
+        return "1.4" if planted("contract_1_4") else CONTRACT
 
     def is_served(self, call: calls.Call) -> bool:
         """Every open call of 1.1; of the open calls 1.2 adds, those `new_served()` names."""
@@ -369,13 +372,15 @@ class ProofBackend(NewCalls, FakeBackend):
             return self._error(404, "not_in_this_version", "This backend's version does not serve that path.")
         # 1.2, the order of checks: the path, a call not served among it; the two headers; the token;
         # the client word and the scopes; the body.
+        if call.state == "address" and not self.is_served(call) and planted("address_call_402"):
+            return self._feature("consent" if call.id == "C20" else "projects")
         if not self.is_served(call) and call.state not in ("live",):
             return self._error(404, "not_in_this_version", "This backend's version does not serve that call.")
         client = h.get("x-poisson-client")
         dashboard = self.dashboard_cookie(h)
         if not client and dashboard:
             client = "dashboard"  # a call with the dashboard's session cookie and no client word is the dashboard's
-            seen.headers = h = {**h, "x-poisson-client": "dashboard", "x-poisson-contract": h.get("x-poisson-contract") or "1.2"}
+            seen.headers = h = {**h, "x-poisson-client": "dashboard", "x-poisson-contract": h.get("x-poisson-contract") or CONTRACT}
         headerless = planted("headers_optional") or (planted("health_headers_optional") and not call.token) \
             or call.id == "O46"  # both forms of O46 answer with neither client header
         if not headerless and (not client or not h.get("x-poisson-contract")):
@@ -572,6 +577,11 @@ class ProofBackend(NewCalls, FakeBackend):
                    for i in ("C9", "C22.31")]
         listed += [{"id": "C22.37", "method": "GET", "path": "/results/format", "kind": "cloud", "served": True, "max_bytes": None},
                    {"id": "C22.38", "method": "POST", "path": "/session/code", "kind": "cloud", "served": True, "max_bytes": None}]
+        if planted("address_calls_unlisted"):  # 1.3: the calls it adds are left out, as in 1.2's document
+            listed = [c for c in listed if c["id"] not in {f"C{n}" for n in range(25, 38)}]
+        if planted("address_calls_said_served"):
+            for entry in listed:
+                entry["served"] = entry["served"] or entry["id"] == "C25"
         if planted("max_bytes_everywhere"):
             for entry in listed:
                 entry["max_bytes"] = entry["max_bytes"] or 1_000_000
@@ -586,9 +596,40 @@ class ProofBackend(NewCalls, FakeBackend):
         return {"schema": "poisson.api.whoami/1", "tenant": "local", "workspace": None, "signed_in": False,
                 "by": {"id": "local", "name": None}, "scopes": SCOPES, "features": calls.FEATURES}
 
+    def _O1(self, s, m, b):
+        if self._home_gone and not planted("health_not_checked"):
+            if planted("health_says_not_ok"):
+                return {"schema": "poisson.api.health/1", "ok": False, "started_at": utc(self.fx.now)}
+            return self._error(503, "unavailable", "The local server cannot read its own folder.")
+        return super()._O1(s, m, b)
+
     def _O5(self, s, m, b):
-        name = self.fx.environ_names["key"]
-        return {"schema": "poisson.api.keys/1", "keys": [{"name": name, "found": name in self.environ, "where": "shell" if name in self.environ else None}]}
+        """The key each registered system needs; with `system`, for that one, its folder's `.env` read too (1.3)."""
+        name, asked, where = self.fx.environ_names["key"], s.query.get("system"), None
+        if asked is not None:
+            system = next((x for x in self.all_systems() if asked in (x["name"], x["id"])), None)
+            if system is None:
+                return self._not_found()
+            folder = self.systems[system["name"]]["_folder"] if system["name"] in self.systems else self.root / "repo"
+            env = folder / ".env"
+            if not planted("keys_ignore_system") and env.is_file() and any(l.split("=")[0].strip() == name for l in env.read_text().splitlines()):
+                where = "env_file"
+        if name in self.environ:
+            where = "shell"
+        return {"schema": "poisson.api.keys/1", "keys": [{"name": name, "found": where is not None, "where": where}]}
+
+    # ---- what a loader gives since 1.3
+
+    _home_gone = False
+
+    def unhealthy(self) -> None:
+        self._home_gone = True
+
+    def session(self, role: str) -> tuple[str, str]:
+        """This backend has one person and no roles: the dashboard's session, whatever the role."""
+        text = "s" + secrets.token_hex(16)
+        self.sessions.add(text)
+        return f"poisson_session={text}", "local"
 
     def system_record(self, name: str = "") -> dict:
         fx = self.fx
@@ -814,10 +855,38 @@ class ProofBackend(NewCalls, FakeBackend):
         return self.record(s, "chg", "setup_change", change["name"], by_name=(b or {}).get("by"), key=change["name"], status="skipped")
 
     def _O16(self, s, m, b):
+        self.read_setting()
         return {"schema": "poisson.api.send/1", **self.setting}
+
+    def setup_now(self) -> dict:
+        """The setup file as it is now; empty when it cannot be read."""
+        import tomllib
+
+        try:
+            return tomllib.loads(self.setup_file().read_text())
+        except (OSError, tomllib.TOMLDecodeError):
+            return {}
+
+    def read_setting(self) -> None:
+        """A `[cloud] send` a person has edited since the file was last read is the setting."""
+        send = self.setup_now().get("cloud", {}).get("send")
+        if send is not None and send != self._file_send:
+            self._file_send = send
+            self.setting = {**self.setting, "send": send}
+
+    def end_jobs(self) -> None:
+        """A job that has ended is written as ended before the setting changes: this backend's one lock."""
+        for job in self.jobs.values():
+            self.job_view(job)
 
     def _O17(self, s, m, b):
         b = b or {}
+        copied = self.copy_of(m["system"])
+        if copied is not None:
+            copied["_setting"] = {"send": b.get("send"), "tool_names": b.get("tool_names", "clear"), "key_env": b.get("key_env")}
+            return {"schema": "poisson.api.send/1", **copied["_setting"]}
+        self.end_jobs()
+        self.read_setting()
         if b.get("send") is not self.setting["send"]:
             self.consent.append({"schema": "poisson.consent/1", "install": self.fx.install, "system_ids": [self.fx.system],
                                  "switch": "send", "value": b.get("send"), "at": self.stamp(),
@@ -1132,7 +1201,8 @@ class ProofBackend(NewCalls, FakeBackend):
                           started=started, started_at=at, ended_at=None, progress=None, result=None, stop_reason=None,
                           queued_behind=None, where="this_machine")
         job["_"] = {"t0": time.monotonic(), "talks": talks, "stopped": None, "cap": Decimal(plan["cap_usd"]) if plan and plan.get("cap_usd") is not None else None,
-                    "plan": plan, "ended": None}
+                    "plan": plan, "ended": None, "fails_after": self._fails_after if kind in ("compare", "baseline", "smoke") else None,
+                    "began": self.sent_under()}
         self.jobs[name] = job
         self.save("jobs", self.job_view(job))
         return self.job_view(job)
@@ -1156,22 +1226,57 @@ class ProofBackend(NewCalls, FakeBackend):
         if planted("one_failure_counted"):
             failed = min(failed, 1)
         view = {k: v for k, v in job.items() if k != "_"}
+        view["record"] = None
+        failed_part = state.get("fails_after")
+        if failed_part is not None and done > failed_part:
+            done, spent = failed_part, sum((t["cost"] for t in state["talks"][:failed_part]), Decimal(0))
         view["progress"] = {"episodes_done": done, "episodes_total": total, "spent_usd": money(spent),
                             "cap_usd": money(state["cap"]) if state["cap"] is not None else None, "failed_not_agent": failed, "eta_s": None}
         if state["stopped"] is not None:
             view.update(status="stopped", stop_reason="person")
         elif capped:
             view.update(status="stopped", stop_reason="cap")
+        elif failed_part is not None and done == failed_part:
+            view["status"] = "failed"
         elif done == total:
             view["status"] = "done"
         if view["status"] != "running":
             if state["ended"] is None:
                 state["ended"] = self.stamp()
+                state["setup"] = self.sent_under()
                 self.finish(job, view, done)
+                state["record"] = self.record_of_job(job, view)
             view["ended_at"] = state["ended"]
             view["result"] = state.get("result") if view["status"] == "done" else None
+            view["record"] = state["record"]
+            if view["record"] is not None and planted("job_record_read_now"):
+                view["record"] = {**view["record"], **self.sent_under()}
+            if planted("job_record_left_out"):
+                del view["record"]
         state["done"] = done
         return view
+
+    def sent_under(self) -> dict:
+        """The send setting and the system id's text, as the setup file holds them now."""
+        self.read_setting()
+        return {"send": self.setting["send"], "system_id": self.setup_now().get("system", {}).get("id")}
+
+    def record_of_job(self, job: dict, view: dict) -> dict | None:
+        """An ended job's `record` (1.3): of the comparison or the run it made, or `null`."""
+        compared = job["kind"] == "compare" and (view["status"] == "done" or view["stop_reason"] == "cap")
+        ran = job["kind"] in ("baseline", "smoke") and view["status"] == "done"
+        if planted("job_record_of_a_failed_run"):
+            ran = job["kind"] in ("baseline", "smoke")
+        if not (compared or ran):
+            return None
+        made = job["name"] if compared else job["name"].replace("-compare-", "-arm-")
+        record = {"id": make_id("res", made), **(job["_"]["began"] if planted("job_record_as_it_started") else job["_"]["setup"])}
+        if planted("job_record_with_kind"):
+            record["kind"] = "comparison" if compared else "run"
+        return record
+
+    def fail_after(self, conversations: int | None) -> None:
+        self._fails_after = conversations
 
     def finish(self, job: dict, view: dict, done: int) -> None:
         """A job has ended: file its run, its comparison and the run layer."""
@@ -1208,7 +1313,7 @@ class ProofBackend(NewCalls, FakeBackend):
         run["by"] = job["by"]
         run["_rows"] = rows
         self.made_runs[run_name] = run
-        if job["kind"] == "compare":
+        if job["kind"] == "compare" and view["status"] != "failed" and view["stop_reason"] != "person":
             like = self.fx.comparisons[0]
             ended_cap = view["stop_reason"] == "cap"
             comparison = self.record(None, "cmp", "comparison", name, at=job["created_at"], label="working tree",
@@ -1315,6 +1420,9 @@ class ProofBackend(NewCalls, FakeBackend):
         return next((r for r in self.all_runs() if ref in (r["name"], r["id"])), None)
 
     def _O29(self, s, m, b):
+        copied = self.copy_of(m["system"])
+        if copied is not None:
+            return self._list("run", [{**r, "name": name, "role": None, "started": None} for name, r in self.runs_of_copy(copied).items()])
         return self._list("run", self.all_runs())
 
     def _O30(self, s, m, b):
@@ -1749,10 +1857,55 @@ class ProofBackend(NewCalls, FakeBackend):
                     "receipt": None, "consent": list(self.consent)}
         return None
 
+    def pr_of(self, name: str | None) -> dict | None:
+        """The result record's `pr` (1.3): six keys of the pull request whose check made the record, else `null`."""
+        held = self.fx.flags.get("started_by_pull_request")
+        if held is None or held["comparison"] != name:
+            return {} if planted("pr_never_null") else None
+        keys = ["number", "branch", "commit", "base_branch", "base_commit", "url"]
+        keys += ["title"] if planted("pr_with_title") else ["merge_base"] if planted("pr_with_merge_base") else []
+        return {k: held["pr"][k] for k in keys}
+
+    def copy_of(self, system: str) -> dict | None:
+        """A registered system whose folder is a copy of the fixture's: it holds the same Prove runs under its own names."""
+        found = self.find(self.systems, system)
+        return found if found is not None and (found["_folder"] / ".git").is_dir() else None
+
+    def runs_of_copy(self, copied: dict) -> dict[str, dict]:
+        return {f"{copied['name']}-run-{n}": r for n, r in enumerate(self.all_runs(), 1)}
+
+    def named(self, record: str) -> str | None:
+        """The name of the comparison or run whose result record has this id, or the name or id as asked."""
+        names = [c["name"] for c in self.fx.comparisons] + [r["name"] for r in self.fx.runs] + list(self.made_comparisons) + list(self.made_runs)
+        return next((n for n in names if make_id("res", n) == record), record)
+
+    def result_asked(self, record: str, system: str | None) -> dict | None:
+        """O43's record. With `system` (1.3), that one system's own and no other's."""
+        if system is None or planted("preview_ignores_system"):
+            return self.result(self.named(record) if system is not None else record)
+        if record in self.downstream_ids:
+            return None
+        copied = self.copy_of(system)
+        if copied is not None:
+            import tomllib
+
+            text = tomllib.loads((copied["_folder"] / "poisson.toml").read_text())
+            own = next((r for name, r in self.runs_of_copy(copied).items() if record in (name, r["id"], make_id("res", r["name"]))), None)
+            like = self.result(own["name"]) if own is not None else None
+            if like is None:
+                return None
+            return {**like, "name": own["name"], "tool_names": copied.get("_setting", self.setting)["tool_names"],
+                    "system": {**like["system"], "slug": copied["name"], "id": text["system"]["id"]}}
+        if system not in (self.fx.system, self.system_record()["id"]):
+            return None
+        return self.result(self.named(record))
+
     def _O43(self, s, m, b):
-        result = self.result(m["record"])
+        result = self.result_asked(m["record"], s.query.get("system"))
         if result is None:
             return self._not_found()
+        if result["kind"] != "downstream" and not planted("pr_left_out"):
+            result["pr"] = self.pr_of(result["name"])
         raw = json.dumps(result).encode()
         self.previews[m["record"]] = raw
         return 200, "application/json", raw
@@ -1785,6 +1938,8 @@ class ProofBackend(NewCalls, FakeBackend):
         names |= {"declared", "outcomes", "steps", "gates", "hunt", "stage", "signals", "changes", "found", "reason"}
         if planted("format_omits_short"):
             names -= {"t", "x", "id"}
+        if planted("format_omits_pr"):
+            names -= {"pr", "base_branch", "base_commit"}
         return sorted(names)
 
     def _O46(self, s, m, b):
@@ -1827,7 +1982,7 @@ class ProofLoader:
 
     def __init__(self, kind: str = "local", tenants: int | None = 1, tokens: int | None = 1, name: str = "proof-backend"):
         self.name, self.kind = name, kind
-        self.limits = {"tenants": tenants, "tokens": tokens}
+        self.limits = {"tenants": tenants, "tokens": tokens, "checkout": True}
 
     def start(self, fixture: Path, work: Path, environ: Mapping[str, str]) -> ProofBackend:
         backend = self.backend_class(fixture, work, environ, self.limits)

@@ -1,8 +1,8 @@
 """The harness's own tests.
 
-No backend serves all of contract 1.2 yet, so the 276 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
-1.2.0; the two tests named for 218 keep their names). These prove the harness instead:
-all 276 collect under their contract names, each group selects, the skips follow
+No backend serves all of contract 1.3 yet, so the 311 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
+1.2.0, 276 at 1.2.13; the two tests named for 218 keep their names). These prove the harness instead:
+all 311 collect under their contract names, each group selects, the skips follow
 `limits`, a cloud call's test is not run until the call is served, and the loader,
 the fixture loading, `restart` and `advance` work against the stub backend.
 
@@ -72,39 +72,49 @@ def group_counts(functions: list[str]) -> dict[str, int]:
 
 # ---------------------------------------------------------------- the catalogue
 
+#: The group F tests 1.3 splits: `a` runs now, on the calls 1.3 gives a shape; `b` waits for a call or a minor.
+SPLIT = (6, 14, 47, 76, 78, 100, 103, 116)
+
+
 def test_the_catalogue_is_contract_1_1s_218():
-    """Named for 1.1's 218; the catalogue is contract 1.2's 272, 1.1 final's 222 and the 50 1.2 adds, and the
-    four 1.2.13 adds for the money paths (OT125 to OT128): 276."""
-    assert CONTRACT == "1.2"
-    assert len(catalogue.ENTRIES) == 276  # contract 1.2: 222, and OT93 to OT124, LT16, FT101 to FT116, KT16; 1.2.13: OT125 to OT128
-    assert catalogue.COUNTS == {"O": 128, "L": 16, "F": 116, "K": 16}
-    assert [e.id for e in catalogue.ENTRIES if e.group == "O"] == [f"OT{n}" for n in range(1, 129)]
-    assert [e.id for e in catalogue.ENTRIES if e.group == "L"] == [f"LT{n}" for n in range(1, 17)]
-    assert [e.id for e in catalogue.ENTRIES if e.group == "F"] == [f"FT{n}" for n in range(1, 117)]
+    """Named for 1.1's 218; the catalogue is 1.2.13's 276 (1.1 final's 222, the 50 1.2 adds and the four of the
+    money paths, OT125 to OT128) and the 35 more of contract 1.3: 311."""
+    assert CONTRACT == "1.3"
+    # 1.3 adds OT129 to OT133 and OT135, LT17 and FT117 to FT136, and splits eight tests in two (`SPLIT`).
+    assert len(catalogue.ENTRIES) == 276 + 6 + 1 + 20 + len(SPLIT) == 311
+    assert catalogue.COUNTS == {"O": 134, "L": 17, "F": 144, "K": 16}
+    assert [e.id for e in catalogue.ENTRIES if e.group == "O"] == [f"OT{n}" for n in range(1, 136) if n != 134]
+    assert [e.id for e in catalogue.ENTRIES if e.group == "L"] == [f"LT{n}" for n in range(1, 18)]
+    assert [e.id for e in catalogue.ENTRIES if e.group == "F"] == \
+        [f"FT{n}{half}" for n in range(1, 137) for half in (("a", "b") if n in SPLIT else ("",))]
     assert [e.id for e in catalogue.ENTRIES if e.group == "K"] == [f"KT{n}" for n in range(1, 17)]
-    assert len({e.name for e in catalogue.ENTRIES}) == 276
+    assert len({e.name for e in catalogue.ENTRIES}) == 311
     assert all(re.fullmatch(r"[a-z0-9_]+", e.name) and any(e.checks.startswith(part) for part in catalogue.PARTS) and e.holds
                for e in catalogue.ENTRIES)
 
 
 def test_only_ot23_and_ft6_are_starred():
     starred = {e.id: (e.tenants, e.tokens) for e in catalogue.ENTRIES if e.starred}
-    assert starred == {"OT23": (1, 2), "FT6": (2, 2)}
+    assert starred == {"OT23": (1, 2), "FT6a": (2, 2), "FT6b": (2, 2), "FT124": (1, 2)}
 
 
 def test_the_runners_and_local_products_tests_are_listed_where_the_contract_lists_them():
     listed = Counter(e.listed for e in catalogue.ENTRIES if e.group == "F")
     assert listed == {"the change runner's tests": 45, "the full backend's own calls": 35, "the full contract's tests": 20,
-                      "1.2's additions": 16}  # FT101 to FT116: 1.2's
+                      "1.2's additions": 16,  # FT101 to FT116: 1.2's, each split one's `b` among them
+                      "1.3's additions": len(SPLIT) + 20}  # each split one's `a`, and FT117 to FT136
 
 
 def test_the_call_table_holds_every_call_of_section_5():
-    assert len(calls.IDS) == 67 + 21 + 7 + 41  # 1.2: O47 to O67 and C24
+    assert len(calls.IDS) == 67 + 21 + 7 + 41 + 13  # 1.2: O47 to O67 and C24; 1.3: C25 to C37
     with_a_path = {c.id for c in calls.ALL}
     assert set(calls.IDS) - with_a_path == {"C9", "C22.31", "C22.37", "C22.38"}
     assert {c.id for c in calls.LIVE} == {"C7", "C11", "C13", "C14", "C15", "C16", "C18"}
     assert [c.method for c in calls.CLOUD if c.id == "C16" and c.state == "reserved"] == ["POST"]
-    assert len({c.id for c in calls.RESERVED} - {"C16", "C24"}) + 1 == 13   # with C9, which has no path; and C24 at 1.2
+    # 1.3 gives C1, C2 and C20's two calls their shape and leaves C20's `POST /content` reserved, with C9, which has no path.
+    assert {c.id for c in calls.RESERVED} == {"C3", "C4", "C5", "C6", "C8", "C10", "C12", "C16", "C17", "C19", "C20", "C24"}
+    assert [c.method for c in calls.CLOUD if c.id == "C20" and c.state == "reserved"] == ["POST"]
+    assert {c.id for c in calls.AT_A_CLOUD_ADDRESS} == {"C1", "C2", "C20", "C22.1", "C22.3", *(f"C{n}" for n in range(25, 38))}
     assert [c.id for c in calls.NEW_OPEN] == [f"O{n}" for n in range(47, 68)] and all(c.since == "1.2" for c in calls.NEW_OPEN)
     assert set(calls.MCP_REFUSED) - set(calls.MCP_REFUSED_1_1) == {"O54", "O55", "O64", "O65"}  # 1.2's
     assert len(calls.RUNNER) == 7 and len({c.id for c in calls.PRODUCT}) == 38
@@ -113,11 +123,11 @@ def test_the_call_table_holds_every_call_of_section_5():
 # ---------------------------------------------------------------- collection
 
 def test_all_218_collect_one_for_each_row_under_its_contract_name():
-    assert len(collected_ids()) == 276 + len(TWO_CASES)
+    assert len(collected_ids()) == 311 + len(TWO_CASES)
     functions = collected()
-    assert len(functions) == 276
+    assert len(functions) == 311
     assert sorted(functions) == sorted(e.function for e in catalogue.ENTRIES)
-    assert group_counts(functions) == {"O": 128, "L": 16, "F": 116, "K": 16}
+    assert group_counts(functions) == {"O": 134, "L": 17, "F": 144, "K": 16}
 
 
 def test_every_test_says_what_it_asserts():
@@ -142,7 +152,7 @@ def test_the_shared_package_holds_no_stub_backend():
 
 # ---------------------------------------------------------------- each group selects
 
-@pytest.mark.parametrize("group, count", [("O", 128), ("L", 16), ("F", 116), ("K", 16)])
+@pytest.mark.parametrize("group, count", [("O", 134), ("L", 17), ("F", 144), ("K", 16)])
 def test_a_group_is_selected_by_option_and_by_marker(group, count):
     by_option = collected(f"--contract-groups={group}")
     by_marker = collected("-m", f"group_{group.lower()}")
@@ -151,19 +161,19 @@ def test_a_group_is_selected_by_option_and_by_marker(group, count):
 
 
 def test_two_groups_are_selected_together():
-    assert group_counts(collected("--contract-groups=O,F")) == {"O": 128, "F": 116}
+    assert group_counts(collected("--contract-groups=O,F")) == {"O": 134, "F": 144}
 
 
 def test_a_local_loader_runs_o_and_l():
-    assert group_counts(collected("--contract-loader=stub_backend:local")) == {"O": 128, "L": 16}
+    assert group_counts(collected("--contract-loader=stub_backend:local")) == {"O": 134, "L": 17}
 
 
 def test_a_full_loader_runs_o_and_f():
-    assert group_counts(collected("--contract-loader=stub_backend:full")) == {"O": 128, "F": 116}
+    assert group_counts(collected("--contract-loader=stub_backend:full")) == {"O": 134, "F": 144}
 
 
 def test_the_option_overrides_the_loaders_kind():
-    assert group_counts(collected("--contract-loader=stub_backend:full", "--contract-groups=L")) == {"L": 16}
+    assert group_counts(collected("--contract-loader=stub_backend:full", "--contract-groups=L")) == {"L": 17}
 
 
 def test_an_unknown_group_is_refused():
@@ -195,7 +205,7 @@ def test_ot23_is_skipped_when_tokens_is_1_and_says_so():
 
 
 def test_ft6_is_skipped_when_tenants_is_1_and_says_so():
-    word, text = outcome("--contract-loader=stub_backend:full", "-k", "test_FT6_")
+    word, text = outcome("--contract-loader=stub_backend:full", "-k", "test_FT6a_")
     assert word == "skipped" and "skipped: tenants is 1" in text
 
 
@@ -241,11 +251,35 @@ def test_the_loader_hands_over_the_contracts_five(loaded):
     check_loader(stub_backend.local)
     check_backend(backend)
     assert backend.address.endswith("/api/v1") and backend.token
-    assert backend.limits == {"tenants": 1, "tokens": 1}
+    assert backend.limits == {"tenants": 1, "tokens": 1, "checkout": True}
     assert api.get("/contract", token=None).must_be(200).json["limits"] == backend.limits
     assert api.get("/health", token=None).must_be(200).first_key == "schema"
     assert api.get("/whoami", token=None).must_be_error(401, "no_token")
     assert api.get("/whoami", token="not-a-token").must_be_error(401, "bad_token")
+
+
+def test_every_loader_of_the_harness_gives_a_session_and_can_be_made_unhealthy(tmp_path):
+    """What 1.3 asks of every loader, beyond the five: a member's session, and a part that stops answering."""
+    import proof_backend
+    import proof_cloud
+    import proof_full
+
+    for n, one in enumerate((stub_backend.local, proof_backend.local, proof_full.full, proof_cloud.records)):
+        fx = fixture_module.Fixture(fixture_module.build("base", tmp_path / f"fixture-{n}"))
+        work = tmp_path / f"work-{n}"
+        work.mkdir()
+        backend = one.start(fx.folder, work, {fx.environ_names["key"]: fx.markers["key"]})
+        try:
+            check_backend(backend)
+            for role in ("admin", "member", "viewer"):
+                cookie, member = need(backend, "session")(role)
+                assert re.fullmatch(r"\w+=\S+", cookie) and member, (one.name, role)
+            api = Api(backend.address, None, TEST_INSTALL)
+            assert api.get("/health").must_be(200).json["ok"] is True
+            need(backend, "unhealthy")()
+            api.get("/health").must_be_error(503, "unavailable")
+        finally:
+            backend.close()
 
 
 def test_a_backend_missing_one_of_the_five_is_refused():
@@ -630,24 +664,24 @@ def test_the_refused_settings_name_every_case_of_the_ruling():
 def test_ft97_to_ft100_are_named_as_the_contract_names_them():
     """Contract 1.1 final: the four tests added to group F, by number and name, and where the
     contract lists them."""
-    named = {id: catalogue.BY_ID[id].name for id in ("FT97", "FT98", "FT99", "FT100")}
+    named = {id: catalogue.BY_ID[id].name for id in ("FT97", "FT98", "FT99", "FT100b")}
     assert named == {"FT97": "change_trigger_on_needs_a_cap", "FT98": "change_settings_refuse_what_the_runner_cannot_use",
-                     "FT99": "change_settings_need_who", "FT100": "project_name_is_its_slug"}
+                     "FT99": "change_settings_need_who", "FT100b": "project_name_is_one_text_everywhere"}  # split at 1.3; FT100a is 1.3's
     assert all(catalogue.BY_ID[id].listed == "the full backend's own calls"
-               and catalogue.BY_ID[id].holds.startswith("(1.1 final) ") for id in named)
+               and (catalogue.BY_ID[id].holds.startswith("(1.1 final) ") or id == "FT100b") for id in named)
 
 
 def test_the_catalogue_holds_1_1_finals_amended_sentences():
     """Contract 1.1 final's three amended tests, FT38's note, and what FT94 and FT74 hold beside FT98
     and FT99: the catalogue's sentences are the contract's own."""
     holds = {e.id: e.holds for e in catalogue.ENTRIES}
-    assert "names the project it belongs to in `project`, `{id, name}` of a project C22.1 lists" in holds["FT47"]
+    assert "names the project it belongs to in `project`, `{id, name}` of a project C22.1 lists" in holds["FT47b"]
     assert "for the arm's own lease and for a lease that does not exist" in holds["FT80"]
     assert "with a nineteenth 400 `unknown_field`" in holds["FT86"] and "in any order" in holds["FT86"]
     assert "400 `unknown_field` is the error word, not a reason of `bad_request`" in holds["FT38"]
     assert holds["FT74"] == "C22.7's `PUT` then `GET` returns what was set, money as strings, and `PUT` needs `approve`"
     assert holds["FT94"].endswith("a duration that is not a whole number of seconds answers `bad_request` and changes nothing")
-    assert "`invalid_<that field>`" in holds["FT98"] and "without `by`" in holds["FT99"] and "`invalid_name`" in holds["FT100"]
+    assert "`invalid_<that field>`" in holds["FT98"] and "without `by`" in holds["FT99"] and "`invalid_name`" in holds["FT100a"]
 
 
 def test_the_names_ft100_sends_are_each_outside_the_pattern_in_one_way():
@@ -858,9 +892,9 @@ def test_the_fakes_ran_line_is_one_poisson_graph_reads(tmp_path):
 def test_the_catalogue_holds_1_2s_fifty_and_fourteen():
     """The 50 tests 1.2 adds are listed together in the contract, and the 14 it amends keep their
     sentence and add 1.2's."""
-    added = [f"OT{n}" for n in range(93, 125)] + ["LT16"] + [f"FT{n}" for n in range(101, 117)] + ["KT16"]
+    added = [f"OT{n}" for n in range(93, 125)] + ["LT16"] + [f"FT{n}b" if n in SPLIT else f"FT{n}" for n in range(101, 117)] + ["KT16"]
     assert len(added) == 50 and all(catalogue.BY_ID[i].listed == "1.2's additions" for i in added)
-    amended = ["OT3", "OT20", "OT22", "OT46", "OT69", "OT70", "OT92", "LT11", "LT15", "FT47", "FT98", "FT99", "KT1", "KT2"]
+    amended = ["OT3", "OT20", "OT22", "OT46", "OT69", "OT70", "OT92", "LT11", "LT15", "FT47b", "FT98", "FT99", "KT1", "KT2"]
     assert [e.id for e in catalogue.ENTRIES if "(amended at 1.2: " in e.holds] == amended
 
 
@@ -885,3 +919,47 @@ def test_the_schema_other_scene_lays_an_id_of_no_family_over_schema_2(tmp_path):
     assert other.added["scenes"]["schema_other"] == "acme.diff/2" == other.doc(rel)["schema"]
     assert base.doc(rel)["schema"] == "poisson-prove.diff/2"
     assert {k: v for k, v in other.doc(rel).items() if k != "schema"} == {k: v for k, v in base.doc(rel).items() if k != "schema"}
+
+
+# ---- contract 1.3 (1.3.0) ------------------------------------------------------------------------
+
+def test_the_catalogue_holds_what_1_3_adds_and_restates():
+    """The tests 1.3 adds are listed together, and each one it restates keeps its sentence and says how."""
+    added = [f"OT{n}" for n in (129, 130, 131, 132, 133, 135)] + ["LT17"] + [f"FT{n}a" for n in SPLIT] + [f"FT{n}" for n in range(117, 137)]
+    assert sorted(e.id for e in catalogue.ENTRIES if e.listed == "1.3's additions") == sorted(added)
+    assert all(catalogue.BY_ID[i].holds.startswith("(1.3) ") or i.endswith("a") for i in added)
+    restated = [e.id for e in catalogue.ENTRIES if "restated at 1.3: " in e.holds]
+    assert {"OT1", "OT2", "OT3", "OT7", "OT72", "OT74", "LT1", "FT1", "FT3", "FT13"} <= set(restated), restated
+
+
+def test_a_backend_with_no_checkout_runs_the_open_tests_of_what_it_serves():
+    """On `limits.checkout` false, a group O test of a call it does not serve is skipped and says so, one that loads
+    its own backend among them; OT131, which is of such a backend alone, is skipped where there is a checkout."""
+    from poisson_contract_tests import plugin
+
+    done = run_pytest("-rs", "-q", "-p", "no:randomly", "--contract-loader=proof_cloud:records", "--contract-groups=O", "-k",
+                      "OT11_ or OT24_ or OT72_ or OT86_ or OT129_ or OT131_ or OT135_")
+    assert re.search(r"\b4 passed, 3 skipped\b", done.stdout), done.stdout + done.stderr
+    assert "skipped: no checkout" in done.stdout
+    word, text = outcome("--contract-loader=stub_backend:local", "-k", "test_OT131_")
+    assert word == "skipped" and "skipped: checkout is true" in text
+    assert plugin.ONLY_WITH_NO_CHECKOUT < plugin.WITH_NO_CHECKOUT
+
+
+def test_a_test_frozen_for_a_later_minor_runs_where_the_loader_names_it():
+    word, text = outcome("--contract-loader=proof_full:full", "-k", "test_FT48_")
+    assert word == "skipped" and "frozen for the minor in which" in text
+    word, text = outcome("--contract-loader=proof_full:later", "-k", "test_FT48_")
+    assert word == "passed", text
+
+
+def test_the_1_3_additions_lie_beside_the_fixture(tmp_path):
+    """The kept records a backend with no checkout is asked to store, and the pull request that made one of the
+    comparisons, are laid over a built folder from `fixture_1_3/`; each record is one the format names."""
+    fx = fixture_module.Fixture(fixture_module.build("base", tmp_path / "base"))
+    files = fx.added["records"]["files"]
+    assert len(files) >= 4 and {fx.comparison("worse")["name"], fx.comparison("model_swap")["name"]} <= set(files)
+    assert len({json.loads(fx.bytes(file))["id"] for file in files.values()}) == len(files)
+    assert "started_by_pull_request" not in fx.flags
+    pulled = fixture_module.Fixture(fixture_module.build("pull_request", tmp_path / "pull_request")).flags["started_by_pull_request"]
+    assert set(pulled["pr"]) == {"number", "title", "branch", "commit", "base_branch", "base_commit", "merge_base", "url"}

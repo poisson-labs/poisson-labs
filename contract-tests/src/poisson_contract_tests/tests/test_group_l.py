@@ -1,4 +1,4 @@
-"""Group L, the local server only: LT1 to LT15 (contract 1.1) and LT16 (contract 1.2)."""
+"""Group L, the local server only: LT1 to LT15 (contract 1.1), LT16 (contract 1.2) and LT17 (contract 1.3)."""
 
 from __future__ import annotations
 
@@ -176,7 +176,8 @@ def is_address(host: str) -> bool:
 
 
 def test_LT1_every_live_cloud_call_answers_402(api, fx):
-    """Each of the ten live cloud paths answers 402 with a `poisson.api.cloud_feature/1` document whose `cloud_feature` is true."""
+    """Each of the ten paths of the seven live cloud calls, C7, C11, C13, C14, C15, C16's `GET` and C18, answers 402 with a `poisson.api.cloud_feature/1` document whose `cloud_feature` is true."""
+    assert {c.id for c in calls.LIVE} == {"C7", "C11", "C13", "C14", "C15", "C16", "C18"} and len(calls.LIVE) == 10
     for call in calls.LIVE:
         reply = bare(api, call, fx)
         assert reply.status == 402, f"{call.id} {call.method} {call.path} answered {reply.status}"
@@ -450,3 +451,24 @@ def test_LT16_cookie_call_without_a_client_word_is_the_dashboards(api, fx, backe
     assert asked.is_json and asked.is_error(403, "not_allowed"), \
         f"O45 with the dashboard's cookie and no client word answered {asked.status} {asked.raw[:200]!r}: not as the dashboard's"
     api.get("/systems", client=None, token=None).must_be_error(400, "bad_request")
+
+
+# ---- a call made only at a cloud address ---------------------------------------------------------
+
+
+def test_LT17_calls_made_only_at_a_cloud_address_not_served_at_home(api, fx, backend, contract_document):
+    """C1, C2, C20, C22.1, C22.3 and C25 to C37 each answer 404 `not_in_this_version` on the local server, never 402, to a terminal's token and to the dashboard's session alike; and `GET /contract` lists each with `served: false`."""
+    said = {(c["id"], c["method"], c["path"]): c["served"] for c in contract_document["calls"]}
+    cookie, _ = need(backend, "session")("admin")
+    browser = api.with_(token=None, install=None, client="dashboard", extra={"Cookie": cookie, "Origin": origin_of(api.address)})
+    browser.get("/whoami").must_be(200)  # the session is a good one
+    asked = [c for c in calls.AT_A_CLOUD_ADDRESS]
+    assert {c.id for c in asked} == {"C1", "C2", "C20", "C22.1", "C22.3"} | {f"C{n}" for n in range(25, 38)}
+    for call in asked:
+        assert said.get((call.id, call.method, call.path)) is False, \
+            f"GET /contract says {said.get((call.id, call.method, call.path), 'nothing')} of {call.id} {call.method} {call.path}"
+        for who, sender in (("a terminal", api), ("the dashboard", browser)):
+            reply = bare(sender, call, fx)
+            assert reply.status != 402, f"{call.id} {call.method} {call.path} answered 402 to {who}"
+            assert reply.is_json and reply.is_error(404, "not_in_this_version"), \
+                f"{call.id} {call.method} {call.path} answered {who} {reply.status} {reply.raw[:200]!r}"

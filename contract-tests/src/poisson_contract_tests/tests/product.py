@@ -11,13 +11,12 @@ the contract leaves unsaid is still one constant, in one place (GAPS.md, B15 to 
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from .. import calls
 from ..fixture import Fixture, utc
-from ..loader import need
 from ..wire import Api, Reply, q
+from . import at_cloud
 from . import test_group_f_product as F
 
 #: C22.16's four audits, by trigger kind.
@@ -30,7 +29,8 @@ def served(document: dict, prefix: str = "C22.") -> set[str]:
 
 
 def lists(fx: Fixture, document: dict) -> dict[str, str]:
-    """Every served C22 list call's path: C22.1, and C22.16 once for each audit."""
+    """Every served C22 list call's path: C22.1, which a session alone asks for (`at_cloud.signed_in`), and
+    C22.16 once for each audit."""
     have, out = served(document), {}
     if "C22.1" in have:
         out["C22.1"] = "/projects"
@@ -42,10 +42,11 @@ def lists(fx: Fixture, document: dict) -> dict[str, str]:
 class Asked:
     """One request of a C22 call: enough to send it, and to send it again with a field no version knows."""
 
-    def __init__(self, call: calls.Call, path: str, body: Any = None, **kw: Any):
-        self.call, self.path, self.body, self.kw = call, path, body, kw
+    def __init__(self, call: calls.Call, path: str, body: Any = None, who: Api | None = None, **kw: Any):
+        self.call, self.path, self.body, self.who, self.kw = call, path, body, who, kw
 
     def send(self, api: Api, surprise: bool = False) -> Reply:
+        api = self.who or api                       # C22.1 and C22.3 are a signed-in admin's (1.3)
         kw, body = dict(self.kw), self.body
         if self.call.method == "GET" or self.call.method == "DELETE":
             if surprise:
@@ -64,17 +65,18 @@ def requests(api: Api, fx: Fixture, backend: Any, document: dict, report: str | 
     C22.26 (a release needs a held lease, FT64) and C22.32 (the confirm step writes the repo, FT67)."""
     have, p = served(document), F.P(fx)
     report = q(report or fx.comparison("worse")["name"])
-    second = str(Path(need(backend, "root")) / "second")
     out: list[Asked] = []
+    admin = at_cloud.signed_in(api, backend) if have & {"C22.1", "C22.3"} else None
 
     def add(id: str, method: str, path: str, body: Any = None, ends: str | None = None, **kw: Any) -> None:
         if id in have:
             out.append(Asked(next(c for c in calls.PRODUCT if c.id == id and c.method == method
                                   and (ends is None or c.path.endswith(ends))), path, body, **kw))
 
-    add("C22.1", "GET", "/projects")
+    add("C22.1", "GET", "/projects", who=admin)
     add("C22.2", "GET", p)
-    add("C22.3", "POST", "/projects", {**F.NEW_PROJECT, "repo": second})
+    if admin is not None:
+        add("C22.3", "POST", "/projects", {"name": at_cloud.OTHER_SYSTEM, "system": at_cloud.OTHER_SYSTEM, "by": admin.member}, who=admin)
     add("C22.4", "GET", f"{p}/view")
     add("C22.5", "GET", f"{p}/triggers")
     add("C22.6", "PUT", f"{p}/triggers/cron/cap", {"usd": "5.00", "by": F.BY})
@@ -122,13 +124,13 @@ def sweep(api: Api, fx: Fixture, backend: Any, document: dict) -> list[tuple[cal
     return [(asked.call, asked.send(api)) for asked in requests(api, fx, backend, document)]
 
 
-def project_state(api: Api, fx: Fixture, document: dict) -> list[Any]:
+def project_state(api: Api, fx: Fixture, backend: Any, document: dict) -> list[Any]:
     """What a refused request must leave as it was: the projects, the caps, the prices, the clones,
     the settings, each where it is served."""
     have, p, out = served(document), F.P(fx), []
     for id, path in (("C22.1", "/projects"), ("C22.5", f"{p}/triggers"), ("C22.20", "/cap"), ("C22.22", "/prices"),
                      ("C22.8", f"{p}/clones"), ("C22.7", F.settings_path(fx)), ("C22.11", f"{p}/alerts")):
         if id in have:
-            reply = api.get(path)
+            reply = (at_cloud.signed_in(api, backend) if id == "C22.1" else api).get(path)
             out.append((path, reply.status, reply.json if reply.is_json else reply.raw))
     return out

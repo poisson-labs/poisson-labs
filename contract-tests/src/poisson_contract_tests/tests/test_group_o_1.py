@@ -17,7 +17,7 @@ from ..fixture import Fixture, parse_utc
 from ..loader import need
 from ..wire import (CLIENT_WORDS, ERROR_KEYS, ERROR_WORDS, ID, JOB_STATUSES, MONEY, RECORD_KEYS, SCOPES, UTC,
                     VERDICT_WORDS, WORD, Api, Num, Reply, documents, fields, holds, q, same_document, walk)
-from . import product
+from . import at_cloud, product
 from .support import (RESULT_FILE, baseline_for, REVISE_BODY, TERMINAL, TOOL_PREFIXES, Session, bare, ident, is_tool, make_plan,
                       names, outside_tools, plan, run_to_end, start, wait)
 
@@ -36,6 +36,22 @@ LISTED_RECORDS = ("O6", "O21", "O25", "O29", "O32")
 LIMITED = ("C1", "C22.15")
 
 
+def _swept(api: Api, fx: Fixture, backend: Any, document: dict) -> list[tuple[calls.Call, Reply]]:
+    """One good request of every cloud call `GET /contract` says is served: C22's, and those 1.3 adds."""
+    return product.sweep(api, fx, backend, document) + at_cloud.sweep(api, fx, backend, document)
+
+
+def _made(api: Api, fx: Fixture, backend: Any, document: dict) -> Session | None:
+    """One request of every open call; None on a backend with no checkout, which serves four of them."""
+    return None if at_cloud.no_checkout(document) else Session(api, fx, backend).run()
+
+
+def _open_served(document: dict) -> tuple[list[calls.Call], list[calls.Call]]:
+    """The open calls this backend serves, and those it does not (1.3: a backend with no checkout)."""
+    have = at_cloud.served(document)
+    return [c for c in calls.OPEN if c.id in have], [c for c in calls.OPEN if c.id not in have]
+
+
 def _exact_items(api: Api, path: str) -> list:
     out, cursor = [], None
     while True:
@@ -50,34 +66,41 @@ def _carries(tree: Any, doc: Any) -> bool:
     return any(same_document(d, doc) for d in documents(tree, schema=doc["schema"]))
 
 
-def _lists(api: Api, fx: Fixture, document: dict) -> dict[str, str]:
-    """Every open list call's path, after making three plans and one finished job; and every C22
-    list call's that `GET /contract` says is served (C22.1, and C22.16's four audits)."""
+def _lists(api: Api, fx: Fixture, backend: Any, document: dict) -> dict[str, tuple[Api, str]]:
+    """Every open list call, as who asks it and its path, after making three plans and one finished job; and
+    every C22 list call that `GET /contract` says is served (C22.1, a signed-in member's, and C22.16's four audits)."""
     for _ in range(2):
         plan(api, fx)
     _, job = run_to_end(api, fx)
     s = q(fx.system)
-    return {"O6": "/systems", "O13": f"/systems/{s}/setup/changes", "O21": f"/systems/{s}/plans", "O25": "/jobs",
+    paths = {"O6": "/systems", "O13": f"/systems/{s}/setup/changes", "O21": f"/systems/{s}/plans", "O25": "/jobs",
             "O27": f"/jobs/{q(job['name'])}/log", "O29": f"/systems/{s}/runs", "O32": f"/systems/{s}/comparisons",
             "O38": f"/runs/{q(fx.captured_run['name'])}/rows",
             "O44": f"/comparisons/{q(fx.comparison('model_swap')['name'])}/rows",
             **product.lists(fx, document)}
+    return {id: (at_cloud.signed_in(api, backend) if id == "C22.1" else api, path) for id, path in paths.items()}
 
 
 def _product_errors(api: Api, fx: Fixture, backend: Any, document: dict) -> list[Reply]:
-    """One wrong request of every served C22 call that takes one: a field no version knows; and a
-    project that does not exist. Empty where no C22 call is served."""
+    """One wrong request of every served cloud call that takes one: a field no version knows; and a
+    project that does not exist. Empty where no cloud call is served."""
     out = [asked.send(api, surprise=True) for asked in product.requests(api, fx, backend, document)]
+    out += [reply for _, reply in at_cloud.sweep(api, fx, backend, document, surprise=True)]
+    if "C20" in at_cloud.served(document):
+        out.append(api.get("/consent"))             # a session's call, made with a token
     if "C22.2" in product.served(document):
         out.append(api.get("/projects/no-such-project"))
     return out
 
 
-def _errors(api: Api, fx: Fixture) -> list[Reply]:
+def _errors(api: Api, fx: Fixture, document: dict) -> list[Reply]:
     """One of each kind of wrong request the open part can be sent."""
-    out = [bare(api, c, fx, token=None) for c in calls.OPEN if c.token]
-    out += [bare(api, c, fx, token="not-a-token-of-any-tenant") for c in calls.OPEN if c.token]
+    here, _ = _open_served(document)
+    out = [bare(api, c, fx, token=None) for c in here if c.token]
+    out += [bare(api, c, fx, token="not-a-token-of-any-tenant") for c in here if c.token]
     out.append(api.get("/no-such-call"))
+    if at_cloud.no_checkout(document):
+        return out + [api.get("/whoami", query={"surprise": "1"})]
     out.append(api.get("/systems", query={"surprise": "1"}))
     out.append(api.get("/runs/no-such-run"))
     out.append(api.get("/systems", query={"limit": 201}))
@@ -100,12 +123,14 @@ def _check_error(reply: Reply) -> None:
     assert body["next"] is None or isinstance(body["next"], str)
 
 
-def _check_record(record: dict) -> None:
+def _check_record(record: dict, by_a_session: bool = False) -> None:
+    """The six keys. A record a signed-in member's session made was sent by no install, and says `null` (1.3)."""
     for key in RECORD_KEYS:
         assert key in record, f"a record lacks `{key}`: {sorted(record)}"
     assert ID.match(record["id"]), record["id"]
     assert isinstance(record["tenant"], str) and record["tenant"]
-    assert ID.match(record["install"]) and record["install"].startswith("ins_"), record["install"]
+    if not (by_a_session and record["install"] is None):
+        assert ID.match(record["install"]) and record["install"].startswith("ins_"), record["install"]
     assert isinstance(record["by"], dict) and set(record["by"]) == {"id", "name"}, record["by"]
     assert UTC.match(record["created_at"]), record["created_at"]
 
@@ -114,25 +139,30 @@ def _plans_runs(api: Api, fx: Fixture, plan_name: str) -> list[dict]:
     return [r for r in api.items(f"/systems/{q(fx.system)}/runs") if (r.get("started") or {}).get("plan") == plan_name]
 
 
-def test_OT1_health_contract_and_format_need_no_token(api, fx):
-    """With no token, O1, O2 and both forms of O46 answer 200, and every other open call answers 401 `no_token`."""
-    for call in calls.OPEN:
+def test_OT1_health_contract_and_format_need_no_token(api, fx, contract_document):
+    """With no token, O1, O2 and both forms of O46 answer 200, and every other open call the backend serves answers 401 `no_token`; one it does not serve answers 404 `not_in_this_version` first (restated at 1.3)."""
+    here, elsewhere = _open_served(contract_document)
+    assert {"O1", "O2", "O46"} <= {c.id for c in here}
+    for call in here:
         reply = bare(api, call, fx, token=None)
         if call.token:
             reply.must_be_error(401, "no_token")
         else:
             reply.must_be(200)
+    for call in elsewhere:
+        bare(api, call, fx, token=None).must_be_error(404, "not_in_this_version")
 
 
-def test_OT2_bad_token_refused(api, fx):
-    """With a token that maps to no tenant, every open call that needs a token answers 401 `bad_token`."""
-    for call in calls.OPEN:
+def test_OT2_bad_token_refused(api, fx, contract_document):
+    """With a token that maps to no tenant, every call served that takes a token answers 401 `bad_token`: the open calls that need one, and C1, C2 and C27 at a cloud address. Restated at 1.3: not asked of a call that takes none, nor of one a signed-in member's session alone makes, where FT124 holds the 403."""
+    here, _ = _open_served(contract_document)
+    for call in here + at_cloud.token_calls(contract_document):
         if call.token:
             bare(api, call, fx, token="not-a-token-of-any-tenant").must_be_error(401, "bad_token")
 
 
 def test_OT3_contract_document_lists_every_call(api):
-    """`GET /contract` is `poisson.api.contract/1` with `contract` `1.<n>` (n at least 1: no test holds a backend to one minor), `backend`, an entry with `served` and `max_bytes` for every call id of the contract (O1 to O67, C1 to C20 and C24, C21, C22; `max_bytes` a whole number above zero for C1 and C22.15 where served, `null` for every other call), `features`, `tools` holding the six tool schema ids, `tools_waiting` a list of ids also in `tools`, and `limits` of exactly `tenants` and `tokens`. Amended at 1.2."""
+    """`GET /contract` is `poisson.api.contract/1` with `contract` `1.<n>` (n at least 1: no test holds a backend to one minor), `backend`, an entry with `served` and `max_bytes` for every call id of the contract (O1 to O67, C1 to C20 and C24, C21, C22, and C25 to C37; `max_bytes` a whole number above zero for C1 and C22.15 where served, `null` for every other call), `features`, `tools` holding the six tool schema ids, `tools_waiting` a list of ids also in `tools`, and `limits` of exactly `tenants`, `tokens` and `checkout` (true or false: whether the backend runs where the repository and the tools are). Amended at 1.2; restated at 1.3."""
     reply = api.get("/contract", token=None).must_be(200)
     body = reply.json
     assert reply.first_key == "schema" and body["schema"] == "poisson.api.contract/1"
@@ -169,23 +199,26 @@ def test_OT3_contract_document_lists_every_call(api):
     assert all(isinstance(i, str) and i in body["tools"] for i in waiting), f"`tools_waiting` names an id `tools` does not: {waiting}"
     for id in calls.IDS_1_2:
         assert id in listed, f"GET /contract does not list {id}, which 1.2 adds"
-    assert set(body["limits"]) == {"tenants", "tokens"} and len(body["limits"]) == 2, body["limits"]
-    for value in body["limits"].values():
+    for id in calls.IDS_1_3:
+        assert id in listed, f"GET /contract does not list {id}, which 1.3 adds"
+    assert set(body["limits"]) == {"tenants", "tokens", "checkout"}, body["limits"]
+    assert isinstance(body["limits"]["checkout"], bool), body["limits"]
+    for value in (body["limits"]["tenants"], body["limits"]["tokens"]):
         assert value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 1), body["limits"]
 
 
 @pytest.mark.scene("setup_pending")
 def test_OT4_every_body_has_schema_first(api, fx, backend, contract_document):
-    """Across one request of every open call, one of every C22 call `GET /contract` says is served, and one of each kind of error, every JSON body has `schema` as its first key; O46 answers `text/markdown` and `text/html`, a served C22 call its named type, and their errors are the JSON error document."""
-    session = Session(api, fx, backend).run()
-    for call, reply in session.made + product.sweep(api, fx, backend, contract_document):
+    """Across one request of every open call, one of every cloud call `GET /contract` says is served, and one of each kind of error, every JSON body has `schema` as its first key; O46 answers `text/markdown` and `text/html`, a served C22 call its named type, and their errors are the JSON error document."""
+    session = _made(api, fx, backend, contract_document)
+    for call, reply in (session.made if session else []) + _swept(api, fx, backend, contract_document):
         if call.type != "application/json" and (call.state == "open" or reply.status < 400):
             reply.must_be(200)
             assert reply.content_type == call.type, f"{call.id} answered {reply.content_type}, not {call.type}"
         else:
             assert reply.is_json, f"{call.id} {reply} is not JSON"
             assert reply.first_key == "schema", f"{call.id} {reply}: first key is {reply.first_key!r}"
-    for reply in _errors(api, fx) + _product_errors(api, fx, backend, contract_document):
+    for reply in _errors(api, fx, contract_document) + _product_errors(api, fx, backend, contract_document):
         assert reply.is_json and reply.first_key == "schema", reply
     for path in ("/results/format", "/results/format.html"):
         api.get(path, query={"surprise": "1"}, token=None).must_be_error(400, "unknown_field")
@@ -202,12 +235,19 @@ def test_OT5_unknown_path_is_not_in_this_version(api, fx):
 
 
 def test_OT6_unknown_field_refused(api, fx, backend, contract_document):
-    """A body field or a query field the version does not know answers 400 `unknown_field`, on the open calls and on every C22 call `GET /contract` says is served, and no plan, job, setup text, project, cap, price, clone or setting has changed after."""
+    """A body field or a query field the version does not know answers 400 `unknown_field`, on the open calls and on every cloud call `GET /contract` says is served, and no plan, job, setup text, project, switch, cap, price, clone or setting has changed after."""
     s = q(fx.system)
-    state = product.project_state(api, fx, contract_document)
+    if "C1" in at_cloud.served(contract_document):
+        at_cloud.taking(api, fx, backend)  # what the sweep sets up first, so that nothing it is refused is hidden by it
+    state = product.project_state(api, fx, backend, contract_document)
     for asked in product.requests(api, fx, backend, contract_document):
         asked.send(api, surprise=True).must_be_error(400, "unknown_field")
-    assert product.project_state(api, fx, contract_document) == state
+    for _, reply in at_cloud.sweep(api, fx, backend, contract_document, surprise=True):
+        reply.must_be_error(400, "unknown_field")
+    assert product.project_state(api, fx, backend, contract_document) == state
+    if at_cloud.no_checkout(contract_document):
+        api.get("/whoami", query={"surprise": "1"}).must_be_error(400, "unknown_field")
+        return
     plans, jobs = names(api, f"/systems/{s}/plans"), names(api, "/jobs")
     setup = api.get(f"/systems/{s}/setup").must_be(200).json
     make_plan(api, fx, surprise=1).must_be_error(400, "unknown_field")
@@ -223,31 +263,34 @@ def test_OT6_unknown_field_refused(api, fx, backend, contract_document):
 
 @pytest.mark.scene("setup_pending")
 def test_OT7_error_document_shape(api, fx, backend, contract_document):
-    """Every error answer (no token, a bad token, an unknown path, an unknown field, a missing record, a limit over 200, a refused client, a call with no client word, no contract version or neither (`GET /systems`, and `GET /health` and `GET /contract`, which need no token: each 400 `bad_request`; not O46, which answers without them, OT95), any error among one request of every open call, and one wrong request of every C22 call `GET /contract` says is served) is `poisson.api.error/1` with `schema` first and `error`, `reason`, `sentence` and `next`, an `error` word of the closed list, and that word's status."""
-    replies = _errors(api, fx)
+    """Every error answer (no token, a bad token, an unknown path, an unknown field, a missing record, a limit over 200, a refused client, a call with no client word, no contract version or neither (`GET /systems`, and `GET /health` and `GET /contract`, which need no token: each 400 `bad_request`; not O46, which answers without them, OT95), any error among one request of every open call, and one wrong request of every cloud call `GET /contract` says is served) is `poisson.api.error/1` with `schema` first and `error`, `reason`, `sentence` and `next`, an `error` word of the closed list, `too_many_tries` among them since 1.3, and that word's status."""
+    replies = _errors(api, fx, contract_document)
+    bare_ = at_cloud.no_checkout(contract_document)
     # Since 1.2 both forms of O46 answer with neither header (OT95), so they are not asked here.
-    for path, token in (("/systems", api.token), ("/health", None), ("/contract", None)):
+    for path, token in (("/whoami" if bare_ else "/systems", api.token), ("/health", None), ("/contract", None)):
         for missing in ({"client": None}, {"contract": None}, {"client": None, "contract": None}):
             reply = api.get(path, token=token, **missing)
             assert reply.is_json and reply.is_error(400, "bad_request"), \
                 f"GET {path} with no {' and no '.join(missing)} header answered {reply.status}: {reply.raw[:200]!r}"
             replies.append(reply.must_be_error(400, "bad_request"))
         api.get(path, token=token).must_be(200)
-    replies += [r for _, r in Session(api, fx, backend).run().made if r.status >= 400]
+    session = _made(api, fx, backend, contract_document)
+    replies += [r for _, r in (session.made if session else []) if r.status >= 400]
     replies += _product_errors(api, fx, backend, contract_document)
     for reply in replies:
         _check_error(reply)
     found = {r.error for r in replies}
-    for word in ("no_token", "bad_token", "not_in_this_version", "unknown_field", "not_found", "bad_request", "not_allowed"):
+    for word in ("no_token", "bad_token", "not_in_this_version", "unknown_field", "bad_request", "not_allowed", *(() if bare_ else ("not_found",))):
         assert word in found, f"no answer carried `{word}`"
 
 
 @pytest.mark.scene("setup_pending")
 def test_OT8_response_names_contract_version(api, fx, backend, contract_document):
     """Every response, success or error, carries `X-Poisson-Contract` with the version `GET /contract` gives."""
-    Session(api, fx, backend).run()
-    _errors(api, fx)
-    assert len(api.seen) > 100
+    session = _made(api, fx, backend, contract_document)
+    _swept(api, fx, backend, contract_document)
+    _errors(api, fx, contract_document)
+    assert len(api.seen) > (100 if session else 15)
     for reply in api.seen:
         assert reply.header("X-Poisson-Contract") == contract_document["contract"], \
             f"{reply}: X-Poisson-Contract is {reply.header('X-Poisson-Contract')!r}"
@@ -255,9 +298,9 @@ def test_OT8_response_names_contract_version(api, fx, backend, contract_document
 
 @pytest.mark.scene("setup_pending")
 def test_OT9_every_record_carries_the_six_keys(api, fx, backend, contract_document):
-    """Every system, plan, job, run and comparison, answered alone or in a list, carries `id`, `name`, `tenant`, `install`, `by` (`{id, name}`) and `created_at`, and alone has `schema` first; so does every project and reported check of the C22 calls `GET /contract` says are served. Since 1.2.3, the `Session`'s `slow` comparison is planned after a baseline of its scenario has run (`Session`, `baseline_for`), so it covers only scenarios its baseline ran."""
-    session = Session(api, fx, backend).run()
-    for id in SINGLE_RECORDS:
+    """Every system, plan, job, run and comparison, answered alone or in a list, carries `id`, `name`, `tenant`, `install`, `by` (`{id, name}`) and `created_at`, and alone has `schema` first; so does every project and reported check of the C22 calls `GET /contract` says are served. `install` is an id or, on a record a signed-in member's session made, `null` (restated at 1.3). Since 1.2.3, the `Session`'s `slow` comparison is planned after a baseline of its scenario has run (`Session`, `baseline_for`), so it covers only scenarios its baseline ran."""
+    session = _made(api, fx, backend, contract_document)
+    for id in SINGLE_RECORDS if session else ():
         for reply in session.replies(id):
             assert reply.status in (200, 201, 202), f"{id} {reply}: {reply.raw[:300]!r}"
             assert reply.first_key == "schema", f"{id}: first key is {reply.first_key!r}"
@@ -266,13 +309,13 @@ def test_OT9_every_record_carries_the_six_keys(api, fx, backend, contract_docume
         if call.id in ("C22.2", "C22.3", "C22.15"):
             assert reply.status in (200, 201), f"{call.id} {reply}: {reply.raw[:300]!r}"
             assert reply.first_key == "schema", f"{call.id}: first key is {reply.first_key!r}"
-            _check_record(reply.json)
+            _check_record(reply.json, by_a_session=call.id == "C22.3")
         if call.id == "C22.1":
             items = reply.must_be(200).json["items"]
-            assert items, "C22.1 listed nothing"
+            assert items or session is None, "C22.1 listed nothing"
             for item in items:
-                _check_record(item)
-    for id in LISTED_RECORDS:
+                _check_record(item, by_a_session=True)
+    for id in LISTED_RECORDS if session else ():
         for reply in session.replies(id):
             items = reply.must_be(200).json["items"]
             assert items, f"{id} listed nothing"
@@ -323,7 +366,7 @@ def test_OT10_tenant_is_the_tokens(api, fx, backend):
 
 
 def test_OT11_whoami_names_tenant_and_scopes(api, contract_document):
-    """O3 gives `tenant`, `signed_in`, `by` as `{id, name}`, a list of the token's scopes (every scope, for a token that holds them all) and a list of the feature words `GET /contract` gives."""
+    """O3 gives `tenant`, `signed_in`, `by` as `{id, name}`, a list of the token's scopes (every scope, for a token that holds them all; `read` and `send` for a member's token at a cloud address that holds no checkout) and a list of the feature words `GET /contract` gives. Restated at 1.3: this is a person's token; a machine's is FT123's and a session's FT132's."""
     reply = api.get("/whoami").must_be(200)
     body = reply.json
     assert reply.first_key == "schema"
@@ -331,7 +374,8 @@ def test_OT11_whoami_names_tenant_and_scopes(api, contract_document):
     assert isinstance(body["signed_in"], bool)
     assert isinstance(body["by"], dict) and set(body["by"]) == {"id", "name"}
     lists = [v for v in body.values() if isinstance(v, list)]
-    assert any(sorted(v) == sorted(SCOPES) for v in lists), f"no list of O3 is the scopes {SCOPES}: {body}"
+    scopes = ["read", "send"] if at_cloud.no_checkout(contract_document) else SCOPES
+    assert any(sorted(v) == sorted(scopes) for v in lists), f"no list of O3 is the scopes {scopes}: {body}"
     features = sorted(contract_document["features"])
     assert any(sorted(v) == features for v in lists), \
         f"no list of O3 is the feature words {features}: {body}"
@@ -339,22 +383,25 @@ def test_OT11_whoami_names_tenant_and_scopes(api, contract_document):
 
 @pytest.mark.scene("setup_pending")
 def test_OT12_ids_match_the_pattern(api, fx, backend, contract_document):
-    """Across one request of every open call and of every C22 call `GET /contract` says is served, every record's `id` and `install`, and every row's `id`, is `<kind>_<26 characters>` of lowercase Crockford base 32, and a system, plan, job, run and comparison carry the kinds `sys`, `pln`, `job`, `run`, `cmp`, and a project `prj`. Since 1.2.3, the `Session`'s `slow` comparison is planned after a baseline of its scenario has run (`Session`, `baseline_for`), so it covers only scenarios its baseline ran."""
-    session = Session(api, fx, backend).run()
-    swept = product.sweep(api, fx, backend, contract_document)
+    """Across one request of every open call and of every C22 call `GET /contract` says is served, every record's `id` and `install`, and every row's `id`, is `<kind>_` and 26 characters of lowercase Crockford base 32 or, since 1.3, 32 lowercase hexadecimal digits, and a system, plan, job, run and comparison carry the kinds `sys`, `pln`, `job`, `run`, `cmp`, and a project `prj`. Since 1.2.3, the `Session`'s `slow` comparison is planned after a baseline of its scenario has run (`Session`, `baseline_for`), so it covers only scenarios its baseline ran."""
+    session = _made(api, fx, backend, contract_document)
+    swept = _swept(api, fx, backend, contract_document)
     for call, reply in swept:
         if call.id in ("C22.2", "C22.3"):
             assert reply.json["id"].startswith("prj_"), f"{call.id}: {reply.json.get('id')}"
     seen = 0
-    for call, reply in session.made + swept:
+    for call, reply in (session.made if session else []) + swept:
         if call.id == "O2" or not reply.is_json:
             continue
         for _, value in outside_tools(reply.json):
             if isinstance(value, dict) and "id" in value and "tenant" in value:
                 seen += 1
                 assert isinstance(value["id"], str) and ID.match(value["id"]), f"{call.id}: id {value['id']!r}"
-                assert ID.match(value["install"]) and value["install"].startswith("ins_"), f"{call.id}: {value['install']!r}"
+                if value["install"] is not None or call.id not in ("C22.1", "C22.2", "C22.3"):
+                    assert ID.match(value["install"]) and value["install"].startswith("ins_"), f"{call.id}: {value['install']!r}"
     assert seen
+    if session is None:
+        return
     for id, kind in ID_KIND.items():
         for reply in session.replies(id):
             assert reply.must_be(200).json["id"].startswith(kind + "_"), f"{id}: {reply.json['id']}"
@@ -386,15 +433,15 @@ def test_OT14_name_and_id_fetch_the_same_record(api, fx, contract_document):
         assert by_id == by_name, path
 
 
-def test_OT15_every_list_pages_to_the_end(api, fx, contract_document):
+def test_OT15_every_list_pages_to_the_end(api, fx, backend, contract_document):
     """For every open list call, and every C22 list call `GET /contract` says is served, a page holds no more than `limit` and says the limit (50 when none is asked), following `next_cursor` at limits 1, 2 and 200 reaches the same records once each, and the last page's `next_cursor` is `null`; and a plan made in the middle of a walk is never shown twice, nor is any plan that was there left out."""
-    for id, path in _lists(api, fx, contract_document).items():
-        first = api.get(path).must_be(200).json
+    for id, (who, path) in _lists(api, fx, backend, contract_document).items():
+        first = who.get(path).must_be(200).json
         assert first["schema"] == "poisson.api.list/1" and first["limit"] == 50, f"{id}: {first.get('limit')}"
-        whole = [ident(i) for page in api.pages(path, limit=200) for i in page["items"]]
+        whole = [ident(i) for page in who.pages(path, limit=200) for i in page["items"]]
         assert len(set(whole)) == len(whole), f"{id} showed a record twice"
         for limit in (1, 2):
-            pages = api.pages(path, limit=limit)
+            pages = who.pages(path, limit=limit)
             for page in pages:
                 assert page["limit"] == limit and len(page["items"]) <= limit, f"{id}: a page of {len(page['items'])} at limit {limit}"
             assert pages[-1]["next_cursor"] is None
@@ -416,10 +463,10 @@ def test_OT15_every_list_pages_to_the_end(api, fx, contract_document):
     assert set(there) <= set(walked), "a plan that was there before the walk was left out of it"
 
 
-def test_OT16_list_order_is_newest_first_and_stable(api, fx, contract_document):
-    """Every list of records, the projects' where `GET /contract` says C22.1 is served, is ordered newest first by `created_at`, records of one instant in one direction of `id`, and is the same on walks at limits 1, 3 and 200."""
-    paths = _lists(api, fx, contract_document)
-    for id in LISTED_RECORDS + (("C22.1",) if "C22.1" in paths else ()):
+def test_OT16_list_order_is_newest_first_and_stable(api, fx, backend, contract_document):
+    """Every open list of records is ordered newest first by `created_at`, records of one instant in one direction of `id`, and is the same on walks at limits 1, 3 and 200. Restated at 1.3: not asked of the projects' list, which is in slug order (FT47a)."""
+    paths = {id: path for id, (_, path) in _lists(api, fx, backend, contract_document).items()}
+    for id in LISTED_RECORDS:
         whole = api.items(paths[id], limit=200)
         assert whole, id
         times = [i["created_at"] for i in whole]
@@ -431,17 +478,17 @@ def test_OT16_list_order_is_newest_first_and_stable(api, fx, contract_document):
             assert [i["id"] for i in api.items(paths[id], limit=limit)] == [i["id"] for i in whole], f"{id} changed order at limit {limit}"
 
 
-def test_OT17_limit_over_200_refused(api, fx, contract_document):
+def test_OT17_limit_over_200_refused(api, fx, backend, contract_document):
     """Every open list call, and every C22 list call `GET /contract` says is served, answers 400 `bad_request` for `limit=201`, and 200 for `limit=200`."""
-    for id, path in _lists(api, fx, contract_document).items():
-        api.get(path, query={"limit": 201}).must_be_error(400, "bad_request")
-        api.get(path, query={"limit": 200}).must_be(200)
+    for id, (who, path) in _lists(api, fx, backend, contract_document).items():
+        who.get(path, query={"limit": 201}).must_be_error(400, "bad_request")
+        who.get(path, query={"limit": 200}).must_be(200)
 
 
-def test_OT18_bad_cursor_refused(api, fx, contract_document):
+def test_OT18_bad_cursor_refused(api, fx, backend, contract_document):
     """Every open list call, and every C22 list call `GET /contract` says is served, answers 400 `bad_request` for a cursor the backend did not give."""
-    for id, path in _lists(api, fx, contract_document).items():
-        api.get(path, query={"cursor": "not-a-cursor-this-backend-gave"}).must_be_error(400, "bad_request")
+    for id, (who, path) in _lists(api, fx, backend, contract_document).items():
+        who.get(path, query={"cursor": "not-a-cursor-this-backend-gave"}).must_be_error(400, "bad_request")
 
 
 def test_OT19_plan_makes_no_job(api, fx):
@@ -749,7 +796,7 @@ def test_OT39_viewpair_is_never_served(api, fx, backend):
     Session(api, fx, backend).run()
     for name in names(api, f"/systems/{q(fx.system)}/comparisons"):
         api.get(f"/comparisons/{q(name)}")
-    _errors(api, fx)
+    _errors(api, fx, api.get("/contract", token=None).must_be(200).json)
     for reply in api.seen:
         assert b"poisson-prove.viewpair" not in reply.raw, reply
 

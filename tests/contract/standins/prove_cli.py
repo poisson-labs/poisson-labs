@@ -234,12 +234,23 @@ def sweep(argv: list[str]) -> int:
     marked = all((script.get("scenarios", {}).get(one) or {}).get("through_gateway") for one in scenarios)
     gateway = os.environ.get("POISSON_LABS_GATEWAY") if marked else None
     proc = f"prove-{os.getpid()}"
+    # The loader's `fail_after`: this sweep breaks off by a failure of Prove's own once it has kept that many
+    # conversations. What it kept stays in the store, and it prints no document.
+    fails_after = int((DATA / "fails_after").read_text()) if (DATA / "fails_after").is_file() else None
+
+    def broke_off() -> int:
+        event("interrupted", {"kept": state["done"], "status": "partial"})
+        _entry(folder, run_id, created, state, "partial")
+        return _fail(1, "the sweep's worker process ended early")
+
     try:
         k = 0
         for scenario in scenarios:
             how = {**script["default"], **script.get("scenarios", {}).get(scenario, {})}
             outcomes = script.get("per_scenario_outcomes", {}).get(scenario)
             for replicate in range(replicates):
+                if fails_after is not None and k == fails_after:
+                    return broke_off()
                 k += 1
                 time.sleep(how["delay_ms"] / 1000)
                 failure = how.get("failure")
