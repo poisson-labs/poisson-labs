@@ -1762,7 +1762,7 @@ def o33(lab: labs.Lab, req: Request, comparison: str) -> Any:
 
 def o34(lab: labs.Lab, req: Request, comparison: str) -> Any:
     slug, held = lab.comparison(comparison)
-    kept = edits.read(lab.job_folder(held["job"]["name"]))
+    kept = edits.kept(held["comparison"])
     if kept is not None:
         return 200, {"schema": "poisson.api.diff_text/1", "files": kept}
     # A comparison an earlier version made kept no edit. Between two commits the diff is what it

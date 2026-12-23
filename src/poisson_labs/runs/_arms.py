@@ -13,6 +13,7 @@ import re
 import shutil
 import tarfile
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from . import _git as git
@@ -34,15 +35,17 @@ def resolve(folder: Path, ref: str) -> str | None:
     return found if _COMMIT.fullmatch(found) else None
 
 
-def export(folder: Path, commit: str, into: Path) -> bool:
-    """Export a commit with `git archive` into `into`, which is made new. `False` when the
-    archive could not be made or read; what was written is then removed."""
+def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = None) -> bool:
+    """Export a commit with `git archive` into `into`, which is made new: the whole of it, or
+    the files `paths` names, each of which the commit must hold. `False` when the archive could
+    not be made or read; what was written is then removed."""
     if not _COMMIT.fullmatch(commit):
         return False
     remove(into)
     into.mkdir(mode=0o700, parents=True)
     try:
-        child = git.stream(folder, "archive", "--format=tar", commit)
+        only = [] if paths is None else ["--", *[f":(literal){path}" for path in paths]]
+        child = git.stream(folder, "archive", "--format=tar", commit, *only)
     except OSError:
         remove(into)
         return False

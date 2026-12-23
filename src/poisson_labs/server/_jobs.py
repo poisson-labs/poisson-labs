@@ -1016,7 +1016,7 @@ class Worker:
             if demo_side is not None:
                 comparison["demo_side"] = demo_side
             if edit is not None:
-                edits.keep(job_folder, edit)
+                comparison[edits.FIELD] = edit
             if status == "done":
                 failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup)
                 if failed is not None:

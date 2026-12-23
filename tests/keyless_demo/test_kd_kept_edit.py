@@ -11,6 +11,7 @@ demo's edit" of the comparison that measured it and of no other.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from typing import Any
 from urllib.parse import quote as q
@@ -73,9 +74,11 @@ def test_a_comparison_that_kept_no_edit_gives_none_and_not_the_folders(world: An
     """One made by a version that kept no edit: its files are named, with no text for them, both
     while the folder still holds an edit and after it is undone."""
     name, _ = measured(world)
-    kept = world.job_folder(name) / "edit.json"
-    assert kept.is_file(), "no edit is kept with the comparison"
-    kept.unlink()
+    record = world.job_folder(name) / "job.json"
+    doc = json.loads(record.read_text(encoding="utf-8"))
+    assert doc["comparison"].pop("edit"), "no edit is kept with the comparison"
+    record.write_text(json.dumps(doc), encoding="utf-8")
+    world.backend.restart()
     path = world.folder / world.comparison(name)["files"][0]
     path.write_text(path.read_text(encoding="utf-8") + "\nA LINE WRITTEN AFTERWARDS\n", encoding="utf-8")
     assert diff_of(world, name) == [{"path": world.comparison(name)["files"][0], "text": None}]
