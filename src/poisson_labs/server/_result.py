@@ -9,10 +9,7 @@ the person who started a run. The local server builds it and never sends it anyw
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import html
-import os
 import re
 from pathlib import Path
 from typing import Any
@@ -22,9 +19,9 @@ from poisson_labs import __version__
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
+from ._names import Names, hunted
 
 SCHEMA = "poisson.api.result/1"
-_TOOL_IN_RULE = re.compile(r"\btool:([A-Za-z0-9_.\-]+)")
 
 #: What a record says of the pull request whose check made it.
 PR_KEYS = ("number", "branch", "commit", "base_branch", "base_commit", "url")
@@ -56,7 +53,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].rows", "list", "one entry for each conversation, with no text", "Prove's rows"),
     ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters", "the server"),
     ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values", "Prove"),
-    ("runs[].rows[].config", "map", "the conversation's axis values, as the setup declares them: a scenario's id, never its input", "Prove"),
+    ("runs[].rows[].config", "map", "the conversation's axis values: its scenario's id, never its input, and each other axis the setup declares, and nothing else. A row of a Break hunt has its case under `scenario`; the condition it ran under is not in it", "Prove"),
     ("runs[].rows[].replicate_index", "whole number", "which repeat of its configuration this is", "Prove"),
     ("runs[].rows[].seed", "whole number or null", "the conversation's seed", "Prove's stored row"),
     ("runs[].rows[].outcome", "name or null", "the declared outcome", "the outcome rules"),
@@ -65,7 +62,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].rows[].tools_called", "list of names or null", "the tools called, in order", "the stored spans"),
     ("runs[].rows[].span_kinds", "map or null", "how many spans of each kind", "the stored spans"),
     ("runs[].rows[].rule", "value or null", "the deciding rule's index; null until Prove stores it", "the outcome rules"),
-    ("runs[].rows[].error_type", "string or null", "the error's type name only, never its message", "the stored row"),
+    ("runs[].rows[].error_type", "string or null", "the error's type name only, never its message. Under `tool_names: keyed`, one that does not begin with a capital letter is keyed as a tool's name is", "the stored row"),
     ("runs[].rows[].cost_usd", "money or null", "the conversation's cost; null until Prove stores it", "Prove"),
     ("runs[].rows[].calls", "list or null", "each call as `tool`, `status` (`ok`, `error` or `unknown`) and `duration_bucket`; no exact time", "the runtime"),
     ("runs[].rows[].tokens", "object or null", "`input` and `output` counts", "the gateway"),
@@ -81,9 +78,9 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.prove_version", "string or null", "Prove's version", "the comparison"),
     ("comparison.events", "list or null", "the events compared, by name", "the comparison"),
     ("comparison.arm_detail", "object", "`mode`, `digest`, `ollama`, `commit`, `env_rebuilt`, `recording`, `model`, `ref`, `model_map`", "the plan and the run"),
-    ("comparison.prove", "document or null", "Prove's `poisson-prove.diff/1` document, whole and unchanged", "`poisson-prove diff --json`"),
+    ("comparison.prove", "document or null", "Prove's `poisson-prove.diff/1` document, whole. A name in it is written as it is in the rest of the record, and nothing else of it is changed", "`poisson-prove diff --json`"),
     ("comparison.verdict", "word or null", "one of the eight verdict words, read from `prove`", "Prove's document"),
-    ("comparison.sentence", "string or null", "Prove's own sentence, read from `prove`", "Prove's document"),
+    ("comparison.sentence", "string or null", "Prove's own sentence, as `prove` holds it", "Prove's document"),
     ("comparison.not_read", "object or null", "`reason` and `found`, when Prove's document was not read; and `sentence`, naming the Prove version and the version to pin back to, when it is newer than this lab reads", "the server"),
     ("comparison.stopped", "null or `cap`", "whether the cap stopped the run before a verdict", "the job"),
     ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole, with the store named as in `runs[].where`. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
@@ -91,6 +88,18 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
     ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
     ("consent", "list", "each `poisson.consent/1` line for the send switch, with these eight keys and no other: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`. `by` is the name given with the change, 200 characters at most, or null when none was given", "the system's registration"),
+)
+
+#: How a name is written, under a heading of its own in the format.
+NAMES = (
+    "A name is written as its source holds it, with two things taken out. A path of the machine that made the record (its home "
+    "folder, the system's folder, the lab's, or any other folder of a computer) is written `[path]`, with the user's name in it. "
+    "A control character, an escape sequence and a character that changes the direction of text are each written U+FFFD. "
+    "The names in Prove's and Trace's documents are written the same way. A name that holds none of these is there byte for byte.",
+    "Under `tool_names: keyed`, a tool's name is written in its keyed form wherever it stands as a word of its own in another name: "
+    "a branch, a scenario's id, an outcome, a model, a version, and those names in Prove's document. The tools are the ones the "
+    "record's runs called, asked for or changed, and the ones the setup file names. The system's own name and id, and the names of "
+    "runs and records made from them, are never keyed: they say which project the record belongs to.",
 )
 
 NEVER = ("prompts, outputs and any text of a trace", "scenario inputs, personas and facts", "a file's contents",
@@ -109,6 +118,7 @@ def format_markdown() -> str:
              "and Trace's documents are left out.", "",
              "| Field | Type | What it is | From |", "|---|---|---|---|"]
     lines += [f"| `{name}` | {kind} | {what} | {source} |" for name, kind, what, source in FIELDS]
+    lines += ["", "## How a name is written", "", NAMES[0], "", NAMES[1]]
     lines += ["", "## Never in it", ""] + [f"- {one}" for one in NEVER]
     return "\n".join(lines) + "\n"
 
@@ -120,6 +130,7 @@ def _code(text: str) -> str:
 def format_html() -> str:
     rows = "\n".join(f"<tr><td><code>{html.escape(name)}</code></td><td>{_code(kind)}</td><td>{_code(what)}</td><td>{_code(source)}</td></tr>"
                      for name, kind, what, source in FIELDS)
+    names = "\n".join(f"<p>{_code(one)}</p>" for one in NAMES)
     never = "\n".join(f"<li>{_code(one)}</li>" for one in NEVER)
     return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             f"<title>The result record, {SCHEMA}</title>\n</head>\n<body>\n"
@@ -130,38 +141,10 @@ def format_html() -> str:
             "<p>Under <code>tool_names: keyed</code>, a tool's name is the HMAC-SHA256 of the name under your own key, "
             "and Trace's documents are left out.</p>\n"
             "<table>\n<thead><tr><th>Field</th><th>Type</th><th>What it is</th><th>From</th></tr></thead>\n"
-            f"<tbody>\n{rows}\n</tbody>\n</table>\n<h2>Never in it</h2>\n<ul>\n{never}\n</ul>\n</body>\n</html>\n")
+            f"<tbody>\n{rows}\n</tbody>\n</table>\n<h2>How a name is written</h2>\n{names}\n<h2>Never in it</h2>\n<ul>\n{never}\n</ul>\n</body>\n</html>\n")
 
 
 # --- building one record --------------------------------------------------------------------------
-
-
-class Names:
-    """How a tool's name is written in this record: in clear, or keyed with the partner's own
-    key, which is read from the variable the send setting names and is never written anywhere."""
-
-    def __init__(self, setup: setups.Setup) -> None:
-        cloud = setup.cloud
-        self.keyed = cloud["tool_names"] == "keyed"
-        self.word = "keyed" if self.keyed else "clear"
-        self._key: bytes | None = None
-        if self.keyed:
-            value = os.environ.get(cloud["key_env"] or "")
-            if not value:
-                raise wire.Refuse("refused", "no_names_key", name=cloud["key_env"] or "key_env")
-            self._key = value.encode("utf-8")
-
-    def tool(self, name: Any) -> Any:
-        if not self.keyed or not isinstance(name, str):
-            return name
-        assert self._key is not None
-        return hmac.new(self._key, name.encode("utf-8"), hashlib.sha256).hexdigest()
-
-    def rule(self, when: Any) -> Any:
-        """A rule's condition, with each `tool:<name>` in it keyed."""
-        if not self.keyed or not isinstance(when, str):
-            return when
-        return _TOOL_IN_RULE.sub(lambda found: "tool:" + str(self.tool(found.group(1))), when)
 
 
 def started_by(started: Any) -> str | None:
@@ -209,13 +192,43 @@ def unread(document: Any, schema: str) -> tuple[str | None, str | None]:
     return "schema", held
 
 
-def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], names: Names) -> dict[str, Any]:
+#: The counts a run's tally holds.
+TALLY = ("rows", "with_outcome", "no_outcome", "timed_out", "infra", "other")
+
+
+def tally_part(tally: Any) -> dict[str, Any] | None:
+    """Prove's counts of a run: the six the format names, each a number."""
+    if not isinstance(tally, dict):
+        return None
+    return {key: value for key, value in tally.items()
+            if key in TALLY and (isinstance(value, wire.Num) or (isinstance(value, int) and not isinstance(value, bool)))}
+
+
+def config_part(row: dict[str, Any], axes: set[str], names: Names) -> dict[str, Any] | None:
+    """A conversation's axis values: the scenario, and each axis the setup declares. A row of a
+    Break hunt is on a case, which is its scenario; the condition it ran under is no axis."""
+    held = row.get("config")
+    if not isinstance(held, dict):
+        return None
+    if "scenario" not in held and "case" not in axes and "case" in held and hunted(row) is not None:
+        held = {"scenario": held["case"], **held}
+    return {axis if axis == "scenario" else names.name(axis): names.name(value) if not isinstance(value, list) else None
+            for axis, value in held.items() if axis == "scenario" or axis in axes}
+
+
+def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], names: Names,
+             stored: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One run of a record. `stored` is its rows when they have been read, and learnt, already."""
     from poisson_labs.runs import _store as stores
 
     from . import _calls as calls
 
     entry = run["prove"]
-    stored = tools.rows(folder, entry["run_id"])
+    if stored is None:
+        stored = tools.rows(folder, entry["run_id"])
+        names.learn(stored)
+    declared = (setup.table or {}).get("axes")
+    axes = set(declared) if isinstance(declared, dict) else set()
     step_names: list[str] = []
     rows = []
     for row in stored:
@@ -227,14 +240,15 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
         if spans is not None:
             kinds = {}
             for span in spans:
-                kinds[str(span.get("kind"))] = kinds.get(str(span.get("kind")), 0) + 1
+                kind = names.text(str(span.get("kind")))
+                kinds[kind] = kinds.get(kind, 0) + 1
         rows.append({
-            "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": row.get("config"),
+            "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": config_part(row, axes, names),
             "replicate_index": row.get("replicate_index"), "seed": row.get("seed"),
-            "outcome": row.get("outcome") if isinstance(row.get("outcome"), str) else None,
+            "outcome": names.name(row.get("outcome")) if isinstance(row.get("outcome"), str) else None,
             "t": row.get("t"), "horizon": row.get("horizon"),
             "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in stores.tool_calls(spans)],
-            "span_kinds": kinds, "rule": None, "error_type": tools.error_type(row.get("error")), "cost_usd": None,
+            "span_kinds": kinds, "rule": None, "error_type": names.error(tools.error_type(row.get("error"))), "cost_usd": None,
             "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None,
         })
     # Trace keeps no default for what a failure is, and refuses an event no conversation of the
@@ -263,19 +277,18 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
                 why = "trace_refused"
             else:
                 why, found = unread(where, WHERE_SCHEMA)
-                if why is not None:
-                    where = None
+                where = names.document(where) if why is None else None
     outcomes = [setup.get("outcomes", word) for word in ("success", "failure", "default")]
     return {
-        "name": run["name"], "role": run["role"], "mode": said_by_rows(stored, "mode"), "model": said_by_rows(stored, "model"),
-        "pinned_date": said_by_rows(stored, "pinned_date"), "started_by": started_by(run["started"]),
+        "name": names.own(run["name"]), "role": run["role"], "mode": names.text(said_by_rows(stored, "mode")),
+        "model": names.name(said_by_rows(stored, "model")), "pinned_date": names.text(said_by_rows(stored, "pinned_date")), "started_by": started_by(run["started"]),
         "hunt": {"stage": None},
-        "manifest": {"t_unit": setup.get("sweep", "t_unit"), "status": entry.get("status"), "poisson_prove_version": None,
+        "manifest": {"t_unit": names.text(setup.get("sweep", "t_unit")), "status": names.text(entry.get("status")), "poisson_prove_version": None,
                      "axis_types": None,
-                     "declared": {"outcomes": [o for o in outcomes if isinstance(o, str)],
+                     "declared": {"outcomes": [names.name(o) for o in outcomes if isinstance(o, str)],
                                   "steps": [names.tool(name) for name in step_names], "gates": []}},
-        "tally": entry.get("tally"),
-        "capture": {"active": run["captured"]["steps"], "reason": None, "instrument": setup.get("capture", "instrument"),
+        "tally": tally_part(entry.get("tally")),
+        "capture": {"active": run["captured"]["steps"], "reason": None, "instrument": names.text(setup.get("capture", "instrument")),
                     "instrumented": None},
         "rows": rows, "where": where, "where_not_read": None if why is None else {"reason": why, "found": found},
     }
@@ -285,36 +298,34 @@ def setup_part(setup: setups.Setup, names: Names) -> dict[str, Any]:
     rules = setup.table.get("rules") if setup.table is not None else None
     return {
         "schema": None,
-        "entry": {"kind": setup.get("entry", "kind"), "input_kind": setup.get("entry", "input_kind"),
-                  "result_kind": setup.get("entry", "result_kind")},
-        "model": {"client": setup.get("model", "client"), "requested": setup.get("model", "requested")},
-        "capture": {"instrument": setup.get("capture", "instrument")},
-        "outcomes": {word: setup.get("outcomes", word) for word in ("success", "failure", "default")},
-        "rules": [{"outcome": rule.get("outcome"), "when": names.rule(rule.get("when"))}
+        "entry": {word: names.text(setup.get("entry", word)) for word in ("kind", "input_kind", "result_kind")},
+        "model": {"client": names.text(setup.get("model", "client")), "requested": names.name(setup.get("model", "requested"))},
+        "capture": {"instrument": names.text(setup.get("capture", "instrument"))},
+        "outcomes": {word: names.name(setup.get("outcomes", word)) for word in ("success", "failure", "default")},
+        "rules": [{"outcome": names.name(rule.get("outcome")), "when": names.rule(rule.get("when"))}
                   for rule in (rules if isinstance(rules, list) else []) if isinstance(rule, dict)],
         "axes": None,
-        "sweep": {"t_unit": setup.get("sweep", "t_unit"), "horizon": setup.get("sweep", "horizon"),
-                  "replicates": setup.get("sweep", "replicates")},
-        "scenario_ids": setup.scenarios,
+        "sweep": {word: names.text(setup.get("sweep", word)) for word in ("t_unit", "horizon", "replicates")},
+        "scenario_ids": names.name(setup.scenarios),
     }
 
 
-def job_part(job: dict[str, Any] | None) -> dict[str, Any] | None:
+def job_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
     if job is None:
         return None
     began, ended = wire.parse_utc(job.get("started_at")), wire.parse_utc(job.get("ended_at"))
-    return {"name": job["name"], "kind": job.get("kind"), "status": job.get("status"), "stop_reason": job.get("stop_reason"),
+    return {"name": names.own(job["name"]), "kind": job.get("kind"), "status": job.get("status"), "stop_reason": job.get("stop_reason"),
             "elapsed_s": int((ended - began).total_seconds()) if began is not None and ended is not None else None,
             "spent_usd": (job.get("progress") or {}).get("spent_usd")}
 
 
-def pr_part(job: dict[str, Any] | None) -> dict[str, Any] | None:
+def pr_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
     """The pull request whose check started the job, by its six keys and nothing else the job
     holds of it; `None` for a job anything else started."""
     started = job.get("started") if job is not None else None
     if not isinstance(started, dict) or started.get("trigger") != "ci" or not isinstance(started.get("pr"), dict):
         return None
-    return {key: started["pr"].get(key) for key in PR_KEYS}
+    return {key: (names.name if key in ("branch", "base_branch") else names.text)(started["pr"].get(key)) for key in PR_KEYS}
 
 
 def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
@@ -346,27 +357,34 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
         known = lab.run_names(slug).get(run["prove"]["run_id"])
         job = known["held"]["job"] if known else None
     setup = lab.setup_of(folder)
-    names = Names(setup)
+    names = Names(setup, lab.home, folder)
     present = [run for run in wanted if run is not None]
+    # Every row is read before a name is written, so a tool one run called is known in the other's
+    # names and in the setup's.
+    rows = [tools.rows(folder, run["prove"]["run_id"]) for run in present]
+    for stored in rows:
+        names.learn(stored)
     last = present[-1] if present else None
     commit = last["commit"] if last is not None and isinstance(last["commit"], dict) else {}
     version = setup.get("system", "version")
     record: dict[str, Any] = {
-        "schema": SCHEMA, "id": lab.result_id(described["id"]), "kind": kind, "name": described["name"],
+        "schema": SCHEMA, "id": lab.result_id(described["id"]), "kind": kind, "name": names.own(described["name"]),
         "install": lab.install, "created_at": described["created_at"], "tool_names": names.word,
         "versions": {"lab": __version__, "prove": tools.installed("poisson-prove"), "trace": tools.installed("poisson-trace"),
                      "runtime": None, "change_library": tools.installed("poisson-graph")},
-        "system": {"slug": slug, "framework": None, "commit": commit.get("sha"), "branch": commit.get("branch"),
-                   "dirty": commit.get("dirty"), "id": setup.get("system", "id"), "version": version if isinstance(version, str) else None,
-                   "parent": setup.get("system", "parent"),
+        "system": {"slug": names.own(slug), "framework": None, "commit": commit.get("sha"), "branch": names.name(commit.get("branch")),
+                   "dirty": commit.get("dirty"), "id": names.own(setup.get("system", "id")),
+                   "version": names.name(version) if isinstance(version, str) else None,
+                   "parent": names.name(setup.get("system", "parent")),
                    "version_source": "declared" if isinstance(version, str) else ("commit" if commit.get("sha") else None)},
-        "job": job_part(job),
-        "pr": pr_part(job),
-        "runs": [run_part(lab, folder, setup, run, names) for run in present],
+        "job": job_part(job, names),
+        "pr": pr_part(job, names),
+        "runs": [run_part(lab, folder, setup, run, names, stored) for run, stored in zip(present, rows, strict=True)],
         "comparison": None,
         "setup": setup_part(setup, names),
         "receipt": None,
-        "consent": setups.read_consent(folder),
+        "consent": [{**line, "system_ids": [names.own(one) for one in line["system_ids"]], "by": names.name(line["by"])}
+                    for line in setups.read_consent(folder)],
     }
     if made is not None:
         said = lab.verdict_of(made)
@@ -375,10 +393,11 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
         # Nothing asks a record for one, so Trace is not run and the record says `null`.
         compare = None
         record["comparison"] = {
-            "arm": arm.get("kind"), "x": None, "method": None, "prove_version": None, "events": None,
+            "arm": names.text(arm.get("kind")), "x": None, "method": None, "prove_version": None, "events": None,
             "arm_detail": {"mode": None, "digest": None, "ollama": None, "commit": commit.get("sha"), "env_rebuilt": None,
-                           "recording": None, "model": arm.get("model"), "ref": arm.get("ref"), "model_map": None},
-            "prove": said["prove"], "verdict": said["verdict"], "sentence": said["sentence"], "not_read": said["not_read"],
+                           "recording": None, "model": names.name(arm.get("model")), "ref": names.name(arm.get("ref")), "model_map": None},
+            "prove": names.document(said["prove"]), "verdict": said["verdict"], "sentence": names.document(said["sentence"]),
+            "not_read": None if said["not_read"] is None else {word: names.text(value) for word, value in said["not_read"].items()},
             "stopped": "cap" if made["job"].get("stop_reason") == "cap" else None,
             "trace_compare": compare,
             "trace_compare_not_read": {"reason": "keyed" if names.keyed else "not_asked", "found": None},
