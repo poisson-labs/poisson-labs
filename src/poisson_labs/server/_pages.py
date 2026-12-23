@@ -25,7 +25,7 @@ def _page(title: str, body: str) -> bytes:
 OPENS_FROM_TERMINAL = _page(
     "Poisson Labs",
     "<h1>Poisson Labs</h1>\n<p>This page opens from your terminal. Run <code>poisson up</code> "
-    "and it opens here.</p>\n<p><code>poisson up</code> prints a link. Open that link in this browser within ten minutes, "
+    "and it opens here.</p>\n<p><code>poisson up</code> prints a link that works for one minute. Open it in this browser, "
     "and it brings you to the page you asked for.</p>")
 
 #: A dashboard page asked with a code that was used, is more than a minute old, or was never given.

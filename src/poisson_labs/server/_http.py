@@ -24,6 +24,7 @@ from __future__ import annotations
 import email.utils
 import hmac
 import http.server
+import re
 import threading
 import urllib.parse
 from collections.abc import Callable
@@ -329,7 +330,7 @@ class App:
                 return _html(b"", 302, {"Location": where})
             return _html(pages.USED_OR_OLD)
         if not has_session:
-            if method == "GET" and path.strip("/"):
+            if method == "GET" and path.strip("/") and _a_person_asked(path, headers):
                 rest = urllib.parse.urlencode(pairs)
                 lab.remember_page(_own_path(path) + ("?" + rest if rest else ""))
             return _html(pages.OPENS_FROM_TERMINAL)
@@ -340,6 +341,16 @@ class App:
         if len(parts) == 1 and parts[0] in systems:
             return _html(b"", 302, {"Location": f"/{urllib.parse.quote(parts[0])}/changes"})
         return _html(_document(), 200, {"Content-Security-Policy": CSP})
+
+
+#: What a browser, or a tool built into one, asks a site for by itself: never a page of the dashboard.
+_ASKED_BY_ITSELF = re.compile(r"/+(?:favicon\.ico|robots\.txt|apple-touch-icon[^/]*\.png|\.well-known(?:/.*)?)")
+
+
+def _a_person_asked(path: str, headers: Any) -> bool:
+    """Whether a request is for a page a person opened. A browser shown any page asks for the
+    site's icon next, by itself. Most say what a request is for, and are taken at their word."""
+    return (headers.get("Sec-Fetch-Dest") or "document") == "document" and _ASKED_BY_ITSELF.fullmatch(path) is None
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
