@@ -352,7 +352,7 @@ def test_f1_19_a_requirement_added_after_stage_1_supports_python_3_11_to_3_13(la
 
 
 def test_f1_19_a_requirement_added_after_stage_1_is_required_whatever_the_python(lab: Lab) -> None:
-    # But Trace and Tasks, each with the one marker that copies its own cap.
+    # But Tasks, with the one marker: it supports Python 3.11 to 3.13.
     conditional = [str(one) for one in lab.wheel.requires
                    if canonicalize_name(one.name) not in s.STAGE_1 and one.marker is not None
                    and not s.for_an_extra(one)

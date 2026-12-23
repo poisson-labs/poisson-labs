@@ -75,11 +75,12 @@ def test_f1_21_the_demo_is_one_exact_version(lab: Lab) -> None:
     assert required.marker is None and not required.extras and required.url is None
 
 
-def test_f1_21_trace_and_tasks_carry_s2s_marker(lab: Lab) -> None:
+def test_f1_21_tasks_carries_the_marker_and_trace_does_not(lab: Lab) -> None:
     lines = s5.plain_lines(lab.wheel)
     for name in s5.MARKED:
         assert lines[name].marker is not None, f"{name} has no marker"
         assert str(lines[name].marker) == s5.MARKER, str(lines[name])
+    assert s5.MARKED == (s5.TASKS,) and lines[s5.TRACE].marker is None, str(lines[s5.TRACE])
 
 
 def test_f1_21_the_extras_are_exactly_anthropic_openai_deepeval_and_ragas(lab: Lab) -> None:
@@ -128,7 +129,7 @@ def test_f1_22_no_requirement_but_mcp_and_the_demo_has_an_upper_bound_or_a_pin(l
     assert sorted(one.operator for one in s5.plain_lines(lab.wheel)[s5.SDK].specifier) == ["<", ">="]
 
 
-def test_f1_22_no_marker_but_the_two_on_trace_and_tasks(lab: Lab) -> None:
+def test_f1_22_no_marker_but_the_one_on_tasks(lab: Lab) -> None:
     marked = sorted(canonicalize_name(one.name) for one in lab.wheel.requires if one.marker is not None and not s.for_an_extra(one))
     assert marked == sorted(s5.MARKED)
     for one in lab.wheel.requires:

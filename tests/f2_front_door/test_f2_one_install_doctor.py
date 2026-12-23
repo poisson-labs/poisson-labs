@@ -394,9 +394,9 @@ def test_f2_24_each_tool_has_its_own_state(box: Box) -> None:
 
 @not_on_3_14
 def test_f2_24_a_marked_tool_on_3_11_to_3_13_is_never_wrong_python(box: Box) -> None:
-    assert {facts(box)["tools"][name]["state"] for name in s5.MARKED} == {"ok"}
-    box.world(tools={TRACE: None, TASKS: None})
-    for name in s5.MARKED:
+    assert {facts(box)["tools"][name]["state"] for name in s5.TWO_MARKED} == {"ok"}
+    box.world(tools={TRACE: None, TASKS: None}, markers=s5.TWO_MARKED)
+    for name in s5.TWO_MARKED:
         assert facts(box)["tools"][name]["state"] == "missing"
         assert "Python" not in value(box.doctor().out, name)
 
@@ -1646,14 +1646,28 @@ def test_f2_38_the_line_stays_the_name_and_the_version(box: Box) -> None:
 
 
 @only_on_3_14
-def test_f2_39_on_3_14_trace_and_tasks_read_wrong_pythons_words(box: Box) -> None:
-    box.world(tools={TRACE: None, TASKS: None})
+def test_f2_39_on_3_14_tasks_reads_wrong_pythons_words_and_the_rest_are_ok(box: Box) -> None:
+    box.world(tools={TASKS: None})
     ran = box.doctor()
     assert ran.code == 1, ran.said
-    for name in s5.MARKED:
+    assert value(ran.out, TASKS) == f"not installed · Tasks needs Python 3.11 to 3.13, and this is {s5.python_version()}"
+    told = facts(box)["tools"]
+    assert told[TASKS]["state"] == "wrong_python"
+    for name in (PROVE, TRACE, BREAK, UP):
+        assert told[name]["state"] == "ok"
+    assert last_line(ran.out) == f"{NOT_READY}  " + s5.step("wrong_python", both=[TASKS])
+    assert facts(box)["ready"] is False
+
+
+@only_on_3_14
+def test_f2_39_on_3_14_two_marked_tools_read_wrong_pythons_words(box: Box) -> None:
+    box.world(tools={TRACE: None, TASKS: None}, markers=s5.TWO_MARKED)
+    ran = box.doctor()
+    assert ran.code == 1, ran.said
+    for name in s5.TWO_MARKED:
         assert value(ran.out, name) == f"not installed · {s5.PRODUCT[name]} needs Python 3.11 to 3.13, and this is {s5.python_version()}"
     told = facts(box)["tools"]
-    for name in s5.MARKED:
+    for name in s5.TWO_MARKED:
         assert told[name] == s5.tool_entry(None, FLOORS[name], s5.above(FLOORS[name]), "wrong_python",
                                            next=s5.tool_next("wrong_python", both=[TRACE, TASKS]))
     for name in (PROVE, BREAK, UP):
@@ -1670,7 +1684,7 @@ def test_f2_39_on_3_14_the_step_names_both_tools_once_in_each_form(box: Box) -> 
     for how in s5.MADE_BY:
         installer, receipt, form = s5.MADE_BY[how]
         s5.fresh_env(box, receipt=receipt)
-        box.world(installer=installer, tools={TRACE: None, TASKS: None})
+        box.world(installer=installer, tools={TRACE: None, TASKS: None}, markers=s5.TWO_MARKED)
         last = last_line(box.doctor().out)
         assert last == f"{NOT_READY}  " + s5.step("wrong_python", form, both=[TRACE, TASKS])
         assert last.count("Python 3.11 to 3.13") == 1
@@ -1679,7 +1693,7 @@ def test_f2_39_on_3_14_the_step_names_both_tools_once_in_each_form(box: Box) -> 
 @only_on_3_14
 def test_f2_39_on_3_14_wrong_python_is_the_first_row_whatever_else_holds(box: Box) -> None:
     # The states are tried in order. A marked tool that is there all the same is still left out.
-    box.world(scripts={TRACE: Script(record=True)})
+    box.world(scripts={TRACE: Script(record=True)}, markers=s5.TWO_MARKED)
     told = facts(box)["tools"]
     assert told[TRACE]["state"] == told[TASKS]["state"] == "wrong_python"
     assert [run for run in s5.tool_runs(box) if run["tool"] == TRACE] == [], "a tool left out by its marker was started"
@@ -1693,11 +1707,11 @@ def test_f2_39_on_3_14_only_a_marked_requirement_is_wrong_python(box: Box) -> No
     last = last_line(box.doctor().out)
     assert re.fullmatch(re.escape(f"{NOT_READY}  poisson-trace need") + "s? " + re.escape(
         s5.step("wrong_python", both=[TRACE]).split(" needs ", 1)[1]), last), last
-    box.world(tools={PROVE: None, TRACE: None, TASKS: None})
+    box.world(tools={PROVE: None, TRACE: None, TASKS: None}, markers=s5.TWO_MARKED)
     assert last_line(box.doctor().out) == f"{NOT_READY}  " + s5.step("missing", name=PROVE, floor=FLOORS[PROVE])
 
 
 @only_on_3_14
 def test_f2_39_on_3_14_a_wrong_python_tool_comes_in_its_lines_order_among_the_steps(box: Box) -> None:
-    box.world(tools={TRACE: None, TASKS: None, BREAK: None}, demo=None)
+    box.world(tools={TRACE: None, TASKS: None, BREAK: None}, demo=None, markers=s5.TWO_MARKED)
     assert last_line(box.doctor().out) == f"{NOT_READY}  " + s5.step("wrong_python", both=[TRACE, TASKS])
