@@ -295,7 +295,7 @@ def test_the_demos_first_action_opens_the_failing_conversation(real: Ran, browse
     funnel = d.part(page, "where-it-fails")
     assert d.words(funnel.inner_text()) == "See where it fails" and "scenario=" in funnel.get_attribute("href")
     after = comparison["runs"]["after"]["name"]
-    assert d.route_of(primary.get_attribute("href")) == f"/{system}/runs/{after}/conversations/{pair.get_attribute('data-scenario')}:{pair.get_attribute('data-seed')}"
+    assert d.route_of(primary.get_attribute("href")) == f"/{system}/runs/{after}/conversations/{pair.get_attribute('data-scenario')}:{pair.get_attribute('data-seed')}?at=decided"
 
 
 def test_the_banner_and_the_terminal_say_the_same_of_what_decides_a_conversation(real: Ran, browser: Any) -> None:

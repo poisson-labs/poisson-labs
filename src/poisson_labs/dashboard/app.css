@@ -410,6 +410,13 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 .three .whole { grid-column: 1 / -1; background: var(--well); }
 .three .partmark { color: var(--worse); font-weight: 600; font-size: 12.5px; margin-bottom: 6px; }
 .three [data-marked="true"] { box-shadow: inset 3px 0 0 var(--worse); }
+/* a transcript opened at one of its steps: the line that says which, and the names of the two
+   columns under it, stay in view, and the step starts below them */
+.landed { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px 16px; align-items: center; justify-content: space-between; min-height: 40px;
+  padding: 4px 16px; background: var(--sheet); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.landed .linkbtn { flex: none; }
+.landed + .three .hd { position: sticky; top: 40px; z-index: 1; }
+.landed + .three [data-marked="true"] { scroll-margin-top: 78px; }
 .openedmark { font-weight: 400; color: var(--muted); }
 .nextlist { margin: 0; padding-left: 34px; }
 .nextlist li { margin: 0 0 6px; }
@@ -432,6 +439,7 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
   .trk, .axis { margin-right: 120px; }
   .three { grid-template-columns: 1fr; }
   .three .st { padding-bottom: 0; border-bottom: 0; }
+  .landed + .three .hd { position: static; }
   .ph .btn, .ph .btn2 { flex: 0 1 auto; }
 }
 

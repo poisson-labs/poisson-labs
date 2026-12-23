@@ -473,7 +473,7 @@
       // The conversation to read first: the one "What it did" quotes, on the change's side.
       const funnelAt = `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`;
       if (featured && after) {
-        primary = primaryLink("Read a failing conversation", routes.conversation(s, after, moved, featured.seed, featured.after.row));
+        primary = primaryLink("Read a failing conversation", decidedAt(routes.conversation(s, after, moved, featured.seed, featured.after.row)));
         whereItFails = h("a", { class: "btn2", "data-piece": "where-it-fails", href: funnelAt }, "See where it fails");
       } else primary = primaryLink("See where it fails", funnelAt);
     }
@@ -826,6 +826,48 @@
       && !(one.when === "tool_called" && tools.length && !tools.includes(String(one.value)))) || null;
   }
 
+  /** The address of a conversation, opened at the step that decided it (`landingOf`). */
+  function decidedAt(href) { return `${href}?at=decided`; }
+
+  /** The step of the tool call that decided a conversation's outcome, or `null` where none is
+   * known to have. The first rule of the setup file that matches decides, and a conversation
+   * that ended in an error is asked only the `exception` rules, `app_error` where none matches.
+   * The row does not give the exception, so such a rule for the conversation's own outcome,
+   * wherever it stands, may be the one that decided; so may an earlier rule this page cannot
+   * check, as one on what a result held. Then no call is named. */
+  function decidingCall(setup, doc) {
+    const rules = (((setup || {}).parsed || {}).outcomes || {}).rules || [];
+    const called = new Set((doc.tools_called || []).map(String));
+    if (doc.error_type || doc.outcome === "app_error") return null;
+    const asked = rules.filter((rule) => !(Array.isArray(rule.scenarios) && rule.scenarios.length) || rule.scenarios.includes(doc.scenario));
+    if (asked.some((rule) => rule.when === "exception" && rule.outcome === doc.outcome)) return null;
+    for (const rule of asked) {
+      const mine = rule.outcome === doc.outcome;
+      const named = rule.value !== null && rule.value !== undefined;
+      if (rule.when === "tool_not_called" && named && called.has(String(rule.value))) continue;
+      if (rule.when === "tool_called" && named) {
+        if (!called.has(String(rule.value))) continue;
+        const at = (doc.steps || []).findIndex((step) => step.kind === "tool" && String(step.name) === String(rule.value));
+        return mine && at >= 0 ? at : null;
+      }
+      if (mine) return null;
+    }
+    return null;
+  }
+
+  /** Where a conversation's address asks its page to open: `?at=decided` at the call that
+   * decided it, else at the first step its two sides differ in; `?step=N` at the N-th step,
+   * counted from 1. `null`, the top, for any other address, and where there is no such step. */
+  function landingOf(query, setup, doc) {
+    if (query.get("at") === "decided") {
+      const call = decidingCall(setup, doc);
+      if (call !== null) return { step: call, why: "call" };
+      const part = doc.pair ? doc.pair.first_difference : null;
+      return Number.isInteger(part) ? { step: part, why: "part" } : null;
+    }
+    return /^\d+$/.test(query.get("step") || "") ? { step: Number(query.get("step")) - 1, why: "asked" } : null;
+  }
+
   /** "What it did". Prove's word, and how many requests it is about. Then, of the first scenario
    * Prove called worse, in the comparison's own order, the first pair in the rows' order that
    * ended in the success outcome before the change and not after it: each side with the
@@ -863,7 +905,7 @@
     const others = pairs.filter((p) => p.scenario === id).length - 1;
     const more = others > 0 ? h("button", { type: "button", class: "lnk linkbtn", "data-piece": "other-pairs" }, `See the other ${plural(others, "pair")} ↓`) : null;
     if (more) more.addEventListener("click", () => toRow(id));
-    const open = after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: routes.conversation(s, after, id, pair.seed, pair.after.row) }, "Read both conversations, step by step →") : null;
+    const open = after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: decidedAt(routes.conversation(s, after, id, pair.seed, pair.after.row)) }, "Read both conversations, step by step →") : null;
     const box = h("div", { class: "pair", "data-piece": "pair", "data-scenario": id, "data-seed": String(pair.seed) },
       h("div", { class: "pairsides" }, sides.before, sides.after),
       h("p", { class: "pairlinks" }, open, more));
@@ -906,10 +948,6 @@
               h("span", { class: "k" }, demo ? "the sample tool’s own output, which is sample data: " : "the tool’s own output: "),
               h("span", { "data-piece": "tool-result-text", title: whole }, whole.length > RESULT_MOST ? `${whole.slice(0, RESULT_MOST).replace(/\s+\S*$/, "")} …` : whole)));
           }
-        }
-        if (open && side === "after" && mine.step !== null) {
-          const flaggedAt = mine.tools.find((tool) => rule && rule.when === "tool_called" && String(rule.value) === tool.name);
-          open.href = `${routes.conversation(s, after, id, pair.seed, pair.after.row)}?step=${(flaggedAt ? flaggedAt.step : mine.step) + 1}`;
         }
         parts.push(mine.reply
           ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply", "data-step": String(mine.step) }, mine.reply.replace(/\*\*/g, "")))
@@ -2195,7 +2233,7 @@
     const stepAt = doc.ended_at ? steps.map((x) => x.name).lastIndexOf(doc.ended_at) : -1;
 
     const view = { ctx, s, runName, doc, pairDoc, comparison, pairComparison, side, captured, messages: null, textRead: null, timings: null, title, success,
-                   marked: /^\d+$/.test(r.q.get("step") || "") ? Number(r.q.get("step")) - 1 : null };
+                   landing: landingOf(r.q, setup, doc) };
     const otherWords = side === "before" ? "After" : "Before";
     const sideLine = side ? h("p", { class: "lead", "data-piece": "side-line", "data-side": side },
       side === "before" ? "This is the Before side: the baseline’s conversation, on the code as it was. " : "This is the After side: the change’s conversation. ",
@@ -2360,7 +2398,7 @@
     // text where it was read, else its step alone.
     const mineCell = (i) => {
       const step = steps[i];
-      return h("div", { "data-step": i, "data-part": i === first ? "true" : null, "data-marked": i === view.marked ? "true" : null },
+      return h("div", { "data-step": i, "data-part": i === first ? "true" : null, "data-marked": view.landing && i === view.landing.step ? "true" : null },
         i === first ? h("p", { class: "partmark", "data-piece": "they-part" }, side ? "They part here: from this step the two conversations go different ways."
           : "They part here: from this step the baseline's conversation goes another way.") : null,
         step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step"));
@@ -2387,11 +2425,22 @@
     box.append(grid, side
       ? h("p", { class: "pad soft", "data-piece": "sides-ended" }, sideWords("Before", side === "before" ? doc : pairDoc), h("br"), sideWords("After", side === "after" ? doc : pairDoc))
       : h("p", { class: "pad soft" }, "Tools called: ", called(doc), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
-    if (view.marked !== null) {
-      const at = grid.querySelector('[data-marked="true"]');
-      if (at) at.scrollIntoView({ block: "center" });
+    const at = grid.querySelector('[data-marked="true"]');
+    if (at) {
+      grid.before(landedLine(view.landing, steps[view.landing.step]));
+      at.scrollIntoView({ block: "start" });
     }
     PL.applyStopped();
+  }
+
+  /** The line that stays above a transcript opened at one of its steps: which step, why it is
+   * the one, and the way back to the top of the page. */
+  function landedLine(landing, step) {
+    const top = h("button", { type: "button", class: "lnk linkbtn", "data-piece": "to-top" }, "Back to the top ↑");
+    top.addEventListener("click", () => window.scrollTo(0, 0));
+    return h("div", { class: "landed", "data-piece": "landed", "data-step": landing.step, "data-why": landing.why },
+      h("span", {}, `Opened at step ${landing.step + 1}`,
+        landing.why === "call" ? [", the call that decided the outcome: ", h("code", {}, step.name)] : landing.why === "part" ? ", where the two sides part" : ""), top);
   }
 
   // ================================================================== Setup
