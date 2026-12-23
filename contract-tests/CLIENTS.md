@@ -113,3 +113,10 @@ for, and no person's name. `clients.MCP_TOOLS` is the MCP server's fourteen tool
 person (`FakeBackend(person=...)`), answers `tools_waiting: []` in `GET /contract`, keeps
 `made_by_name` on the plans it answers, and serves none of the open calls 1.2 adds. KT2 leaves O2
 and O3 out: they go to the address being asked about.
+
+## At 1.3 (1.3.0)
+
+Nothing a driver gives changed, and no test of group K is new. The fake backend answers contract 1.3,
+with `limits.checkout` true, and lists the calls 1.3 adds with `served` false. A client that signs in
+and sends is tested against the stand-in cloud, `poisson_contract_tests.cloud.Cloud`
+([LOADER.md](LOADER.md), "Added at 1.3").

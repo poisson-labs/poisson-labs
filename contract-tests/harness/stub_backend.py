@@ -49,6 +49,7 @@ class StubBackend:
         self._start = datetime.strptime(self.manifest["clock"]["now"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         self._began = time.monotonic()
         self._advanced = 0.0
+        self._healthy = True
         self.token = "stub-token-every-scope"
         self.tokens = {"without_approve": "stub-token-no-approve"} if (limits.get("tokens") or 2) > 1 else {}
         self._state = Path(work) / "stub-state.json"
@@ -69,6 +70,15 @@ class StubBackend:
 
     def close(self) -> None:
         self._stop()
+
+    # ---- what every loader gives since 1.3
+
+    def session(self, role: str) -> tuple[str, str]:
+        """The stub reads no session: a cookie of the right form, and the one person it has."""
+        return f"stub_session={role}", "local"
+
+    def unhealthy(self) -> None:
+        self._healthy = False
 
     # ---- the stub's own
 
@@ -129,6 +139,8 @@ class StubBackend:
 
     def handle(self, h: Any, method: str, path: str, raw: bytes) -> None:
         system = self.manifest["system"]["name"]
+        if method == "GET" and path == "/health" and not self._healthy:
+            return h._error(503, "unavailable", None, "A part this backend needs does not answer.")
         if method == "GET" and path == "/health":
             return h._answer(200, {"schema": "poisson.api.health/1", "ok": True, "started_at": _utc(self._start)})
         if method == "GET" and path == "/contract":
@@ -213,7 +225,7 @@ class StubBackend:
 class StubLoader:
     def __init__(self, kind: str = "local", tenants: int | None = 1, tokens: int | None = 1, name: str = "harness-stub"):
         self.name, self.kind = name, kind
-        self.limits = {"tenants": tenants, "tokens": tokens}
+        self.limits = {"tenants": tenants, "tokens": tokens, "checkout": True}
         self.started: list[StubBackend] = []
 
     def start(self, fixture: Path, work: Path, environ: Mapping[str, str]) -> StubBackend:

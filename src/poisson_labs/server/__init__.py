@@ -13,7 +13,7 @@ two of its own, listed in `_files`: the wordings a person asked a model for (`wo
 a connection in two places and no others: a job's gateway sends the system's calls to the
 hosts the setup file names, and the wording call asks the wording model, an API model only
 when a person asks for it. It needs nothing beyond the standard library, the tools it reads
-and the lab's own modules. It answers contract 1.2.
+and the lab's own modules. It answers contract 1.3.
 
 The engines that are other modules' are in `poisson_labs.server.engines`.
 """

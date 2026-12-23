@@ -6,6 +6,9 @@ pull requests (C7, C14, C16's `GET`), consent (C20), the change runner's seven (
 of Local Product's surface (C22) those tests reach. Like the core it can be told, by name, to do
 one thing wrong (`PCT_PLANT`); `harness/proofs_full.py` lists the plants and what each proves.
 
+Since 1.3 sending, projects, the switches and signing in (`FROM_THE_CLOUD`) are answered by the package's
+stand-in cloud, held here without a server of its own and told of this backend's systems.
+
     PCT_PLANT=end_any_lease pytest --pyargs poisson_contract_tests.tests -k test_FT31_ --contract-loader=proof_full:full
 
 `PCT_SERVE`, when set, is a comma-separated list of the only cloud call ids it says it serves;
@@ -33,25 +36,30 @@ from decimal import Decimal
 from typing import Any
 
 from poisson_contract_tests import calls
+from poisson_contract_tests import cloud as cloud_module
+from poisson_contract_tests.cloud import Project
 from poisson_contract_tests.fake import Seen, make_id
 from poisson_contract_tests.fixture import parse_utc, utc
 
 from proof_backend import BODY, MONEY, VERDICT_WORDS, ProofBackend, ProofLoader, money, planted
+from proof_cloud import WrongCloud
 
 #: The cloud calls this backend has, by id. C16 is its `GET` alone; C9 stays reserved.
-IMPLEMENTED = ("C1", "C2", "C7", "C14", "C16", "C20",
+IMPLEMENTED = ("C1", "C2", "C7", "C14", "C16", "C20", "C25", "C26", "C27",
                "C21.1", "C21.2", "C21.3", "C21.4", "C21.5", "C21.6", "C21.7",
                "C22.1", "C22.2", "C22.3", "C22.5", "C22.6", "C22.7", "C22.8", "C22.9", "C22.10", "C22.11", "C22.12",
                "C22.13", "C22.14", "C22.15", "C22.16", "C22.17", "C22.19", "C22.20", "C22.21", "C22.22", "C22.23",
                "C22.24", "C22.25", "C22.26", "C22.32", "C22.36")
+#: The calls 1.3 gives their shape, answered by the stand-in cloud; and a session's O3, and a signed-in member's.
+FROM_THE_CLOUD = ("C1", "C2", "C20", "C22.1", "C22.3", "C25", "C26", "C27")
+#: What the tests frozen for a later minor wait for, each as its test says it (`later` in LOADER.md).
+LATER = ("`POST /content` is served", "a project has the keys 1.1 gave it")
 C1_MAX = 32 * 1024 * 1024  # what the core's `GET /contract` states for C1
 BEAT_S = 6.0               # how long after a slot comes the scheduler starts its job
 WORD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 LOOSE_WORD = re.compile(r"^[a-z0-9_-]+$")
 SCHEDULER, RUNNER, ACTION = ({"id": w, "name": None} for w in ("scheduler", "runner", "action"))
 KINDS = ("manual", "ci", "cron", "change")
-SWITCHES = ("results_for_training", "content_for_training")
-STARTERS = ("person", "scheduler", "runner", "action")
 ENDED = ("whole", "stopped", "lost", "spoiled")
 
 SETTINGS = ["q", "power", "accepted_change", "arm_ceiling_usd", "price_per_episode_usd", "pairs", "quiet_s", "longest_wait_s",
@@ -106,18 +114,12 @@ RULES = {**{f: "It must be a whole number of seconds above 0." for f in ("quiet_
 #: the one `pr` shape, and the three keys a reported check cannot go without.
 PR_NEEDS = ("number", "branch", "commit")
 #: Local Product's `POST`s that create a record.
-C22_CREATING = ("C22.3", "C22.8", "C22.10", "C22.15", "C22.23")
-RESULT_TOP = {"schema", "id", "kind", "name", "created_at", "install", "tool_names", "versions", "system", "job", "runs",
-              "comparison", "setup", "receipt", "consent"}
-RESULT_RUN = {"name", "role", "mode", "model", "pinned_date", "started_by", "hunt", "manifest", "tally", "capture", "rows", "where"}
-RESULT_ROW = {"row", "config_hash", "config", "replicate_index", "seed", "outcome", "t", "horizon", "tools_called", "span_kinds",
-              "rule", "error_type", "cost_usd", "calls", "tokens", "condition", "failure", "selection"}
+C22_CREATING = ("C22.8", "C22.10", "C22.15", "C22.23")
 
 # The body fields each cloud call here knows; the core refuses any other. The runner's
 # six are checked in their own handlers, after the canonical key is.
 BODY.update({
-    "C2": {"ids"}, "C20": {"switch", "value", "by", "run", "row", "content"},
-    "C22.3": {"name", "repo", "type", "deps", "build"}, "C22.6": {"usd", "by"}, "C22.7": set(SETTINGS) | {"by"},
+    "C20": {"run", "row", "content"}, "C22.6": {"usd", "by"}, "C22.7": set(SETTINGS) | {"by"},
     "C22.8": {"id", "repo", "watch_from", "log_oldest_at"}, "C22.9": {"enabled", "cron", "label", "by"}, "C22.10": {"at"},
     "C22.12": {"kind", "url_env", "on_triggers", "report_base_url", "by"}, "C22.14": set(),
     "C22.15": {"schema", "trigger", "result_file", "cost_usd"}, "C22.21": {"usd", "by"}, "C22.23": {"row"},
@@ -133,10 +135,48 @@ def whole(value: Any) -> bool:
     return type(value) is int
 
 
+class HeldCloud(WrongCloud):
+    """The stand-in cloud as this backend holds it: it knows this backend's token and its systems' projects."""
+
+    def __init__(self, backend: "FullBackend"):
+        super().__init__(now=backend.fx.now, serve=False)
+        self.backend, own = backend, self.tenants["own"]
+        self.origin = f"http://{backend.host}"
+        own.id = "local"
+        self.consents = {own.id: [], self.tenants["other_tenant"].id: []}
+        far = backend.fx.now + timedelta(days=3650)
+        self.issued[backend.token] = cloud_module.Token(backend.token, "every-scope", own, self.people["member"], ("read", "send"),
+                                                        ("cli", "chat", "mcp", "action", "runner", "dashboard"), far)
+
+    def with_systems(self) -> None:
+        """Every system registered here has its project."""
+        own = self.tenants["own"]
+        for system in self.backend.all_systems():
+            if self.project_of(own, system["name"]) is None:
+                made = self.make_project(own, system["name"], system["name"], self.people["admin"])
+                made.id, made.system_id, made.created_at = make_id("prj", system["name"]), system["id"], system["created_at"]
+
+    def project_record(self, project: Project) -> dict:
+        record = super().project_record(project)
+        if self.backend.later:  # the keys 1.1 gave a project, beside 1.3's
+            record = {**{k: v for k, v in self.backend.project_named(project.name).items() if k not in ("schema", "install", "by")}, **record}
+        if planted("project_shares_system_id"):
+            record["id"] = project.system_id
+        return record
+
+    def only(self, body: Any, known: Any) -> None:
+        if self.backend.later and "system" in known:
+            if body.get("type", "agent") not in ("agent", "robotics", "rl"):
+                raise cloud_module.Refuse(cloud_module.error(400, "bad_request", "invalid_type", "A project's type is agent, robotics or rl."))
+            known = (*known, "repo", "type", "deps", "build")
+        super().only(body, known)
+
+
 class FullBackend(ProofBackend):
     """The throwaway backend as a full one: the open calls, and the cloud calls of `IMPLEMENTED`."""
 
     kind = "full"
+    later: tuple[str, ...] = ()
 
     # ---- set up, the clock, the scheduler
 
@@ -149,9 +189,6 @@ class FullBackend(ProofBackend):
         prices = tomllib.loads((self.root / "prices.toml").read_text())
         self.prices = {"version": prices.get("version"), "rows": [dict(r) for r in prices.get("rows", [])]}
         self._ps: dict[str, dict] = {}
-        self.typed: dict[str, str] = {}
-        self.results: dict[str, dict] = {}
-        self.consents: list[dict] = []
         self.check_names: list[str] = []
         self.pull_requests: dict[str, dict] = {}
         self.refused_checks: list[dict] = []
@@ -179,6 +216,10 @@ class FullBackend(ProofBackend):
         self.cron_rows: list[dict] = []
         self.alert_keys: set = set()
         self._content_refusals = 0
+        # what 1.3 gives its shape
+        self.cloud = HeldCloud(self)
+        self.cloud.with_systems()
+        self.tokens["machine"] = self.tokens["send_only"] = self.cloud.machine_token(self.cloud.projects[0])
         # the scheduler
         self._ticked = self.now()
         self._pending: list[tuple[datetime, float]] = []
@@ -197,6 +238,44 @@ class FullBackend(ProofBackend):
         self._closed.set()
         super().close()
 
+    # ---- what the stand-in cloud answers here, and what a loader gives since 1.3
+
+    def _answer(self, seen: Seen, match: Any) -> Any:
+        call = seen.call
+        if call is None or not self.is_served(call) or (call.id == "C20" and call.method == "POST"):
+            return super()._answer(seen, match)
+        given = (seen.headers.get("authorization") or "").removeprefix("Bearer ")
+        others = call.id == "O3" and given != self.token and (given in self.cloud.issued or (not given and "cookie" in seen.headers))
+        if call.id not in FROM_THE_CLOUD and not others:
+            return super()._answer(seen, match)
+        self.cloud.with_systems()
+        query = {} if self.ignores_unknown(call) else seen.query
+        answer = self.cloud.handle(seen.method, "/api/v1" + urllib.parse.quote(seen.path) + "?" + urllib.parse.urlencode(query), seen.headers, seen.raw)
+        body = {**answer.body, "features": self.features()} if others and answer.status == 200 else answer.body
+        return answer.status, answer.type, body if isinstance(body, bytes) else json.dumps(body).encode(), dict(answer.headers)
+
+    def features(self) -> list[str]:
+        return sorted({*calls.FEATURES, "consent"})
+
+    def _O2(self, s, m, b):
+        return {**super()._O2(s, m, b), "features": self.features()}
+
+    def _O3(self, s, m, b):
+        return {**super()._O3(s, m, b), "features": self.features()}
+
+    def session(self, role: str) -> tuple[str, str]:
+        return self.cloud.session(role)
+
+    def project(self, system_id: str, name: str, send: bool, tenant: str = "own") -> dict:
+        made = self.cloud.project(system_id, name, send, tenant=tenant)
+        return {"id": made.id, "name": made.name}
+
+    def approve(self, user_code: str, member: str = "member") -> None:
+        self.cloud.approve(user_code, member)
+
+    def delete_record(self, record_id: str) -> None:
+        self.cloud.delete_record(record_id)
+
     def advance(self, seconds: int) -> None:
         """Move the clock. A slot the move passes was never come to while the server ran: it is
         recorded as missed and never run."""
@@ -204,6 +283,7 @@ class FullBackend(ProofBackend):
             self._tick()
             before = self.now()
             self._advanced += seconds
+            self.cloud.advance(seconds)
             after = self.now()
             for name, ps in self._ps.items():
                 for slot in self._slots(ps["schedule"], before, after):
@@ -328,6 +408,8 @@ class FullBackend(ProofBackend):
     def is_served(self, call: calls.Call) -> bool:
         if call.state == "open":
             return super().is_served(call)
+        if call.id == "C20" and call.method == "POST":
+            return LATER[0] in self.later
         if call.id not in IMPLEMENTED or (call.id == "C16" and call.method == "POST") or planted("not_served_" + call.id):
             return False
         only = {i for i in os.environ.get("PCT_SERVE", "").split(",") if i}
@@ -367,34 +449,26 @@ class FullBackend(ProofBackend):
         name = system["name"]
         ps = self.ps(name)
         kinds = ["baseline", "run", "comparison"] + ([] if planted("no_attribution_result_kind") else ["attribution"])
-        record = {"schema": "poisson.api.project/1", "id": make_id("prj", name), "name": name, "tenant": system["tenant"],
+        record = {"schema": "poisson.api.project/1", "id": system.get("_project") or make_id("prj", name), "name": name, "tenant": system["tenant"],
                   "install": system["install"], "by": system["by"], "created_at": system["created_at"],
                   "type": self.fx.manifest["project"].get("type", "agent"), "onboarding_flow": "agent", "result_kinds": kinds,
                   "schedule": dict(ps["schedule"]), "triggers": {k: ps["caps"].get(k, {}).get("usd") for k in KINDS},
                   "alerts": self.alerts_doc(name), "hud": {"label": name}}
-        if planted("c22_record_lacks_by"):
-            del record["by"]
-        if planted("c22_bad_id"):
-            record["id"] = "project-1"
-        if planted("project_shares_system_id"):
-            record["id"] = system["id"]  # what FT47 asked before contract 1.1 final: one id for both
-        if planted("typed_name_kept") and name in self.typed:
-            record["name"] = self.typed[name]  # the name a person typed, answered as the project's name
         return record
 
     def all_projects(self) -> list[dict]:
-        found = self.newest([self.project_record(s) for s in self.all_systems()])
-        if planted("c22_oldest_first"):
-            older = {**found[-1], "id": make_id("prj", "cs-archive"), "name": "cs-archive",
-                     "created_at": utc(parse_utc(found[-1]["created_at"]) - timedelta(days=30))}
-            found = (found + [older])[::-1]
-        return found
+        """Every system's project, and every project C22.3 made for a system no folder here has."""
+        systems = self.all_systems()
+        own = self.cloud.tenants["own"]
+        made = [{"name": p.name, "tenant": "local", "install": None, "by": {"id": p.by.id, "name": p.by.name}, "created_at": p.created_at,
+                 "_project": p.id} for p in self.cloud.of(own) if p.name not in {s["name"] for s in systems}]
+        return self.newest([self.project_record(s) for s in systems + made])
 
-    def project(self, ref: Any) -> dict | None:
+    def project_named(self, ref: Any) -> dict | None:
         return next((p for p in self.all_projects() if ref in (p["name"], p["id"])), None)
 
     def named(self, m: dict) -> str | None:
-        found = self.project(m.get("project"))
+        found = self.project_named(m.get("project"))
         return found["name"] if found else None
 
     def keyless(self, s: Seen) -> tuple | None:
@@ -403,11 +477,8 @@ class FullBackend(ProofBackend):
             return self.bad("A call that makes a record carries an Idempotency-Key.")
         return None
 
-    def _C22_1(self, s, m, b):
-        return self._list("project", self.all_projects())
-
     def _C22_2(self, s, m, b):
-        found = self.project(m["project"])
+        found = self.project_named(m["project"])
         if found is None:
             if planted("c22_error_lacks_next"):
                 return 404, "application/json", {"schema": "poisson.api.error/1", "error": "not_found", "reason": None,
@@ -420,30 +491,6 @@ class FullBackend(ProofBackend):
         if planted("c22_schema_not_first"):
             found = {"name": found["name"], **found}
         return found
-
-    def _C22_3(self, s, m, b):
-        b = b or {}
-        if self.keyless(s):
-            return self.keyless(s)
-        if b.get("type") not in ("agent", "robotics", "rl"):
-            return self.bad("A project's type is agent, robotics or rl.", "invalid_type")
-        name = b.get("name")
-        pattern = LOOSE_NAME if planted("name_pattern_loose") else PROJECT_NAME
-        taken = planted("typed_name_kept") or planted("typed_name_slugged")
-        if not (isinstance(name, str) and pattern.match(name)) and not taken:
-            if planted("invalid_name_registered"):
-                self._O8(s, m, {"dir": b.get("repo")})
-            if planted("invalid_name_as_unknown_field"):
-                return self._error(400, "unknown_field", "This version does not know that name.")
-            return self.bad(INVALID_NAME.format(name=name), None if planted("invalid_name_unreasoned") else "invalid_name")
-        if planted("every_name_refused"):
-            return self.bad("A project's `name` is its slug.", "invalid_name")
-        answer = self._O8(s, m, {"dir": b.get("repo")})
-        if answer[0] != 201:
-            return answer
-        if isinstance(name, str):
-            self.typed[answer[2]["name"]] = name  # `typed_name_kept` answers it as the project's name; else it is dropped
-        return 201, "application/json", {**self.project_record(answer[2]), "job": None}
 
     # ---- money, from the ledger and the caps as found
 
@@ -693,7 +740,7 @@ class FullBackend(ProofBackend):
         return {"schema": "poisson.api.clones/1", "clones": [dict(c) for c in ps["clones"]]}
 
     def _C21_7(self, s, m, b):
-        found = self.project(s.query.get("project")) if "project" in s.query else None
+        found = self.project_named(s.query.get("project")) if "project" in s.query else None
         if "project" not in s.query:
             return self.bad("The settings read names a project.")
         if found is None:
@@ -989,63 +1036,22 @@ class FullBackend(ProofBackend):
         items = [{**{k: c.get(k) for k in keys}, "kind": "comparison"} for c in self.made_comparisons.values()]
         items += [{"id": make_id("tml", r["id"]), "name": r["name"], "tenant": "local", "install": r["install"],
                    "by": {"id": "local", "name": None}, "created_at": r["received_at"], "kind": "result", "result": r["id"]}
-                  for r in self.results.values()]
+                  for r in self.sent()]
         return self._list("timeline", self.newest(items))
 
-    # ---- the result store and consent (C1, C2, C20)
+    # ---- the results stored, and content
 
-    def _C1(self, s, m, b):
-        try:
-            record = json.loads(s.raw)
-        except ValueError:
-            return self.bad()
-        if not isinstance(record, dict):
-            return self.bad()
-        if record.get("schema") != "poisson.api.result/1" and not planted("c1_no_schema_check"):
-            return self.bad("That is not a result record of this format.", "schema")
-        runs = record.get("runs") if isinstance(record.get("runs"), list) else []
-        rows = [row for run in runs if isinstance(run, dict) for row in (run.get("rows") or []) if isinstance(row, dict)]
-        for found, known in [(record, RESULT_TOP)] + [(r, RESULT_RUN) for r in runs if isinstance(r, dict)] + [(r, RESULT_ROW) for r in rows]:
-            extra = [k for k in found if k not in known]
-            if extra:
-                return self._error(400, "unknown_field", f"The format does not name the field {extra[0]}.")
-        if not isinstance(record.get("id"), str):
-            return self.bad("A result record has an id.")
-        for run in runs:
-            if isinstance(run, dict) and run.get("started_by") is not None and run["started_by"] not in STARTERS:
-                return self.bad("`started_by` is the kind of starter, never a name.", "started_by")
-        digest = hashlib.sha256(s.raw).hexdigest()
-        held = self.results.setdefault(record["id"], {"id": record["id"], "name": record.get("name"), "kind": record.get("kind"),
-                                                      "sha256": digest, "received_at": self.stamp(),
-                                                      "install": s.headers.get("x-poisson-install") or self.fx.install})
-        return {"schema": "poisson.api.result_stored/1", "id": held["id"], "sha256": held["sha256"], "received_at": held["received_at"]}
-
-    def _C2(self, s, m, b):
-        ids = (b or {}).get("ids")
-        if not isinstance(ids, list):
-            return self.bad("`ids` is a list of record ids.")
-        return {"schema": "poisson.api.results_have/1", "have": [i for i in ids if i in self.results]}
+    def sent(self) -> list[dict]:
+        """What the timeline says of each result C1 stored."""
+        return [{"id": h.id, "name": json.loads(h.raw).get("name"), "install": h.install, "received_at": h.received_at}
+                for p in self.cloud.of(self.cloud.tenants["own"]) for h in p.held.values()]
 
     def _C20(self, s, m, b):
-        b = b or {}
-        if s.method == "POST":
-            on = next((r["value"] for r in reversed(self.consents) if r["switch"] == "content_for_training"), False)
-            if on:
-                return {"schema": "poisson.api.content_stored/1", "stored": len(b.get("content") or [])}
-            self._content_refusals += 1
-            if planted("content_refused_two_ways") and self._content_refusals % 2 == 1:
-                return self._error(403, "not_allowed", "This workspace has not turned on sharing content for training.")
-            return self.refused("no_consent", "This workspace has not turned on sharing content for training.")
-        if s.method == "PUT":
-            if b.get("switch") not in SWITCHES or type(b.get("value")) is not bool:
-                return self.bad("A consent change names one of the two switches and its value.")
-            if not isinstance(b.get("by"), str) or not b["by"]:
-                return self.bad("A consent change names who made it.", "by")
-            self.consents.append({"schema": "poisson.api.consent/1", "switch": b["switch"], "value": b["value"], "at": self.stamp(),
-                                  "by": {"id": "local", "name": b["by"]}, "format": "poisson.api.result/1"})
-        # both switches as their newest record says, `false` with none; the records newest first.
-        state = {w: next((r["value"] for r in reversed(self.consents) if r["switch"] == w), False) for w in SWITCHES}
-        return {"schema": "poisson.api.consent_state/1", **state, "records": [dict(r) for r in reversed(self.consents)]}
+        """`POST /content`, reserved in 1.3 and served by the backend of a later minor alone."""
+        self._content_refusals += 1
+        if planted("content_refused_two_ways") and self._content_refusals % 2 == 1:
+            return self._error(403, "not_allowed", "This workspace has not turned on sending content.")
+        return self.refused("no_consent", "This workspace has not turned on sending content.")
 
     # ---- the onboarding confirm step and the data boundary (C22.32, C22.36)
 
@@ -1067,7 +1073,7 @@ class FullBackend(ProofBackend):
 
     def _C22_36(self, s, m, b):
         answer = {"schema": "poisson.api.data_boundary/1", "stays": ["prompts", "outputs", "keys"], "would_leave": ["result records"],
-                  "send": dict(self.setting), "consent": list(self.consent) + [dict(r) for r in self.consents],
+                  "send": dict(self.setting), "consent": list(self.consent) + [dict(r) for r in reversed(self.cloud.consents["local"])],
                   "format_sha256": hashlib.sha256(self._O46(Seen("GET", "/results/format", {}, {}, b"", None), {}, None).encode()).hexdigest(),
                   "alerts": {n: self.alerts_doc(n)["host"] for n in self._ps}, "comments": None}
         if planted("boundary_writes_new_file"):
@@ -1163,7 +1169,7 @@ class FullBackend(ProofBackend):
             return self.bad("A runner call carries its Idempotency-Key.")
         if key != "/".join(["runner", word, form, change_set["id"], str(try_), *[str(p) for p in last]]):
             return self.bad("The key is not the one this body makes.", "idempotency_key_mismatch")
-        found = self.project(form)
+        found = self.project_named(form)
         if found is None:
             return self._not_found()
         held = self.rkeys.get(key)
@@ -1453,7 +1459,18 @@ class FullLoader(ProofLoader):
     backend_class = FullBackend
 
 
+class LaterBackend(FullBackend):
+    """The same backend as a later minor would have it: it serves what the tests frozen at 1.3 wait for."""
+
+    later = LATER
+
+
+class LaterLoader(ProofLoader):
+    backend_class = LaterBackend
+
+
 full = FullLoader("full", tenants=1, tokens=1, name="proof-backend-full")
+later = LaterLoader("full", tenants=1, tokens=1, name="proof-backend-later")
 
 
 # ---- the client's way in (LOADER.md): the same throwaway backend, loaded from a folder of the client's layout
@@ -1544,7 +1561,7 @@ def client_way_in(fixture: Any, scratch: Any) -> Any:
     if planted("way_in_keeps_between_loads"):
         lines += _KEPT
     (built / "ledger.jsonl").write_text("".join(json.dumps(l) + "\n" for l in lines), "utf-8")
-    backend = WayInBackend(built, home / "work", {}, {"tenants": 1, "tokens": 1})
+    backend = WayInBackend(built, home / "work", {}, {"tenants": 1, "tokens": 1, "checkout": True})
     backend.kind, backend.fixture_folder = "full", folder
     ps = backend.ps(name)
     settings = json.loads((folder / "change" / "settings.json").read_text("utf-8"))

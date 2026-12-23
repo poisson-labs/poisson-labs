@@ -1,8 +1,11 @@
-"""Group F, the full contract: FT1 to FT15, FT76 to FT79 and FT96 (contract 1.1)."""
+"""Group F, the full contract: FT1 to FT15, FT76 to FT79 and FT96 (contract 1.1), as 1.3 restates them.
+
+A test of 1.1 that asked two things of which a cloud backend serves one is in two halves since 1.3: the half that
+runs there now is in `test_group_f_1_3.py` under the id's `a`, and the other is here under its `b`.
+"""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from datetime import timedelta
@@ -15,7 +18,8 @@ from ..loader import need
 from ..plugin import OTHER_INSTALL
 from ..fixture import parse_utc
 from ..wire import ERROR_WORDS, MONEY, UTC, Api, Reply, documents, fields, holds, q, strings, walk
-from . import result_files
+from . import at_cloud, result_files
+from .at_cloud import as_bytes, digest, held, preview, record_of, store, taking
 from .support import Run, bare, make_plan, names, start, wait
 
 # GAPS.md, B11: C3's `change`, in `{system, change}`: the contract does not say what it holds.
@@ -26,11 +30,6 @@ def history_change(comparison: dict) -> dict:
 # GAPS.md, B12: the key of C9's time estimate ("a plan for hosted compute with a time and cost
 # estimate"). Chosen: `estimate_s`, whole seconds, beside `estimate_usd`.
 HOSTED_TIME_KEY = "estimate_s"
-# GAPS.md, B13: the body of C20's `PUT /consent`. Chosen: the consent record's own
-# `switch`, `value` and `by`.
-def consent_body(switch: str, value: bool, by: str | None) -> dict:
-    return {"switch": switch, "value": value, **({} if by is None else {"by": by})}
-
 # GAPS.md, B14: the body of `POST /content` (the contract designs it when it goes live; it
 # reuses O40's wrapping). Chosen: `{run, row, content: [{untrusted, text, truncated}]}`.
 def content_body(run: str, row: str) -> dict:
@@ -50,36 +49,9 @@ EVERY_MINUTE = "* * * * *"
 SLOT_LEAD_S = 5
 SCHEDULER_WAIT_S = SLOT_LEAD_S + 120
 
-SWITCHES = ("results_for_training", "content_for_training")
+#: What a test frozen for the content step waits for: C20's `POST /content` is reserved in 1.3.
+CONTENT_STEP = "`POST /content` is served"
 PERSON = "Sam Tester"
-
-
-def preview(api: Api, name: str) -> bytes:
-    """The result record O43 would send for a record, byte for byte."""
-    return api.get(f"/results/{q(name)}/preview").must_be(200).raw
-
-
-def record_of(raw: bytes) -> dict:
-    return json.loads(raw)
-
-
-def as_bytes(record: dict) -> bytes:
-    return json.dumps(record).encode()
-
-
-def store(api: Api, raw: bytes, **kw: Any) -> Reply:
-    """C1."""
-    return api.post("/results", body=raw, **kw)
-
-
-def held(api: Api, ids: list[str]) -> set[str]:
-    """C2: which of those ids the backend says it holds."""
-    body = api.post("/results/have", {"ids": ids}).must_be(200).json
-    return {s for s in strings(body) if s in ids}
-
-
-def digest(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
 
 
 def is_refusal(reply: Reply) -> bool:
@@ -111,66 +83,62 @@ def check_paging(api: Api, path: str) -> None:
     assert [i["id"] for i in api.items(path)] == ids, f"{path} changes order between walks"
 
 
-def consent_records(api: Api, switch: str) -> list[dict]:
-    body = api.get("/consent").must_be(200).json
-    return [d for d in documents(body, "poisson.api.consent/1") if d.get("switch") == switch]
-
-
-def switch_is(api: Api, switch: str) -> Any:
-    """Where a switch stands, read from what C20's `GET` is said to hold, its consent records: the
-    value of the switch's newest record, or None where it has none (a switch never changed has no
-    record). The contract names no key for a switch's own value."""
-    records = consent_records(api, switch)
-    if not records:
-        return None
-    newest = max(r["at"] for r in records)
-    values = {r["value"] for r in records if r["at"] == newest}
-    assert len(values) == 1, f"`{switch}` has two values at {newest}"
-    return values.pop()
-
-
-def test_FT1_every_live_cloud_call_is_served(api, fx, contract_document):
-    """`GET /contract` says `served: true` for C7, C11, C13, C14, C15, C16 and C18, and none of their ten paths answers 402 or `not_in_this_version`."""
-    served = {c["id"] for c in contract_document["calls"] if c["served"] is True}
-    for call in calls.LIVE:
-        assert call.id in served, f"GET /contract does not say {call.id} is served"
-        reply = bare(api, call, fx)
+def test_FT1_every_live_cloud_call_is_served(api, fx, backend, contract_document):
+    """`GET /contract` says `served: true` for C1, C2, C7, C11, C13, C14, C15, C16, C18, C20, C22.1, C22.3, C25, C26 and C27, and none of their paths, C20's `GET` and `PUT` and the projects' two asked with a signed-in member's session, answers 402 or `not_in_this_version`."""
+    served = at_cloud.served(contract_document)
+    now = tuple(c for c in calls.AT_A_CLOUD_ADDRESS if c.id in ("C1", "C2", "C20", "C22.1", "C22.3", "C25", "C26", "C27"))
+    assert len(now) == 9
+    missing = sorted({c.id for c in calls.LIVE + now} - served, key=lambda i: float(i[1:]))
+    assert not missing, f"GET /contract does not say {', '.join(missing)} are served"
+    session = at_cloud.signed_in(api, backend)
+    for call in calls.LIVE + now:
+        reply = bare(session if call in calls.SESSION_ONLY else api, call, fx)
         assert reply.status != 402, f"{call.id} {call.method} {call.path} answered 402"
         assert not (reply.is_json and reply.error == "not_in_this_version"), f"{call.id} {call.method} {call.path} is not served"
 
 
 @pytest.mark.needs("C1")
-def test_FT2_result_stored_unchanged(api, fx):
+def test_FT2_result_stored_unchanged(api, fx, backend):
     """C1 given O43's preview bytes answers 201 with `schema`, the record's `id`, a `sha256` equal to the SHA-256 of the bytes sent, and `received_at` in UTC."""
-    raw = preview(api, fx.comparison("worse")["name"])
+    taking(api, fx, backend)
+    raw = preview(api, fx, fx.comparison("worse")["name"])
     reply = store(api, raw).must_be(201)
     body = reply.json
-    assert reply.first_key == "schema"
+    assert reply.first_key == "schema" and body["schema"] == "poisson.api.result_receipt/1"
     assert body["id"] == record_of(raw)["id"]
     assert body["sha256"] == digest(raw)
     assert UTC.match(body["received_at"])
 
 
 @pytest.mark.needs("C1", "C2")
-def test_FT3_result_sent_twice_is_stored_once(api, fx):
-    """The same record sent to C1 twice, under two keys, is answered with the same `id` and `sha256` both times and without an error, and C2 names that id once."""
-    raw = preview(api, fx.comparison("worse")["name"])
+def test_FT3_result_sent_twice_is_stored_once(api, fx, backend):
+    """The same record sent to C1 twice, as a client sends it, is answered 201 and then 200 with the first receipt; sent again under another key, it is answered with that receipt or refused, and never with another; and C2 names that id once."""
+    taking(api, fx, backend)
+    raw = preview(api, fx, fx.comparison("worse")["name"])
     first = store(api, raw).must_be(201).json
-    second = store(api, raw)
-    assert second.status in (200, 201), second.status
-    assert second.json["id"] == first["id"] and second.json["sha256"] == first["sha256"]
+    backend.advance(90)
+    assert store(api, raw).must_be(200).json == first
+    other = store(api, raw, key="contract-tests-ft3-another-key")
+    assert is_refusal(other) or (other.status == 200 and other.json == first), (other.status, other.raw[:300])
     body = api.post("/results/have", {"ids": [first["id"]]}).must_be(200).json
     assert [s for _, s in walk(body) if s == first["id"]] == [first["id"]]
 
 
 @pytest.mark.needs("C1", "C2")
-def test_FT4_result_with_an_unnamed_field_refused(api, fx, contract_document):
-    """A record with a field the format does not name, at the top, in a run and in a row, answers 400 `unknown_field` each time; a record whose `schema` is not the format's answers 400 `bad_request`, reason `schema`; a body one byte over C1's stated `max_bytes` answers 413 `too_large`; and C2 says the record is not held."""
-    good = record_of(preview(api, fx.comparison("model_swap")["name"]))
+def test_FT4_result_with_an_unnamed_field_refused(api, fx, backend, contract_document):
+    """A record with a field the format does not name, at the top, in a run and in a row, whose `pr` carries a `title`, or one line of whose `consent` has a ninth key, answers 400 `unknown_field` each time; a record whose `schema` is not the format's answers 400 `bad_request`, reason `schema`; a body one byte over C1's stated `max_bytes` answers 413 `too_large`; C2 says the record is not held; and the record with the `pr` of six keys the format names is then stored."""
+    taking(api, fx, backend)
+    good = record_of(preview(api, fx, fx.comparison("model_swap")["name"]))
     variants = []
     top = json.loads(json.dumps(good)); top["hostname"] = "made-up-host"; variants.append(top)
     run = json.loads(json.dumps(good)); run["runs"][0]["operator"] = "made up"; variants.append(run)
     row = json.loads(json.dumps(good)); row["runs"][0]["rows"][0]["prompt"] = "made up"; variants.append(row)
+    pr = {"number": 7, "branch": "made-up", "commit": "8b1d5f3a", "base_branch": "main", "base_commit": "3f9a1c7e",
+          "url": "https://git.example.invalid/fixture/cs-agents/pull/7"}
+    variants.append({**good, "pr": {**pr, "title": "made up"}})
+    line = {"schema": "poisson.consent/1", "install": good["install"], "system_ids": ["cs-agents"], "switch": "send", "value": True,
+            "at": "2026-11-16T12:00:00Z", "format": "poisson.api.result/1", "by": "A. Tester"}
+    variants.append({**good, "consent": [line, {**line, "note": "made up"}]})
     for record in variants:
         store(api, as_bytes(record)).must_be_error(400, "unknown_field")
     store(api, as_bytes({**good, "schema": "poisson.api.result/9"})).must_be_error(400, "bad_request", "schema")
@@ -180,31 +148,42 @@ def test_FT4_result_with_an_unnamed_field_refused(api, fx, contract_document):
     assert len(raw) < limit <= 1 << 30, f"C1's stated `max_bytes` ({limit}) is no limit a record of {len(raw)} bytes can be one byte over in a test"
     store(api, raw + b" " * (limit + 1 - len(raw)), timeout=120.0).must_be_error(413, "too_large")
     assert held(api, [good["id"]]) == set()
+    store(api, as_bytes({**good, "pr": pr})).must_be(201)
 
 
 @pytest.mark.needs("C1", "C2")
-def test_FT5_have_reports_what_is_held(api, fx):
+def test_FT5_have_reports_what_is_held(api, fx, backend):
     """After two records are stored, C2 asked about those two, a third real record not sent and a made-up id names exactly the two stored."""
-    sent = [record_of(preview(api, fx.comparison(r)["name"])) for r in ("worse", "model_swap")]
-    for name in (fx.comparison("worse")["name"], fx.comparison("model_swap")["name"]):
-        store(api, preview(api, name)).must_be(201)
-    unsent = record_of(preview(api, fx.comparisons[0]["name"]))["id"]
+    taking(api, fx, backend)
+    raws = [preview(api, fx, fx.comparison(r)["name"]) for r in ("worse", "model_swap")]
+    sent = [record_of(raw) for raw in raws]
+    for raw in raws:
+        store(api, raw).must_be(201)
+    unsent = record_of(preview(api, fx, at_cloud.others(fx)[0]))["id"]
     asked = [r["id"] for r in sent] + [unsent, "res_00000000000000000000000000"]
     assert held(api, asked) == {r["id"] for r in sent}
 
 
-@pytest.mark.needs("C1", "C2")
-def test_FT6_tenants_never_mix(api, fx, backend):
-    """A record stored under one tenant's token is not held for another tenant's token in C2, is `not_found` to it by name and by id, and appears in no list it is given; no answer to it carries the first tenant's id."""
-    name = fx.comparison("worse")["name"]
-    mine = api.get(f"/comparisons/{q(name)}").must_be(200).json
-    stored = store(api, preview(api, name)).must_be(201).json
+@pytest.mark.needs("C1", "C35")
+def test_FT6b_tenants_never_mix_by_name_and_by_list(api, fx, backend, contract_document):
+    """A record stored under one tenant's token is `not_found` to another tenant's by name and by id, and in C35's list to that tenant's signed-in admin; it appears in no list that tenant is given; and no answer to it carries the first tenant's id."""
+    taking(api, fx, backend)
+    raw = preview(api, fx, fx.comparison("worse")["name"])
+    stored, mine = store(api, raw).must_be(201).json, api.get("/whoami").must_be(200).json["tenant"]
     other = api.with_(token=need(backend, "tokens")["other_tenant"])
-    assert other.get("/whoami").must_be(200).json["tenant"] != mine["tenant"]
-    assert held(other, [stored["id"]]) == set()
-    for key in (name, mine["id"]):
-        other.get(f"/comparisons/{q(key)}").must_be_error(404, "not_found")
-        other.get(f"/results/{q(key)}/preview").must_be_error(404, "not_found")
+    assert other.get("/whoami").must_be(200).json["tenant"] != mine
+    at_cloud.signed_in(api, backend).get(f"/results/{q(stored['id'])}/held").must_be(200)
+    theirs = at_cloud.signed_in(api, backend, "other_admin")
+    theirs.get(f"/results/{q(stored['id'])}/held").must_be_error(404, "not_found")
+    listed = theirs.items("/results")
+    assert not holds(listed, stored["id"]) and mine not in fields(listed, "tenant"), "C35 shows another tenant's record"
+    served = at_cloud.served(contract_document)
+    if "O33" in served:
+        name = fx.comparison("worse")["name"]
+        record = api.get(f"/comparisons/{q(name)}").must_be(200).json
+        for key in (name, record["id"]):
+            other.get(f"/comparisons/{q(key)}").must_be_error(404, "not_found")
+            other.get(f"/results/{q(key)}/preview").must_be_error(404, "not_found")
     for call in calls.LISTS:
         if call.state in ("runner",) or "{job}" in call.path or "{run}" in call.path or "{comparison}" in call.path:
             continue
@@ -212,17 +191,18 @@ def test_FT6_tenants_never_mix(api, fx, backend):
         if reply.status != 200:
             continue
         body = reply.json
-        assert not holds(body, mine["id"]) and not holds(body, stored["id"]), f"{call.id} shows another tenant's record"
-        assert mine["tenant"] not in fields(body, "tenant"), f"{call.id} answers a record of another tenant"
+        assert not holds(body, stored["id"]), f"{call.id} shows another tenant's record"
+        assert mine not in fields(body, "tenant"), f"{call.id} answers a record of another tenant"
 
 
 @pytest.mark.needs("C1", "C3", "C4")
-def test_FT7_history_answers_from_stored_results(api, fx):
+def test_FT7_history_answers_from_stored_results(api, fx, backend):
     """After the results of two comparisons that touched the same file are stored, C3 asked about the later change, and C4 for the later comparison, each name the earlier comparison."""
     like = [c for c in fx.read_comparisons if c["files"] == ["agent/tools.py"] and c["arm"]["kind"] == "working_tree"]
     earlier, later = like[0], like[1]
+    taking(api, fx, backend)
     for c in (earlier, later):
-        store(api, preview(api, c["name"])).must_be(201)
+        store(api, preview(api, fx, c["name"])).must_be(201)
     asked = api.post("/history/query", {"system": fx.system, "change": history_change(later)}).must_be(200)
     assert asked.first_key == "schema" and holds(asked.json, earlier["name"])
     before = api.get(f"/comparisons/{q(later['name'])}/before").must_be(200)
@@ -250,6 +230,7 @@ def test_FT9_timeline_and_pull_requests_page(api, fx):
     check_paging(api, f"/systems/{q(fx.system)}/pull-requests")
 
 
+@pytest.mark.needs("O20")
 def test_FT10_same_name_from_two_installs_is_ambiguous(api, fx):
     """Two plans of one name made by two installs answer 409 `ambiguous_name` when fetched by that name, with both ids in `candidates`, and each is fetched by its id."""
     one = make_plan(api, fx, "compare").must_be(201).json
@@ -295,26 +276,43 @@ def test_FT12_mcp_client_cannot_start_hosted_either(api, fx):
 
 
 @pytest.mark.needs("C20")
-def test_FT13_consent_change_names_who(api, fx):
-    """For each of the two switches, C20's `PUT` without `by` answers 400 `bad_request` and writes no consent record; with `by` it answers 200 and a `poisson.api.consent/1` record exists with that `switch`, the `value`, an `at`, a `format` and that `by`."""
-    for switch in SWITCHES:
-        before = consent_records(api, switch)
-        api.put("/consent", consent_body(switch, True, None)).must_be_error(400, "bad_request")
-        assert consent_records(api, switch) == before
-        api.put("/consent", consent_body(switch, True, PERSON)).must_be(200)
-        new = [r for r in consent_records(api, switch) if r not in before]
-        assert len(new) == 1, new
-        record = new[0]
-        assert record["switch"] == switch and record["value"] is True
-        assert UTC.match(record["at"]) and record["format"]
-        assert holds(record["by"], PERSON)
+def test_FT13_consent_change_names_who(api, fx, backend):
+    """For each switch that can be turned on, `send_records` for one project and `pooled_statistics` and `training` for the team, an admin's `PUT /consent` without `by` answers 400 `bad_request`, and with another member's id 403 `not_allowed`, and neither writes a consent record or moves the switch; with their own id it answers 200, and one `poisson.api.consent/1` record is added that names the switch, the project, the value and the one it replaced, `at`, who, the format and terms, and the words agreed to, with their digest; and a fifth switch word is refused, 400 `unknown_switch`."""
+    project = taking(api, fx, backend, send=False)
+    admin = at_cloud.signed_in(api, backend)
+    _, another = need(backend, "session")("member")
+    assert another != admin.member
+    for switch, named in (("send_records", project), ("pooled_statistics", None), ("training", None)):
+        before = at_cloud.state_of(admin)
+        unsigned = at_cloud.change(admin.with_(member=None), before, switch, True, named)
+        assert unsigned.is_error(400, "bad_request"), f"`{switch}` with no one named answered {unsigned.status} {unsigned.raw[:200]!r}"
+        at_cloud.change(admin, before, switch, True, named, by=another).must_be_error(403, "not_allowed")
+        assert at_cloud.state_of(admin) == before, f"a refused change of `{switch}` changed something"
+        reply = at_cloud.change(admin, before, switch, True, named).must_be(200)
+        assert reply.json["changed"] is True, reply.json
+        now = at_cloud.state_of(admin)
+        new = [r for r in now["records"] if r["id"] not in {b["id"] for b in before["records"]}]
+        assert len(new) == 1 and new[0]["id"] == at_cloud.entry(now, switch, named)["record"], new
+        record, words = new[0], at_cloud.entry(before, switch)["text_on"]
+        assert set(record) >= {"id", "switch", "project", "value", "old_value", "at", "by", "format", "terms", "text"}, sorted(record)
+        assert (record["switch"], record["value"], record["old_value"]) == (switch, True, False), record
+        assert (record["project"] or {}).get("name") == named, record["project"]
+        assert record["by"]["id"] == admin.member and record["by"]["name"] and record["by"]["kind"], record["by"]
+        assert UTC.match(record["at"]) and record["format"] and record["terms"], record
+        assert record["text"] == {"id": words["id"], "sha256": digest(words["text"].encode()), "text": words["text"]}, record["text"]
+    state = at_cloud.state_of(admin)
+    admin.put("/consent", {"switch": "results_for_training", "value": True, "by": admin.member, "text": "any",
+                           "basis": state["basis"]}).must_be_error(400, "bad_request", "unknown_switch")
+    assert at_cloud.state_of(admin) == state
 
 
+@pytest.mark.later(CONTENT_STEP)
 @pytest.mark.needs("C20")
-def test_FT14_content_refused_without_consent(api, fx):
-    """With `content_for_training` off, `POST /content` answers a 4xx error document, twice alike, and no consent record or switch has changed."""
-    api.put("/consent", consent_body("content_for_training", False, PERSON)).must_be(200)
-    before = api.get("/consent").must_be(200).raw
+def test_FT14b_content_refused_without_consent(api, fx, backend):
+    """With `send_content` off, `POST /content` answers a 4xx error document, twice alike, and no consent record or switch has changed."""
+    admin = at_cloud.signed_in(api, backend)
+    before = at_cloud.state_of(admin)
+    assert at_cloud.entry(before, "send_content")["value"] is False
     run = fx.captured_run["name"]
     row = api.get(f"/runs/{q(run)}/rows").must_be(200).json["items"][0]["id"]
     refusals = []
@@ -324,7 +322,7 @@ def test_FT14_content_refused_without_consent(api, fx):
         assert reply.error != "not_in_this_version"
         refusals.append((reply.status, reply.json))
     assert refusals[0] == refusals[1], f"the same upload was refused two ways: {refusals}"
-    assert api.get("/consent").must_be(200).raw == before
+    assert at_cloud.state_of(admin) == before
 
 
 @pytest.mark.needs("C21.1", "C21.2", "C21.3", "C21.4", "C21.5", "C21.6", "C21.7")
@@ -336,18 +334,12 @@ def test_FT15_runner_calls_refuse_other_clients(api, fx):
             bare(api, call, fx, client=word, query=query).must_be_error(403, "not_allowed")
 
 
-@pytest.mark.needs("C1", "C7", "C22.15")
-def test_FT76_senders_install_is_kept(api, fx):
-    """A check reported through C22.15 with another install's `X-Poisson-Install` answers a record whose `install` is that install; a result sent through C1 with it is listed in C7 under that install; neither carries the backend's own."""
-    sender = api.with_(install=OTHER_INSTALL)
-    check = sender.post(f"/projects/{q(fx.project)}/ci-runs", ci_run(fx, 41)).must_be(201).json
+@pytest.mark.needs("C22.15")
+def test_FT76b_reported_checks_keep_the_senders_install(api, fx):
+    """A check reported through C22.15 with another install's `X-Poisson-Install` answers a record whose `install` is that install, and is fetched with it, and not with the backend's own."""
+    check = api.with_(install=OTHER_INSTALL).post(f"/projects/{q(fx.project)}/ci-runs", ci_run(fx, 41)).must_be(201).json
     assert check["install"] == OTHER_INSTALL
     assert api.get(f"/comparisons/{q(check['id'])}").must_be(200).json["install"] == OTHER_INSTALL
-    record = record_of(preview(api, fx.comparison("worse")["name"]))
-    store(sender, as_bytes(record)).must_be(201)
-    timeline = api.items(f"/systems/{q(fx.system)}/timeline")
-    assert any(item["install"] == OTHER_INSTALL and holds(item, record["name"]) for item in timeline), \
-        "the timeline lists no record of the sent result under the sender's install"
 
 
 @pytest.mark.needs("C22.9", "C22.15", "C21.1", "C21.2", "C21.3", "C21.4")
@@ -382,15 +374,17 @@ def test_FT77_machine_made_records_name_their_maker(api, fx, backend):
             assert item["by"] == {"id": "scheduler", "name": None}
 
 
+@pytest.mark.later(CONTENT_STEP)
 @pytest.mark.needs("C20")
-def test_FT78_two_consent_switches_kept_apart(api, fx):
-    """After `results_for_training` is turned on, `content_for_training` is still off in C20's `GET`, no consent record for it was written, and `POST /content` still answers a 4xx error document."""
-    api.put("/consent", consent_body("content_for_training", False, PERSON)).must_be(200)
-    content_before = consent_records(api, "content_for_training")
-    api.put("/consent", consent_body("results_for_training", True, PERSON)).must_be(200)
-    assert switch_is(api, "results_for_training") is True
-    assert switch_is(api, "content_for_training") in (False, None), "`content_for_training` was turned on"
-    assert consent_records(api, "content_for_training") == content_before
+def test_FT78b_content_still_refused_with_the_other_switches_on(api, fx, backend):
+    """With `send_records` on for the project, and `pooled_statistics` and `training` on, `send_content` is still off, no consent record for it was written, and `POST /content` still answers a 4xx error document."""
+    taking(api, fx, backend)
+    admin = at_cloud.signed_in(api, backend)
+    for switch in at_cloud.TEAM_SWITCHES:
+        at_cloud.change(admin, at_cloud.state_of(admin), switch, True).must_be(200)
+    state = at_cloud.state_of(admin)
+    assert at_cloud.entry(state, "send_content")["value"] is False, "`send_content` was turned on"
+    assert not [r for r in state["records"] if r["switch"] == "send_content"]
     run = fx.captured_run["name"]
     row = api.get(f"/runs/{q(run)}/rows").must_be(200).json["items"][0]["id"]
     reply = api.post("/content", content_body(run, row))
@@ -410,10 +404,10 @@ def test_FT79_comment_text_served_posting_reserved(api, fx):
 
 
 @pytest.mark.needs("C1", "C2")
-def test_FT96_result_stored_with_or_without_seed_and_starter(api, fx):
+def test_FT96_result_stored_with_or_without_seed_and_starter(api, fx, backend):
     """C1 answers 201 with a matching digest for a record whose runs carry `started_by` and rows `seed`, and for one that carries neither; a record whose `started_by` is a fifth word, or the planted person's name, answers 400 and C2 says it is not held."""
     def shaped(name: str, started_by: Any = "person", keep: bool = True) -> dict:
-        record = record_of(preview(api, name))
+        record = record_of(preview(api, fx, name))
         assert record["runs"] and all(r["rows"] for r in record["runs"]), \
             f"{name}: a run of the preview has no rows (every run of the fixture's comparisons has)"
         for n, run in enumerate(record["runs"]):
@@ -428,6 +422,8 @@ def test_FT96_result_stored_with_or_without_seed_and_starter(api, fx):
                     row.pop("seed", None)
         return record
 
+    taking(api, fx, backend)
+    rest = at_cloud.others(fx)
     with_both = shaped(fx.comparison("model_swap")["name"])
     without = shaped(fx.comparison("worse")["name"], keep=False)
     assert "started_by" in with_both["runs"][0] and all("seed" in row for r in with_both["runs"] for row in r["rows"])
@@ -436,11 +432,11 @@ def test_FT96_result_stored_with_or_without_seed_and_starter(api, fx):
         raw = as_bytes(record)
         body = store(api, raw).must_be(201).json
         assert body["id"] == record["id"] and body["sha256"] == digest(raw)
-    maker = as_bytes(shaped(fx.comparisons[0]["name"], "scheduler"))
+    maker = as_bytes(shaped(rest[0], "scheduler"))
     assert store(api, maker).must_be(201).json["sha256"] == digest(maker)
     refused = []
     for n, bad in enumerate(("owner", fx.markers["person"], "Person", "")):
-        record = shaped(fx.comparisons[1 + n]["name"], bad)
+        record = shaped(rest[1 + n], bad)
         reply = store(api, as_bytes(record))
         assert reply.status == 400 and is_refusal(reply), (bad, reply.status, reply.raw[:300])
         refused.append(record["id"])

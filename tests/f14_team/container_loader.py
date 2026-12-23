@@ -18,7 +18,8 @@ It is driven over the container's standard input and output, one JSON line a cal
 reaches F0's loopback port through a relay: a listener on this machine's loopback on the same
 port number, each connection carried by `docker exec -i` into the container's loopback, so F0's
 Host check holds. The members beyond the contract's five (`root`, `files_touched`, `outbound`,
-`reach`, `tool_commands`, `pages`, `written`, `tokens`, `wording_calls`) come over the same channel;
+`reach`, `tool_commands`, `pages`, `written`, `tokens`, `wording_calls`, `session`, `unhealthy`,
+`fail_after`) come over the same channel;
 `wording_calls` gives each call of the stand-in wording model as its text, one item a call.
 """
 
@@ -63,6 +64,9 @@ for line in sys.stdin:
         elif what == "tool_commands": reply([list(c) for c in b.tool_commands()])
         elif what == "pages": reply(list(b.pages))
         elif what == "wording_calls": reply([repr(one) for one in b.wording_calls()])
+        elif what == "session": reply(list(b.session(ask["role"])))
+        elif what == "unhealthy": b.unhealthy(); reply(None)
+        elif what == "fail_after": b.fail_after(ask["conversations"]); reply(None)
         elif what == "close": b.close(); reply(None); break
     except Exception as e:
         reply({"error": repr(e)})
@@ -239,6 +243,16 @@ class ContainerBackend:
 
     def wording_calls(self) -> list[Any]:
         return self._ask("wording_calls")
+
+    def session(self, role: str) -> tuple[str, str]:
+        cookie, member = self._ask("session", role=role)
+        return cookie, member
+
+    def unhealthy(self) -> None:
+        self._ask("unhealthy")
+
+    def fail_after(self, conversations: int | None) -> None:
+        self._ask("fail_after", conversations=conversations)
 
     def close(self) -> None:
         try:

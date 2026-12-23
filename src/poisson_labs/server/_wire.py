@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-CONTRACT = "1.2"
+CONTRACT = "1.3"
 TENANT = "local"
 
 #: Lowercase Crockford base 32.
@@ -152,6 +152,14 @@ def parse_utc(text: Any) -> datetime | None:
     except ValueError:
         return None
     return read.astimezone(UTC) if read.utcoffset() is not None else None
+
+
+def is_utc(text: Any) -> bool:
+    """Whether a text is a time exactly as `utc` writes one."""
+    try:
+        return isinstance(text, str) and datetime.strptime(text, UTC_FORMAT).strftime(UTC_FORMAT) == text
+    except ValueError:
+        return False
 
 
 def utc_text(text: Any) -> str | None:
@@ -316,6 +324,7 @@ SENTENCES: dict[tuple[str, str | None], str] = {
     ("unavailable", "schema"): "A tool printed a document this version of the lab does not know. A newer version of the lab is needed.",
     ("unavailable", "demo_missing"): "The demo repo is not in this version of the lab.",
     ("unavailable", "write_failed"): "A file could not be written. Nothing was changed.",
+    ("unavailable", "file_store"): "The lab's home folder is not there.",
 }
 
 #: The fixed sentence of each Poisson Cloud feature the local server can name: the live calls'

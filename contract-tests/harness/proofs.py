@@ -81,7 +81,7 @@ OPEN_AND_LOCAL = [
     R(8, "LT2", "shuffle_keys", "every object's keys in another order, `schema` first"),
     R(8, "LT4", "shuffle_keys", "every object's keys in another order, `schema` first"),
     # ---- problem 9: a later minor passes; `max_bytes` is null where a call has no limit
-    R(9, "OT3", "contract_1_2", "the backend says contract 1.2"),
+    R(9, "OT3", "contract_1_4", "the backend says contract 1.4"),
     W(9, "OT3", "max_bytes_everywhere", "every call states a `max_bytes`, C1's and C22.15's limit or not"),
     # ---- problem 10: a short page, and a field that moves between walks
     R(10, "OT15", "short_pages,live_age", "pages of one at limit 2, and O6's latest comparison with an age in milliseconds"),
@@ -139,7 +139,7 @@ OPEN_AND_LOCAL = [
 
 PROOFS: list[Proof] = list(OPEN_AND_LOCAL)
 for _module in ("proofs_full", "proofs_clients", "proofs_additions", "proofs_local_server", "proofs_final", "proofs_real_documents", "proofs_follow_up",
-                "proofs_tool_too_new", "proofs_link_and_reasons", "proofs_money_paths", "proofs_compare_not_read"):
+                "proofs_tool_too_new", "proofs_link_and_reasons", "proofs_money_paths", "proofs_compare_not_read", "proofs_cloud"):
     try:
         PROOFS += __import__(_module).PROOFS
     except ImportError:
@@ -151,7 +151,7 @@ def good() -> list[Proof]:
     seen, out = set(), []
     for p in PROOFS:
         key = (p.test, p.loader, p.client, p.serve, p.env)
-        if key not in seen and p.kind not in ("right", "kept"):
+        if key not in seen and p.kind not in ("right", "kept") and (p.kind != "wait" or p.plant):
             seen.add(key)
             out.append(replace(p, plant="", plugin="", what="the backend as it should be", kind="good"))
     return out

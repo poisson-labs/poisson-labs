@@ -29,6 +29,8 @@ import threading
 import time
 import tomllib
 import types
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -279,7 +281,7 @@ def _written() -> dict[str, list[str]]:
 class Backend:
     """The `backend` object of LOADER.md, for the lab's local server."""
 
-    limits = {"tenants": 1, "tokens": 1}
+    limits = {"tenants": 1, "tokens": 1, "checkout": True}
     tokens: Mapping[str, str] = {}
     written = _written()
 
@@ -420,8 +422,10 @@ class Backend:
     def _file_records(self, tool_id: Mapping[str, str]) -> None:
         """The fixture's runs and its 12 comparisons, filed as finished jobs with their plans:
         a smoke job, a baseline job and 12 compare jobs. Each started
-        nothing here, so `started` is `null` on the job, its runs and its comparison."""
+        nothing here, so `started` is `null` on the job, its runs and its comparison; but for the
+        comparison the `pull_request` scene says the GitHub action started, for a pull request."""
         m = self.manifest
+        checked = self.flags.get("started_by_pull_request") or {}
         runs = {r["name"]: r for r in m["prove"]["runs"]}
         by = {"id": "local", "name": None}
         filed: list[tuple[str, str, dict, dict | None]] = [
@@ -433,6 +437,8 @@ class Backend:
             when = datetime.strptime(at, UTC_FORMAT).replace(tzinfo=timezone.utc)
             record = {"tenant": "local", "install": self.install, "by": by, "created_at": at}
             arm = comparison["arm"] if comparison else None
+            started = None if name != checked.get("comparison") else {
+                "by": {"id": "action", "name": None}, "client": "action", "trigger": "ci", "pr": checked["pr"], "plan": name, "at": at}
             result = None
             if comparison:
                 result = {"kind": "comparison",
@@ -459,7 +465,7 @@ class Backend:
                         {"schema": PLAN_FILE_SCHEMA, "plan": plan, "idempotency_key": None, "body_sha256": None})
             job = {
                 "schema": "poisson.api.job/1", "id": made_id("job", when, "job/" + name), "name": name, **record,
-                "system": self.system, "kind": kind, "status": "done", "started": None, "started_at": at, "ended_at": at,
+                "system": self.system, "kind": kind, "status": "done", "started": started, "started_at": at, "ended_at": at,
                 "progress": {"episodes_done": run["episodes"], "episodes_total": run["episodes"], "spent_usd": None,
                              "cap_usd": "5.00", "failed_not_agent": 0, "eta_s": None},
                 "result": result, "stop_reason": None, "queued_behind": None, "where": "this_machine",
@@ -661,6 +667,9 @@ class Backend:
         if self._closed:
             return
         self._closed = True
+        aside = self._aside
+        if aside.is_dir() and not self.home.exists():
+            aside.rename(self.home)
         try:
             if self._running is not None:
                 WATCH.in_server = True
@@ -673,6 +682,55 @@ class Backend:
                 undo()
 
     # ---- beyond the five
+
+    @property
+    def _aside(self) -> Path:
+        return self.root / "home-taken-away"
+
+    def unhealthy(self) -> None:
+        """The part this server cannot do without is its home folder, which holds its records and its
+        token: it is taken away, as an unmounted disk takes it, and put back by `close`."""
+        self.home.rename(self._aside)
+
+    def fail_after(self, conversations: int | None) -> None:
+        """Every sweep from now on breaks off, by a failure of Prove's own, once it has kept this many
+        conversations; `None` ends that."""
+        file = self.tools.data / "fails_after"
+        if conversations is None:
+            file.unlink(missing_ok=True)
+        else:
+            file.write_text(f"{conversations}\n", encoding="utf-8")
+
+    def session(self, role: str) -> tuple[str, str]:
+        """The dashboard's session, as a person opens it: a one-time code's link, followed once. This
+        server has one person and no roles, so it is the same session whatever `role` says, and the
+        member is the one `GET /whoami` names."""
+        if role not in ("admin", "member", "viewer"):
+            raise ValueError(f"no role {role!r}")
+        asked = {"Authorization": f"Bearer {self.token}", "X-Poisson-Client": "cli", "X-Poisson-Install": self.install,
+                 "X-Poisson-Contract": "1.1",
+                 "Idempotency-Key": secrets.token_hex(16), "Content-Type": "application/json"}
+        with self._ask("POST", self.address + "/session/code", asked) as reply:
+            url = json.loads(reply.read())["url"]
+        with self._ask("GET", url, {}) as reply:
+            cookie = (reply.headers["Set-Cookie"] or "").split(";")[0]
+        with self._ask("GET", self.address + "/whoami", asked) as reply:
+            return cookie, json.loads(reply.read())["by"]["id"]
+
+    @staticmethod
+    def _ask(method: str, url: str, headers: Mapping[str, str]) -> Any:
+        """One request, a redirect answered as it came."""
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args: Any, **kw: Any) -> None:
+                return None
+
+        request = urllib.request.Request(url, method=method, headers=dict(headers), data=b"{}" if method == "POST" else None)
+        try:
+            return urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay).open(request, timeout=10)
+        except urllib.error.HTTPError as answer:
+            if answer.code in (302, 303):
+                return answer
+            raise
 
     def wording_calls(self) -> list[Any]:
         """Every call of the stand-in wording model since the start (contract tests 1.2.11)."""

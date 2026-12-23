@@ -1,15 +1,15 @@
 # poisson-contract-tests
 
 The shared tests of the Poisson lab's API contract, as one installable package.
-Written to contract 1.2, with the four tests 1.2.13 adds for its money paths:
-276 tests, each with the contract's own number, name and sentence,
+Written to contract 1.3:
+312 tests, each with the contract's own number, name and sentence,
 each checking what the contract says it checks.
 
 | Group | Tests | Runs against |
 |---|---|---|
-| O, the open part | 128 | every backend; the tests of the open calls 1.2 adds (O47 to O67) where `GET /contract` says each is served |
-| L, the local server only | 16 | the lab's local server |
-| F, the full contract | 116 | a full backend: Local Product, later the hosted one |
+| O, the open part | 135 | every backend; the tests of the open calls 1.2 adds (O47 to O67) where `GET /contract` says each is served, and on a backend with no checkout those of the open calls it serves |
+| L, the local server only | 17 | the lab's local server |
+| F, the full contract | 144 | a full backend, and one that only stores results |
 | K, the clients | 16 | each lab client, against the fake backend this package ships |
 
 Python 3.11 to 3.13. One requirement, pytest. MIT.
@@ -51,12 +51,12 @@ These are a loader's checks, not contract tests.
 ```bash
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... --contract-groups=O
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... -m group_f
-pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 276, no backend needed
+pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 312, no backend needed
 ```
 
 ## What is skipped, and what is not run yet
 
-- **Starred tests.** OT23 needs two tokens and FT6 two tenants. A backend states what
+- **Starred tests.** OT23 and FT124 need two tokens, FT6a and FT6b two tenants. A backend states what
   it has in `GET /contract`'s `limits`; a starred test whose need is more than a limit
   is skipped with the limit as the reason ("skipped: tokens is 1"). A backend never
   names a test.
@@ -69,6 +69,13 @@ pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 276, no
 - **Trace's two ids.** OT46 is written against `poisson-trace.where/1` and
   `poisson-trace.compare/1`, and is not run while `GET /contract`'s `tools_waiting` names either
   (until 1.2 it waited on `tools`).
+- **A backend with no checkout** (since 1.3). `limits.checkout` says whether the backend runs where
+  the repository and the tools are. Where it is `false`, the backend serves O1, O2, O3 and O46,
+  and the group O tests of those four and of the wire are run; any other is skipped with "skipped:
+  no checkout". OT131, which is about such a backend, is skipped where there is a checkout.
+- **Tests frozen for a later minor** (since 1.3). FT14b, FT47b, FT48 and FT78b hold a call 1.3
+  leaves without a shape. They are not run until the backend object names the minor's step in `later`
+  ([LOADER.md](LOADER.md), "Added at 1.3").
 - Nothing else is skipped. A test that needs something a loader does not give fails
   and says what is missing.
 
@@ -80,16 +87,17 @@ lists). On the local server, where none is served, they hold what they always di
 
 | Path | What |
 |---|---|
-| `catalogue.py` | the 276 tests by id and name, with the contract's sentence for each and the parts of the contract it checks |
+| `catalogue.py` | the 312 tests by id and name, with the contract's sentence for each and the parts of the contract it checks |
 | `calls.py` | every call of the contract, as data |
 | `loader.py` | the loader interface: `start(fixture, work, environ)`, and beside it the client's way in |
 | `client_folder.py`, `client_fixture/` | the folder the client's way in loads, and how one is made |
 | `loader_checks/` | checks of a backend's client way in; not contract tests |
 | `plugin.py` | the pytest plugin: options, groups, skips, fixtures |
 | `wire.py` | how the tests talk HTTP |
-| `fixture.py`, `fixture/`, `fixture_1_2/` | the fixture folder and how one test's copy is built; what 1.2's tests add to it, laid over every built folder |
+| `cloud.py` | a stand-in for a cloud backend on loopback, for a client's tests: it signs a person in and out, holds projects and switches, and stores results |
+| `fixture.py`, `fixture/`, `fixture_1_2/`, `fixture_1_3/` | the fixture folder and how one test's copy is built; what 1.2's and 1.3's tests add to it, laid over every built folder |
 | `clients.py`, `fake.py` | the client driver interface and the fake backend, for group K |
-| `tests/` | the tests; `support.py`, `product.py` and `result_files.py` are what they share |
+| `tests/` | the tests; `support.py`, `product.py`, `result_files.py` and `at_cloud.py` are what they share |
 
 [GAPS.md](GAPS.md) lists every name the contract leaves unsaid that a test had to
 send or read, and the reading each test takes.
@@ -108,6 +116,8 @@ for the client's way in, `proofs_local_server.py` for the local server's fixes o
 `proofs_final.py` for contract 1.1 final, and `proofs_follow_up.py` for 1.2.2. The planted
 mistakes for contract 1.2 itself were run outside the repo, one at a time, as edits of a copy of
 the throwaway backends. `proof_new_calls.py` is the throwaway backend's part for O47 to O67.
+`proof_cloud.py` makes the stand-in cloud a backend that can be told to do one thing wrong, and
+`proofs_cloud.py` is the table for contract 1.3.
 
 ```bash
 python harness/prove.py --old <a checkout before the change>/contract-tests   # both sides
@@ -445,3 +455,27 @@ and `trace.version` (0.5.2); no other key or value moved.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.5.2 and poisson-prove
 0.7.3, the versions the lab is now tested with. One value moved in each, `prove.version` (0.7.3);
 no other key or value moved.
+
+**Version 1.3.0 (2026-12-22) is contract 1.3.** The package sends `X-Poisson-Contract: 1.3`. 1.3
+gives a shape to the calls a client makes at a cloud address to sign in, find its project, set the
+four switches and store a result (C1, C2, C20, C22.1, C22.3, C25 to C27), lists ten more (C28 to
+C37), and adds to three calls a local server answers already.
+
+- **Added, 28:** OT129 (`GET /health` is `ok` or 503), OT130 (a record's `pr`), OT131 (what a
+  backend with no checkout serves), OT132 (a job names its record), OT133 (`GET /keys?system=`),
+  OT134 (what a consent line in a record is), OT135 (a record asked for through its system); LT17 (the calls made only at a cloud address are
+  not served at home); and FT117 to FT136: signing in and out, `GET /whoami` for each kind of
+  caller, the calls only a session makes, the project and the switch a send needs, a held id sent
+  with other bytes, a machine's token, a deleted record.
+- **Split, 8:** FT6, FT14, FT47, FT76, FT78, FT100, FT103 and FT116 are each an `a`, on the calls
+  1.3 gives a shape, and a `b`, which keeps the old name's other half and runs where the calls it
+  names are served. FT14b, FT47b, FT48 and FT78b wait for a later minor.
+- **Restated:** the rows that say "(restated at 1.3: …)". Most ask for a project and its switch
+  first, since a send with neither is refused, or for a session, where a token no longer makes the
+  call. OT1, OT3 and OT7 list the calls 1.3 adds. OT72 and OT74 hold their rule on whatever
+  creating call the backend serves.
+- **New in the package:** `cloud.py`, the stand-in cloud; `calls.AT_A_CLOUD_ADDRESS`; the files of
+  `fixture_1_3/`; what a loader offers beyond the five, each named in [LOADER.md](LOADER.md),
+  "Added at 1.3". What a test had to read into the contract is in [GAPS.md](GAPS.md), section E.
+- **The harness:** the stand-in cloud is held to the tests of the calls it answers, with
+  every one of those tests failing on a mistake planted for it (`harness/proofs_cloud.py`).

@@ -1,11 +1,11 @@
-"""Every call contract 1.2 names, as data: what `GET /contract` lists, and what the local
+"""Every call contract 1.3 names, as data: what `GET /contract` lists, and what the local
 server answers for a call it does not serve.
 
 The open calls of 1.1 are all served. The open calls 1.2 adds are served call by call: each is
 listed with `served` true or false, and one this server does not serve yet answers
 `not_in_this_version`. A cloud call that is live answers 402 with the fixed sentence of its
-feature. A reserved cloud call, the change runner's calls and the control plane's own answer
-`not_in_this_version`, as any path outside the contract does.
+feature. A reserved cloud call, a call made only at a cloud address, the change runner's calls
+and the control plane's own answer `not_in_this_version`, as any path outside the contract does.
 """
 
 from __future__ import annotations
@@ -33,7 +33,8 @@ TOOLS = (
 TOOLS_WAITING = (
     "poisson-trace.import/1",
 )
-LIMITS = {"tenants": 1, "tokens": 1}
+#: `checkout`: this server runs on the machine that holds the repository and the tools.
+LIMITS = {"tenants": 1, "tokens": 1, "checkout": True}
 
 #: id, method, path under /api/v1.
 OPEN: tuple[tuple[str, str, str], ...] = (
@@ -144,6 +145,42 @@ CLOUD: tuple[tuple[str, str, str, str, str], ...] = (
     ("C24", "GET", "/agent-versions/{digest}/runs", "reserved", "agent_version_history"),
 )
 
+#: The calls contract 1.3 adds: id, method, path under /api/v1. A client makes them at a cloud
+#: address and never here: signing in and out, a team's members, invitations, tokens and audit
+#: log, and the records a cloud backend holds.
+AT_A_CLOUD: tuple[tuple[str, str, str], ...] = (
+    ("C25", "POST", "/auth/device"),
+    ("C26", "POST", "/auth/device/token"),
+    ("C27", "POST", "/auth/logout"),
+    ("C28", "POST", "/auth/signout"),
+    ("C29", "GET", "/signin/choices"),
+    ("C29", "POST", "/signin/choose"),
+    ("C30", "GET", "/members"),
+    ("C30", "PUT", "/members/{member}"),
+    ("C30", "DELETE", "/members/{member}"),
+    ("C31", "GET", "/invitations"),
+    ("C31", "POST", "/invitations"),
+    ("C31", "DELETE", "/invitations/{invitation}"),
+    ("C31", "POST", "/invitations/{invitation}/email"),
+    ("C31", "POST", "/invitations/open"),
+    ("C32", "GET", "/team"),
+    ("C32", "PUT", "/team"),
+    ("C33", "GET", "/tokens"),
+    ("C33", "POST", "/tokens"),
+    ("C33", "DELETE", "/tokens/{token}"),
+    ("C33", "GET", "/tokens/{token}/origin"),
+    ("C34", "GET", "/audit"),
+    ("C35", "GET", "/results"),
+    ("C35", "GET", "/results/{record}/held"),
+    ("C36", "POST", "/exports"),
+    ("C36", "DELETE", "/results/{record}"),
+    ("C36", "DELETE", "/installs/{install}/results"),
+    ("C36", "DELETE", "/systems/{system}"),
+    ("C36", "POST", "/deletions"),
+    ("C37", "GET", "/retention"),
+    ("C37", "PUT", "/retention"),
+)
+
 RUNNER: tuple[tuple[str, str, str], ...] = (
     ("C21.1", "POST", "/runner/permits"),
     ("C21.2", "POST", "/runner/leases"),
@@ -239,7 +276,7 @@ def document(served: Any = ()) -> dict[str, Any]:
     calls += [{"id": id, "method": method, "path": path, "kind": "cloud", "served": False, "max_bytes": None}
               for id, method, path, _, _ in CLOUD]
     calls += [{"id": id, "method": method, "path": path, "kind": "cloud", "served": False, "max_bytes": None}
-              for id, method, path in RUNNER + PRODUCT]
+              for id, method, path in AT_A_CLOUD + RUNNER + PRODUCT]
     return {"schema": "poisson.api.contract/1", "contract": wire.CONTRACT,
             "backend": {"name": "poisson-labs", "version": __version__},
             "calls": calls, "features": list(FEATURES), "tools": list(TOOLS), "tools_waiting": list(TOOLS_WAITING),

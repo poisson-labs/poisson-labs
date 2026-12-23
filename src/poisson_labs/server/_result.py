@@ -26,6 +26,9 @@ from . import _wire as wire
 SCHEMA = "poisson.api.result/1"
 _TOOL_IN_RULE = re.compile(r"\btool:([A-Za-z0-9_.\-]+)")
 
+#: What a record says of the pull request whose check made it.
+PR_KEYS = ("number", "branch", "commit", "base_branch", "base_commit", "url")
+
 #: The format's table: each field, its type, what it is and where it comes from.
 FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("schema", "string", 'always "poisson.api.result/1", and the first key', "the format"),
@@ -38,6 +41,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("versions", "object", "`lab`, `prove`, `trace`, `runtime`, `change_library`: each a version or null", "the tools"),
     ("system", "object", "`slug`, `framework`, `commit`, `branch`, `dirty`, `id`, `version`, `parent`, `version_source` (`declared` or `commit`); null for a downstream answer", "the registration and the setup file's `[system]`"),
     ("job", "object or null", "`name`, `kind`, `status`, `stop_reason` (null, `person` or `cap`), `elapsed_s`, `spent_usd`", "the job that made the record"),
+    ("pr", "object or null", "`number`, `branch`, `commit`, `base_branch`, `base_commit`, `url`: the pull request whose check made the record. Never its title. Null for a record no pull request's check made", "the job that made the record"),
     ("runs", "list", "one entry for each run the record holds", "Prove's `runs` document"),
     ("runs[].name", "name", "the run's name", "the server"),
     ("runs[].role", "word or null", "`smoke`, `baseline` or `arm`", "the job that made the run"),
@@ -86,11 +90,11 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
     ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
-    ("consent", "list", "each `poisson.consent/1` line for the send switch: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`", "the system's registration"),
+    ("consent", "list", "each `poisson.consent/1` line for the send switch, with these eight keys and no other: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`. `by` is the name given with the change, 200 characters at most, or null when none was given", "the system's registration"),
 )
 
 NEVER = ("prompts, outputs and any text of a trace", "scenario inputs, personas and facts", "a file's contents",
-         "any path on the machine", "a key, or a key file's path", "the machine's hostname or user",
+         "any path on the machine", "a pull request's title", "a key, or a key file's path", "the machine's hostname or user",
          "the name or id of the person who started a run: the record says `person` and no more")
 
 
@@ -304,16 +308,28 @@ def job_part(job: dict[str, Any] | None) -> dict[str, Any] | None:
             "spent_usd": (job.get("progress") or {}).get("spent_usd")}
 
 
-def preview(lab: Any, key: str) -> dict[str, Any]:
+def pr_part(job: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The pull request whose check started the job, by its six keys and nothing else the job
+    holds of it; `None` for a job anything else started."""
+    started = job.get("started") if job is not None else None
+    if not isinstance(started, dict) or started.get("trigger") != "ci" or not isinstance(started.get("pr"), dict):
+        return None
+    return {key: started["pr"].get(key) for key in PR_KEYS}
+
+
+def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
     """The exact result record that would be sent for one record, and nothing is sent (the
     preview call). The record is a comparison, a run, the baseline's run, or a downstream answer
-    by its id."""
-    held = lab.answers.get(key)
+    by its id. With `system`, a system's name or id, it is one of that system's comparisons or
+    runs, built from that system's folder, or it is not found: two systems whose folders hold the
+    same runs hold records of one id."""
+    only = lab.system(system)[0] if system is not None else None
+    held = lab.answers.get(key) if only is None else None
     if held is not None:
-        return {"schema": SCHEMA, "id": wire.derived_id(lab.install, "res", key), "kind": "downstream", "name": None,
+        return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
                 "install": lab.install, "created_at": held["created_at"], "receipt": held["receipt"]}
     try:
-        slug, made = lab.comparison(key)
+        slug, made = lab.comparison(key, only)
         folder = lab.folders()[slug]
         runs = {r["name"]: r for r in lab.runs(slug, folder)}
         wanted = [runs.get(made["comparison"][side]) for side in ("before", "after")]
@@ -322,7 +338,7 @@ def preview(lab: Any, key: str) -> dict[str, Any]:
     except wire.Refuse as refused:
         if refused.error != "not_found":
             raise
-        slug, folder, run = lab.run(key)
+        slug, folder, run = lab.run(key, only)
         wanted, made = [run], None
         described = {"id": run["id"], "name": run["name"], "created_at": run["created_at"]}
         baseline = lab.baseline_job(slug)
@@ -336,7 +352,7 @@ def preview(lab: Any, key: str) -> dict[str, Any]:
     commit = last["commit"] if last is not None and isinstance(last["commit"], dict) else {}
     version = setup.get("system", "version")
     record: dict[str, Any] = {
-        "schema": SCHEMA, "id": wire.derived_id(lab.install, "res", described["id"]), "kind": kind, "name": described["name"],
+        "schema": SCHEMA, "id": lab.result_id(described["id"]), "kind": kind, "name": described["name"],
         "install": lab.install, "created_at": described["created_at"], "tool_names": names.word,
         "versions": {"lab": __version__, "prove": tools.installed("poisson-prove"), "trace": tools.installed("poisson-trace"),
                      "runtime": None, "change_library": tools.installed("poisson-graph")},
@@ -345,6 +361,7 @@ def preview(lab: Any, key: str) -> dict[str, Any]:
                    "parent": setup.get("system", "parent"),
                    "version_source": "declared" if isinstance(version, str) else ("commit" if commit.get("sha") else None)},
         "job": job_part(job),
+        "pr": pr_part(job),
         "runs": [run_part(lab, folder, setup, run, names) for run in present],
         "comparison": None,
         "setup": setup_part(setup, names),
