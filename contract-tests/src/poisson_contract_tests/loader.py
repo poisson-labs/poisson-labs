@@ -39,10 +39,13 @@ class Backend(Protocol):
     #: A token that holds every scope, as a backend with one fixed token gives.
     token: str
 
-    #: What `GET /contract` says under `limits`: `{"tenants": n or None, "tokens": n or None}`.
-    #: The plugin checks it equals the served document, and skips a starred test whose
-    #: need is more than a limit. `None` is read as no stated limit: the test runs.
-    limits: Mapping[str, int | None]
+    #: What `GET /contract` says under `limits`: `{"tenants": n or None, "tokens": n or None,
+    #: "checkout": true or false}`. The plugin checks it equals the served document, and skips a
+    #: starred test whose need is more than a limit. `None` is read as no stated limit: the test runs.
+    #: `checkout` (1.3) says whether the backend runs where the repository and the tools are; one that
+    #: is not stated is read as `True`. Where it is `False` the open calls such a backend does not
+    #: serve have no test run on them ("skipped: no checkout").
+    limits: Mapping[str, Any]
 
     def restart(self) -> None:
         """Stop serving and serve again over the same files, at the same address,
@@ -72,10 +75,40 @@ class Observed(Protocol):
     #: OT54, OT55, OT56, OT65, FT67, FT70, FT92, LT9, LT11, LT14.
     root: Path
 
+    def unhealthy(self) -> None:
+        """Make a part this backend needs stop answering, by the loader's own means, from now until
+        `close`: `GET /health` then says so. Every loader gives it (1.3). OT129."""
+
+    def session(self, role: str) -> tuple[str, str]:
+        """A signed-in member's session, by the loader's own means, since no call of the contract makes
+        one: `(cookie, member)`, the value a `Cookie` header carries and that member's id, which a
+        change's `by` names. `role` is `admin`, `member` or `viewer`. A backend with one person and no
+        roles, as the lab's local server, gives its dashboard's session whatever the role. Every loader
+        gives it (1.3). LT17, and every test of a session-only call: FT13 to FT14a, FT47a, FT78a,
+        FT100a, FT103a, FT115, FT116a, FT124, FT132 and FT134."""
+
+    def project(self, system_id: str, name: str, send: bool, tenant: str = "own") -> Mapping[str, Any]:
+        """For a backend that serves C1 (1.3): the project of the customer's system `system_id`, made
+        under this name where there is none, with its `send_records` switch set as `send` says, as an
+        admin's session would. Answers `{"id", "name"}`. `tenant` is `own` or, on a backend with a second
+        tenant, `other_tenant`. Every test of C1 and C2."""
+
+    def approve(self, user_code: str, member: str = "member") -> None:
+        """For a backend that serves C25 (1.3): stands in for the person at the sign-in page, who types
+        this code and says yes. `member` says who they are: `member`; `viewer`, the read-only seat;
+        `password`, a member who signed in there with a password; `two_teams`, a person in two teams.
+        FT118 to FT122 and FT135."""
+
+    def delete_record(self, record_id: str) -> None:
+        """For a backend that serves C1 (1.3): deletes a held record, as an admin's session would. FT136."""
+
     #: More tokens, for the starred tests, on a backend whose limits allow them:
     #: `without_approve` (every scope but `approve`; OT23), `other_tenant` (a token of a
     #: second tenant; FT6, OT10), `person` (a token that names a person; OT73's second
     #: half). A key is left out where the backend has no such token.
+    #: On a backend that serves C1 (1.3) also `machine`: a machine's token for the project of the
+    #: fixture's system, read after `project` has made that project (FT127, FT131); and `send_only`, any
+    #: token whose one scope is `send`, which may be the same one (FT123, FT124).
     tokens: Mapping[str, str]
 
     def outbound(self) -> Sequence[str]:
@@ -203,8 +236,10 @@ def check_backend(backend: Any) -> None:
     if isinstance(getattr(backend, "address", None), str) and not backend.address.rstrip("/").endswith("/api/v1"):
         problems.append("`address` does not end `/api/v1`")
     limits = getattr(backend, "limits", None)
-    if not isinstance(limits, Mapping) or set(limits) != {"tenants", "tokens"}:
-        problems.append("`limits` is not a mapping of exactly `tenants` and `tokens`")
+    if not isinstance(limits, Mapping) or set(limits) - {"checkout"} != {"tenants", "tokens"}:
+        problems.append("`limits` is not a mapping of exactly `tenants`, `tokens` and `checkout`")
+    elif not isinstance(limits.get("checkout", True), bool):
+        problems.append("`limits`' `checkout` is not `True` or `False`")
     for name in ("restart", "advance", "close"):
         if not callable(getattr(backend, name, None)):
             problems.append(f"`{name}()` is missing")

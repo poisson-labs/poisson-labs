@@ -20,7 +20,8 @@ from . import CONTRACT
 AUTO = object()
 
 MONEY = re.compile(r"^[0-9]+(\.[0-9]{1,6})?$")
-ID = re.compile(r"^[a-z]+_[0-9a-hjkmnp-tv-z]{26}$")  # lowercase Crockford base 32
+#: An id: a kind word, and 26 characters of lowercase Crockford base 32 or (1.3) 32 lowercase hexadecimal characters.
+ID = re.compile(r"^[a-z]+_(?:[0-9a-hjkmnp-tv-z]{26}|[0-9a-f]{32})$")
 UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 WORD = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 #: A project's name, wherever the contract means one:
@@ -39,6 +40,7 @@ ERROR_WORDS = {
     "ambiguous_name": 409,
     "refused": 409,
     "too_large": 413,
+    "too_many_tries": 429,  # 1.3
     "unavailable": 503,
 }
 ERROR_KEYS = ["schema", "error", "reason", "sentence", "next"]
@@ -235,11 +237,15 @@ class Api:
     def __init__(self, address: str, token: str | None, install: str, client: str = "cli"):
         self.address = address.rstrip("/")
         self.token, self.install, self.client = token, install, client
+        #: Headers every call of this client carries beside the contract's: a session's cookie and origin (1.3).
+        self.extra: dict[str, str] = {}
+        #: The member a session is of, whose id a change's `by` names (1.3); None for a token's client.
+        self.member: str | None = None
         self.seen: list[Reply] = []
 
     def with_(self, **changes: Any) -> "Api":
         other = Api(self.address, self.token, self.install, self.client)
-        other.seen = self.seen
+        other.seen, other.extra, other.member = self.seen, dict(self.extra), self.member
         for k, v in changes.items():
             setattr(other, k, v)
         return other
@@ -276,6 +282,7 @@ class Api:
             body = json.dumps(json_body).encode()
         if body is not None:
             h["Content-Type"] = "application/json"
+        h.update(self.extra)
         h.update(headers or {})
         reply = send(method, self.url(path, query), h, body, timeout)
         self.seen.append(reply)

@@ -8,9 +8,9 @@ is written to the reading given; nothing here was dropped, weakened or deferred.
 Contract 1.2 takes every reading of sections A to C as its own. The sections are: A, what the
 harness and the fixture need beyond the contract; B, the names a test had to choose; C, how a
 test reads a sentence that can be read more than one way; D, what contract 1.2's own tests read
-that its text leaves unsaid.
+that its text leaves unsaid; E, the same for contract 1.3.
 
-The row ids (A1 to D54) number this file's rows. The C rows' ids are not the contract's cloud
+The row ids (A1 to E11) number this file's rows. The C rows' ids are not the contract's cloud
 calls of the same form, which the cells also name (C1, C3, C22.15 and the like).
 
 ## A. The harness: what the `backend` object and the fixture need beyond the contract
@@ -223,3 +223,19 @@ the contract holds.
 | D52 | OT126 | which `[[hosts]]` row is `for` `model`; where the cap line is said | the row named for the provider of the setup's `[model] client` (`openai` in the fixture), every other row `tool`; the line anywhere in the plan's answer, as a string or inside one (since 1.2.13) |
 | D53 | OT127 | "the same system and commit" | a second plan of the fixture's system on the same checkout, made by `action` while the first one's job runs (since 1.2.13) |
 | D54 | OT128 | how the setup file changes after the plan | one comment line added at the end of `repo/poisson.toml` under the backend's root (since 1.2.13) |
+
+## E. What contract 1.3's tests read that its text leaves unsaid (1.3.0)
+
+| # | Where | What is unsaid | The reading |
+|---|---|---|---|
+| E1 | FT2 to FT5, FT96, FT125 to FT136 | what C1 answers for an `Idempotency-Key` that is missing, malformed, or not the body's digest | not held. Every send of a test carries the body's SHA-256 as its key, but where the test is about the key: FT3 and FT131 send the same bytes, or other bytes, under another key, and hold only what the contract says of them |
+| E2 | FT136 | a deleted record's same bytes under a new key | that they are not stored and are answered an error; which error is held for the first key alone |
+| E3 | OT129 | which part of a backend is made to fail, and how | the loader's `unhealthy()` (LOADER.md); the test holds the answer |
+| E4 | OT130 | where "nothing else of `started`" is looked | `started` and `merge_base` anywhere in the record; `trigger`, `client` and `title` at its top and in each run, since a tool's own document inside it may use those words for something else |
+| E5 | OT131, and the skips | which open tests a backend with no checkout runs | those of O1, O2, O3 and O46 and of the wire (`plugin.WITH_NO_CHECKOUT`); OT72 and OT74 hold their rule there on whatever creating call is served |
+| E6 | OT132 | how a job is made to fail with part of a run kept | the loader's `fail_after(1)`; the job ends `failed` with one conversation done |
+| E7 | OT132, OT135 | the ways a record can be asked for | by the made comparison's or run's name, by its id, and by the record's own `res_` id, each with the job's system. With no `system`, the `res_` id is not asked: the contract does not say O43 takes it there |
+| E8 | FT47a, FT103a, FT125 | the projects a backend starts with | any: each test holds what it adds beside the ones there |
+| E9 | FT117 | "answers the same whether the team exists" | the whole answer but `poll` and `user_code`; how long either took is not looked at |
+| E10 | FT121, FT124 | the refusal of a token under another client word, or on a session-only call | the error word, `not_allowed`; no reason word is held |
+| E11 | FT127, FT131 | "the same answer" | the whole error document equal, its sentence with it |

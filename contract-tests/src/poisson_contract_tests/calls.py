@@ -1,9 +1,11 @@
-"""Every call of contract 1.2, as data.
+"""Every call of contract 1.3, as data.
 
 `state` is one of:
   open      an open call; every backend serves the 1.1 ones (`OPEN`), and the ones 1.2 adds
             (`NEW_OPEN`, O47 to O67) are served call by call, as `GET /contract` says
   live      a cloud call that is live in 1.1
+  address   a cloud call made only at a cloud address (1.3): `not_in_this_version` on the
+            local server, and served call by call by a cloud backend
   reserved  a cloud call that is reserved; `not_in_this_version` everywhere
   runner    one of the change runner's seven
   product   one of the local product's own (C22)
@@ -29,7 +31,7 @@ class Call:
     type: str = "application/json"  # the answer's type where the contract names another
     feature: str | None = None  # the feature word of a cloud call
     scope: str | None = None    # C22's scope column
-    since: str = "1.0"          # the contract version that added it; "1.2" is served call by call
+    since: str = "1.0"          # the contract version that added it; "1.2" and "1.3" are served call by call
 
     @property
     def kind(self) -> str:
@@ -127,8 +129,8 @@ NEW_OPEN = (
 )
 
 CLOUD = (
-    _c("C1", "POST", "/results", "reserved", feature="results"),
-    _c("C2", "POST", "/results/have", "reserved", feature="results"),
+    _c("C1", "POST", "/results", "address", feature="results"),
+    _c("C2", "POST", "/results/have", "address", feature="results"),
     _c("C3", "POST", "/history/query", "reserved", feature="history"),
     _c("C4", "GET", "/comparisons/{comparison}/before", "reserved", feature="history"),
     _c("C5", "POST", "/downstream/before", "reserved", feature="history"),
@@ -150,11 +152,48 @@ CLOUD = (
     _c("C18", "GET", "/systems/{system}/drift", "live", feature="drift"),
     _c("C18", "PUT", "/systems/{system}/drift", "live", feature="drift"),
     _c("C19", "POST", "/runs/{run}/rows/{row}/share", "reserved", feature="content_sharing"),
-    _c("C20", "GET", "/consent", "reserved", feature="content_sharing"),
-    _c("C20", "PUT", "/consent", "reserved", feature="content_sharing"),
+    _c("C20", "GET", "/consent", "address", feature="consent"),
+    _c("C20", "PUT", "/consent", "address", feature="consent"),
     _c("C20", "POST", "/content", "reserved", feature="content_sharing"),
     # 1.2: an agent version's runs from every machine, joined by digest. Reserved.
     _c("C24", "GET", "/agent-versions/{digest}/runs", "reserved", feature="agent_version_history", since="1.2"),
+)
+
+#: The calls 1.3 adds, each made only at a cloud address and served call by call. C25 to C27 sign a
+#: terminal in and out; C28 to C37 are the web app's own, and no client of the lab makes one.
+SIGN_IN = (
+    _c("C25", "POST", "/auth/device", "address", token=False, since="1.3"),
+    _c("C26", "POST", "/auth/device/token", "address", token=False, since="1.3"),
+    _c("C27", "POST", "/auth/logout", "address", since="1.3"),
+)
+WEB_APP = (
+    _c("C28", "POST", "/auth/signout", "address", since="1.3"),
+    _c("C29", "GET", "/signin/choices", "address", token=False, since="1.3"),
+    _c("C29", "POST", "/signin/choose", "address", token=False, since="1.3"),
+    _c("C30", "GET", "/members", "address", since="1.3"),
+    _c("C30", "PUT", "/members/{member}", "address", since="1.3"),
+    _c("C30", "DELETE", "/members/{member}", "address", since="1.3"),
+    _c("C31", "GET", "/invitations", "address", since="1.3"),
+    _c("C31", "POST", "/invitations", "address", since="1.3"),
+    _c("C31", "DELETE", "/invitations/{invitation}", "address", since="1.3"),
+    _c("C31", "POST", "/invitations/{invitation}/email", "address", since="1.3"),
+    _c("C31", "POST", "/invitations/open", "address", token=False, since="1.3"),
+    _c("C32", "GET", "/team", "address", since="1.3"),
+    _c("C32", "PUT", "/team", "address", since="1.3"),
+    _c("C33", "GET", "/tokens", "address", since="1.3"),
+    _c("C33", "POST", "/tokens", "address", since="1.3"),
+    _c("C33", "DELETE", "/tokens/{token}", "address", since="1.3"),
+    _c("C33", "GET", "/tokens/{token}/origin", "address", since="1.3"),
+    _c("C34", "GET", "/audit", "address", since="1.3"),
+    _c("C35", "GET", "/results", "address", since="1.3"),
+    _c("C35", "GET", "/results/{record}/held", "address", since="1.3"),
+    _c("C36", "POST", "/exports", "address", since="1.3"),
+    _c("C36", "DELETE", "/results/{record}", "address", since="1.3"),
+    _c("C36", "DELETE", "/installs/{install}/results", "address", since="1.3"),
+    _c("C36", "DELETE", "/systems/{system}", "address", since="1.3"),
+    _c("C36", "POST", "/deletions", "address", since="1.3"),
+    _c("C37", "GET", "/retention", "address", since="1.3"),
+    _c("C37", "PUT", "/retention", "address", since="1.3"),
 )
 
 #: C9 has no path of its own; it is in `GET /contract` by its id.
@@ -229,22 +268,31 @@ PRODUCT = (
 #: C22 ids with no path of their own, or the same path as an open call.
 PRODUCT_ALSO = {"C22.31": "O20", "C22.37": "O46", "C22.38": "O45"}
 
-ALL: tuple[Call, ...] = OPEN + NEW_OPEN + CLOUD + RUNNER + PRODUCT
+ALL: tuple[Call, ...] = OPEN + NEW_OPEN + CLOUD + SIGN_IN + WEB_APP + RUNNER + PRODUCT
 
-#: Every call id contract 1.2 names: O1 to O67, C1 to C20 and C24, C21.1 to C21.7, C22.1 to C22.41.
+#: Every call id contract 1.3 names: O1 to O67, C1 to C20 and C24 to C37, C21.1 to C21.7, C22.1 to C22.41.
 IDS: tuple[str, ...] = tuple(
-    [f"O{n}" for n in range(1, 68)] + [f"C{n}" for n in range(1, 21)] + ["C24"]
+    [f"O{n}" for n in range(1, 68)] + [f"C{n}" for n in range(1, 21)] + [f"C{n}" for n in range(24, 38)]
     + [f"C21.{n}" for n in range(1, 8)] + [f"C22.{n}" for n in range(1, 42)]
 )
 #: The ids 1.2 adds.
 IDS_1_2: tuple[str, ...] = tuple(f"O{n}" for n in range(47, 68)) + ("C24",)
+#: The ids 1.3 adds.
+IDS_1_3: tuple[str, ...] = tuple(f"C{n}" for n in range(25, 38))
 
 LIVE = tuple(c for c in CLOUD if c.state == "live")          # C7, C11, C13, C14, C15, C16 GET, C18
-RESERVED = tuple(c for c in CLOUD if c.state == "reserved")  # the other thirteen ids and C16 POST; and C24
+RESERVED = tuple(c for c in CLOUD if c.state == "reserved")  # ten other ids, C16 POST, C20 POST; and C24
+#: The calls a client makes at a cloud address and never at home (contract 1.3): C1, C2, C20's `GET` and
+#: `PUT`, C22.1, C22.3 and C25 to C37. The local server answers each 404 `not_in_this_version`.
+AT_A_CLOUD_ADDRESS = tuple(c for c in CLOUD + SIGN_IN + WEB_APP if c.state == "address") \
+    + tuple(c for c in PRODUCT if c.id in ("C22.1", "C22.3"))
+#: Of those, the ones a signed-in person's session makes and no token does, among the calls 1.3 gives a shape.
+SESSION_ONLY = tuple(c for c in AT_A_CLOUD_ADDRESS if c.id in ("C20", "C22.1", "C22.3"))
 LISTS = tuple(c for c in ALL if c.lists)
 
 #: The feature words of the cloud calls and the change runner.
-FEATURES = sorted({c.feature for c in CLOUD + RUNNER if c.feature} | {"hosted_compute"})
+#: `consent` is not among them: a backend lists it where it serves C20 (1.3), and the local server does not.
+FEATURES = sorted(({c.feature for c in CLOUD + RUNNER if c.feature} | {"hosted_compute"}) - {"consent"})
 
 #: The open calls refused to the `mcp` client before the body is read. 1.1's, which OT21 and
 #: OT22 hold, and the four 1.2 adds, which OT115 holds.

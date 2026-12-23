@@ -42,7 +42,12 @@ TESTS_PACKAGE = "poisson_contract_tests.tests"
 #: not the backend. A second sender, for the tests about two installs.
 TEST_INSTALL = "ins_7zy6xw5vt4sr3qp2nm1kj0hgfe"
 OTHER_INSTALL = "ins_0a1b2c3d4e5f6g7h8j9kmnpqrs"
-_FUNCTION = re.compile(r"^test_([OLFK]T\d+)_(\w+)$")
+_FUNCTION = re.compile(r"^test_([OLFK]T\d+[ab]?)_(\w+)$")
+#: The group O tests run on a backend that holds no checkout (`limits.checkout` false, contract 1.3). It serves
+#: O1, O2, O3 and O46; every other group O test is of a call it does not serve.
+WITH_NO_CHECKOUT = frozenset({f"OT{n}" for n in range(1, 10)} | {"OT11", "OT12", "OT72", "OT74", "OT89", "OT129", "OT131"})
+#: The one that is of such a backend alone.
+ONLY_WITH_NO_CHECKOUT = frozenset({"OT131"})
 _STASH_LOADER = pytest.StashKey[Any]()
 _STASH_CLIENTS = pytest.StashKey[list]()
 
@@ -68,6 +73,7 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "scene(name): the fixture scene this test's backend is loaded with (FIXTURE.md)")
     config.addinivalue_line("markers", "needs(*call_ids): cloud calls, and open calls 1.2 adds, this test uses; it is not run until GET /contract says each is served")
     config.addinivalue_line("markers", "waits_on_tools(*schema_ids): tool schema ids this test is frozen against; it is not run while GET /contract's `tools_waiting` names any of them (OT46)")
+    config.addinivalue_line("markers", "later(what): frozen for a later minor: not run until the loader's `later` names it, and on no backend of this minor")
     config.addinivalue_line("markers", "starred(tenants=1, tokens=1): set by the plugin from the catalogue; skipped when a limit is lower")
     spec = config.getoption("--contract-loader")
     loader = None
@@ -252,26 +258,42 @@ def backend(request: pytest.FixtureRequest, contract_loader: Any, fx: fixture_mo
         b.close()
 
 
+def needs_a_checkout(document: dict) -> None:
+    """For a test that loads its own backend: it is not run on one with no checkout (contract 1.3)."""
+    if (document.get("limits") or {}).get("checkout", True) is False:
+        pytest.skip("skipped: no checkout")
+
+
 def _skips(request: pytest.FixtureRequest, b: Any, document: dict) -> None:
     entry = _entry(request)
     limits = document.get("limits")
+    # `checkout` (1.3): a document that does not state it is read as `true`.
+    if entry.group == "O" and entry.id not in WITH_NO_CHECKOUT:
+        needs_a_checkout(document)
+    if entry.id in ONLY_WITH_NO_CHECKOUT and (limits or {}).get("checkout", True) is not False:
+        pytest.skip("skipped: checkout is true")
     if entry.starred:
         if limits is None:
             pytest.fail("GET /contract gives no `limits`, so a starred test cannot be judged", pytrace=False)
-        if dict(limits) != dict(b.limits):
+        if {"checkout": True, **limits} != {"checkout": True, **b.limits}:
             pytest.fail(f"the loader's limits {dict(b.limits)} are not GET /contract's {limits}", pytrace=False)
         for word, need in (("tenants", entry.tenants), ("tokens", entry.tokens)):
             have = limits.get(word)
             if have is not None and have < need:
                 pytest.skip(f"skipped: {word} is {have}")
+    later = request.node.get_closest_marker("later")
+    if later and later.args[0] not in getattr(b, "later", ()):
+        pytest.skip(f"not run: frozen for the minor in which {later.args[0]} (contract 1.3)")
     needs = request.node.get_closest_marker("needs")
     if needs and entry.id != "FT1":
         served = {c.get("id") for c in document.get("calls", []) if c.get("served") is True}
         waiting = [i for i in needs.args if i not in served]
+        if waiting and all(i.startswith("O") for i in waiting) and (limits or {}).get("checkout", True) is False:
+            pytest.skip("skipped: no checkout")
         if waiting:
             where = ("1.2: open calls it adds are served call by call"
                      if all(i.startswith("O") for i in waiting)
-                     else "1.2: a cloud call's test runs once the call is served")
+                     else "1.3: a cloud call's test runs once the call is served")
             pytest.skip(f"not run: GET /contract does not say {', '.join(waiting)} is served here yet (contract {where})")
     tools = request.node.get_closest_marker("waits_on_tools")
     if tools:

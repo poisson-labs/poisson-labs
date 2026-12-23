@@ -1,0 +1,17 @@
+{
+  "about": "The fixture's comparisons as result records, for C1 and C2 (contract 1.3). Written by tools/build_fixture_1_3.py.",
+  "manifest": {
+    "files": {
+      "cs-agents-compare-3": "records/cs-agents-compare-3.json",
+      "cs-agents-compare-4": "records/cs-agents-compare-4.json",
+      "cs-agents-compare-5": "records/cs-agents-compare-5.json",
+      "cs-agents-compare-6": "records/cs-agents-compare-6.json",
+      "cs-agents-compare-7": "records/cs-agents-compare-7.json",
+      "cs-agents-compare-8": "records/cs-agents-compare-8.json",
+      "cs-agents-compare-9": "records/cs-agents-compare-9.json",
+      "cs-agents-compare-10": "records/cs-agents-compare-10.json",
+      "cs-agents-compare-11": "records/cs-agents-compare-11.json",
+      "cs-agents-compare-12": "records/cs-agents-compare-12.json"
+    }
+  }
+}

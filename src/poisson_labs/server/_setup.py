@@ -52,6 +52,9 @@ SKIPPED_SCHEMA = "poisson.lab.skipped/1"
 CONSENT_NAME = "consent.jsonl"
 CONSENT_SCHEMA = "poisson.consent/1"
 RESULT_FORMAT = "poisson.api.result/1"
+#: A consent line's keys, and the most characters its `by` and each of its `system_ids` hold.
+CONSENT_KEYS = ("schema", "install", "system_ids", "switch", "value", "at", "format", "by")
+CONSENT_TEXT_LIMIT = 200
 CAPTURE_SETTING = "[capture] instrument"
 #: The setup key that turns text capture on, named by a row's content call when nothing was
 #: captured.
@@ -1066,16 +1069,35 @@ def write_skipped(folder: Path, entries: list[dict[str, Any]]) -> None:
 # --- consent --------------------------------------------------------------------------------------
 
 
+def _consent_text(value: Any) -> bool:
+    return isinstance(value, str) and len(value) <= CONSENT_TEXT_LIMIT
+
+
+def consent_line(held: Any) -> dict[str, Any] | None:
+    """A consent line as the published format names it: its eight keys, each of its stated type,
+    and no other key. `None` for anything else."""
+    if not isinstance(held, dict) or set(held) != set(CONSENT_KEYS):
+        return None
+    install, ids, by = held["install"], held["system_ids"], held["by"]
+    named = (held["schema"] == CONSENT_SCHEMA and held["switch"] == "send" and held["format"] == RESULT_FORMAT
+             and isinstance(install, str) and wire.ID.fullmatch(install) is not None and install.startswith("ins_")
+             and isinstance(ids, list) and all(_consent_text(id) for id in ids)
+             and isinstance(held["value"], bool) and wire.is_utc(held["at"])
+             and (by is None or _consent_text(by)))
+    return {key: held[key] for key in CONSENT_KEYS} if named else None
+
+
 def read_consent(folder: Path) -> list[dict[str, Any]]:
-    """Every consent line kept for this system, oldest first."""
+    """Every consent line kept for this system, oldest first: each line of its file that is one
+    (`consent_line`)."""
     text = files.read_text(files.lab_folder(folder) / CONSENT_NAME)
     lines = []
     for line in (text or "").splitlines():
         try:
-            held = json.loads(line)
-        except ValueError:
+            held = consent_line(json.loads(line))
+        except (ValueError, RecursionError):
             continue
-        if isinstance(held, dict) and held.get("schema") == CONSENT_SCHEMA:
+        if held is not None:
             lines.append(held)
     return lines
 

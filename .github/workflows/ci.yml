@@ -127,6 +127,7 @@ jobs:
           - f0_server
           - f1_distribution
           - f2_front_door
+          - f3_login
           - f4_chat
           - f5_words
           - f6_mcp

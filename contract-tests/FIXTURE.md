@@ -490,6 +490,19 @@ as before.
 prints, with poisson-prove 0.7.3, for the same store and the same commands. One value moved in
 each document, `prove.version` (0.7.3); every other key and value is as before.
 
+## Added at 1.3
+
+`fixture_1_3/` is laid over every built folder, as `fixture_1_2/` is, and nothing of `fixture/` moved.
+
+- **`records.json`, `files/records/`** (`added.records.files`: a comparison's name to its
+  file): ten of the fixture's comparisons as result records, each the bytes a local server
+  would send. A backend with no checkout builds none, so its tests of C1 and C2 send these.
+- **The scene `pull_request`**, flag `started_by_pull_request`: one comparison, by name, was started by
+  the GitHub action for a pull request, and `pr` holds its eight keys, the title and the merge base
+  among them. A loader files the job with that `started`; every other job's `started` stays null.
+
+`tools/build_fixture_1_3.py` writes the folder.
+
 ## Changing it
 
 Edit `tools/build_fixture.py`, run it from `contract-tests/`, and commit the script and

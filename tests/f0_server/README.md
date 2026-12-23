@@ -31,6 +31,11 @@ temporary folders.
 run-layer writer are real. The change library's `downstream` is stood in, because the contract
 fixture's envelopes are made up.
 
+**Jobs of every kind.** The contract fixture's own system runs smokes, baselines, comparisons,
+proposals and imports. The tests of what an ended job says of its record need the other kinds too,
+and run them in the worlds of the folders that test them (`f0_worlds.py`: a fix, an experiment, a
+pin, a demo recording, and the demo's own system).
+
 ## What the server offers
 
 ### The module

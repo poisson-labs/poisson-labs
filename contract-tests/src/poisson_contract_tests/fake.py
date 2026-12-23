@@ -221,7 +221,7 @@ class FakeBackend:
             return False
         if call.state == "open":
             return call.since != "1.2"  # the fake serves the open calls of 1.1 (the new ones are served call by call)
-        if call.state == "reserved":
+        if call.state in ("reserved", "address"):
             return self.role == "cloud" and call.id in self.serve
         return self.role == "cloud"
 
@@ -271,7 +271,7 @@ class FakeBackend:
                 return self._error(401, "no_token", "This call needs a token.")
             if given != f"Bearer {self.token}":
                 return self._error(401, "bad_token", "That token maps to no tenant.")
-        if call.id in self.older or (call.state == "reserved" and not self.is_served(call)):
+        if call.id in self.older or (call.state in ("reserved", "address") and not self.is_served(call)):
             return self._error(404, "not_in_this_version", "This backend's version does not serve that call.")
         if self.role == "home" and call.state == "live":
             return self._feature(call.feature)
@@ -425,7 +425,7 @@ class FakeBackend:
         listed += [{"id": "C22.37", "method": "GET", "path": "/results/format", "kind": "cloud", "served": True, "max_bytes": None},
                    {"id": "C22.38", "method": "POST", "path": "/session/code", "kind": "cloud", "served": True, "max_bytes": None}]
         return {"schema": "poisson.api.contract/1", "contract": CONTRACT, "backend": {"name": f"fake-{self.role}", "version": "0"},
-                "calls": listed, "features": calls.FEATURES, "tools": TOOL_SCHEMAS, "tools_waiting": [], "limits": {"tenants": 1, "tokens": 1}}
+                "calls": listed, "features": calls.FEATURES, "tools": TOOL_SCHEMAS, "tools_waiting": [], "limits": {"tenants": 1, "tokens": 1, "checkout": True}}
 
     def _O3(self, s, m, b):
         return {"schema": "poisson.api.whoami/1", "tenant": self.tenant, "workspace": None if self.role == "home" else "fake",
@@ -642,7 +642,7 @@ class FakeBackend:
         return {"schema": "poisson.api.result_receipt/1", "id": id, "sha256": digest, "received_at": utc(self.fx.now)}
 
     def _C2(self, s, m, b):
-        return {"schema": "poisson.api.results_have/1", "ids": [i for i in (b or {}).get("ids", []) if i in self.results]}
+        return {"schema": "poisson.api.results_have/1", "have": [i for i in (b or {}).get("ids", []) if i in self.results]}
 
     def _C5(self, s, m, b):
         return {"schema": "poisson.api.downstream_before/1", "before": []}

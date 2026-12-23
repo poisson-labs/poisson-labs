@@ -28,8 +28,6 @@ PROOFS = [
     R(5, "FT64", "", "a release with no `by` frees the lease", **FULL),
     # ---- problem 7: a slot the clock was moved past is missed, never run
     R(7, "FT77", "", "slots passed by `advance` are missed; the next slot's job starts 6 seconds after it comes", **FULL),
-    # ---- problem 14: C20's `GET` holds consent records and no key of its own for a switch
-    R(14, "FT78", "", "C20's `GET` answers `{schema, records}` and no top-level key for either switch", **FULL),
     # ---- problem 24: C7 and C14 hold three records before their paging is held
     W(24, "FT9", "c14_ignores_limit", "C14 answers every record whatever `limit`, once it has any", **FULL),
     # ---- problem 25: the destination's host
@@ -43,7 +41,7 @@ PROOFS = [
     # ---- problem 29: one snapshot, while a `PUT` is being answered
     W(29, "FT91", "settings_torn_put", "a `PUT` of two fields writes one, waits, and writes the other, and a read comes between", **FULL),
     # ---- problem 30: the same upload refused one way
-    W(30, "FT14", "content_refused_two_ways", "`POST /content` is refused 403 `not_allowed` the first time and 409 `refused` the second", **FULL),
+    W(30, "FT14b", "content_refused_two_ways", "`POST /content` is refused 403 `not_allowed` the first time and 409 `refused` the second", loader="proof_full:later"),
     # ---- problem 31: no local path anywhere in C21.7's answer
     W(31, "FT93", "settings_read_leaks_repo_path", "C21.7 answers, outside `clones`, the folder the registration gives for a declared repo", **FULL),
     # ---- problem 32: line 2 is no headline
@@ -91,7 +89,7 @@ PROOFS = [
     W(40, "OT12", "c22_bad_id", "a project's id is `project-1`", **THREE),
     W(40, "OT14", "c22_id_differs", "C22.2 by id answers a body that differs from the one by name", **THREE),
     W(40, "OT15", "c22_list_ignores_limit", "the C22 lists ignore `limit` (the `ci` audit holds three rows)", **THREE),
-    W(40, "OT16", "c22_oldest_first", "C22.1 lists two projects, oldest first", **THREE),
+    W(40, "FT47a", "projects_not_in_slug_order", "C22.1 lists two projects, last slug first", **FULL),
     W(40, "OT17", "c22_list_takes_201", "the C22 lists take `limit=201`", **THREE),
     W(40, "OT18", "c22_list_takes_any_cursor", "the C22 lists take a cursor the backend did not give", **THREE),
     # ---- problem 41: C9 is reserved on a full backend too

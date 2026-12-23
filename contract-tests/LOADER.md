@@ -62,14 +62,14 @@ Two things contract 1.1 final asks of a backend that a loader meets on the way. 
 |---|---|---|
 | `address` | the base address every path of the contract is under, ending `/api/v1` | every test |
 | `token` | a token that holds every scope | every test |
-| `limits` | `{"tenants": n or None, "tokens": n or None}`, the same as `GET /contract`'s `limits` | the starred tests' skips |
+| `limits` | `{"tenants": n or None, "tokens": n or None, "checkout": True or False}`, the same as `GET /contract`'s `limits`; `checkout` since 1.3, read as `True` when left out | the starred tests' skips, and which open tests run |
 | `restart()` | stop serving and serve again over the same files, at the same address, with the same token and the clock where it stood | OT13, FT33, FT55 |
 | `advance(seconds)` | move the backend's clock forward | OT24, FT32, FT51, FT52, and the 60-second codes |
 
 and `close()`, to stop it.
 
 **`limits` and the skips.** A starred test needs more than one tenant or token: OT23
-needs two tokens, FT6 two tenants and two tokens. The plugin reads `GET /contract`'s
+and FT124 need two tokens, FT6a and FT6b two tenants and two tokens. The plugin reads `GET /contract`'s
 `limits`, checks the loader's `limits` say the same, and skips a starred test whose need
 is more than a limit, with the limit as the reason: `skipped: tokens is 1`. `None` is
 read as no stated limit, so the test runs. A loader never names a test.
@@ -88,7 +88,7 @@ is skipped.
 | Name | What it is | Read by |
 |---|---|---|
 | `root` | the folder the backend reads and writes: its copy of the fixture's files, at the fixture's relative paths, and every file of its own. A "nothing was written" test reads every file there that is the fixture's or lies in one of the fixture's folders, so a new file is seen | OT54, OT55, OT56, OT65, FT67, FT70, FT92, FT93, LT9, LT11, LT14, and every test that makes the scripted session of every open call (O8 and O42 take a folder under it): the sweeps of group O, OT72, LT5, LT8, LT13 |
-| `tokens` | more tokens, where the limits allow: `without_approve`, `other_tenant`, `person` | OT23, FT6, OT10, OT73 |
+| `tokens` | more tokens, where the limits allow: `without_approve`, `other_tenant`, `person`; since 1.3 also `machine` and `send_only`, on a backend that serves C1 | OT23, FT6a, FT6b, OT10, OT73; FT123, FT124, FT127, FT131 |
 | `outbound()` | every host the server process tried to connect to since `start`, each by the name the server asked for, not the address it resolved to | LT8 |
 | `reach(host, port)` | has the server process try one connection to a loopback port the test listens on, so the test sees `outbound()` record it | LT8 |
 | `files_touched()` | every file the server process opened since `start`. A loader that puts stand-ins in place of the tools leaves out the files of its own stand-ins' folder: their commands, their log and a stand-in store are the loader's, not the server's | LT9, LT11 |
@@ -96,6 +96,11 @@ is skipped.
 | `pages` | the address of every dashboard page. A page's address takes the one-time code as `?code=` | LT10, LT12 |
 | `tool_commands()` | every command line the backend ran a tool with since `start`. The change library's downstream command is among them, one for each O19, as the stand-in recorded it, in one of the two forms below | FT75, OT61, OT62, LT14 |
 | `wording_calls()` | every call the backend made of its wording model since `start`, one item each (since 1.2.13) | OT125 |
+| `unhealthy()` | makes a part the backend needs stop answering, from now until `close` (since 1.3; every loader gives it) | OT129 |
+| `session(role)` | a signed-in member's session, `(cookie, member id)`, for `admin`, `member` or `viewer` (since 1.3; every loader gives it) | LT17, and the tests of a session-only call |
+| `fail_after(n)` | every run from now on breaks off, by a failure of the tool's own, once it has kept `n` conversations; `None` ends that (since 1.3) | OT132 |
+| `project(system_id, name, send, tenant)`, `approve(user_code, member)`, `delete_record(id)` | for a backend that serves the calls made at a cloud address (since 1.3; below) | the tests of C1, C2 and C25 |
+| `later` | the steps of later minors this backend serves already (since 1.3) | FT14b, FT47b, FT48, FT78b |
 
 **The downstream command's record.** The change library is called as a function or run as a
 command, so its record in `tool_commands()` takes either form, and the tests read both:
@@ -356,3 +361,43 @@ Nothing was renamed or removed.
 - **`wording_calls()`**, beyond the five: every call the backend made of its wording model since `start`, one item each, read by OT125 for how many there were. A loader whose stand-in wording model records what it is asked gives that list.
 - **An API wording model** (scene `wording_api`): the flag `wording_model`, `{model, provider}`, says the scene's stand-in wording model is an API model, that model of that provider (a row of the fixture's price table), saying what the `wording` flag names (`plain`). The backend calls it only when O41 is asked with `ask: true`; it calls no model and spends $0.
 - **Two setup scenes** (`tool_hosts`, `plain_http_host`) change only `repo/poisson.toml` (and, in `tool_hosts`, the registration that accepted it), so a loader that copies the folder whole needs nothing more for OT126.
+
+### Added at 1.3 (1.3.0)
+
+Nothing was renamed or removed. A loader written to 1.2 needs `unhealthy()`, `session(role)`, and
+`checkout` in its `limits`.
+
+- **`unhealthy()`.** From this call until `close`, a part the backend needs does not answer, by the
+  loader's own means: `GET /health` then answers 503 `unavailable`, and never 200 with `ok: false`.
+  What the part is, is the loader's to choose: a database, or the folder the records are in.
+- **`session(role)`.** No call of the contract makes a session, so the loader does, by its own means,
+  and answers the value of the `Cookie` header and the member's id, which a change's `by` names. A
+  backend with one person and no roles gives the same session whatever the role.
+- **`fail_after(n)`.** The stand-in tool keeps `n` conversations of each run it is asked for, then
+  exits as it does on a failure of its own. OT132 reads that a job that ended so names no record.
+- **A copied folder holds the same runs.** OT135 copies the system's folder under `root` and registers
+  the copy. The stand-in for the tool that lists runs must list, for the copy, the runs of the store
+  inside the copy, under the ids they have.
+- **`limits.checkout`.** `False` on a backend that stores results and runs nothing. The plugin then
+  runs only the group O tests such a backend can answer.
+
+For a backend that serves C1, C2, C20, C22.1, C22.3 and C25 to C27:
+
+- **`project(system_id, name, send, tenant="own")`** makes the project of a customer's system where
+  there is none, sets its `send_records` as `send` says, and answers `{"id", "name"}`.
+- **`approve(user_code, member="member")`** stands in for the person at the sign-in page. `member`
+  is `member`, `viewer` (the read-only seat), `password` (signed in there with a password) or
+  `two_teams`.
+- **`delete_record(id)`** deletes a held record, as an admin does.
+- **`tokens["machine"]`** is a machine's token for the project of the fixture's system, read after
+  `project` has made that project; **`tokens["send_only"]`** any token whose one scope is `send`.
+
+**`later`**: the names of the later minors' steps this backend serves already. A test frozen for one
+says which, and is not run on a backend that does not name it.
+
+**The stand-in cloud** (`cloud.py`) is not a loader's concern: it is a loopback server for a client's
+tests. `with Cloud() as cloud:` starts it; `cloud.address` is where the client is pointed;
+`approve`, `refuse` and `approve_next` play the person; `script(call, *answers)` says what a call
+answers next; `requests` holds every request that arrived, and `records()` every record it holds.
+`Cloud(tls=True)` speaks https with a certificate made for the test. Its own docstring is its
+reference.
