@@ -15,6 +15,12 @@ CALLS = ("O2", "C25", "C26")
 UP_TO = {"O2": ["O2"], "C25": ["O2", "C25"], "C26": ["O2", "C25", "C26"]}
 
 
+def and_after_a_poll(call: str, line: str) -> str:
+    """A poll the lab got no readable answer to may have been the one that gave the tokens: the line
+    then says that a sign-in may be valid, and where to end it. Before the first poll there is none."""
+    return f"{line} {s.MAY_BE_VALID}" if call == "C26" else line
+
+
 def stopped(box: Box, cloud: StandIn, line: str, *args: str, code: int = 1, env: dict[str, str | None] | None = None) -> s.Ran:
     """A sign-in that ends with this line and leaves nothing: no token, no account, no folder."""
     ran = box.run("login", *args, at=cloud, env=env)
@@ -42,8 +48,21 @@ def test_f3_6_an_address_nothing_listens_at_could_not_be_reached(box: Box, cloud
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_a_connection_that_closes_with_no_answer_could_not_be_reached(box: Box, cloud: StandIn, call: str) -> None:
     cloud.script(call, hang_up())
-    stopped(box, cloud, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept.")
+    stopped(box, cloud, and_after_a_poll(call, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept."))
     assert cloud.calls() == UP_TO[call]
+
+
+def test_f3_6_a_poll_that_was_never_sent_gave_no_tokens_and_none_are_spoken_of(box: Box, cloud: StandIn) -> None:
+    """The address stops listening while the person is at the page: the next poll is not sent at all."""
+
+    def then_gone(request, usual):  # noqa: ANN001, ANN202
+        given = usual()
+        cloud._stop()
+        return given
+
+    cloud.script("C26", then_gone)
+    stopped(box, cloud, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept.")
+    assert cloud.calls() == ["O2", "C25", "C26"]
 
 
 def test_f3_6_an_address_that_does_not_answer_in_thirty_seconds_could_not_be_reached(box: Box) -> None:
@@ -63,7 +82,8 @@ def test_f3_6_an_address_that_does_not_answer_in_thirty_seconds_could_not_be_rea
 def test_f3_6_a_redirect_from_any_call_stops_it_and_is_not_followed(box: Box, cloud: StandIn, call: str, status: int) -> None:
     another = box.cloud()
     cloud.script(call, redirect(another.address + "/contract", status))
-    ran = stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered with a redirect, which the lab does not follow. No token was kept.")
+    ran = stopped(box, cloud, and_after_a_poll(
+        call, f"Poisson Cloud at {cloud.origin} answered with a redirect, which the lab does not follow. No token was kept."))
     assert cloud.calls() == UP_TO[call] and another.requests == []
     assert ran.reached == {s.host_port(cloud.address)}
 
@@ -71,7 +91,7 @@ def test_f3_6_a_redirect_from_any_call_stops_it_and_is_not_followed(box: Box, cl
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_a_503_from_any_call_says_it_is_not_available(box: Box, cloud: StandIn, call: str) -> None:
     cloud.script(call, says(503, "unavailable", "database", "A sentence of its own."))
-    ran = stopped(box, cloud, "Poisson Cloud is not available right now. No token was kept. Try again later.")
+    ran = stopped(box, cloud, and_after_a_poll(call, "Poisson Cloud is not available right now. No token was kept. Try again later."))
     assert cloud.calls() == UP_TO[call] and "A sentence of its own." not in ran.said
 
 
@@ -233,7 +253,8 @@ def test_f3_6_a_person_in_one_team_is_not_told_to_name_another(box: Box, cloud: 
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_any_other_answer_is_said_with_its_status(box: Box, cloud: StandIn, call: str, status: int) -> None:
     cloud.script(call, broken(status))
-    ran = stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP {status}). No token was kept.")
+    ran = stopped(box, cloud, and_after_a_poll(
+        call, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP {status}). No token was kept."))
     assert cloud.calls() == UP_TO[call] and "Something went wrong" not in ran.said
 
 
@@ -244,16 +265,62 @@ NOT_THE_DOCUMENT = {"a page": broken(200), "a list": s.document(200, []), "an em
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_a_200_that_is_not_the_document_is_said_the_same(box: Box, cloud: StandIn, call: str, how: str) -> None:
     cloud.script(call, NOT_THE_DOCUMENT[how])
-    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 200). No token was kept.")
+    stopped(box, cloud, and_after_a_poll(
+        call, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 200). No token was kept."))
     assert cloud.calls() == UP_TO[call]
 
 
-@pytest.mark.parametrize("keys", [{"cli_token": None}, {"cli_token": 7}, {"team": None}, {"by": None}, {"by": "Robin"}, {"expires_at": "soon"}, {"expires_at": None}],
-                         ids=lambda keys: " ".join(f"{k}={v!r}" for k, v in keys.items()))
-def test_f3_6_a_201_that_is_not_the_document_keeps_nothing(box: Box, cloud: StandIn, keys: dict) -> None:
+def named(keys: dict) -> str:
+    return " ".join(f"{k}={v!r}" for k, v in keys.items())
+
+
+@pytest.mark.parametrize("keys", [{"cli_token": None}, {"cli_token": 7}, {"cli_token": "too short"}, {"cli_token": "a token with spaces in it"}], ids=named)
+def test_f3_6_a_201_with_no_token_in_it_keeps_nothing_and_says_what_may_be_valid(box: Box, cloud: StandIn, keys: dict) -> None:
     cloud.approve_next = "member"
     cloud.script("C26", changed(**keys))
-    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 201). No token was kept.")
+    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 201). No token was kept. "
+                        f"{s.MAY_BE_VALID}")
+    assert cloud.calls() == ["O2", "C25", "C26"], "there was no token to end it with, and the second is sent nowhere"
+
+
+NOT_READ = [{"team": None}, {"by": None}, {"by": "Robin"}, {"by": {"name": "Robin"}}, {"expires_at": "soon"}, {"expires_at": None}]
+
+
+@pytest.mark.parametrize("keys", NOT_READ, ids=named)
+def test_f3_6_a_201_the_lab_cannot_read_that_holds_a_token_is_ended_with_it(box: Box, cloud: StandIn, keys: dict) -> None:
+    cloud.approve_next = "member"
+    cloud.script("C26", changed(**keys))
+    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 201), so the sign-in "
+                        "was ended. No token was kept.")
+    assert cloud.calls() == ["O2", "C25", "C26", "C27"]
+    (ended,) = cloud.received("C27")
+    assert ended.token in cloud.issued and cloud.issued[ended.token].kind == "cli" and ended.client == "cli"
+    assert all(token.ended for token in cloud.issued.values())
+
+
+@pytest.mark.parametrize("answer", [hang_up(), says(503, "unavailable"), broken()], ids=["none", "503", "500"])
+def test_f3_6_where_that_end_is_not_confirmed_it_says_the_sign_in_may_stay(box: Box, cloud: StandIn, answer) -> None:  # noqa: ANN001
+    cloud.approve_next = "member"
+    cloud.script("C26", changed(expires_at="soon"))
+    cloud.script("C27", answer)
+    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP 201). No token was kept. "
+                        f"Poisson Cloud did not confirm that the sign-in is ended, so it may stay valid there. {s.END_IT}")
+    assert len(cloud.received("C27")) == 1, "one call, and no second try"
+
+
+@pytest.mark.parametrize("status", [200, 202, 500])
+def test_f3_6_an_answer_of_another_status_that_holds_a_token_is_ended_too(box: Box, cloud: StandIn, status: int) -> None:
+    cloud.approve_next = "member"
+
+    def under(request, usual):  # noqa: ANN001, ANN202
+        given = usual()
+        given.status = status
+        return given
+
+    cloud.script("C26", under)
+    stopped(box, cloud, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP {status}), so the sign-in "
+                        "was ended. No token was kept.")
+    assert cloud.calls() == ["O2", "C25", "C26", "C27"] and all(token.ended for token in cloud.issued.values())
 
 
 # --- row 24: a token that cannot be kept ------------------------------------------------------------

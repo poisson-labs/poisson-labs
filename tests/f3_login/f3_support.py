@@ -363,6 +363,26 @@ def signed_in_as(name: str, team: str, *, ends: str = ENDS, kept: str = KEPT_IN_
             f"Its token is kept {kept}. It is not shown.\n\nSigning in sends nothing.\n")
 
 
+#: Who can end a sign-in this machine has no token for, and where.
+END_IT = "An admin, or you, can end it on Poisson Cloud's Tokens page."
+#: What follows where the answer to a poll was not one the lab could read: the person may have
+#: approved it, and the lab cannot know.
+MAY_BE_VALID = f"If you approved it in the browser, a sign-in may still be valid there. {END_IT}"
+
+
+def not_read(until: str | None = ENDS) -> str:
+    """The first line of a sign-in over a kept one that cannot be read, by the day it ends where
+    the account beside it still says so."""
+    stays = f"It may stay valid on Poisson Cloud until {until}." if until else "It may still be valid on Poisson Cloud."
+    return f"The sign-in kept on this machine could not be read, so it is removed. {stays} {END_IT}"
+
+
+def out_unread(until: str | None = ENDS) -> str:
+    """What signing out says of a kept sign-in that cannot be read."""
+    return ("Signed out on this machine: what was kept of the sign-in is removed. It could not be read, so Poisson Cloud was not asked "
+            f"to end it, and it may stay valid there{f' until {until}' if until else ''}. {END_IT}")
+
+
 def host_port(address: str) -> tuple[str, int]:
     parts = urllib.parse.urlsplit(address)
     assert parts.hostname is not None and parts.port is not None

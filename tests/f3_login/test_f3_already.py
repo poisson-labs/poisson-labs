@@ -98,14 +98,32 @@ def test_f3_8_an_account_with_no_token_is_not_signed_in(box: Box, cloud: StandIn
     box.keychain.store.unlink(missing_ok=True)
     box.token_file.unlink(missing_ok=True)
     ran = box.signed_in(cloud)
-    assert cloud.calls() == ["O2", "C25", "C26"] and ran.lines[0] == s.signing_in(cloud.address)
+    assert cloud.calls() == ["O2", "C25", "C26"] and ran.lines[:2] == [s.not_read(), s.signing_in(cloud.address)]
 
 
 def test_f3_8_a_token_with_no_account_is_not_signed_in_and_is_sent_nowhere(box: Box, cloud: StandIn, kept: str) -> None:
     box.account_file.unlink()
-    box.signed_in(cloud)
+    ran = box.signed_in(cloud)
+    assert ran.lines[:2] == [s.not_read(until=None), s.signing_in(cloud.address)]
     assert cloud.calls() == ["O2", "C25", "C26"] and box.token() != kept
     assert [one for one in cloud.requests if one.token is not None] == []
+
+
+@pytest.mark.parametrize("raw", ["", "{", "[]", '{"schema": "poisson.lab.cloud_account/1"}'], ids=["empty", "half of one", "a list", "no keys"])
+def test_f3_8_an_account_that_cannot_be_read_is_removed_said_and_its_token_sent_nowhere(box: Box, cloud: StandIn, kept: str, raw: str) -> None:
+    box.account_file.write_text(raw, encoding="utf-8")
+    ran = box.signed_in(cloud)
+    assert ran.lines[:2] == [s.not_read(until=None), s.signing_in(cloud.address)]
+    assert cloud.calls() == ["O2", "C25", "C26"] and box.token() != kept
+
+
+def test_f3_8_what_could_not_be_read_is_gone_and_said_also_where_the_new_sign_in_stops(box: Box, cloud: StandIn, kept: str) -> None:
+    box.keychain.store.unlink(missing_ok=True)
+    box.token_file.unlink(missing_ok=True)
+    cloud.refuse_next = "denied"
+    ran = box.run("login", at=cloud)
+    assert ran.code == 1 and ran.lines[0] == s.not_read() and ran.lines[-1].startswith("Sign-in was refused in the browser.")
+    box.nothing_kept()
 
 
 # --- F3.11 ------------------------------------------------------------------------------------------
@@ -165,6 +183,20 @@ def test_f3_11_not_signed_in_it_says_so_and_sends_nothing(box: Box, cloud: Stand
     ran = box.run("logout", at=cloud)
     assert (ran.code, ran.said) == (0, "Not signed in.\n")
     assert cloud.requests == [] and ran.reached == set() and not box.cloud_folder.exists()
+
+
+@pytest.mark.parametrize("gone", ["the token", "the account"])
+def test_f3_11_what_is_left_of_a_sign_in_is_removed_and_what_may_stay_valid_is_said(box: Box, cloud: StandIn, kept: str, gone: str) -> None:
+    if gone == "the token":
+        box.keychain.store.unlink(missing_ok=True)
+        box.token_file.unlink(missing_ok=True)
+    else:
+        box.account_file.unlink()
+    ran = box.run("logout", at=cloud)
+    assert (ran.code, ran.said) == (1, s.out_unread(s.ENDS if gone == "the token" else None) + "\n")
+    assert cloud.requests == [] and ran.reached == set()
+    box.nothing_kept()
+    assert box.run("logout", at=cloud).said == "Not signed in.\n"
 
 
 @pytest.mark.parametrize("line", [("extra",), ("--team", "acme"), ("--yes",)], ids=lambda line: " ".join(line))

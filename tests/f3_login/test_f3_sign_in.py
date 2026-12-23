@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import signal
+import time
 
 import f3_support as s
 import pytest
@@ -152,7 +154,7 @@ def test_f3_4_an_answer_that_never_arrived_is_not_asked_for_again(box: Box, clou
     cloud.script("C26", s.carried_out_and_lost())
     ran = box.run("login", at=cloud)
     assert len(cloud.received("C26")) == 1
-    assert (ran.code, ran.lines[-1]) == (1, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept.")
+    assert (ran.code, ran.lines[-1]) == (1, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept. {s.MAY_BE_VALID}")
     box.nothing_kept()
 
 
@@ -210,6 +212,43 @@ def test_f3_9_ctrl_c_while_it_waits_keeps_nothing_and_sends_nothing_after(box: B
     assert "C27" not in cloud.calls()
     box.nothing_kept()
     assert not box.cloud_folder.exists()
+
+
+def test_f3_9_ctrl_c_while_a_poll_is_out_says_what_may_be_valid(box: Box, cloud: StandIn) -> None:
+    """The answer that was on its way may have held the tokens."""
+    child: list = []
+
+    def struck(request, usual):  # noqa: ANN001, ANN202
+        cloud.approve(signin(cloud).user_code)
+        usual()
+        child[0].send_signal(signal.SIGINT)
+        time.sleep(1)
+        return s.Answer(0, hang_up=True)
+
+    cloud.script("C26", struck)
+    child.append(box.start("login", at=cloud))
+    out, err = child[0].communicate(timeout=60)
+    assert child[0].returncode == 130 and err == b"", err
+    assert out.decode().splitlines()[-1] == f"Stopped. No token was kept. {s.MAY_BE_VALID}"
+    assert cloud.calls() == ["O2", "C25", "C26"]
+    box.nothing_kept()
+
+
+@pytest.mark.parametrize("confirmed", [True, False], ids=["confirmed", "not confirmed"])
+def test_f3_9_ctrl_c_while_the_token_is_being_kept_ends_the_sign_in(box: Box, cloud: StandIn, confirmed: bool) -> None:
+    """The tokens are here, so this is no longer waiting: what was given is ended, and nothing is left."""
+    slow = box.harness / "slow-keychain"
+    slow.write_text("#!/bin/sh\n[ \"$1\" = -i ] || exit 44\nkill -INT $PPID\nsleep 1\n", encoding="utf-8")
+    slow.chmod(0o755)
+    box.security = str(slow)
+    cloud.approve_next = "member"
+    if not confirmed:
+        cloud.script("C27", says(503, "unavailable"))
+    ran = box.run("login", at=cloud)
+    stays = f" Poisson Cloud did not confirm that the sign-in is ended, so it may stay valid there until {s.ENDS}. {s.END_IT}"
+    assert (ran.code, ran.lines[-1]) == (130, "Stopped. No token was kept." + ("" if confirmed else stays)), ran.said
+    assert cloud.calls() == ["O2", "C25", "C26", "C27"] and "Signed in as" not in ran.said
+    assert box.marked_files() == [] and not box.account_file.exists() and not box.token_file.exists()
 
 
 # --- what is kept beside the token ------------------------------------------------------------------

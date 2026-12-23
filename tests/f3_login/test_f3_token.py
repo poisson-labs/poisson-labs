@@ -212,7 +212,7 @@ def test_f3_55_a_kept_token_that_is_no_token_is_sent_nowhere_and_shown_nowhere(b
     assert CANNOT_READ in status.lines and status.code != 3, status.said
     box.run(typed="/cloud\n/exit\n")
     out = box.run("logout")
-    assert out.code != 3 and "The sign-in is ended" not in out.said, out.said
+    assert (out.code, out.said) == (1, s.out_unread() + "\n")
     box.account_file.write_bytes(account)
     for ran in (status, out):
         assert not s.marked(ran.said) and "X-Another" not in ran.said and "Traceback" not in ran.said
@@ -226,7 +226,7 @@ def test_f3_55_signing_in_over_a_token_that_cannot_be_read_replaces_it(box: Box,
     box.signed_in(cloud)
     cloud.requests.clear()
     box.token_file.write_text(DAMAGED["a line break"], encoding="utf-8")
-    box.signed_in(cloud)
+    assert box.signed_in(cloud).lines[0] == s.not_read()
     assert cloud.calls() == ["O2", "C25", "C26"] and box.token() in cloud.issued
 
 
