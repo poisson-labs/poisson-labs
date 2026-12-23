@@ -113,12 +113,35 @@ def test_f0_70_the_loader_has_every_name_of_loader_md(lab: Lab) -> None:
     assert isinstance(list(b.outbound()), list) and all(isinstance(p, Path) for p in b.files_touched())
 
 
+def test_the_loaders_session_is_the_dashboards_and_its_member_is_whoamis(lab: Lab) -> None:
+    """`session` gives the cookie of a dashboard session this server opened, once whatever the role, and the id
+    O3 names; a role the contract does not have is refused."""
+    whoami = lab.api.get("/whoami").must_be(200).json["by"]["id"]
+    for role in ("admin", "member", "viewer"):
+        cookie, member = lab.backend.session(role)
+        assert cookie.split("=")[0] == "poisson_session" and member == whoami
+        lab.api.get("/systems", client="dashboard", token=None, headers={"Cookie": cookie}).must_be(200)
+    lab.api.get("/systems", client="dashboard", token=None).must_be_error(401, "no_token")
+    with pytest.raises(ValueError):
+        lab.backend.session("owner")
+
+
+def test_unhealthy_takes_the_home_folder_and_close_puts_it_back(lab: Lab) -> None:
+    """`unhealthy` leaves the server running over a home that is not there; `close` puts back what it held."""
+    held = digests(lab.home)
+    lab.backend.unhealthy()
+    assert not lab.home.exists()
+    lab.close()
+    after = digests(lab.home)
+    assert set(held) <= set(after)
+
+
 def test_f0_70_the_loaders_limits_are_get_contracts(lab: Lab) -> None:
-    """F0.70: `limits` equals `GET /contract`'s: one tenant and one token."""
+    """F0.70: `limits` equals `GET /contract`'s: one tenant, one token, and a checkout."""
     served = lab.api.get("/contract", token=None).must_be(200).json
-    assert dict(served["limits"]) == dict(lab.backend.limits) == {"tenants": 1, "tokens": 1}
-    # The server speaks contract 1.2.
-    assert served["contract"] == "1.2"
+    assert dict(served["limits"]) == dict(lab.backend.limits) == {"tenants": 1, "tokens": 1, "checkout": True}
+    # The server speaks contract 1.3.
+    assert served["contract"] == "1.3"
 
 
 def test_f0_70_the_clock_restart_and_advance_are_the_loaders(lab: Lab) -> None:
@@ -239,15 +262,15 @@ def test_f0_72_doctor_says_the_server_is_stopped(box: Box) -> None:
 
 def test_f0_72_doctor_says_the_server_is_running(box: Box) -> None:
     """F0.72: with the server up, the line is `running at localhost:<port> since HH:MM UTC ·
-    contract 1.2`, and `server` holds its state, address, start, contract and version."""
+    contract 1.3`, and `server` holds its state, address, start, contract and version."""
     assert box.up().returncode == 0
     health = answers(box.port).json
     hhmm = health["started_at"][11:16]
-    assert the_line(box) == f"running at localhost:{box.port} since {hhmm} UTC · contract 1.2"
+    assert the_line(box) == f"running at localhost:{box.port} since {hhmm} UTC · contract 1.3"
     server = doctor_json(box)["server"]
     assert list(server) == SERVER_KEYS
     assert server["state"] == "running" and server["address"] == f"http://127.0.0.1:{box.port}/api/v1"
-    assert server["started_at"] == health["started_at"] and server["contract"] == "1.2"
+    assert server["started_at"] == health["started_at"] and server["contract"] == "1.3"
     import poisson_labs
 
     assert server["version"] == poisson_labs.__version__

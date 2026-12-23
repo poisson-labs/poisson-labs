@@ -275,9 +275,9 @@ def test_f0_46_the_field_repeats(steps_lab: Lab) -> None:
 
 def test_f0_46_the_field_is_not_a_call(steps_lab: Lab) -> None:
     """F0.46: `GET /contract` lists no call for the field. It says contract
-    1.2."""
+    1.3."""
     doc = steps_lab.api.get("/contract", token=None).must_be(200).json
-    assert doc["contract"] == "1.2" and "timings_of" not in json.dumps(doc)
+    assert doc["contract"] == "1.3" and "timings_of" not in json.dumps(doc)
 
 
 def test_f0_47_one_value_serves_both_sides_of_a_comparison(steps_lab: Lab) -> None:
@@ -539,8 +539,8 @@ def test_f0_54_doctor_names_tools_and_no_path(labs: Any) -> None:
         assert isinstance(tool["ok"], bool) and (tool["version"] is None or isinstance(tool["version"], str))
         assert (tool["problem"] is None) == tool["ok"]
     assert {t["name"]: t["ok"] for t in body["tools"]}["git"] is True
-    # The server speaks contract 1.2.
-    assert body["wording"] is None and body["contract"] == "1.2" and "home" not in body
+    # The server speaks contract 1.3.
+    assert body["wording"] is None and body["contract"] == "1.3" and "home" not in body
     text = json.dumps(body)
     for path in (str(lab.root), str(lab.home), str(lab.tools.folder), str(Path.home()), str(local_server.HERE)):
         assert path not in text

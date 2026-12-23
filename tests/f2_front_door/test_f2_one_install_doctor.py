@@ -1334,7 +1334,7 @@ class StandInServer:
             def do_GET(self) -> None:  # noqa: N802 - the base class's name
                 asked.append(self.path)
                 body = {"/api/v1/health": {"schema": "poisson.api.health/1", "ok": True, "started_at": "2026-12-08T09:30:00Z"},
-                        "/api/v1/contract": {"schema": "poisson.api.contract/1", "contract": "1.2",
+                        "/api/v1/contract": {"schema": "poisson.api.contract/1", "contract": "1.3",
                                              "backend": {"name": "poisson-labs", "version": "0.1.0a1"}}}.get(self.path)  # fmt: skip
                 raw = json.dumps(body or {}).encode()
                 self.send_response(200 if body else 404)
@@ -1384,7 +1384,7 @@ def test_f2_35_with_a_local_server_on_loopback_only_its_address_is_called_and_th
     if json_flag:
         assert one_document(barred.out)[0]["server"]["state"] == "running"
     else:
-        assert value(barred.out, "local server") == f"running at localhost:{standing.port} since 09:30 UTC · contract 1.2"
+        assert value(barred.out, "local server") == f"running at localhost:{standing.port} since 09:30 UTC · contract 1.3"
 
 
 @not_on_3_14
