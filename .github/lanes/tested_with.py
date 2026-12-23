@@ -16,6 +16,8 @@ the image installs that tool at its pin.
 With --floors, each of the lab's requirements is given at the lowest version pyproject.toml
 allows instead, with its environment marker: the floors lane installs the lab that way, so a
 floor that is too low shows before a release. A requirement with no lower bound is left out.
+A requirement whose floor has no build for Python 3.14 is held there to its oldest release that
+has one (`FLOOR_ON_3_14`): the distribution tests install the lab into Python 3.14 too.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 ROW = re.compile(r"^\|\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\|\s*([0-9][^|\s]*)\s*\|\s*$")
+#: The oldest release that runs on Python 3.14, where the floor itself does not.
+FLOOR_ON_3_14 = {"poisson-trace": "0.5.1"}
 
 
 def tested_with() -> dict[str, str]:
@@ -47,7 +51,10 @@ def floors() -> list[str]:
         spec, _, marker = line.partition(";")
         name = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", spec.strip()).group(0)
         lowest = re.search(r"(?:>=|==)\s*([0-9][^,\s]*)", spec)
-        if lowest:
+        if lowest and name in FLOOR_ON_3_14:
+            out.append(f'{name}=={lowest.group(1)}; python_version < "3.14"')
+            out.append(f'{name}=={FLOOR_ON_3_14[name]}; python_version >= "3.14"')
+        elif lowest:
             out.append(f"{name}=={lowest.group(1)}" + (f";{marker}" if marker else ""))
     return out
 

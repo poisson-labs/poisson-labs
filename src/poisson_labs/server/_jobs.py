@@ -276,6 +276,12 @@ def sweep_environment(setup: setups.Setup) -> dict[str, str] | None:
 key_shaped = tools.key_shaped
 #: The variable a job's gateway reads the agreed `[[hosts]]` rows from (`poisson_labs.tape`).
 AGREED_VARIABLE = "POISSON_LABS_HOSTS_AGREED"
+#: How many attributes OpenTelemetry's SDK keeps of one span. An instrumentor writes a model call
+#: as one span, with an attribute or more for each message of its prompt, and the SDK's own limit
+#: is 128: past it a call late in a long conversation loses its reply and its token counts, or,
+#: before the SDK's 1.46, what says it is a model call at all. A run's process is given a limit
+#: no conversation reaches, whatever limit the person's own environment sets.
+SPAN_LIMIT_VARIABLE, SPAN_LIMIT = "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "1000000"
 
 
 def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> dict[str, str]:
@@ -285,11 +291,12 @@ def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> di
     and the cloud's key variables, and every other variable whose name is shaped like a key or
     a token, but for the names the setup file declares its agent needs (`[agent] env`) and
     those in `declared`. A provider's key is never let through: the setup reader keeps it out
-    of the declared names, and the model client's and the cloud's stay dropped here."""
+    of the declared names, and the model client's and the cloud's stay dropped here. One
+    variable is added: the limit on a recorded model call's attributes (`SPAN_LIMIT_VARIABLE`)."""
     never = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env")) if name}
     wanted = getattr(setup, "agent_env", None)
     kept = [name for name in [*(wanted() if callable(wanted) else ()), *(declared or ())] if name not in never]
-    return tools.without_keys(env, [*never, *host_keys(setup), AGREED_VARIABLE], kept)
+    return {**tools.without_keys(env, [*never, *host_keys(setup), AGREED_VARIABLE], kept), SPAN_LIMIT_VARIABLE: SPAN_LIMIT}
 
 
 def ledger_spent(job_folder: Path, side: str | None = None) -> str:
