@@ -47,9 +47,7 @@ The folder is yours. What to try in it, each at $0:
 |---|---|---|
 | Read the numbers | `poisson`, then `/stats` | the statistics behind the verdict |
 | Ask where they ended | `poisson`, then `/where` | Trace's answer for the request |
-| Keep the failure as a test | `poisson`, then the `/plan pin …` line the page's Next block gives | a one-conversation test, planned and not started |
 | Ask a coding agent | `poisson mcp install --for claude-code`, then "Why did change 1 get worse, and which tool call did it?" | the lab's read tools on a real result |
-| Check a fix | `git checkout .`, then `/plan compare` in `poisson` and approve | the same conversations again, and whether the request is back |
 | See it again | `poisson demo` | the saved result; nothing runs |
 | Start over | delete `./airline-support`, then `poisson demo` | a fresh run; the old conversations go with the folder |
 

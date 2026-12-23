@@ -25,7 +25,7 @@ Pieces these tests find, beside the folder's list (`README.md`): in `what-ran`, 
 `why-these` and `why-these-body` (a row is `[data-why="<scenario id>"]`); on the Code tab
 `its-part`; on Setup each `rule`, `rules-order`, `cap-note`, `demo-setup-note`; in "How sure"
 `limit-scope` and, in each row of the table, `own-count` (a row Prove counted in the verdict has
-`data-counted`); in `next`, `[data-next="pin"|"agent"|"fix"]` and `pin-command`; in a row of
+`data-counted`); in `next`, `[data-next="agent"]`; in a row of
 "Every conversation", `not-called`; `runs-gone`; in a row of the Changes list, `against`.
 """
 
@@ -230,30 +230,32 @@ def test_a_parts_drawer_counts_the_conversations_that_used_it(real: Ran, browser
 
 # ================================================================ what to do next
 
-def test_the_next_block_gives_three_things_to_try_on_this_result(real: Ran, browser: Any) -> None:
+def test_the_next_block_gives_one_thing_to_try_on_this_result(real: Ran, browser: Any) -> None:
+    """One thing to try, and each command it prints works as printed. It does not offer to keep the
+    failure as a test (a conversation that did not resolve cannot be pinned), nor to undo the edit
+    (this page reads the edit from the folder)."""
     system, number, comparison = names(real)
     page = change_page(real, browser)
     pair = d.part(page, "pair")
     pair.wait_for()
     following = d.part(page, "next")
-    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["pin", "agent", "fix"]
-    wanted = f"/plan pin {comparison['name']} --scenario {pair.get_attribute('data-scenario')} --seed {pair.get_attribute('data-seed')}"
-    assert d.words(d.part(page, "pin-command", following).inner_text()) == wanted
+    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["agent"]
     agent = d.words(following.locator('[data-next="agent"]').inner_text())
     assert "poisson mcp install --for claude-code" in agent and f"change {number}" in agent and "none can start a run" in agent, agent
-    fix = d.words(following.locator('[data-next="fix"]').inner_text())
-    assert "git checkout ." in fix and "/plan compare" in fix and "approve the plan it names" in fix, fix
     said = d.text_of(following)
+    assert "/plan" not in said and "git checkout" not in said and "as a test" not in said, said
     assert "poisson look" in said and "poisson init" in said and "set this repo up" in said and f"./{system}" in said
 
 
-def test_the_pin_line_makes_a_one_conversation_plan_and_starts_nothing(real: Ran, browser: Any) -> None:
-    """The first of the three, typed as the page gives it into `poisson` in the demo's folder:
+def test_a_pin_of_the_quoted_conversation_plans_one_and_starts_nothing(real: Ran, browser: Any) -> None:
+    """`/plan pin` of the conversation the page quotes, typed into `poisson` in the demo's folder:
     it answers with a plan for one conversation at $0 and the command that approves it, and no
     job is made."""
+    _, _, comparison = names(real)
     page = change_page(real, browser)
-    d.part(page, "pair").wait_for()
-    command = d.words(d.part(page, "pin-command").inner_text())
+    pair = d.part(page, "pair")
+    pair.wait_for()
+    command = f"/plan pin {comparison['name']} --scenario {pair.get_attribute('data-scenario')} --seed {pair.get_attribute('data-seed')}"
     before = sorted(job["name"] for job in real.stage.items("/jobs"))
     done = subprocess.run([sys.executable, "-m", "poisson_labs"], cwd=str(real.stage.folder()), env=real.stage.env(netoff=False),
                           input=command + "\n", capture_output=True, text=True, timeout=180)

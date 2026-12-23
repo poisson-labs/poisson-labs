@@ -562,7 +562,7 @@
       lands,
       panelSheet,
       h("div", { class: "sheet" }, facts),
-      demo ? nextBlock(s, c, pageState === "read" && cellWord(c, moved) === "worse" ? featured : null) : null,
+      demo ? nextBlock(s, c) : null,
       pageState === "read" ? paidLine("A printable memo for this change.") : null);
   }
   PL.changePage = changePage;
@@ -598,20 +598,14 @@
         h("span", {}, "The folder: ", h("code", {}, `./${s}`))));
   }
 
-  /** What to do after the demo: the two commands for a repo of one's own, and the ask a coding
-   * agent takes in plain words. */
-  function nextBlock(s, c, pair) {
+  /** What to do after the demo: the question a coding agent can answer about this result, and the
+   * two commands for a repo of one's own, with the ask a coding agent takes in plain words. */
+  function nextBlock(s, c) {
     const folder = `./${s}`;
-    const pin = pair ? `/plan pin ${c.name} --scenario ${pair.scenario} --seed ${pair.seed}` : null;
     return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
-      h("p", { class: "pad" }, "Three things to try on this result, in ", h("code", {}, folder), ". Each replays recordings, costs $0 and starts nothing until you say yes."),
       h("ul", { class: "pad nextlist" },
-        pin ? h("li", { "data-next": "pin" }, h("b", {}, "Keep this failure as a test. "), "Run ", h("code", {}, "poisson"), " there, then ", h("code", { "data-piece": "pin-command" }, pin),
-          ". It plans a one-conversation test from the conversation quoted above.") : null,
-        h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about it. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " there, then ask it: “Why did change ",
-          String(numberOf(c.name)), " get worse, and which tool call did it?” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours."),
-        h("li", { "data-next": "fix" }, h("b", {}, "Check a fix. "), "Undo the edit there with ", h("code", {}, "git checkout ."), ", then in ", h("code", {}, "poisson"), ": ", h("code", {}, "/plan compare"),
-          ", and approve the plan it names. The same conversations run again, and a new change here shows whether the request is back.")),
+        h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about this result. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " in ", h("code", {}, folder), ", then ask it there: “Why did change ",
+          String(numberOf(c.name)), " get worse, and which tool call did it?” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours.")),
       h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
         " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up. In a coding agent, ask it: “set this repo up”"));
   }

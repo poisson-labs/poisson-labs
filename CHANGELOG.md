@@ -29,8 +29,8 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   starts its server on a free port and says so.
 - The demo says what its comparison shows: the two versions were recorded separately, and the
   result is what changed across the tries. A request it leaves out is one whose recorded
-  conversations used nothing the edit touches. Its page ends with three things to try on the
-  result: keep the failure as a test, ask a coding agent, check a fix.
+  conversations used nothing the edit touches. Its page ends with a question to ask your coding
+  agent about the result.
 - "Read a failing conversation" and "Read both conversations, step by step" on a change's page open
   the conversation at the tool call that decided its outcome, both sides beside each other. Where
   no call is known to have decided it, they open where the two sides part. "Back to the top" stays
@@ -62,6 +62,8 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
 
 ### Changed
 
+- **With the local server stopped, the chat's commands that need it say to run `poisson up`.** They
+  used to be answered as commands this version does not have.
 - **The demo no longer asks `Run it? [y/N]` for its own two runs.** They replay recorded replies,
   need no key and cost $0. The dashboard says `poisson demo` started them without asking, and no
   page says they were approved. Every other run still asks.
