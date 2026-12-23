@@ -233,6 +233,46 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     return lab
 
 
+def a_free_port() -> tuple[int | None, int | None]:
+    """The port `poisson up` would take, and a free one to take in its place when another
+    program is listening there; `None` for the second when the first is free, or none was found."""
+    import socket
+
+    from . import command
+
+    wanted = command._default_port()
+    if wanted is None:
+        return None, None
+    try:
+        with socket.create_connection(("127.0.0.1", wanted), timeout=1.0):
+            pass
+    except OSError:
+        return wanted, None             # nothing answers there: it is free, or `poisson up` will say what is wrong
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            return wanted, int(probe.getsockname()[1])
+    except OSError:
+        return wanted, None
+
+
+def ask_for_the_page(port: int, page: str) -> None:
+    """Ask the local server for a page as a browser with no session does. It answers that the
+    page opens from the terminal, and remembers the page: the next link `poisson up` prints
+    lands on it. So an address a command printed is the page a person gets, though no browser
+    was opened and the printed line holds no code."""
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", page, headers={"Host": f"localhost:{port}"})
+        connection.getresponse().read()
+    except (OSError, http.client.HTTPException):
+        pass                            # the address is still printed; asking for it in a browser remembers it too
+    finally:
+        connection.close()
+
+
 def open_page(lab: Lab, page: str, *, one_browser: bool = False) -> tuple[str | None, bool]:
     """Open the browser on one of the dashboard's pages. A one-time code is asked for here, for
     this one opening, and goes to the browser only: what is given back is the page's plain

@@ -224,7 +224,7 @@
           h("span", { class: "nm" }, n.name),
           sub ? [" ", h("span", { class: "sub" }, sub)] : null,
           fact.changed_since_baseline === true ? [" ", h("span", { class: "changed" }, "changed")] : null,
-          count ? [" ", h("span", { "data-ended-here": true, title: `${count} conversations of the latest change did not resolve and ended here` }, String(count), h("small", {}, " ended here"))] : null,
+          count ? [" ", h("span", { "data-ended-here": true, title: `${count} conversations of the latest change ended here` }, String(count)), h("small", { "data-piece": "ended-here-words" }, " ended here")] : null,
           view.mode === "changes" && git && commits > 0 ? [" ",
             h("span", { "data-commit-bar": true, "data-strength": strength, title: `${commits} commits in the last 30 days` }), " ",
             h("span", { "data-commit-pill": true, "data-strength": strength, title: `${commits} commits in the last 30 days` }, String(commits))] : null);

@@ -221,8 +221,11 @@ def test_a_parts_drawer_counts_the_conversations_that_used_it(real: Ran, browser
     assert "not declared" not in said
     legend = d.words(page.locator("[data-legend]").inner_text())
     assert "ended here" in legend and "It is not how many failed." in legend, legend
-    for count in page.locator("[data-ended-here]").all_inner_texts():
-        assert d.words(count).endswith("ended here"), count
+    counts = page.locator("[data-ended-here]")
+    assert counts.count() and counts.count() == d.part(page, "ended-here-words").count()
+    for n in range(counts.count()):
+        assert d.words(counts.nth(n).inner_text()).isdigit()
+        assert d.words(counts.nth(n).evaluate("c => c.nextElementSibling.textContent")) == "ended here"
 
 
 # ================================================================ what to do next
@@ -288,6 +291,9 @@ def test_the_demos_first_action_opens_the_failing_conversation(real: Ran, browse
     pair.wait_for()
     primary = d.primary(page)
     assert d.words(primary.inner_text()) == "Read a failing conversation"
+    # Where its conversations ended stays one click away, as a quiet action beside the first.
+    funnel = d.part(page, "where-it-fails")
+    assert d.words(funnel.inner_text()) == "See where it fails" and "scenario=" in funnel.get_attribute("href")
     after = comparison["runs"]["after"]["name"]
     assert d.route_of(primary.get_attribute("href")) == f"/{system}/runs/{after}/conversations/{pair.get_attribute('data-scenario')}:{pair.get_attribute('data-seed')}"
 

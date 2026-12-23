@@ -831,7 +831,7 @@ class _Look:
         if not installed and not foreground and self.stop_server:
             address = None              # the server this command started ends with it: there is no page to give
         if address is not None and not opened:
-            _ask_for_the_page(lab.port, page)
+            client.ask_for_the_page(lab.port, page)
         tale.closing(address, opened=opened, count=count, quoted=quoted, installed=installed,
                      stays_up=installed, foreground=foreground)
         self.closed = True
@@ -895,7 +895,7 @@ class _Look:
             # The demo has no flag for a port, and a person who ran it with nothing installed has
             # no `poisson up --port` to type: when another program holds the usual port, the
             # server is started on a free one, and the command says so.
-            wanted, free = _a_free_port()
+            wanted, free = client.a_free_port()
             found = client.started("cli", port=lambda port: None, failed=said.append, on=free)
             if found is None:
                 raise _Refused(NO_SERVER, *[line for line in said if line])
@@ -984,23 +984,6 @@ class _Host:
         return demos.NOT_MADE.format(command=found.apply_command()) if found is not None else ""
 
 
-def _ask_for_the_page(port: int, page: str) -> None:
-    """Ask the local server for a page as a browser with no session does. It answers that the
-    page opens from the terminal, and remembers the page: the next link `poisson up` prints
-    lands on it. So the address the demo printed is the page a person gets, though no browser
-    was opened and the printed line holds no code."""
-    import http.client
-
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request("GET", page, headers={"Host": f"localhost:{port}"})
-        connection.getresponse().read()
-    except (OSError, http.client.HTTPException):
-        pass                            # the address is still printed; asking for it in a browser remembers it too
-    finally:
-        connection.close()
-
-
 def _for_a_person(line: str) -> str:
     """A plan's sentence as the look prints it. The plan's own sentences are written for a coding
     agent to pass on ("Tell the person before they approve", "plan.says names them"); here the
@@ -1010,29 +993,6 @@ def _for_a_person(line: str) -> str:
                      "To take the baseline on the last commit, commit")
             .replace("Tell the person before they approve: to measure those changes they set them aside, take",
                      "To measure those changes, set them aside, take"))
-
-
-def _a_free_port() -> tuple[int | None, int | None]:
-    """The port `poisson up` would take, and a free one to take in its place when another
-    program is listening there; `None` for the second when the first is free, or none was found."""
-    import socket
-
-    from poisson_labs.server import command
-
-    wanted = command._default_port()
-    if wanted is None:
-        return None, None
-    try:
-        with socket.create_connection(("127.0.0.1", wanted), timeout=1.0):
-            pass
-    except OSError:
-        return wanted, None             # nothing answers there: it is free, or `poisson up` will say what is wrong
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.bind(("127.0.0.1", 0))
-            return wanted, int(probe.getsockname()[1])
-    except OSError:
-        return wanted, None
 
 
 def _may_open(no_open: bool, tty: bool) -> bool:

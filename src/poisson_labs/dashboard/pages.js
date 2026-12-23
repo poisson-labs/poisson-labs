@@ -466,13 +466,16 @@
 
     // the actions for the state: one primary, the rest quiet
     let primary = null;
+    let whereItFails = null;
     if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
     else if (pageState === "read" && c.verdict === "too small to tell") primary = planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
     else if (pageState === "read" && c.verdict !== "no significant change" && moved) {
       // The conversation to read first: the one "What it did" quotes, on the change's side.
-      primary = featured && after
-        ? primaryLink("Read a failing conversation", routes.conversation(s, after, moved, featured.seed, featured.after.row))
-        : primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`);
+      const funnelAt = `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`;
+      if (featured && after) {
+        primary = primaryLink("Read a failing conversation", routes.conversation(s, after, moved, featured.seed, featured.after.row));
+        whereItFails = h("a", { class: "btn2", "data-piece": "where-it-fails", href: funnelAt }, "See where it fails");
+      } else primary = primaryLink("See where it fails", funnelAt);
     }
     const rerun = plan ? planButton(ctx, "Re-run", `/plans/${enc(plan.name)}/revise`, {}) : planButton(ctx, "Re-run", `/systems/${enc(s)}/plans`, planBody(c, null));
     const onMap = h("a", { class: "btn2", href: `${routes.map(s)}?view=changes` }, "Open on the system map");
@@ -545,7 +548,7 @@
       demo ? demoBanner(s, demo) : null,
       head(crumbs(s, h("a", { href: routes.changes(s) }, "Changes")), `Change #${n}`,
         [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
-          c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, primary]),
+          c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, whereItFails, primary]),
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
