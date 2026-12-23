@@ -425,12 +425,13 @@ def test_d_48_one_row_per_span_each_under_its_parent(dash: Dash, standin: Standi
         assert [i for i in order if i in children] == children, "rows are not in start order"
 
 
-def test_d_48_both_sides_are_on_one_axis_this_change_above(dash: Dash, standin: Standin) -> None:
-    """D.48: this change is drawn above the baseline, and both on one axis: the same place for
-    time zero and the same width for the same time."""
+def test_d_48_both_sides_are_on_one_axis_before_above_after(dash: Dash, standin: Standin) -> None:
+    """D.48: Before, the baseline, is drawn above After, this change, whichever of the two was
+    opened; and both on one axis: the same place for time zero and the same width for the same
+    time."""
     page = timeline(dash)
     after, before = spans(page, "after"), spans(page, "before")
-    assert max(r["y"] for r in after) < min(r["y"] for r in before), "this change is not above the baseline"
+    assert max(r["y"] for r in before) < min(r["y"] for r in after), "the baseline is not above this change"
     b_item, a_item = items(standin)
     scale = {}
     for name, rows, item in (("after", after, b_item), ("before", before, a_item)):
@@ -587,7 +588,8 @@ def test_d_51_after_the_transcript_is_read_the_message_follows_the_bar_o40_names
     page = timeline(dash, *ERR)
     page.get_by_role("tab", name="Transcript").click()
     page.wait_for_function("() => (document.querySelector('[data-piece=\"transcript\"]') || {dataset: {}}).dataset.state === 'text'")
-    assert len(standin.calls("O40")) == 1
+    standin.settle()
+    assert len(standin.calls("O40")) == len(d.text_paths(standin, SWAP_RUN, d.row_of(standin, SWAP_RUN, *ERR)))     # each side shown, once
     page.get_by_role("tab", name="Timeline").click()
     d.part(page, "waterfall").wait_for()
     by_id = {r["id"]: r for r in spans(page, "after")}
@@ -672,7 +674,9 @@ def test_d_52_with_no_parents_the_rows_are_flat_and_one_line_says_so(dash: Dash,
 def transcript_works(page: Any, standin: Standin) -> None:
     page.get_by_role("tab", name="Transcript").click()
     page.wait_for_function("() => (document.querySelector('[data-piece=\"transcript\"]') || {dataset: {}}).dataset.state === 'text'")
-    assert "PCT-PROMPT-MARKER" in d.text_of(d.part(page, "transcript")) and len(standin.calls("O40")) == 1
+    standin.settle()
+    # The text is read once for each side the Transcript shows: the conversation, and the other side of its pair.
+    assert "PCT-PROMPT-MARKER" in d.text_of(d.part(page, "transcript")) and len(standin.calls("O40")) == len(d.text_paths(standin))
 
 
 def test_d_53_a_conversation_trace_did_not_list_shows_why(dash: Dash, standin: Standin) -> None:

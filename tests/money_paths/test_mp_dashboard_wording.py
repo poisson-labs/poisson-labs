@@ -26,6 +26,11 @@ from d_support import ENGINES, SWAP, Dash, Standin  # noqa: E402
 pytest.importorskip("playwright.sync_api", reason="the dashboard's tests drive real browsers through Playwright")
 
 
+#: The change's page with "How sure" open: the tool's lines, the button and the worded sentence
+#: are inside it, and it is closed until asked for. `?stats=1` asks.
+SWAP_PAGE = d.change_route(SWAP) + "?stats=1"
+
+
 # ---------------------------------------------------------------- F0's fixtures, for this file
 
 @pytest.fixture(scope="module")
@@ -102,7 +107,7 @@ def button(page: Any) -> Any:
 
 def test_with_an_offer_the_page_shows_a_button_and_asks_nothing_until_it_is_pressed(dash: Dash, standin: Standin) -> None:
     script(standin, offer=OFFER)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(SWAP_PAGE, ready="P2")
     assert page.locator('main [data-piece="line"]').count() > 0, "the tool's lines are not shown"
     assert d.words(button(page).inner_text()) == "Word this with gpt-6.2-sol · about $0.0312"
     assert page.locator('main [data-piece="worded"]').count() == 0
@@ -111,7 +116,7 @@ def test_with_an_offer_the_page_shows_a_button_and_asks_nothing_until_it_is_pres
 
 def test_a_press_asks_once_and_shows_the_sentence_in_the_buttons_place(dash: Dash, standin: Standin) -> None:
     script(standin, offer=OFFER)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(SWAP_PAGE, ready="P2")
     button(page).click()
     worded = page.locator('main [data-piece="worded"]')
     worded.wait_for()
@@ -123,13 +128,13 @@ def test_a_press_asks_once_and_shows_the_sentence_in_the_buttons_place(dash: Das
 
 def test_a_model_with_no_price_is_offered_with_no_figure(dash: Dash, standin: Standin) -> None:
     script(standin, offer={**OFFER, "model": "a-model-with-no-row", "about_usd": None})
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(SWAP_PAGE, ready="P2")
     assert d.words(button(page).inner_text()) == "Word this with a-model-with-no-row · price not known"
 
 
 def test_a_kept_sentence_shows_with_no_button_and_no_ask(dash: Dash, standin: Standin) -> None:
     script(standin, offer=None, kept=SAID)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(SWAP_PAGE, ready="P2")
     assert d.words(page.locator('main [data-piece="worded"]').inner_text()) == SAID
     assert button(page).count() == 0
     assert all(body.get("ask") is not True for body in asked(standin))
@@ -137,7 +142,7 @@ def test_a_kept_sentence_shows_with_no_button_and_no_ask(dash: Dash, standin: St
 
 def test_with_no_offer_there_is_no_button(dash: Dash, standin: Standin) -> None:
     script(standin, offer=None)
-    page = dash.open(d.change_route(SWAP), ready="P2")
+    page = dash.open(SWAP_PAGE, ready="P2")
     assert page.locator('main [data-piece="line"]').count() > 0
     assert button(page).count() == 0
     assert all(body.get("ask") is not True for body in asked(standin))

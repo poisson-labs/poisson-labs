@@ -45,7 +45,8 @@ def test_d_10_a_systems_own_address_goes_to_its_changes(dash: Dash, standin: Sta
 @pytest.mark.parametrize("address", [f"/{S}/runs/{SWAP}", f"/{S}/runs/{SWAP_RUN}"], ids=["by-its-plan", "by-its-run"])
 def test_d_11_a_done_comparison_runs_address_shows_its_change_with_the_receipt(dash: Dash, standin: Standin, address: str) -> None:
     """D.11: a `done` comparison run's `/runs/{run}` shows P2's content in place, with the
-    one-line receipt and a link naming P2's own route. The address is kept."""
+    one-line receipt and a link naming P2's own route. The address is kept. The verdict's badge
+    and sentence are inside "How sure", which is opened here before they are read."""
     page = dash.open(address, ready="P2")
     assert d.path_of(page) == address and d.state(page) == "read"
     receipt = d.part(page, "receipt")
@@ -53,6 +54,7 @@ def test_d_11_a_done_comparison_runs_address_shows_its_change_with_the_receipt(d
     own = d.change_route(SWAP)
     assert own in [d.route_of(h) for h in receipt.locator("a").evaluate_all("as => as.map(a => a.getAttribute('href'))")]
     held = d.comparison(standin, SWAP)
+    d.part(page, "how-sure").click()
     assert d.text_of(d.part(page, "badge", d.part(page, "verdict-line"))) == held["verdict"]
     assert d.text_of(d.part(page, "sentence", d.part(page, "verdict-line"))) == d.words(held["sentence"])
 

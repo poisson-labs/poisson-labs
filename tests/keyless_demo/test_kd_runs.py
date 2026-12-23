@@ -189,8 +189,11 @@ def no_job(world: Any, plan: dict) -> None:
 @pytest.mark.server
 def test_kd_16_each_run_is_a_plan_that_makes_no_job_until_it_is_started(world: Any) -> None:
     """KD.16: each of the four is a plan first. A plan makes no job, starts
-    no sweep and stores no run, however long it is left; the job exists only after the start a
-    person gives (O24). Free is no faster path."""
+    no sweep and stores no run, however long it is left; the job exists only after a start is
+    asked of the server (O24). The server starts no plan by itself, the demo's included: being
+    free is no faster path through it. The one caller that asks for a start with no person's
+    `y` is `poisson demo`, for its own baseline and comparison and only while the plan is the
+    demo's free replay (`test_kd_demo_yes.py`); every other plan on the demo waits as here."""
     s.lab(s.DEMO)
     world.lay()
     steps = [("smoke", {}), ("baseline", {}), ("compare", {}), ("compare", {"all": True})]
@@ -446,7 +449,10 @@ def three_surfaces(world: Any, job: dict) -> tuple[dict, str, str, dict]:
 def test_kd_19_the_limit_sentence_is_beside_the_verdict_on_every_surface(world: Any) -> None:
     """KD.19: the words layer's one limit sentence, with the figure from that
     comparison's `diff/1`, is beside the verdict in the chat's answer and in the MCP `job`
-    result, and the change's page is served the same figure and verdict."""
+    result, and the change's page is served the same figure and verdict. The page shows the
+    sentence inside "How sure", which is closed until asked for, and not beside the verdict
+    (`tests/f0_dashboard/test_d_change_story.py` holds what it draws); this test holds what it
+    is served."""
     s.lab(s.DEMO)
     words = s.lab("poisson_labs.words")
     world.lay()
@@ -493,7 +499,9 @@ def test_kd_19_what_the_design_was_let_through_at_is_said_beside_the_limit(world
     (`threshold`, `threshold_source: recorded`), the words layer's one line saying Prove's
     default and what this demo's design was let through at follows the limit sentence, in the
     chat's answer, in the MCP `job` result and in the words layer's answer for what the change's
-    page is served. Both of its figures are that document's and the demo's own."""
+    page is served. Both of its figures are that document's and the demo's own. On the page the
+    two lines are shown together inside "How sure" (closed until asked for), in this order; the
+    demo's own command prints neither."""
     s.lab(s.DEMO)
     words = s.lab("poisson_labs.words")
     world = worlds(demo=gated_demo)

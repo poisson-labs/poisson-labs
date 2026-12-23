@@ -194,12 +194,13 @@ STARTED = "started the lab's local server at localhost:{port}. it keeps running 
 
 
 def started(client: str, *, tell: Callable[[str], None] | None = None, port: Callable[[int], None] | None = None,
-            failed: Callable[[str], None] | None = None) -> Lab | None:
+            failed: Callable[[str], None] | None = None, on: int | None = None) -> Lab | None:
     """The local server, started when it is down. A command that prints to a
     person passes `tell`: when the server was down and this call started it, `tell` is given
     the one line that says so. A caller with a line of its own passes `port` in its place, and
     is given the port the server it started answers on. A server found running is not announced.
-    When the server could not be started, `failed` is given what `poisson up` said last."""
+    When the server could not be started, `failed` is given what `poisson up` said last. `on` is
+    the port to start it on, in place of the one `poisson up` takes by itself."""
     lab = find(client)
     if lab is not None:
         return lab
@@ -212,7 +213,8 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     # folder of no system, so it registers nothing on its own.
     said = ""
     try:
-        done = subprocess.run([sys.executable, "-m", "poisson_labs", "up"], stdin=subprocess.DEVNULL,  # noqa: S603
+        done = subprocess.run([sys.executable, "-m", "poisson_labs", "up", *(["--port", str(on)] if on is not None else [])],  # noqa: S603
+                              stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if failed is not None else subprocess.DEVNULL,
                               timeout=60, check=False, cwd=tempfile.gettempdir())
         said = (done.stderr or b"").decode("utf-8", "replace") if failed is not None else ""
@@ -231,10 +233,52 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     return lab
 
 
-def open_page(lab: Lab, page: str) -> tuple[str | None, bool]:
+def a_free_port() -> tuple[int | None, int | None]:
+    """The port `poisson up` would take, and a free one to take in its place when another
+    program is listening there; `None` for the second when the first is free, or none was found."""
+    import socket
+
+    from . import command
+
+    wanted = command._default_port()
+    if wanted is None:
+        return None, None
+    try:
+        with socket.create_connection(("127.0.0.1", wanted), timeout=1.0):
+            pass
+    except OSError:
+        return wanted, None             # nothing answers there: it is free, or `poisson up` will say what is wrong
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            return wanted, int(probe.getsockname()[1])
+    except OSError:
+        return wanted, None
+
+
+def ask_for_the_page(port: int, page: str) -> None:
+    """Ask the local server for a page as a browser with no session does. It answers that the
+    page opens from the terminal, and remembers the page: the next link `poisson up` prints
+    lands on it. So an address a command printed is the page a person gets, though no browser
+    was opened and the printed line holds no code."""
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", page, headers={"Host": f"localhost:{port}"})
+        connection.getresponse().read()
+    except (OSError, http.client.HTTPException):
+        pass                            # the address is still printed; asking for it in a browser remembers it too
+    finally:
+        connection.close()
+
+
+def open_page(lab: Lab, page: str, *, one_browser: bool = False) -> tuple[str | None, bool]:
     """Open the browser on one of the dashboard's pages. A one-time code is asked for here, for
     this one opening, and goes to the browser only: what is given back is the page's plain
-    address, for printing, and whether a browser took it. With no code made, no address is given."""
+    address, for printing, and whether a browser took it. With no code made, no address is given.
+    With `one_browser` only the first browser this machine offers is asked, once: when it does
+    not take the page, no other is tried."""
     import urllib.parse
     import webbrowser
 
@@ -245,7 +289,8 @@ def open_page(lab: Lab, page: str) -> tuple[str | None, bool]:
     where = urllib.parse.urlsplit(url)
     plain = urllib.parse.urlunsplit((where.scheme, where.netloc, page, "", ""))
     try:
-        opened = bool(webbrowser.open(urllib.parse.urlunsplit((where.scheme, where.netloc, page, where.query, ""))))
+        address = urllib.parse.urlunsplit((where.scheme, where.netloc, page, where.query, ""))
+        opened = bool(webbrowser.get().open(address) if one_browser else webbrowser.open(address))
     except Exception:  # noqa: BLE001 - a browser that cannot be started is the same as none
         opened = False
     return plain, opened

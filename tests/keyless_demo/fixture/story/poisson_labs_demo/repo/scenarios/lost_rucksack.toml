@@ -1,0 +1,4 @@
+# A customer left a rucksack on board.
+[[scenarios]]
+id = "lost_rucksack"
+input = "I left a blue rucksack on this morning's boat to Grey Rock. My booking is HL-5529."

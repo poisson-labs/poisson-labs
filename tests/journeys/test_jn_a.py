@@ -465,12 +465,13 @@ def test_jn_23_a14_with_a_stand_in_wording_model_its_sentence_is_marked_model_wo
 # --- A.15 ------------------------------------------------------------------------------------------------
 
 
-def test_jn_24_a15_the_timeline_puts_this_change_above_the_baseline_and_types_its_errors(a):
+def test_jn_24_a15_the_timeline_puts_the_baseline_above_this_change_and_types_its_errors(a):
     seen = a.at("A.15")
     assert seen["sides"], f"no waterfall on the Timeline tab:\n{seen['view']['text'][-1500:]}"
     first_after = seen["sides"].index("after") if "after" in seen["sides"] else None
     first_before = seen["sides"].index("before") if "before" in seen["sides"] else None
-    assert first_after is not None and first_before is not None and first_after < first_before, seen["sides"][:10]
+    # Before is drawn above After whichever of the two was opened, as the Transcript has them left and right.
+    assert first_after is not None and first_before is not None and first_before < first_after, seen["sides"][:10]
     for error in seen["errors"]:
         assert error["type"], f"an error's bar does not show its type: {error}"
         assert not error["message"] or not error["bar"], f"an error's message is drawn from the timings: {error}"

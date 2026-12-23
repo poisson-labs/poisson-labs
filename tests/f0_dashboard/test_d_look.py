@@ -157,7 +157,7 @@ def test_d_57_no_verdict_badge_is_red_or_green(dash: Dash, standin: Standin, sch
 def test_d_58_body_text_is_geist_and_ids_paths_and_commands_geist_mono(dash: Dash, standin: Standin) -> None:
     """D.58: the computed font of body text is Geist, and of ids, paths and commands Geist Mono,
     each loaded from the page's own origin."""
-    page = dash.open(ROUTES["P2"] + "?tab=run", ready="P2")
+    page = dash.open(ROUTES["P2"] + "?tab=run&stats=1", ready="P2")       # Prove's sentence is inside "How sure": open
     page.evaluate("() => document.fonts.ready")
     first = lambda locator: d.style(locator, "font-family").split(",")[0].strip().strip("\"'")  # noqa: E731
     for locator in (page.locator("body"), d.part(page, "title"), d.part(page, "sentence")):

@@ -18,6 +18,10 @@
 
   const NO_STEP_COUNTS = "The installed Trace does not print step counts. poisson doctor shows its version.";
   const COMPARE_NOT_ASKED = "Trace was not asked whether the two sides end at different steps; that needs the hazard ratio worth catching.";
+  /** The one term of Trace's that sentence uses, said once beside it. */
+  const HAZARD_RATIO = "A hazard ratio is how many times more often conversations end at a step on one side than on the other. A person names the size worth catching; none was named for this run.";
+  /** Trace's words for how a conversation ended at a step, as a person reads them. */
+  const END_WORDS = { died: "did not resolve", ended: "finished here another way" };
   const COMPARE_REFUSED = "Trace could not compare where this scenario's conversations end on the two sides.";
 
   // ------------------------------------------------------------------ the funnel
@@ -143,6 +147,7 @@
       h("div", { class: "under" },
         excluded > 0 ? h("p", { "data-piece": "excluded" }, `${excluded === 1 ? "1 conversation is" : excluded + " conversations are"} not on Trace's step clock and ${excluded === 1 ? "is" : "are"} not counted here.`) : null,
         notCompared ? h("p", { "data-piece": "trace-compare" }, notCompared) : null,
+        notCompared === COMPARE_NOT_ASKED ? h("p", { class: "small", "data-piece": "trace-term" }, HAZARD_RATIO) : null,
         // Trace's sentences say what it cannot say without saying that they do: one line of the
         // page's own stands above them.
         cannot.length ? h("p", { class: "k", "data-piece": "cannot-say-heading" }, "What Trace cannot say") : null,
@@ -173,7 +178,7 @@
       if (old) old.remove();
       if (!now) {
         const ends = Object.entries(entry.ends || {}).filter(([, n]) => typeof n === "number" && n > 0);
-        cell.append(h("div", { class: "ends", "data-piece": "ends" }, ends.length ? ends.map(([word, n], i) => [i ? ", " : "", `${n} ${word}`]) : "none ended at this step"));
+        cell.append(h("div", { class: "ends", "data-piece": "ends" }, ends.length ? ends.map(([word, n], i) => [i ? ", " : "", h("span", { "data-end": word }, `${n} ${word}`, END_WORDS[word] ? h("small", {}, ` (${END_WORDS[word]})`) : null)]) : "none ended at this step"));
       }
     });
     return h("tr", { "data-step": entry.step },
@@ -220,7 +225,8 @@
   }
 
   function drawTimeline(view, panel) {
-    const { ctx, doc, comparison, runName } = view;
+    const { ctx, doc, runName } = view;
+    const comparison = view.pairComparison || view.comparison;
     const box = h("div", { "data-piece": "timeline", "data-state": "not-available" }, h("p", { class: "pad mut" }, "Reading Trace's timings…"));
     panel.append(box);
     const key = `${doc.config_hash}:${doc.replicate}`;
@@ -247,9 +253,13 @@
     if (!answer || answer.failed) return unavailable(answer && answer.failed && answer.failed.sentence);
     const t = timingSides(answer);
     if (!t || !t.b) return unavailable(null);
-    const mine = itemFor(t.b, doc.config_hash, doc.replicate);
+    // Trace's `b` is the change's side and `a` the baseline's. The opened conversation is the
+    // baseline's when it is the Before side of a change, and is drawn as Before then.
+    const before = view.side === "before";
+    const paired = !!(view.pairComparison || view.comparison);
+    const mine = itemFor(before && t.a ? t.a : t.b, doc.config_hash, doc.replicate);
     if (!mine.item) return unavailable(mine.why);
-    const theirs = itemFor(t.a, doc.config_hash, doc.replicate);
+    const theirs = itemFor(before ? (t.a ? t.b : null) : t.a, doc.config_hash, doc.replicate);
     box.dataset.state = "drawn";
 
     const names = new Map((doc.spans || []).map((x) => [x.id, x]));
@@ -268,11 +278,22 @@
     }
     if (!total) total = 1;
 
+    // Before is drawn first and After second, whichever of the two was opened. A conversation
+    // of a run that is no side of a change is drawn alone.
     const wf = h("div", { class: "wf", "data-piece": "waterfall" });
     wf.append(axis(total));
-    wf.append(h("h3", {}, "This change"), side("after", both[0], names, view.messages, total, flat));
-    if (theirs.item) wf.append(h("h3", {}, "The baseline"), side("before", both[1], theirNames, null, total, flat));
-    else wf.append(h("h3", {}, "The baseline"), h("p", { class: "soft" }, "The baseline did not run this conversation. ", theirs.why ? ["Trace says: ", theirs.why] : null));
+    const half = (which, drawn) => {
+      const title = !paired ? "This conversation" : which === "before" ? "Before · the baseline" : "After · the change";
+      const isMine = paired ? (which === "before") === before : true;
+      wf.append(h("h3", { "data-half": which }, title, paired && isMine ? h("small", { class: "openedmark", "data-piece": "opened" }, " · the one you opened") : null));
+      if (drawn) wf.append(drawn);
+    };
+    const mineDrawn = side(before ? "before" : "after", both[0], names, view.messages, total, flat);
+    const theirDrawn = theirs.item ? side(before ? "after" : "before", both[1], theirNames, null, total, flat)
+      : h("p", { class: "soft", "data-piece": "other-not-run" }, before ? "The change did not run this conversation. " : "The baseline did not run this conversation. ", theirs.why ? ["Trace says: ", theirs.why] : null);
+    if (!paired) half("after", mineDrawn);
+    else if (before) { half("before", mineDrawn); half("after", theirDrawn); }
+    else { half("before", theirDrawn); half("after", mineDrawn); }
     box.append(h("div", { class: "scroll" }, wf));
     if (flat) box.append(h("p", { class: "pad soft", "data-piece": "tree-unknown" }, "The tree of these spans is not known: Trace could not follow the links between them, so they are drawn flat."));
     box.append(h("p", { class: "pad soft" }, "Each bar starts and lasts as Trace timed it. Agents are cobalt, tool calls the cell colour, model calls paler, and an error orange with its type."));

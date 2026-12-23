@@ -1184,6 +1184,11 @@ class _Handler(BaseHTTPRequestHandler):
     """One connection of the system's process. It keeps no log and prints nothing."""
 
     protocol_version = "HTTP/1.1"
+    #: Each piece of an answer is sent when it is written. A conversation keeps one connection
+    #: open for all its calls, and an answer goes out as two small writes, its head and its
+    #: body: left to wait, the second is held on Linux until the reader acknowledges the first,
+    #: about 40 ms later, on every call.
+    disable_nagle_algorithm = True
     server: _Server
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002

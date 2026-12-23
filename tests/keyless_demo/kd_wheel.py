@@ -223,6 +223,45 @@ def installed_real() -> Built | None:
     return Built(root, root.parent, root, version)
 
 
+_REAL: list[Built] = []
+
+
+def real(folder: Path | None = None) -> Built | None:
+    """The real demo wheel, where these tests can reach one: the one installed in this
+    environment, or else the `poisson_labs_demo` wheel in the folder of wheels
+    (`POISSON_LABS_INDEX`), laid out under `folder` as an install lays it. `None` where there is
+    neither. A wheel laid out once is the one every later call gives."""
+    import os
+
+    found = installed_real()
+    if found is not None:
+        return found
+    if _REAL and _REAL[0].root.is_dir():
+        return _REAL[0]
+    held = os.environ.get("POISSON_LABS_INDEX", "").strip()
+    wheels = sorted(Path(held).glob(f"{PACKAGE}-*.whl")) if held and Path(held).is_dir() else []
+    if not wheels or folder is None:
+        return None
+    wheel = wheels[-1]
+    site = folder / "real-demo-site"
+    with zipfile.ZipFile(wheel) as archive:
+        for info in archive.infolist():
+            out = Path(archive.extract(info, site))
+            mode = (info.external_attr >> 16) & 0o777
+            if mode:
+                out.chmod(mode)
+    _REAL[:] = [Built(wheel, site, site / PACKAGE, wheel.name.split("-")[1])]
+    return _REAL[0]
+
+
+def real_is_installed() -> bool:
+    return installed_real() is not None
+
+
+NO_REAL_DEMO = ("the real demo wheel is neither installed in this environment nor in the folder of wheels POISSON_LABS_INDEX names: "
+                "the lab requires poisson-labs-demo")
+
+
 # ---------------------------------------------------------------- reading a demo
 
 def manifest_of(root: Path) -> dict[str, Any]:

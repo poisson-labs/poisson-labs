@@ -213,8 +213,16 @@ class World:
         self.reader.MANIFESTS.clear()
 
     def how(self, **how: Any) -> None:
-        """Script the stand-in Prove (see its docstring)."""
+        """Script the stand-in Prove (see its docstring). The stand-in then answers as another
+        Prove would, so its command is put on `PATH` afresh, as installing another Prove puts
+        it: the server keeps Prove's list of runs for as long as the store, the environment
+        and the program on `PATH` are the same."""
         (self.tools.folder / "f11.json").write_text(json.dumps(how), encoding="utf-8")
+        shim = self.tools.bin / "poisson-prove"
+        fresh = shim.with_name("poisson-prove.new")
+        fresh.write_bytes(shim.read_bytes())
+        fresh.chmod(0o755)
+        os.replace(fresh, shim)
 
     def close(self) -> None:
         # This world's own changes are undone first, newest first, and the loader's after them.

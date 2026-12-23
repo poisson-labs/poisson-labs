@@ -132,10 +132,11 @@ def test_f2_40_the_tool_runs_in_the_folder_the_person_is_in(tools: Box, word: st
 
 @not_on_3_14
 def test_f2_40_trace_import_is_reached_through_trace(tools: Box) -> None:
-    # `poisson-trace-import` has no word of its own.
+    # `poisson-trace-import` has no word of its own. (`demo` is a first word now: the keyless
+    # demo's own command. The demo wheel still has none.)
     ran = s5.through(tools, "trace", "import", "spans.jsonl")
     handed_over(tools, ran, "trace", ("import", "spans.jsonl"))
-    for word in ("trace-import", "import", "demo", "labs-demo"):
+    for word in ("trace-import", "import", "labs-demo"):
         gone = tools.run(word)
         assert (gone.code, gone.err) == (2, no_command(word) + "\n")
 
@@ -422,9 +423,9 @@ def test_f2_45_the_line_for_an_unknown_word_lists_the_tool_words_with_the_others
 
 @not_on_3_14
 def test_f2_45_on_main_today_the_line_is_the_specs(tools: Box) -> None:
-    # The line as this version prints it, written out whole: the lab's twelve first words, the
-    # five tool words and `results`, in alphabetical order.
-    wanted = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
+    # The line as this version prints it, written out whole: the lab's thirteen first words (`demo`
+    # among them), the five tool words and `results`, in alphabetical order.
+    wanted = "approve, break, demo, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
     assert wanted == ", ".join(sorted([*{command[0] for command in TREE if command}, "break", "graph", "prove", "results", "tasks", "trace"]))
     assert tools.run("proove").err == f'poisson: no command "proove" in this version. the commands are: {wanted}\n'
     assert NO_SUCH == f"poisson: no such command. the commands are: {wanted}"

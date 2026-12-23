@@ -366,7 +366,8 @@ def test_d_8_no_served_file_names_a_call_it_must_not_make() -> None:
 
 def test_d_9_text_is_asked_only_after_the_transcript_tab_is_opened(dash: Dash, standin: Standin) -> None:
     """D.9: with the Timeline open, O40 is not called. Opening the Transcript tab calls it, with
-    the content header, and no other call carries that header."""
+    the content header, once for the conversation and once for the other side of its pair, which
+    is shown beside it; and no other call carries that header."""
     page = dash.open(ROUTES["P8"] + "?tab=timeline", ready="P8")
     dash.tick(3)
     assert standin.calls("O40") == [], "the text was read before the Transcript tab was opened"
@@ -374,9 +375,8 @@ def test_d_9_text_is_asked_only_after_the_transcript_tab_is_opened(dash: Dash, s
     page.wait_for_function("() => (document.querySelector('[data-piece=\"transcript\"]') || {dataset: {}}).dataset.state === 'text'")
     standin.settle()
     asked = standin.calls("O40")
-    row = d.row_of(standin)
-    assert [r.path for r in asked] == [f"/runs/{SWAP_RUN}/rows/{row['id']}/content"]
-    assert asked[0].headers.get("x-poisson-content") == "yes"
+    assert sorted(r.path for r in asked) == sorted(d.text_paths(standin))
+    assert all(r.headers.get("x-poisson-content") == "yes" for r in asked)
     assert [r.target for r in standin.requests if "x-poisson-content" in r.headers and r.call != "O40"] == []
 
 

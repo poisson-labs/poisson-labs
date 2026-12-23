@@ -49,7 +49,8 @@ poisson github setup
 poisson github run
 poisson open FILE
 poisson look [--work FOLDER] [DIR]
-poisson look --demo [--work FOLDER]
+poisson look --demo [--work FOLDER] [--no-open]
+poisson demo [--work FOLDER] [--no-open]
 poisson pin verify NAME [--path DIR]
 poisson results preview NAME
 poisson results format
@@ -69,8 +70,9 @@ poisson prove | trace | tasks | break | graph ...
   github run    the Poisson workflow's one step, on your own runner. It runs nowhere else.
   open          opens a pull request check's result file on this machine.
   look          reads a repo through a copy and shows its map and a dry-run plan. It writes nothing there.
-  look --demo   lays the keyless airline demo down in a folder that stays, and runs it on recorded
-                replies. Each run asks first.
+  demo          the keyless demo: a sample agent, one edit to it, and what the edit did, on
+                recorded replies. Six steps, a minute or two, no key and $0.
+  look --demo   the same as poisson demo.
   pin verify    runs a pinned test on your code and on the code before your change, and says
                 whether it tells the two apart.
   results       preview NAME prints the result record of one comparison, baseline or run: what
@@ -183,7 +185,7 @@ had finished is kept. Plans, runs and every system's files are left as they are.
 """,
 }
 
-COMMANDS = "approve, break, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
+COMMANDS = "approve, break, demo, doctor, down, github, graph, init, look, mcp, open, pin, prove, results, setup, tasks, trace, up, version"
 #: A tool's word, and the tool's own script it stands for.
 TOOL_WORDS = {"prove": "poisson-prove", "trace": "poisson-trace", "tasks": "poisson-tasks",
               "break": "poisson-break", "graph": "poisson-graph"}  # fmt: skip
@@ -327,6 +329,14 @@ def _own(args: list[str]) -> int:
         from poisson_labs.github import _open
 
         return _open.main(rest)
+    if word == "demo":
+        # The keyless demo: `poisson look --demo` under a word of its own, with a help of its own.
+        from poisson_labs import look
+
+        if wants_help:
+            sys.stdout.write(look.DEMO_HELP)
+            return 0
+        return look.main(["--demo", *rest], called="demo")
     if word == "look":
         # The look parses its own flags and prints its own help. It ends through its own
         # `finally`, whatever stops it.
@@ -580,7 +590,7 @@ NEXT = {
     "sdk": "the mcp sdk at version 2 is needed. run: {sdk}",
     # The line names both ways on: the demo, which needs no setup, and setting this repo up.
     "not_found": (
-        "no poisson.toml here. run poisson look --demo to see the lab on a recorded demo, or poisson init to set this repo up. "
+        "no poisson.toml here. run poisson demo to see the lab on a recorded demo, or poisson init to set this repo up. "
         'the README\'s section "What it reads, and what it never does" says what it is'
     ),
     "unreadable": "poisson.toml could not be read as TOML. put it right, then run poisson doctor again",

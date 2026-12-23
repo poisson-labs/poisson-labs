@@ -1,0 +1,4 @@
+.poisson/
+prove-runs/
+__pycache__/
+.env

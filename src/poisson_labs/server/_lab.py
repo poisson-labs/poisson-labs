@@ -36,6 +36,10 @@ CURSOR_LABEL = b"poisson.lab.cursor/1"
 COOKIE_NAME = "poisson_session"
 SESSION_SECONDS = 7 * 24 * 3600
 CODE_SECONDS = 60
+#: How long the server remembers the page a browser with no session asked for, and how long an
+#: address it will remember may be.
+PAGE_SECONDS = 600
+PAGE_LONGEST = 512
 KEY_SECONDS = 24 * 3600
 LISTED = 10
 #: The name's word for each kind of plan and job.
@@ -76,10 +80,12 @@ class Lab:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.logs: dict[str, list[dict[str, Any]]] = {}
         self.codes: dict[str, datetime] = {}
+        self.asked_page: tuple[str, datetime] | None = None
         self.keys: dict[str, dict[str, Any]] = {}
         self.answers: dict[str, dict[str, Any]] = {}
         self._created: dict[str, str | None] = {}
         self._captured: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        self._rows_kept: dict[tuple[str, str], tuple[str, list[dict[str, Any]]]] = {}
         #: The pairs of a comparison that `GET /comparisons/{comparison}/rows` pages through, by
         #: (comparison, scenario), with the state of its two runs' folders they were read from:
         #: kept between pages while neither folder changes.
@@ -245,6 +251,16 @@ class Lab:
                                                    "body_sha256": held.get("body_sha256"),
                                                    **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
 
+    def drop_plan(self, name: str) -> None:
+        """Forget a plan nobody started: the plan, its file, and the key that made it, so the
+        same key makes a plan again and never answers one that is gone."""
+        held = self.plans.pop(name, None)
+        if held is None:
+            return
+        for key in [key for key, made in self.keys.items() if made.get("kind") == "plan" and made.get("name") == name]:
+            del self.keys[key]
+        (self.home / "plans" / f"{name}.json").unlink(missing_ok=True)
+
     def job_folder(self, name: str) -> Path:
         return self.home / "jobs" / name
 
@@ -344,6 +360,24 @@ class Lab:
             code = secrets.token_urlsafe(24)
             self.codes[code] = now
             return code, now
+
+    def remember_page(self, where: str) -> None:
+        """A browser with no session asked for this page. It is told to open from the terminal,
+        and the next one-time link that names no page of its own lands here: so the address a
+        person was given opens what it names, with no code in it. Kept in memory only, one
+        address at a time, for ten minutes. It lets nobody in: a session is still made only by
+        a one-time code."""
+        if 1 < len(where) <= PAGE_LONGEST:
+            with self.lock:
+                self.asked_page = (where, self.clock())
+
+    def take_page(self) -> str | None:
+        """The page remembered, once: it is forgotten as it is given."""
+        with self.lock:
+            held, self.asked_page = self.asked_page, None
+        if held is None or (self.clock() - held[1]).total_seconds() > PAGE_SECONDS:
+            return None
+        return held[0]
 
     def use_code(self, code: str) -> bool:
         with self.lock:
@@ -765,11 +799,12 @@ class Lab:
         reader: `steps` when a conversation holds a step of the agent's among its stored spans, `text` when a span holds a prompt
         or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
         finished run's rows do not change, so its answer is kept for as long as Prove lists the
-        run the same way; a run still being written is read again each time."""
+        run the same way and the run's folder in the store holds the same files, unchanged
+        (`run_state`); a run still being written is read again each time."""
         key = (tools.store_of(folder), entry["run_id"])
-        listed_as = wire.dumps(entry)
+        listed_as = (wire.dumps(entry), run_state(folder, entry["run_id"]))
         kept = self._captured.get(key)
-        if kept is not None and kept[0] == listed_as:
+        if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
             return dict(kept[1])
         try:
             rows = tools.rows(folder, entry["run_id"])
@@ -787,8 +822,10 @@ class Lab:
             if steps and text:
                 break
         found = {"steps": steps, "text": text, "rows": len(rows)}
-        if entry.get("status") == "complete":
+        if entry.get("status") == "complete" and listed_as[1] is not None and run_state(folder, entry["run_id"]) == listed_as[1]:
             self._captured[key] = (listed_as, found)
+        else:
+            self._captured.pop(key, None)
         return dict(found)
 
     def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
@@ -890,7 +927,33 @@ class Lab:
     def rows(self, folder: Path, run: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         """Every conversation of a run: the stored record, and what a call may say of it."""
         run_id = run["prove"]["run_id"]
-        return [(row, self.row_record(run_id, row)) for row in tools.rows(folder, run_id)]
+        return [(row, self.row_record(run_id, row)) for row in self.stored_rows(folder, run["prove"])]
+
+    #: How many finished runs' rows are kept at once: a change's page reads two, its before and after.
+    ROWS_KEPT = 4
+
+    def stored_rows(self, folder: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
+        """A run's stored conversations. A finished run's rows do not change, so the last few
+        read are kept for as long as Prove lists the run the same way and the run's folder in
+        the store holds the same files, unchanged: reading one conversation and then another of
+        the same run reads the store once. A run still being written is read again each time,
+        and so is one whose folder was changed by anything, in place or not."""
+        run_id = entry["run_id"]
+        if entry.get("status") != "complete":
+            return tools.rows(folder, run_id)
+        key = (tools.store_of(folder), run_id)
+        listed_as = (wire.dumps(entry), run_state(folder, run_id))
+        kept = self._rows_kept.get(key)
+        if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
+            return kept[1]
+        self._rows_kept.pop(key, None)
+        rows = tools.rows(folder, run_id)
+        if listed_as[1] is None or run_state(folder, run_id) != listed_as[1]:
+            return rows                     # read while its files could not be told unchanged: not kept
+        self._rows_kept[key] = (listed_as, rows)
+        while len(self._rows_kept) > self.ROWS_KEPT:
+            self._rows_kept.pop(next(iter(self._rows_kept)), None)
+        return rows
 
 
 def step_counts(rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
@@ -922,16 +985,14 @@ def expires(created_at: str) -> str:
     return wire.utc(made + timedelta(hours=24))
 
 
-def folder_state(folder: Path) -> tuple[tuple[str, int, int], ...] | None:
-    """What a run's folder in the store holds as it stands: every file's place, size and time
-    of last change. `None` when it cannot be read."""
-    out = []
-    try:
-        for root, dirs, names in os.walk(folder):
-            dirs.sort()
-            for name in sorted(names):
-                held = os.stat(os.path.join(root, name))
-                out.append((os.path.relpath(os.path.join(root, name), folder), held.st_size, held.st_mtime_ns))
-    except OSError:
-        return None
-    return tuple(out)
+def folder_state(folder: Path) -> tuple[Any, ...] | None:
+    """What a run's folder in the store holds as it stands (`tools.settled_state`): two equal
+    states are the same files, unchanged. `None` when that cannot be said: the folder cannot
+    be read, or something in it was changed too lately for its times to vouch for it. A
+    folder just written is waited for, for the moment that takes."""
+    return tools.settled_state(folder, tools.SETTLE_WAIT_S)
+
+
+def run_state(folder: Path, run_id: str) -> tuple[Any, ...] | None:
+    """The state of one run's folder in the system's store."""
+    return tools.settled_state(os.path.join(tools.store_of(folder), run_id), tools.SETTLE_WAIT_S)

@@ -87,6 +87,119 @@ def gated_demo(tmp_path_factory: pytest.TempPathFactory) -> Any:
 
 
 @pytest.fixture(scope="session")
+def story_demo(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The story fixture demo (`fixture/story`): another made-up system, whose agent the setup
+    reader can read, with four requests, ten conversations of each, the replies' text captured,
+    one request its edit cannot reach, and one that comes out worse."""
+    import kd_wheel
+
+    return kd_wheel.build(tmp_path_factory.mktemp("story-demo"), source=kd_wheel.HERE / "fixture" / "story")
+
+
+@pytest.fixture(scope="session")
+def better_demo(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The story fixture demo whose edit takes the goodwill line out (`fixture/story_better`):
+    the request that fails before the edit ends resolved after it."""
+    import kd_wheel
+
+    return kd_wheel.build(tmp_path_factory.mktemp("better-demo"), source=kd_wheel.HERE / "fixture" / "story_better")
+
+
+#: The line of the story demo's agent that names its model, and the same call with the name
+#: taken from the environment, where the setup reader does not find it.
+MODEL_NAMED = 'answer = client.chat.completions.create(model="gpt-4.1-mini", messages=messages, tools=tools.SCHEMAS)'
+MODEL_NOT_NAMED = 'answer = client.chat.completions.create(model=os.environ["DESK_MODEL"], messages=messages, tools=tools.SCHEMAS)'
+
+
+@pytest.fixture(scope="session")
+def no_model_demo(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The story fixture demo with an agent that names no model in its code: it reads the name
+    from the variable the setup file's `[model] model_env` names. The requests it sends are the
+    same, so the story's tapes serve it. Everything else is the story's."""
+    import shutil
+
+    import kd_wheel
+
+    source = tmp_path_factory.mktemp("no-model-source")
+    shutil.copytree(kd_wheel.HERE / "fixture" / "story" / kd_wheel.PACKAGE, source / kd_wheel.PACKAGE)
+    agent = source / kd_wheel.PACKAGE / "repo" / "desk" / "agent.py"
+    text = agent.read_text(encoding="utf-8")
+    assert text.count(MODEL_NAMED) == 1 and text.count("import json\n") == 1, "the story demo's agent no longer names its model on this line"
+    agent.write_text(text.replace(MODEL_NAMED, MODEL_NOT_NAMED).replace("import json\n", "import json\nimport os\n"), encoding="utf-8")
+    setup = source / kd_wheel.PACKAGE / "repo" / "poisson.toml"
+    held = setup.read_text(encoding="utf-8")
+    assert held.count('requested = "gpt-4.1-mini"\n') == 1
+    setup.write_text(held.replace('requested = "gpt-4.1-mini"\n', 'requested = "gpt-4.1-mini"\nmodel_env = "DESK_MODEL"\n'), encoding="utf-8")
+    return kd_wheel.build(tmp_path_factory.mktemp("no-model-demo"), source=source)
+
+
+class Ran:
+    """One `poisson demo` run to its end at a terminal 92 columns wide, kept for the tests that
+    only read it: its stage (with the server it left up), its exit code, what it printed, how
+    long it took, and what the browser stand-in was given."""
+
+    def __init__(self, stage: Any, *args: str) -> None:
+        import time
+
+        self.stage = stage
+        began = time.monotonic()
+        self.screen = stage.screen(*args)
+        self.code = self.screen.end(300)
+        self.seconds = time.monotonic() - began
+        self.text = self.screen.text
+        self.raw = self.screen.raw
+        self.shown = self.screen.shown()
+
+    def ok(self) -> "Ran":
+        assert self.code == 0, f"poisson demo ended {self.code}:\n{self.text[-3000:]}"
+        return self
+
+
+def _ran(tmp_path_factory: pytest.TempPathFactory, name: str, demo: Any, *args: str, **options: Any) -> Iterator[Any]:
+    import kd_demo
+
+    if not built():
+        yield None
+        return
+    stage = kd_demo.Stage(tmp_path_factory.mktemp(name), demo, **options)
+    try:
+        yield Ran(stage, *args)
+    finally:
+        stage.close()
+
+
+@pytest.fixture(scope="session")
+def story_ran(tmp_path_factory: pytest.TempPathFactory, story_demo: Any) -> Iterator[Any]:
+    """`poisson demo` run once on the story demo, under the installed Prove (which keeps the
+    replies' text), with the browser stood in. Its server stays up for the session."""
+    yield from _ran(tmp_path_factory, "story-ran", story_demo, prove="real")
+
+
+@pytest.fixture(scope="session")
+def better_ran(tmp_path_factory: pytest.TempPathFactory, better_demo: Any) -> Iterator[Any]:
+    """`poisson demo` run once on the demo whose edit makes a request better."""
+    yield from _ran(tmp_path_factory, "better-ran", better_demo, prove="real")
+
+
+@pytest.fixture(scope="session")
+def no_model_ran(tmp_path_factory: pytest.TempPathFactory, no_model_demo: Any) -> Iterator[Any]:
+    """`poisson demo` run once on the demo whose agent names no model in its code."""
+    yield from _ran(tmp_path_factory, "no-model-ran", no_model_demo, "--no-open")
+
+
+@pytest.fixture(scope="session")
+def real_ran(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """`poisson demo --no-open` run once on the real recording (`poisson-labs-demo`: the wheel
+    this environment has installed, or the one in the folder of wheels, laid out as an install
+    lays it), under the installed Prove."""
+    import kd_wheel
+
+    real = kd_wheel.real(tmp_path_factory.mktemp("real-demo"))
+    assert real is not None, kd_wheel.NO_REAL_DEMO
+    yield from _ran(tmp_path_factory, "real-ran", None if kd_wheel.real_is_installed() else real, "--no-open", prove="real")
+
+
+@pytest.fixture(scope="session")
 def lab_wheel(tmp_path_factory: pytest.TempPathFactory) -> Any:
     """`lab_wheel()` builds the lab's own wheel from the tree this lab was found in, once, and
     gives its path. Nothing is built until a test calls it, so a missing index is that test's
