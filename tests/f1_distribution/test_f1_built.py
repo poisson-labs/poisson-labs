@@ -332,12 +332,16 @@ def test_f1_7_no_file_imports_a_third_party_module_but_mcp_and_poisson_graphs_tw
 
 
 def test_f1_7_no_file_imports_an_http_client_or_a_network_module(lab: Lab) -> None:
-    """The open lab's one outbound connection, the pull request's status on GitHub's API, is in
-    `github/_hub.py`. That one file, and no other, may import the standard library's
-    `http.client`, `ssl` and `urllib`, and no other network module; the third-party rule (the
-    test above) holds for it as for any file. The rest of `github/`, a file beside it and
-    another folder's `_hub.py` stay in the rule."""
-    assert [f"{name}:{line} {module}" for name, line, module in _imports(lab) if s.network(module, name) and not s.hub_lets(module, name)] == []
+    """Two files of the open lab connect to another machine. The pull request's status on
+    GitHub's API is in `github/_hub.py`, which may import the standard library's `http.client`,
+    `ssl` and `urllib`; the calls to a Poisson Cloud address a person signed in at are in
+    `cloud/_http.py`, which may import `http.client` and `ssl`. Neither may import another network
+    module, and no other file may import any; the third-party rule (the test above) holds for both
+    as for any file. The rest of `github/` and of `cloud/`, a file beside them and another folder's
+    `_hub.py` or `_http.py` stay in the rule."""
+    assert [f"{name}:{line} {module}" for name, line, module in _imports(lab)
+            if s.network(module, name) and not s.hub_lets(module, name) and not s.cloud_lets(module, name)] == []  # fmt: skip
+    s.the_cloud_clients_place((name, module) for name, _, module in _imports(lab))
     # That one file and its three modules, held here so that a change to them is seen.
     assert [m for m in ("http.client", "http.client.HTTPSConnection", "ssl", "urllib.request", "urllib.error") if not s.hub_lets(m, s.HUB)] == []
     assert [m for m in ("http", "http.server", "socket", "socketserver", "xmlrpc.client", "httpx", "requests") if s.hub_lets(m, s.HUB)] == []

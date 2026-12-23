@@ -157,13 +157,20 @@ def test_n7_every_call_the_commands_and_the_chat_make_leaves_through_the_one_cli
     the lab's address nor its token, never reaches the lab's server, and has no `by` and no name
     to send. It is held in its place to that. The run's calls to the lab's own server leave
     through the server's client, so the rest of `github/`, a file beside it and another folder's
-    `_hub.py` are still searched."""
+    `_hub.py` are still searched.
+
+    The calls to a Poisson Cloud address a person signed in at are in `cloud/_http.py`. That one
+    file is left out too, and held in its place to sending nothing to the lab's own server: it
+    imports nothing of the lab's server or its client, and names no `by`, and neither the server's
+    address nor its token nor where they are kept. The rest of `cloud/` is still searched."""
     reaching = re.compile(r"\bhttp\.client\b|\burllib\.request\b|\bsocket\.(?:create_connection|socket)\b")
     client = SRC / "client.py"
     hub = SRC / "github" / "_hub.py"
+    cloud = SRC / "cloud" / "_http.py"
+    assert cloud.is_file(), "the package holds no client for a cloud address"
     left_out = ("server", "model", "harness", "tape")
     found = [str(p.relative_to(SRC)) for p in sorted(SRC.rglob("*.py"))
-             if not (len(p.relative_to(SRC).parts) > 1 and p.relative_to(SRC).parts[0] in left_out) and p not in (client, hub)
+             if not (len(p.relative_to(SRC).parts) > 1 and p.relative_to(SRC).parts[0] in left_out) and p not in (client, hub, cloud)
              and reaching.search(p.read_text(encoding="utf-8"))]
     assert found == [], found
     # `github/_hub.py` in its place: the standard library alone, nothing of the lab's and no way to
@@ -183,6 +190,21 @@ def test_n7_every_call_the_commands_and_the_chat_make_leaves_through_the_one_cli
     read |= {node.slice.value for node in ast.walk(hub_tree) if isinstance(node, ast.Subscript) and ast.unparse(node.value) in ("os.environ", "environ")
              and isinstance(node.slice, ast.Constant)}
     assert read == {"GITHUB_API_URL", "GITHUB_TOKEN"}, read
+    # `cloud/_http.py` in its place: the standard library and its own package, and nothing by which
+    # the lab's own server is found, answered to or told who decided something.
+    cloud_text = cloud.read_text(encoding="utf-8")
+    cloud_tree = ast.parse(cloud_text)
+    named = [alias.name for node in ast.walk(cloud_tree) if isinstance(node, ast.Import) for alias in node.names]
+    named += [str(node.module) for node in ast.walk(cloud_tree) if isinstance(node, ast.ImportFrom) and not node.level]
+    own = [name for name in named if name.split(".")[0] not in sys.stdlib_module_names | {"__future__"}]
+    assert [name for name in own if name not in ("poisson_labs", "poisson_labs.cloud") and not name.startswith("poisson_labs.cloud.")] == [], own
+    from_the_lab = [alias.name for node in ast.walk(cloud_tree) if isinstance(node, ast.ImportFrom) for alias in node.names
+                    if (node.level == 2 and not node.module) or (node.level == 0 and node.module == "poisson_labs")]
+    assert [name for name in from_the_lab if name not in ("cloud", "__version__")] == [], from_the_lab
+    assert [node.module for node in ast.walk(cloud_tree) if isinstance(node, ast.ImportFrom) and (node.level > 2 or (node.level == 2 and node.module))] == []
+    words = [node.value for node in ast.walk(cloud_tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+    assert "by" not in words and not any(re.search(r"\bby\b\s*[\"']?\s*:", word) for word in words), "cloud/_http.py sends a by"
+    assert not re.search(r"service\.(?:address|token)|POISSON_LAB_|\.poisson\b|decided_by|import_module|__import__", cloud_text)
     text = client.read_text(encoding="utf-8")
     requests = [node for node in ast.walk(ast.parse(text))
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "request"]
