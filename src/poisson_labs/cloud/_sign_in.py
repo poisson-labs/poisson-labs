@@ -4,6 +4,12 @@ The lab asks for a code, shows it with the page to type it at, and asks every fe
 it was approved. The person signs in on Poisson Cloud's own page: the lab opens no browser and
 sees no password. The answer that says yes gives the terminal's token, once.
 
+An answer to a poll can be lost on the way, and it may have been that one. So a poll that got no
+answer is made again: where the tokens were given, Poisson Cloud sees the same value a second time,
+ends both and says so. It remembers a used value for five minutes. Where any answer was lost, the lab
+therefore asks once more after the code has run out, and again for up to five minutes until it is
+told.
+
 Every way it stops prints one line. "No token was kept" is said only where none is. Where a sign-in
 may be valid all the same, because the answer that would have said so never came or could not be
 read, the line says that it may be, and where it is ended."""
@@ -11,6 +17,7 @@ read, the line says that it may be, and where it is ended."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,6 +33,12 @@ _FIRST = (1, 3)
 _CODE = re.compile(r"[A-Z0-9-]{4,20}")
 _PAGE = re.compile(r"https://[!-~]+|http://(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?(?:/[!-~]*)?")
 _PAGE_LENGTH = 200
+#: How long Poisson Cloud remembers a value that gave its tokens, in seconds. Used again in that time,
+#: it ends them. Later "expired" is said of it, as of any value that is not known.
+_REMEMBERED = 300
+#: Said when the code has run out and the lab still has to ask.
+STILL_ASKING = ("The code has run out, but an answer from Poisson Cloud was lost on the way. Asking for up to 5 more minutes whether a "
+                "sign-in was made. Ctrl-C stops.")
 #: The longest a code can live, in seconds, for the answer to be one the lab takes.
 _LONGEST_LIFE = 86400
 
@@ -50,6 +63,19 @@ class Stop(Exception):
     def __init__(self, line: str, code: int = 1) -> None:
         super().__init__(line)
         self.line, self.code = line, code
+
+
+class _NoAnswer(Stop):
+    """No answer to a call, or one that says Poisson Cloud failed (a 5xx). A poll like that is made
+    again. `sent` is whether the request had left, and so may have been carried out."""
+
+    def __init__(self, line: str, *, sent: bool = True) -> None:
+        super().__init__(line)
+        self.sent = sent
+
+
+class _RanOut(Exception):
+    """A poll was answered `expired`."""
 
 
 @dataclass(frozen=True)
@@ -83,10 +109,10 @@ def end(address: str, token: str) -> bool:
 class Flow:
     """One sign-in at one address."""
 
-    def __init__(self, address: str, team: str | None) -> None:
-        self.address, self.team = address, team
+    def __init__(self, address: str, team: str | None, say: Callable[[str], None]) -> None:
+        self.address, self.team, self._say = address, team, say
         self.where = _address.shown(address)
-        #: Whether the last thing asked may have been answered with tokens nobody here saw.
+        #: Whether tokens may have been given that nobody here saw.
         self.may_be_valid = False
 
     # --- the lines ---
@@ -108,12 +134,11 @@ class Flow:
         try:
             answer = _http.call(self.address, method, path, client="cli", body=body)
         except _http.CallFailed as failed:
-            self.may_be_valid = self.may_be_valid and failed.sent
-            raise self._stop(f"{not_reached(self.address, failed)} No token was kept.") from None
+            raise _NoAnswer(f"{not_reached(self.address, failed)} No token was kept.", sent=failed.sent) from None
         if 300 <= answer.status < 400:
             raise self._stop(f"Poisson Cloud at {self.where} answered with a redirect, which the lab does not follow. No token was kept.")
         if answer.status == 503:
-            raise self._stop("Poisson Cloud is not available right now. No token was kept. Try again later.")
+            raise _NoAnswer("Poisson Cloud is not available right now. No token was kept. Try again later.")
         return answer
 
     def _ask_first(self, method: str, path: str, body: Any = None) -> _http.Answer:
@@ -150,27 +175,57 @@ class Flow:
         return poll, page, code, life, gap
 
     def wait(self, poll: str, life: int, gap: int) -> SignedIn:
-        """Ask until the code is approved, refused or out of time. After the answer that gives the
-        tokens the same value is never asked with again: a second time would end the sign-in."""
-        ends = _clock.monotonic() + life
+        """Ask until the code is approved, refused or out of time, and longer only where an answer was
+        lost. After the answer that gives the tokens the same value is never asked with again."""
+        ends, told = _clock.monotonic() + life, False
+        lost = False                            # whether any poll went without an answer
+        silent: float | None = None             # when the first such poll went out since the last answer
         while True:
+            sent_at, line = _clock.monotonic(), REFUSED["expired"]
             self.may_be_valid = True
-            answer = self._ask("POST", "/auth/device/token", {"poll": poll})
-            doc = answer.doc if isinstance(answer.doc, dict) else {}
-            if answer.status == 409 and (refused := self._refused(doc)):
+            try:
+                got = self._poll(poll)
+            except _RanOut:
+                # It proves that nothing was given only while a used value would still be remembered.
+                self.may_be_valid = silent is not None and _clock.monotonic() - silent > _REMEMBERED
+                raise self._stop(line) from None
+            except _NoAnswer as none:
+                if not none.sent and not lost:
+                    raise                       # it never left, and all before it were answered
+                line, lost = none.line, True
+                silent = sent_at if silent is None else silent
+            else:
+                if isinstance(got, SignedIn):
+                    return got
+                gap, silent = gap + got, None
+            now = _clock.monotonic()
+            # Once the code has run out, "waiting" is said only to a poll that crossed the one that gave
+            # the tokens, so it settles nothing.
+            self.may_be_valid = silent is not None or now >= ends
+            if now + gap >= ends and (not lost or now + gap > ends + _REMEMBERED):
+                raise self._stop(line)
+            if now >= ends and not told:
+                self._say(STILL_ASKING)
+                told = True
+            _clock.sleep(gap)
+
+    def _poll(self, poll: str) -> SignedIn | int:
+        """One poll: the sign-in, or, where it is not approved yet, the seconds to add to the gap."""
+        answer = self._ask("POST", "/auth/device/token", {"poll": poll})
+        doc = answer.doc if isinstance(answer.doc, dict) else {}
+        if answer.status == 429 or (answer.status == 200 and doc.get("status") == "pending"):
+            return 5 if answer.status == 429 or doc.get("slow_down") is True else 0
+        if answer.status == 409:
+            if doc.get("reason") == "expired":
+                raise _RanOut
+            if refused := self._refused(doc):
                 raise Stop(refused)
-            if answer.status == 429 or (answer.status == 200 and doc.get("status") == "pending"):
-                self.may_be_valid = False
-                if answer.status == 429 or doc.get("slow_down") is True:
-                    gap += 5
-                if _clock.monotonic() + gap >= ends:
-                    raise Stop(REFUSED["expired"])
-                _clock.sleep(gap)
-                continue
-            token = doc.get("cli_token")
-            if not is_token(token):
-                raise self._stop(f"{self._unread(answer.status)}. No token was kept.")
+        token, unread = doc.get("cli_token"), f"{self._unread(answer.status)}. No token was kept."
+        if is_token(token):
             return self._given(answer.status, str(token), doc)
+        if answer.status >= 500:
+            raise _NoAnswer(unread)
+        raise self._stop(unread)
 
     def _given(self, status: int, token: str, doc: dict[str, Any]) -> SignedIn:
         """The tokens came. From here the sign-in is kept, or it is ended with the one in hand: also

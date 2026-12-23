@@ -84,7 +84,7 @@ def _login(rest: list[str], out: Callable[[str], None]) -> int:
         address = _address.chosen()
     except _address.NotAnAddress as wrong:
         raise WrongLine(str(wrong)) from None
-    flow = Flow(address, team)
+    flow = Flow(address, team, out)
     try:
         if _signed_in_already(address, team, out):
             return 0
