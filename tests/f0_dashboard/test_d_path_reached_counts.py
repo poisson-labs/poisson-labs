@@ -28,7 +28,7 @@ def test_a_part_in_several_groups_shows_the_conversations_of_all_of_them(dash: D
     page = dash.open(ROUTES["P7"], ready="P7")
     path = d.part(page, "path")
     said = {part: d.text_of(path.locator(f'[data-path-part="{part}"]')) for part in held["parts"]}
-    counts = {part: int(re.search(r"(\d+) conversations? reached it", text).group(1)) for part, text in said.items()}
+    counts = {part: int(re.search(r"(\d+) of \d+ recorded conversations? reached it", text).group(1)) for part, text in said.items()}
     assert counts == {held["parts"][0]: 59, held["parts"][1]: 31}, said
 
 
@@ -49,4 +49,4 @@ def test_a_scenario_the_change_did_not_run_is_not_said_to_have_resolved(dash: Da
     assert d.text_of(d.part(page, "value", d.fact(page, "not-resolved"))) == "not run"
     page = dash.open(d.change_route(d.SWAP), ready="P2")
     row = d.text_of(page.locator(f'[data-piece="every-conversation"] tr[data-row="{d.SCENARIO}"]'))
-    assert "0 of 0" not in row and "This change · not run" in row, row
+    assert "0 of 0" not in row and "this change · not run" in row and "After" in row, row

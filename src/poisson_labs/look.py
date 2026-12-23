@@ -88,6 +88,10 @@ NOT_A_CHECKOUT = "This folder is not a git checkout, so it has no last change to
 NO_COMMIT = "This repo has no commit yet, so it has no last change to follow."
 ONE_COMMIT = "This repo has one commit and no edits since, so there is no earlier version to compare with."
 EDITS = "Your last change: {n} files edited since the last commit."
+ONE_EDIT = "Your last change: 1 file edited since the last commit."
+#: Said under the look's downstream answer, which counts runs and reads a setup file in the copy.
+OF_THE_COPY = ("These lines are about the look's copy and its proposed poisson.toml. Runs recorded in your folder, and a setup file "
+               "accepted there, are not counted here.")
 LAST_COMMIT = "Your last change: the last commit, {n} files."
 NOT_FOUND = "The read did not find how your agent is called, so there is no map to follow and no plan to price."
 NO_COPY = "The look could not make its copy of this folder, so it read nothing."
@@ -103,7 +107,9 @@ NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a termin
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
 NOT_THE_DEMOS = ("This folder holds changes that are not the demo's, so its recorded replies do not cover it. Delete the folder and run "
                  "this again to start from the beginning.")
-NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. Nothing was written."
+NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. No sample folder was made."
+#: The port the server usually takes is held by another program: the demo starts its own on a free one.
+PORT_MOVED = "Port {wanted} is in use by another program on this machine, so the dashboard is on port {port} this time."
 STAYS = "The demo stays in its folder, with the runs made in it. It is yours: delete the folder when you are done with it."
 INSTALL_FIRST = "To go on from here, install Poisson Labs:"
 SEE_IT = "To see its runs in the dashboard, and to ask your coding agent about it:"
@@ -351,6 +357,7 @@ class _Look:
         self.job: str | None = None
         self.closed = False
         self.stop_server = False
+        self.port_moved: str | None = None
         self.ran_in: Path | None = None
 
     # ---- the end: in a `finally`, however the command ends
@@ -699,7 +706,7 @@ class _Look:
             _say(NO_COMMIT)
             return
         if edits:
-            _say(EDITS.format(n=edits))
+            _say(ONE_EDIT if edits == 1 else EDITS.format(n=edits))
             since = "HEAD"
         elif last:
             code, out, _ = self._git(["diff", "--name-only", "-z", "HEAD~1", "HEAD"], cwd=copy, env=self._copy_env())
@@ -717,8 +724,11 @@ class _Look:
         for line in answer.lines:
             if line.text:
                 _say(line.text)
+        _say(OF_THE_COPY)
         for row in answer.rows:
-            _data(row.label, " ".join(row.values))
+            # One value a line: several on one line run each value's kind into the next one's name.
+            for n, value in enumerate(row.values or [""]):
+                _data(row.label if n == 0 else "", value)
 
     # ---- part 3
 
@@ -730,7 +740,7 @@ class _Look:
             return
         plan = made.body
         for line in _plan_sentences(plan, compare=False):
-            _say(line)
+            _say(_for_a_person(line))
         episodes = plan.get("episodes")
         if isinstance(episodes, int) and not isinstance(episodes, bool):
             _say(THEN_A_COMPARISON.format(n=episodes))
@@ -755,6 +765,9 @@ class _Look:
         if work_given is None:
             lab, system, folder, begin, fresh = self._lay_to_stay(cwd, installed)
             shown = story.relative(folder, self.ran_in or cwd, system)
+            if self.port_moved:
+                screen.say()
+                screen.para(self.port_moved, indent=0)
         else:
             work = self._take_work(work_given, None)
             lab = self._serve()
@@ -765,8 +778,11 @@ class _Look:
             folder, begin, fresh = work / system, "baseline", True
             shown = os.path.join(work_given, system)
         name = quote(system, safe="")
+        # Run with nothing installed and no browser to open, the server ends with the command:
+        # there is no page below to point at.
+        no_page = work_given is None and not installed and self.stop_server and not _may_open(no_open, tty)
         tale = story.Story(screen, lab, _Host(self, lab, name), system=system, folder=folder, shown=shown,
-                           how_sure=HOW_SURE_THROWAWAY if self.work is not None else None)
+                           how_sure=HOW_SURE_THROWAWAY if self.work is not None else None, no_page=no_page, installed=installed)
 
         def comparison_of(named: Any) -> dict[str, Any]:
             got = lab.get(f"/comparisons/{quote(str(named), safe='')}")
@@ -814,6 +830,8 @@ class _Look:
         foreground = opened and not installed
         if not installed and not foreground and self.stop_server:
             address = None              # the server this command started ends with it: there is no page to give
+        if address is not None and not opened:
+            _ask_for_the_page(lab.port, page)
         tale.closing(address, opened=opened, count=count, quoted=quoted, installed=installed,
                      stays_up=installed, foreground=foreground)
         self.closed = True
@@ -874,10 +892,16 @@ class _Look:
         said: list[str] = []
         found = client.find("cli")
         if found is None:
-            found = client.started("cli", port=lambda port: None, failed=said.append)
+            # The demo has no flag for a port, and a person who ran it with nothing installed has
+            # no `poisson up --port` to type: when another program holds the usual port, the
+            # server is started on a free one, and the command says so.
+            wanted, free = _a_free_port()
+            found = client.started("cli", port=lambda port: None, failed=said.append, on=free)
             if found is None:
                 raise _Refused(NO_SERVER, *[line for line in said if line])
             self.stop_server = not installed
+            if free is not None and wanted is not None:
+                self.port_moved = PORT_MOVED.format(wanted=wanted, port=found.port)
         self.lab, self.borrowed = found, True
         return found
 
@@ -958,6 +982,57 @@ class _Host:
 
         found = demos.of(folder) or demos.installed()
         return demos.NOT_MADE.format(command=found.apply_command()) if found is not None else ""
+
+
+def _ask_for_the_page(port: int, page: str) -> None:
+    """Ask the local server for a page as a browser with no session does. It answers that the
+    page opens from the terminal, and remembers the page: the next link `poisson up` prints
+    lands on it. So the address the demo printed is the page a person gets, though no browser
+    was opened and the printed line holds no code."""
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", page, headers={"Host": f"localhost:{port}"})
+        connection.getresponse().read()
+    except (OSError, http.client.HTTPException):
+        pass                            # the address is still printed; asking for it in a browser remembers it too
+    finally:
+        connection.close()
+
+
+def _for_a_person(line: str) -> str:
+    """A plan's sentence as the look prints it. The plan's own sentences are written for a coding
+    agent to pass on ("Tell the person before they approve", "plan.says names them"); here the
+    person is the reader."""
+    return (line.replace("; plan.says names them", "")
+            .replace("Tell the person before they approve: to take the baseline on the last commit, they commit",
+                     "To take the baseline on the last commit, commit")
+            .replace("Tell the person before they approve: to measure those changes they set them aside, take",
+                     "To measure those changes, set them aside, take"))
+
+
+def _a_free_port() -> tuple[int | None, int | None]:
+    """The port `poisson up` would take, and a free one to take in its place when another
+    program is listening there; `None` for the second when the first is free, or none was found."""
+    import socket
+
+    from poisson_labs.server import command
+
+    wanted = command._default_port()
+    if wanted is None:
+        return None, None
+    try:
+        with socket.create_connection(("127.0.0.1", wanted), timeout=1.0):
+            pass
+    except OSError:
+        return wanted, None             # nothing answers there: it is free, or `poisson up` will say what is wrong
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            return wanted, int(probe.getsockname()[1])
+    except OSError:
+        return wanted, None
 
 
 def _may_open(no_open: bool, tty: bool) -> bool:

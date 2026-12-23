@@ -194,12 +194,13 @@ STARTED = "started the lab's local server at localhost:{port}. it keeps running 
 
 
 def started(client: str, *, tell: Callable[[str], None] | None = None, port: Callable[[int], None] | None = None,
-            failed: Callable[[str], None] | None = None) -> Lab | None:
+            failed: Callable[[str], None] | None = None, on: int | None = None) -> Lab | None:
     """The local server, started when it is down. A command that prints to a
     person passes `tell`: when the server was down and this call started it, `tell` is given
     the one line that says so. A caller with a line of its own passes `port` in its place, and
     is given the port the server it started answers on. A server found running is not announced.
-    When the server could not be started, `failed` is given what `poisson up` said last."""
+    When the server could not be started, `failed` is given what `poisson up` said last. `on` is
+    the port to start it on, in place of the one `poisson up` takes by itself."""
     lab = find(client)
     if lab is not None:
         return lab
@@ -212,7 +213,8 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     # folder of no system, so it registers nothing on its own.
     said = ""
     try:
-        done = subprocess.run([sys.executable, "-m", "poisson_labs", "up"], stdin=subprocess.DEVNULL,  # noqa: S603
+        done = subprocess.run([sys.executable, "-m", "poisson_labs", "up", *(["--port", str(on)] if on is not None else [])],  # noqa: S603
+                              stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE if failed is not None else subprocess.DEVNULL,
                               timeout=60, check=False, cwd=tempfile.gettempdir())
         said = (done.stderr or b"").decode("utf-8", "replace") if failed is not None else ""

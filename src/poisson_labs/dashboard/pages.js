@@ -188,10 +188,13 @@
           h("tbody", {}, workingTreeRow(brief, system), baseline && baseline.run ? baseRow(s, baseline, 4) : null)))));
     }
 
-    const rows = items.map((item, i) => changeRow(s, item, details[i], ids, madeBy.get(item.name)));
-    if (baseline && baseline.run) rows.push(baseRow(s, baseline, 7));
+    const rows = items.map((item, i) => changeRow(s, item, details[i], ids, madeBy.get(item.name), baselineName));
+    // The baseline's row says what is measured against it: every change above, unless one of
+    // them was measured against another baseline, or its runs are no longer on this machine.
+    const others = details.some((c) => c && !c.not_read && c.runs && (!c.runs.before || c.runs.before.name !== baselineName));
+    if (baseline && baseline.run) rows.push(baseRow(s, baseline, 7, others));
     return show(ctx, "P1", "measured", head([], "Changes", [h("span", { class: "sp" }), newBaseline, planButton(ctx, "Run simulation", `/systems/${enc(s)}/plans`, { kind: "compare" }, { primary: true })]),
-      h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict. These are the last 10 changes measured on this machine, newest first, each against the baseline under them."),
+      h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict. These are the last 10 changes measured on this machine, newest first", others ? "." : ", each against the baseline under them."),
       h("div", { class: "sheet" }, facts),
       h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Change", "Verdict", "Scenarios", "Run", "Started by", "Cost", "Measured"].map((t) => h("th", {}, t)))),
@@ -284,7 +287,19 @@
     return h("span", { class: "strip", "data-piece": "strip", role: "img", "aria-label": "One cell for each scenario of the set" }, cells);
   }
 
-  function changeRow(s, item, detail, ids, madeBy) {
+  /** Under a change, when it was not measured against the baseline now: which baseline it was
+   * measured against, or that its runs are no longer here. `null` for a change measured against
+   * the baseline now, and for one whose record could not be read. */
+  function againstNote(detail, baselineName) {
+    if (!detail || detail.not_read || !detail.runs || baselineName === undefined) return null;
+    const before = detail.runs.before;
+    if (before && before.name === baselineName) return null;
+    return h("div", { class: "small soft", "data-piece": "against" }, before
+      ? ["measured against an earlier baseline, ", h("code", {}, String(before.name))]
+      : "measured in runs that are no longer on this machine: its verdict is kept, its conversations are not");
+  }
+
+  function changeRow(s, item, detail, ids, madeBy, baselineName) {
     const notRead = detail ? detail.not_read : null;
     const stopped = detail && detail.stopped;
     const verdict = notRead ? badge("not read", "outline") : stopped ? badge("stopped by the cap", "outline")
@@ -294,7 +309,8 @@
     const files = (detail && detail.files) || [];
     return h("tr", { "data-row": item.name },
       h("td", {}, h("div", { class: "chips" }, changeChip(s, item.name, true), h("span", {}, item.label || "")),
-        files.length ? h("div", { class: "small" }, files.map((f, i) => [i ? ", " : "", h("code", {}, f)])) : null),
+        files.length ? h("div", { class: "small" }, files.map((f, i) => [i ? ", " : "", h("code", {}, f)])) : null,
+        againstNote(detail, baselineName)),
       h("td", {}, verdict),
       h("td", {}, detail ? strip(detail, ids) : h("span", { class: "mut" }, "not read")),
       h("td", {}, runChip(s, run, false)),
@@ -303,7 +319,7 @@
       h("td", {}, when(item.created_at)));
   }
 
-  function baseRow(s, baseline, width) {
+  function baseRow(s, baseline, width, others) {
     const run = baseline.run;
     if (width === 4) {
       return h("tr", { "data-row": run.name, "data-kind": "baseline", class: "sep" },
@@ -314,7 +330,7 @@
     return h("tr", { "data-row": run.name, "data-kind": "baseline", class: "sep" },
       h("td", {}, h("b", {}, "Baseline")),
       h("td", {}, badge("baseline", "outline")),
-      h("td", {}, h("span", { class: "small" }, "every change above is measured against it")),
+      h("td", {}, h("span", { class: "small" }, others ? "the baseline now: a change above measured against another says so" : "every change above is measured against it")),
       h("td", {}, runChip(s, run.name, true)),
       h("td", {}, startedBy(run.started)),
       h("td", {}, money(run.cost_usd)),
@@ -380,7 +396,7 @@
       ["simulated", "Simulated", h("span", {}, typeof tested.scenarios === "number" ? plural(tested.scenarios, "scenario") : "",
         tested.conversations !== undefined && tested.conversations !== null ? h("small", {}, ` ${plural(tested.conversations, "conversation")}`) : "",
         notRun.length ? h("small", {}, ` · ${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run`) : null)],
-      ["duration", "Time", durationOf(job)],
+      ["duration", "Time, the whole run", durationOf(job)],
       ["cost", "Cost", money(cost)],
       ["started-by", "Started by", startedBy(c.started, plan, system && system.demo)],
       ["time", "Measured", when(c.created_at)],
@@ -408,8 +424,12 @@
         h("div", { class: "verd big", "data-piece": "verdict-line" },
           badge(c.verdict, toneOf(c.verdict)),
           h("p", { class: "sentence", "data-piece": "sentence" }, c.sentence || ""),
-          h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict"),
-          h("div", { class: "lines", "data-piece": "lines", style: null }, lines.map((line) => h("p", { "data-piece": "line" }, line)))),
+          h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict", h("small", {}, " · Prove is the lab’s statistics tool")),
+          h("div", { class: "lines", "data-piece": "lines", style: null }, lines.map((line) => h("p", { "data-piece": "line" }, line))),
+          // The one limit is the widest of the requests that ran: each request's own is in the table.
+          lines.some((line) => /could not have seen a change smaller than/.test(String(line))) && c.prove && c.prove.by_event && eventOf(c.prove)
+            && ((c.prove.by_event[eventOf(c.prove)] || {}).cells || []).length > 1
+            ? h("p", { class: "small soft", "data-piece": "limit-scope" }, "The limit above is for the request this run reads least well; each request’s own figure is in the table below.") : null),
         wordedOf(ctx, c, wording),
         c.prove && Array.isArray(c.prove.left_out) && c.prove.left_out.length
           ? h("p", { class: "leftout", "data-piece": "left-out" }, "Prove left these out of the comparison: ", c.prove.left_out.join(", ")) : null);
@@ -417,7 +437,8 @@
 
     // Where it lands in the system: the path from the changed file through the parts it touched
     // or reached to the scenarios the change ran. A scenario that was not run is not drawn: on a
-    // plan made by reach it is one the edit cannot reach, and the page says so above. No count
+    // plan made by reach it is one whose recorded conversations used nothing the edit touches, and
+    // the page says so above. No count
     // of conversations is put beside a part here: the one at hand counts only those that did
     // not resolve and whose last step was that part, which reads as "how many failed" and is not.
     const facts18 = (map && map.nodes) || {};
@@ -439,12 +460,19 @@
     const moved = scenarios.find((id) => cellWord(c, id) === "worse") || scenarios.find((id) => cellWord(c, id))
       || (pairs.find((p) => p.after && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
 
+    // The conversation "What it did" quotes: of the scenario that moved, the first pair that
+    // ended in the success outcome before the change and not after it.
+    const featured = pairs.find((p) => p.scenario === moved && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+
     // the actions for the state: one primary, the rest quiet
     let primary = null;
     if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
     else if (pageState === "read" && c.verdict === "too small to tell") primary = planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
     else if (pageState === "read" && c.verdict !== "no significant change" && moved) {
-      primary = primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`);
+      // The conversation to read first: the one "What it did" quotes, on the change's side.
+      primary = featured && after
+        ? primaryLink("Read a failing conversation", routes.conversation(s, after, moved, featured.seed, featured.after.row))
+        : primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`);
     }
     const rerun = plan ? planButton(ctx, "Re-run", `/plans/${enc(plan.name)}/revise`, {}) : planButton(ctx, "Re-run", `/systems/${enc(s)}/plans`, planBody(c, null));
     const onMap = h("a", { class: "btn2", href: `${routes.map(s)}?view=changes` }, "Open on the system map");
@@ -462,12 +490,12 @@
     const panel = h("div", { role: "tabpanel" });
     const panelSheet = h("div", { class: "sheet", "data-piece": "every-conversation" },
       h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by request"),
-        h("small", {}, "a square is one conversation; click it to read it")),
+        h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
       tablist, panel);
 
     function drawPanel(id) {
       panel.replaceChildren();
-      if (id === "code") return codePanel(ctx, s, c, map, panel, changed);
+      if (id === "code") return codePanel(ctx, s, c, map, panel, changed, ids);
       if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel, system && system.demo);
       panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failuresOf(setup)));
       PL.applyStopped();
@@ -521,13 +549,17 @@
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
+      c.runs && !c.runs.before && !c.runs.after && !pairs.length && pageState !== "not-read"
+        ? h("div", { class: "callout", "data-piece": "runs-gone" }, h("b", {}, "This change’s runs are no longer on this machine."),
+          h("p", {}, "Its verdict and counts are kept as they were measured. Its conversations were in the folder it ran in, which has been deleted or replaced, so none can be read here.")) : null,
       editSheet(c, diff, demo, commit),
-      whatRan(c, tested, notRun, plan),
+      whatRan(c, tested, notRun, plan, !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node && notRun.length
+        ? whyThese(s, map, ids, readable(c) && c.prove.by_event && eventOf(c.prove) ? c.prove.by_event[eventOf(c.prove)].cells || [] : [], notRun) : null),
       did,
       lands,
       panelSheet,
       h("div", { class: "sheet" }, facts),
-      demo ? nextBlock() : null,
+      demo ? nextBlock(s, c, pageState === "read" && cellWord(c, moved) === "worse" ? featured : null) : null,
       pageState === "read" ? paidLine("A printable memo for this change.") : null);
   }
   PL.changePage = changePage;
@@ -555,21 +587,30 @@
   function demoBanner(s, demo) {
     const day = typeof demo.recorded_at === "string" ? demo.recorded_at.slice(0, 10) : null;
     return h("div", { class: "sheet demo", "data-piece": "demo-banner" }, h("div", { class: "sh" }, "The keyless demo"),
-      h("p", { class: "pad" }, "A sample agent, on your machine. The model’s replies were recorded",
-        demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? ` on ${day}` : "",
-        " and are played back; the agent’s code ran here. The demo ran it, made one edit, and ran the same conversations again. ",
-        "This page is what the edit did."),
+      h("p", { class: "pad" }, "A sample airline support agent, on your machine: a fork of OpenAI’s open source Customer Service Agents Demo. ",
+        "The model’s replies were recorded", demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? ` on ${day}` : "",
+        ", once for the agent as it was and once after one edit, and are played back; the agent’s code ran here. ",
+        "A rule in ", h("code", {}, "poisson.toml"), ", and no model, says how each conversation ended."),
       h("p", { class: "pad small demofoot" }, h("span", {}, "How the lab reads the agent: ", h("a", { class: "lnk", href: routes.setup(s) }, "Setup")),
         h("span", {}, "The folder: ", h("code", {}, `./${s}`))));
   }
 
   /** What to do after the demo: the two commands for a repo of one's own, and the ask a coding
    * agent takes in plain words. */
-  function nextBlock() {
+  function nextBlock(s, c, pair) {
+    const folder = `./${s}`;
+    const pin = pair ? `/plan pin ${c.name} --scenario ${pair.scenario} --seed ${pair.seed}` : null;
     return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
+      h("p", { class: "pad" }, "Three things to try on this result, in ", h("code", {}, folder), ". Each replays recordings, costs $0 and starts nothing until you say yes."),
+      h("ul", { class: "pad nextlist" },
+        pin ? h("li", { "data-next": "pin" }, h("b", {}, "Keep this failure as a test. "), "Run ", h("code", {}, "poisson"), " there, then ", h("code", { "data-piece": "pin-command" }, pin),
+          ". It plans a one-conversation test from the conversation quoted above.") : null,
+        h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about it. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " there, then ask it: “Why did change ",
+          String(numberOf(c.name)), " get worse, and which tool call did it?” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours."),
+        h("li", { "data-next": "fix" }, h("b", {}, "Check a fix. "), "Undo the edit there with ", h("code", {}, "git checkout ."), ", then in ", h("code", {}, "poisson"), ": ", h("code", {}, "/plan compare"),
+          ", and approve the plan it names. The same conversations run again, and a new change here shows whether the request is back.")),
       h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
-        " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up."),
-      h("p", { class: "pad" }, "In a coding agent, ask it: “set this repo up”"));
+        " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up. In a coding agent, ask it: “set this repo up”"));
   }
 
   /** The added and removed lines of one file's diff text, each with its sign. */
@@ -615,7 +656,7 @@
 
   /** "What ran": the conversations and the requests of the comparison, and what was not run. A
    * request the plan left out because the change does not reach it says so. */
-  function whatRan(c, tested, notRun, plan) {
+  function whatRan(c, tested, notRun, plan, why) {
     const prove = c && !c.not_read ? c.prove : null;
     const event = prove && prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
@@ -628,7 +669,39 @@
       h("p", { class: "pad" }, known ? `The same ${tested.conversations} conversations before and after` : "The same conversations before and after",
         cells.length ? `: ${plural(cells.length, "request")}` : "", each !== null ? `, ${each} each` : "", ".",
         notRun.length ? [" ", notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)]), notRun.length === 1 ? " was not run" : " were not run",
-          byReach ? `: the edit cannot reach ${notRun.length === 1 ? "it" : "them"}.` : "."] : null));
+          byReach ? `: none of ${notRun.length === 1 ? "its" : "their"} recorded conversations used what the edit touches.` : "."] : null),
+      why || null);
+  }
+
+  /** "Why these requests?": the evidence a plan made by reach chose its requests on, one click
+   * from the count. The parts the change touched or reached, as the map names them, and for
+   * each request how many of its recorded conversations used one of them. The counts are the
+   * map's own groups of conversations, added up. `null` where the map holds no such record. */
+  function whyThese(s, map, ids, cells, notRun) {
+    const parts = ids.filter((id) => !id.startsWith("scenario:"));
+    const held = new Map((((map || {}).map || {}).scenarios || []).map((x) => [x.scenario, x]));
+    const nodes = new Map((((map || {}).map || {}).nodes || []).map((x) => [x.id, x]));
+    const asked = [...cells.map((cell) => (cell.config || {}).scenario), ...notRun].filter((id) => typeof id === "string");
+    if (!parts.length || !asked.length || !asked.every((id) => held.has(id) && typeof held.get(id).runs === "number")) return null;
+    const used = (id) => (held.get(id).reaches || []).filter((x) => typeof x.runs === "number" && (x.nodes || []).some((n) => parts.includes(n)))
+      .reduce((n, x) => n + x.runs, 0);
+    const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "why-these", "aria-expanded": "false" }, "Why these requests?");
+    const body = h("div", { "data-piece": "why-these-body", hidden: true },
+      h("p", { class: "pad" }, "The lab ran the requests whose recorded conversations used a part the edit touches. Those parts, on the system map: ",
+        h("span", { class: "chips" }, parts.map((id) => (nodes.has(id) ? partChip(s, id, nodes.get(id).name) : h("code", {}, id)))), "."),
+      h("div", { class: "scroll" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Request", "Recorded conversations that used one of those parts", ""].map((t) => h("th", {}, t)))),
+        h("tbody", {}, asked.map((id) => h("tr", { "data-why": id },
+          h("td", {}, scenarioChip(s, id)),
+          h("td", {}, `${used(id)} of ${held.get(id).runs}`),
+          h("td", {}, notRun.includes(id) ? "not run" : "ran")))))),
+      h("p", { class: "pad soft" }, "The counts are of every conversation recorded here so far. They say what those conversations did. A request left out this way was not measured after the edit."));
+    toggle.addEventListener("click", () => {
+      const on = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", on ? "true" : "false");
+      body.hidden = !on;
+    });
+    return [h("div", { class: "statsrow" }, toggle), body];
   }
 
   function textOfItem(item) {
@@ -958,12 +1031,12 @@
       const mine = pairs.filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
       const word = cellWord(c, id);
       const expanded = open === id;
-      const btn = h("button", { type: "button", class: "open-btn", "aria-expanded": expanded ? "true" : "false" }, "Where it fails");
+      const btn = h("button", { type: "button", class: "open-btn", "aria-expanded": expanded ? "true" : "false" }, "Where they ended");
       const row = h("tr", { "data-row": id },
         h("td", {}, scenarioChip(s, id)),
         h("td", {}, h("div", { class: "sides" },
-          h("div", { class: "k" }, "Baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
-          h("div", { class: "k" }, "This change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
+          h("div", { class: "k" }, "Before · the baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
+          h("div", { class: "k" }, "After · this change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
         h("td", {}, movedOf(mine, success)),
         h("td", { class: "small reasoned" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : notRun.includes(id) ? "not run" : noWord(c, id)),
         h("td", {}, btn));
@@ -986,8 +1059,7 @@
     }
     return h("div", {},
       h("div", { class: "scroll" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Scenario", "Conversations, by seed", "Moved", "Prove's word", ""].map((t) => h("th", {}, t)))), body)),
-      notRun.length ? h("p", { class: "pad soft" }, `${notRun.length === 1 ? "1 scenario was" : notRun.length + " scenarios were"} not run: `, notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)])) : null);
+        h("thead", {}, h("tr", {}, ["Scenario", "Conversations, by seed", "Moved", "Verdict", ""].map((t) => h("th", {}, t)))), body)));
   }
 
   /** Prove's cell for a scenario on the outcome the comparison is about, or `null`. */
@@ -1005,7 +1077,8 @@
     if (!cell) return "no word for this scenario";
     const differ = typeof cell.events_a === "number" && typeof cell.events_b === "number" && cell.events_a !== cell.events_b
       && typeof cell.n_a === "number" && cell.n_a === cell.n_b;
-    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${cell.n_a} a side, chance alone moves a count this far`)] : null];
+    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${cell.n_a} a side, chance alone moves a count this far`),
+      h("span", { "data-piece": "not-called" }, ". The lab does not call a change it cannot tell from chance.")] : null];
   }
 
   /** How far a scenario moved: the difference of the two resolved counts shown beside it. The
@@ -1061,6 +1134,7 @@
     const level = prove && typeof prove.q === "number" ? prove.q : undefined;
     const given = (cell, k, at) => (has(cell[k]) ? figure(cell[k], at) : (cell[k + "_note"] || "not given"));
     const paired = !!prove && prove.method === "mcnemar_bh";
+    const main = prove && prove.by_event ? eventOf(prove) : null;
     const powers = new Set();
     for (const [event, held] of Object.entries((prove && prove.by_event) || {})) {
       for (const cell of (held && held.cells) || []) {
@@ -1078,24 +1152,31 @@
         const held = typeof cell.holm_one_sided === "boolean" ? cell.holm_one_sided : cell.holm;
         const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof held === "boolean"
           ? (held ? ", counted in the verdict" : ", not counted in the verdict") : "";
-        rows.push(h("tr", {},
+        // The row's own outcome, counted on each side: Prove's counts for this cell.
+        const own = ["events_a", "n_a", "events_b", "n_b"].every((k) => typeof cell[k] === "number")
+          ? `${cell.events_a} of ${cell.n_a} → ${cell.events_b} of ${cell.n_b}` : mine.length && event === success ? `${resolvedOf(mine, "before", success)} → ${resolvedOf(mine, "after", success)}` : "not given";
+        const rank = counts === ", counted in the verdict" ? 0 : event === main ? 1 : 2;
+        rows.push([rank, h("tr", { "data-counted": rank === 0 ? "true" : null },
           h("td", {}, h("code", {}, breakable(id))), h("td", {}, h("code", {}, breakable(event))),
           h("td", {}, counted),
-          h("td", {}, mine.length ? `${resolvedOf(mine, "before", success)} → ${resolvedOf(mine, "after", success)}` : "not listed"),
+          h("td", { "data-piece": "own-count" }, own),
           h("td", {}, given(cell, "rate_a"), " → ", given(cell, "rate_b")),
           h("td", {}, has(cell.ci_lo) && has(cell.ci_hi) ? [figure(cell.ci_lo), " to ", figure(cell.ci_hi)] : "not given"),
           h("td", {}, given(cell, "p", level)),
           h("td", {}, given(cell, "q", level)),
           h("td", {}, given(cell, "mde_fall")),
-          h("td", {}, word + counts)));
+          h("td", {}, word + counts))]);
       }
     }
+    // The rows Prove counted in the verdict stand first, then the rest of the outcome the
+    // comparison is about, then every other outcome, each group in Prove's order.
+    const ordered = rows.map(([rank, row], n) => [rank, n, row]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , row]) => row);
     const runs = (prove && prove.runs) || {};
     const chosen = prove && prove.method_chosen;
     return h("div", { "data-piece": "stats" },
       h("div", { class: "scroll" }, h("table", { class: "figures" },
-        h("thead", {}, h("tr", {}, ["Scenario", "Event", paired ? "Pairs" : "Conversations, before and after", "Resolved before and after", "Rate before and after", `${prove && prove.interval_level ? Math.round(prove.interval_level * 100) + "%" : "The"} interval`, "p", "q", "Smallest fall it could catch", "Prove"].map((t) => h("th", {}, t)))),
-        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: "10" }, "Prove gave no cells for this."))))),
+        h("thead", {}, h("tr", {}, ["Scenario", "Event", paired ? "Pairs" : "Conversations, before and after", "Count of that event, before and after", "Rate before and after", `${prove && prove.interval_level ? Math.round(prove.interval_level * 100) + "%" : "The"} interval`, "p", "q", "Smallest fall it could catch", "Prove"].map((t) => h("th", {}, t)))),
+        h("tbody", {}, ordered.length ? ordered : h("tr", {}, h("td", { colspan: "10" }, "Prove gave no cells for this."))))),
       h("p", { class: "legendrow" },
         h("span", { "data-stat": "test" }, "test: ", h("code", {}, (prove && prove.method) || "not given"), prove && prove.n_tests ? `, over ${plural(prove.n_tests, "test")}` : ""),
         h("span", { "data-stat": "level" }, "level: ", prove && has(prove.q) ? `q ${prove.q}` : "not given"),
@@ -1105,16 +1186,20 @@
         h("span", {}, "Prove")));
   }
 
-  async function codePanel(ctx, s, c, map, panel, changed) {
+  async function codePanel(ctx, s, c, map, panel, changed, ids) {
     let diff = null;
     try { diff = await ctx.get(`/comparisons/${enc(c.name)}/diff`); } catch (e) { diff = null; }
     if (!ctx.alive) return;
     const files = (diff && diff.files) || (c.files || []).map((path) => ({ path, text: null }));
     const nodes = new Map((((map || {}).map || {}).nodes || []).map((x) => [x.id, x]));
     const parts = [...(changed || [])].filter((id) => nodes.has(id));
+    // With no part the change touched by name, the parts it reaches: the ones "Where it lands"
+    // draws from the same record.
+    const reached = parts.length ? [] : (ids || []).filter((id) => nodes.has(id) && nodes.get(id).kind !== "scenario");
     panel.replaceChildren(
-      h("div", { class: "pad", "data-piece": "its-part" }, h("span", { class: "k" }, "Its part on the map"), " ",
-        parts.length ? h("span", { class: "chips" }, parts.map((id) => partChip(s, id, nodes.get(id).name))) : h("span", { class: "mut" }, "The map names no part these files belong to.")),
+      h("div", { class: "pad", "data-piece": "its-part" }, h("span", { class: "k" }, reached.length ? "The parts it reaches on the map" : "Its part on the map"), " ",
+        parts.length || reached.length ? h("span", { class: "chips" }, (parts.length ? parts : reached).map((id) => partChip(s, id, nodes.get(id).name)))
+          : h("span", { class: "mut" }, "The map names no part this change touched or reached.")),
       ...files.map((f) => {
         const path = typeof f === "string" ? f : f.path;
         const text = typeof f === "string" ? null : f.text;
@@ -1174,7 +1259,7 @@
           ? ["The demo’s own two runs replay recorded replies and cost $0, so ", h("code", {}, "poisson demo"), " started them without asking. Any other run starts only when a person presses Start or types y."]
           : "Nothing runs until a person presses Start or types y."),
       h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Status", "Run", "Kind", "Result", "Conversations", "Time", "Cost", "Started by", "When"].map((t) => h("th", {}, t)))),
+        h("thead", {}, h("tr", {}, ["Status", "Run", "Kind", "Result", "Conversations", "Time, the whole run", "Cost", "Started by", "When"].map((t) => h("th", {}, t)))),
         h("tbody", {}, rows.map((row) => runRow(s, row, listed, baselineName, verdicts)))))));
   });
 
@@ -1597,7 +1682,11 @@
           h("span", {}, `${leaves.length} ${leaves.length === 1 ? "is" : "are"} left out`, reachKnown ? (unknownLeft ? `, and ${unknownLeft} of those ${unknownLeft === 1 ? "is" : "are"} unknown, not clear` : ", each clear of this change") : ""), " ",
           h("span", { class: "chips" }, leaves.map((p) => [scenarioChip(s, p.scenario), REACH_WORDS[reachOf(p)] ? h("small", {}, REACH_WORDS[reachOf(p)]) : null])),
           allLink ? [" ", allLink] : null)] : null,
-        h("dt", {}, "What it calls"), h("dd", {}, calls ? h("code", {}, calls) : h("span", { class: "mut" }, "not known")),
+        h("dt", {}, "What it calls"), h("dd", {}, calls ? h("code", {}, calls) : h("span", { class: "mut" }, "not known"),
+          // A plan that replays a recording names the model the recording was made from: it calls
+          // none, so its estimate is $0 and its cap is not spent.
+          (Array.isArray(plan.says) ? plan.says : []).some((line) => /replays recorded replies/.test(String(line)))
+            ? h("small", { "data-piece": "replayed" }, " · its recorded replies are played back: no model is called, so the estimate is $0 and the cap is not spent") : null),
         h("dt", {}, "Expires"), h("dd", {}, when(plan.expires_at))),
         plan.ran ? ranRow(plan.ran, "The command behind it") : null,
         plan.approve_with && plan.approve_with.command ? h("div", { class: "cmd" }, h("span", { class: "label" }, "Or in a terminal"), h("code", {}, plan.approve_with.command), copyButton(plan.approve_with.command, { quiet: true })) : null));
@@ -1778,7 +1867,7 @@
         planButton(ctx, "Plan a tighter baseline", `/systems/${enc(s)}/plans`, { kind: "baseline" }), primaryLink("Back to changes", routes.changes(s))]),
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, "This run is done and is the baseline, for ", money(run.cost_usd), ". This is the same address the plan had; its own page is ",
         h("a", { class: "lnk", href: routes.baseline(s, run.name) }, routes.baseline(s, run.name))) : null,
-      h("p", { class: "lead", "data-lead": true }, all.length ? `${resolved} of ${plural(all.length, "conversation")} ${success}. ` : "", "This is what every change is measured against. ", prove.sentence || ""),
+      h("p", { class: "lead", "data-lead": true }, all.length ? `${resolved} of ${plural(all.length, "conversation")} ${success}. ` : "", "This is what every change is measured against."),
       h("div", { class: "sheet" }, band([
         ["commit", "Commit", commit.sha ? h("span", {}, h("code", {}, String(commit.sha).slice(0, 7)), commit.branch ? h("small", {}, " on ", h("code", {}, commit.branch)) : null, commit.dirty ? h("small", {}, " with changes not committed") : null) : h("span", { class: "mut" }, "not recorded")],
         ["simulated", "Simulated", `${plural(run.episodes, "conversation")}, ${plural(scenarios.length, "scenario")}`],
@@ -1786,7 +1875,8 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
+      ]), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "Each scenario",
@@ -1828,9 +1918,9 @@
     const reachOf = new Map((((map || {}).map || {}).scenarios || []).map((x) => [x.scenario, [...new Set((x.reaches || []).flatMap((y) => y.nodes || []))]]));
     const cite = ((setup.parsed || {}).scenarios || {}).cite;
     return show(ctx, "P6", "scenarios", head([], "Scenarios", [h("span", { class: "sp" }), h("a", { class: "btn2", href: routes.setup(s) }, "Edit in poisson.toml")]),
-      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request. Each run simulates it several times with a simulated customer, and a conversation counts as ", success, " when the request is met or correctly refused."),
+      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request. Each run simulates it several times with a simulated customer. A conversation counts as ", success, " by the rules in ", h("code", {}, "poisson.toml"), ", which read what the agent did; they do not judge whether its answer was right."),
       h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Scenario", "The baseline", "The latest change", "Resolved", "Across changes", "What it goes through", "Steps"].map((t) => h("th", {}, t)))),
+        h("thead", {}, h("tr", {}, ["Scenario", "The baseline", "The latest change", "Resolved", "Across changes", "Parts its recorded conversations used", "Steps"].map((t) => h("th", {}, t)))),
         h("tbody", {}, ids.map((id) => {
           const mine = ((rows && rows.items) || []).filter((x) => x.scenario === id);
           const latestMine = latestPairs.filter((p) => p.scenario === id);
@@ -1847,7 +1937,7 @@
             h("td", {}, scenarioChip(s, id)),
             h("td", {}, mine.length ? PL.runCells(s, mine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
             h("td", {}, !latest ? h("span", { class: "mut" }, "no change measured") : !ranLatest ? h("span", { class: "mut" }, "not run")
-              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, "steady"))),
+              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, "no significant change"))),
             h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length}` : "", ranLatest && latestMine.length ? ` → ${resolvedOf(latestMine, "after", success)}` : ""),
             h("td", {}, PL.acrossBars(bars)),
             h("td", { class: "wrap" }, captured === false ? h("span", { class: "mut", title: "Its runs captured no steps. [capture] instrument in poisson.toml turns capture on." }, "unknown")
@@ -1892,7 +1982,9 @@
     // the badge: the newest change that moved this scenario, by its cell's own word
     const mover = details.find((c) => cellWord(c, id));
     const word = mover ? cellWord(mover, id) : null;
-    const scenarioBadge = mover ? badge(`${word} in #${numberOf(mover.name)}`, toneOf(word)) : badge("steady", "neutral");
+    const newestRead = details.find((c) => readable(c));
+    const scenarioBadge = mover ? badge(`${word} in #${numberOf(mover.name)}`, toneOf(word))
+      : newestRead && !ranScenario(newestRead, id) ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("no significant change", "neutral");
     // The badge names a change's verdict word, so that change's own fixed lines are shown with
     // it, as the server words them, its limit among them. The page words none of its own.
     const moverWording = mover ? await ctx.post("/wording", { record: mover.id, part: "verdict" }).catch(() => null) : null;
@@ -1957,8 +2049,10 @@
       if (typeof x.runs !== "number") continue;
       for (const nid of new Set(x.nodes || [])) reached.set(nid, (reached.get(nid) || 0) + x.runs);
     }
-    const runsOf = new Map([...reached].map(([nid, n]) => [nid, `${plural(n, "conversation")} reached it`]));
-    const pathSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it takes"),
+    // Of how many: every conversation of this scenario the map holds, which is each run's.
+    const ofAll = reachRow && typeof reachRow.runs === "number" ? reachRow.runs : null;
+    const runsOf = new Map([...reached].map(([nid, n]) => [nid, ofAll === null ? `${plural(n, "conversation")} reached it` : `${n} of ${plural(ofAll, "recorded conversation")} reached it`]));
+    const pathSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it takes", ofAll === null ? null : h("small", {}, "counted across every run recorded here")),
       captured === false
         ? h("div", { class: "path", "data-piece": "path", "data-state": "unknown" }, h("p", { class: "soft" },
           lone ? ["Unknown: the newest run of this scenario, ", runChip(s, lone.name, false), ", captured no steps. "] : "Unknown: steps were not captured for this run. ",
@@ -1986,15 +2080,15 @@
         h("td", {}, mine.length ? cellsOf(s, mine, "after", success, run) : h("span", { class: "mut" }, "not run")),
         h("td", {}, mine.length ? resolvedOf(mine, "after", success) : ""),
         h("td", {}, mine.length ? movedOf(mine, success) : ""),
-        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? [badge(`moved it: ${w}`, toneOf(w)), onOther(d, id)] : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "steady in it"),
+        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? [badge(`moved it: ${w}`, toneOf(w)), onOther(d, id)] : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "no significant change"),
         h("td", {}, when(c.created_at)),
-        h("td", {}, chosen && c.name === chosen.name ? h("span", { class: "mut" }, "its funnel is below") : h("a", { class: "lnk", href: `${routes.scenario(s, id)}?change=${numberOf(c.name)}` }, "Read its funnel"))));
+        h("td", {}, chosen && c.name === chosen.name ? (mine.some((p) => p.after) ? h("span", { class: "mut" }, "its funnel is below") : null) : h("a", { class: "lnk", href: `${routes.scenario(s, id)}?change=${numberOf(c.name)}` }, "Read its funnel"))));
     });
     const acrossSheet = h("div", { class: "sheet" }, h("div", { class: "sh" }, "Across changes"),
       h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["", "Conversations, by seed", "Resolved", "Moved", "Verdict", "When", ""].map((t) => h("th", {}, t)))),
         h("tbody", {}, acrossRows))),
-      chosenDetail ? [h("div", { class: "statsrow" }, h("a", { class: "lnk", href: statsUrl.pathname + statsUrl.search, "data-piece": "stats-toggle" }, stats ? "Hide the statistics" : "Show the statistics")),
+      chosenDetail ? [h("div", { class: "statsrow" }, h("a", { class: "lnk", href: statsUrl.pathname + statsUrl.search, "data-piece": "stats-toggle" }, stats ? "Hide how sure" : "How sure")),
         stats ? statsTable(chosenDetail, id, pairs, success) : null] : null);
 
     // 3. where its conversations ended: the funnel
@@ -2020,7 +2114,7 @@
       head(crumbs(s, h("a", { href: routes.scenarios(s) }, "Scenarios")), id, [scenarioBadge, h("span", { class: "sp" }),
         h("a", { class: "btn2", href: `${routes.map(s)}?scenario=${enc(id)}` }, "Open on the system map"),
         file ? copyButton(file, { label: "Copy the file's path", quiet: false }) : null, primary]),
-      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request, simulated several times in every run."),
+      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request, simulated several times in a run."),
       moverSheet,
       h("div", { class: "sheet" }, facts),
       pathSheet,
@@ -2166,7 +2260,8 @@
         ["ended-at", "The step it ended at", doc.ended_at ? h("span", {}, h("code", {}, doc.ended_at), stepAt >= 0 ? h("small", {}, ` step ${stepAt + 1}`) : null) : h("span", { class: "mut" }, "no step recorded")],
         ["steps", "Steps", side ? h("span", { "data-piece": "steps-sides" }, `Before ${(side === "before" ? steps : pairDoc.steps || []).length} · After ${(side === "after" ? steps : pairDoc.steps || []).length}`)
           : h("span", {}, String(steps.length))],
-        ["cost", "Cost", money(doc.cost_usd)],
+        ["cost", "Cost", (doc.cost_usd === null || doc.cost_usd === undefined) && run && Number(run.cost_usd) === 0 && run.cost_usd !== null && run.cost_usd !== ""
+          ? h("span", {}, money(doc.cost_usd), h("small", { "data-piece": "run-cost" }, " · its run cost ", money(run.cost_usd))) : money(doc.cost_usd)],
         ["change", "Change", comparison ? changeChip(s, comparison.name, listed.has(comparison.name)) : isBase ? h("span", {}, "the baseline") : h("span", { class: "mut" }, "no change")],
         ["run", "Run", runChip(s, runName, isBase)],
         ["scenario", "Scenario", scenarioChip(s, doc.scenario)],
@@ -2282,7 +2377,7 @@
       grid.append(h("div", { class: "st" }, `Step ${i + 1}`), ...cells);
     }
     const called = (held) => ((held.tools_called || []).length ? held.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
-    const sideWords = (label, held) => [h("b", {}, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    const sideWords = (label, held) => [h("span", { class: "k" }, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];
     box.append(grid, side
       ? h("p", { class: "pad soft", "data-piece": "sides-ended" }, sideWords("Before", side === "before" ? doc : pairDoc), h("br"), sideWords("After", side === "after" ? doc : pairDoc))
       : h("p", { class: "pad soft" }, "Tools called: ", called(doc), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
@@ -2346,9 +2441,16 @@
         : setup.accepted_sha256 === setup.sha256 ? when(setup.accepted_at)
           : h("span", { class: "mut", "data-piece": "not-accepted" }, "not accepted as it stands")],
       ["checked", "Last checked against this repo", setup.checked_at ? when(setup.checked_at) : h("span", { class: "mut" }, "not checked")],
-      ["behind", "Behind this repo", behind === null || behind === undefined ? h("span", { class: "notrec" }, "not known") : behind === 0 ? "up to date" : `${behind} behind`],
-    ])));
+      // Up to date is said by the badge and the line above the band; the band says it only otherwise.
+      behind === 0 ? null : ["behind", "Behind this repo", behind === null || behind === undefined ? h("span", { class: "notrec" }, "not known") : `${behind} behind`],
+    ].filter(Boolean))));
+    const system = await ctx.maybe(`/systems/${enc(s)}`);
+    if (!ctx.alive) return;
     parts.push(decisions(setup));
+    if (system && system.demo) {
+      parts.push(h("p", { class: "pad small soft", "data-piece": "demo-setup-note" }, "On this demo: its two runs replay recordings, so they spend $0 whatever the cap, and play each request as many times as the recording holds. ",
+        h("code", {}, "replicates"), " under ", h("code", {}, "[sweep]"), " in the file is the setting for a run that calls a model."));
+    }
     if (typeof setup.text === "string") {
       const file = h("details", { class: "sheet", "data-piece": "file" }, h("summary", { class: "sh" }, "Open the file: poisson.toml as it is"),
         h("pre", { class: "diff" }, numberedFile(setup.text)));
@@ -2377,6 +2479,16 @@
     return words.map((word, i) => [i ? ", " : "", h("code", {}, String(word))]);
   }
 
+  /** A rule in words: for which requests, and what it reads of the conversation. */
+  function ruleWords(rule) {
+    const who = Array.isArray(rule.scenarios) && rule.scenarios.length ? [rule.scenarios.map((id, i) => [i ? ", " : "", h("code", {}, String(id))]), ": "] : "any request: ";
+    const value = rule.value === null || rule.value === undefined ? null : h("code", {}, String(rule.value));
+    if (rule.when === "tool_called" && value) return [who, "the agent called ", value];
+    if (rule.when === "result_contains" && value) return [who, "its last reply holds ", value];
+    if (rule.when === "ended" && value) return [who, "the customer ended it, ", value];
+    return [who, h("code", {}, String(rule.when)), value ? [" ", value] : null];
+  }
+
   function decisions(setup) {
     const p = setup.parsed || {};
     const entry = p.entry || {};
@@ -2397,8 +2509,9 @@
         h("dt", {}, "Its scenarios"), h("dd", {}, plural((scen.ids || []).length, "scenario"), ": ", (scen.ids || []).map((id, i) => [i ? ", " : "", h("code", {}, id)]), " · ", cite(scen.cite, at.scenarios)),
         h("dt", {}, "What counts as an outcome"), h("dd", {},
           h("div", {}, "success ", outcomeWords(out.success), " · failure ", outcomeWords(out.failure), " · otherwise ", outcomeWords(out.default), " · ", cite(out.cite, at.outcomes)),
-          (out.rules || []).map((rule) => h("div", {}, h("code", {}, rule.when), " gives ", h("code", {}, rule.outcome), " · ", cite(rule.cite, rule.line)))),
-        h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? `$${cap.cap_usd} a run` : "not given", " · ", cite(cap.cite, at.cap))));
+          (out.rules || []).length ? h("div", { class: "small soft", "data-piece": "rules-order" }, "The first rule that matches decides, in this order:") : null,
+          (out.rules || []).map((rule) => h("div", { "data-piece": "rule" }, ruleWords(rule), " gives ", h("code", {}, rule.outcome), " · ", cite(rule.cite, rule.line)))),
+        h("dt", {}, "The cap"), h("dd", {}, cap.cap_usd ? [`$${cap.cap_usd} a run`, h("small", { "data-piece": "cap-note" }, " · the most a run that calls a model may spend")] : "not given", " · ", cite(cap.cite, at.cap))));
   }
 
   function setupChange(ctx, s, change, first, setup) {

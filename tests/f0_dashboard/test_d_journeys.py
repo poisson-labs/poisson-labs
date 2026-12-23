@@ -82,7 +82,7 @@ def test_the_path_counts_the_conversations_that_reached_a_part_as_conversations(
     conversations, so the count is never worded as runs."""
     page = dash.open(ROUTES["P7"], ready="P7")
     path = d.text_of(d.part(page, "path"))
-    assert re.search(r"\b\d+ conversations? reached it\b", path), path
+    assert re.search(r"\b\d+ of \d+ recorded conversations? reached it\b", path), path
     assert not re.search(r"\bruns? reached it\b", d.main_text(page))
 
 
@@ -145,7 +145,7 @@ def test_a_steady_scenario_asks_for_no_lines(dash: Dash, standin: Standin) -> No
     steady = next(row["scenario"] for row in standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
                   if row["scenario"] not in _moved_scenarios(standin))
     page = dash.open(f"/{S}/scenarios/{steady}", ready="P7")
-    assert d.text_of(d.part(page, "badge").first) == "steady"
+    assert d.text_of(d.part(page, "badge").first) == "no significant change"
     assert d.part(page, "verdict-line").count() == 0 and LIMIT not in d.main_text(page)
     assert not [c for c in standin.calls() if c.path.endswith("/wording")]
 

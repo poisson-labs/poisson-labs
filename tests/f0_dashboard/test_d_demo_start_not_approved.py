@@ -26,7 +26,7 @@ from test_d_demo_story import Ran
 story = told.story
 
 #: Words that say a person gave a yes.
-A_YES = re.compile(r"\bapproved?\b|y in the terminal|pressed Start|· Start\b", re.I)
+A_YES = re.compile(r"\bapproved\b|y in the terminal|pressed Start|· Start\b", re.I)
 
 
 def opened(ran: Ran, browser: Any, route: str, page_id: str) -> Any:

@@ -619,7 +619,8 @@
     nav.replaceChildren(...TABS.map(([id, words, to]) => {
       const a = h("a", { href: to(r.system), "data-tab": id, "aria-current": TAB_OF[r.page] === id ? "page" : null }, words);
       const count = c[id];
-      if (count !== undefined && count !== null) a.append(h("span", { class: "count", "data-tab-count": true, "data-tone": id === "setup" && count > 0 ? "worse" : null }, String(count)));
+      // Setup's count is of changes waiting to be read: none waiting shows no count.
+      if (count !== undefined && count !== null && !(id === "setup" && count === 0)) a.append(h("span", { class: "count", "data-tab-count": true, "data-tone": id === "setup" && count > 0 ? "worse" : null }, String(count)));
       if (id === "runs" && c.running) a.append(h("span", { class: "livedot", "data-running-dot": true, title: "A run is going" }));
       return a;
     }));

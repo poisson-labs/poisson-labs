@@ -353,12 +353,12 @@ def test_d_35_a_scenario_with_none_failing_says_so_and_draws_no_funnel(dash: Das
 
 
 def test_d_35_a_scenarios_badge_is_the_cells_own_word_or_steady(dash: Dash, standin: Standin) -> None:
-    """D.35: a scenario no change moved reads "steady". One a change moved reads that
+    """D.35: a scenario no change moved reads "no significant change". One a change moved reads that
     scenario's own word from Prove's cell and the change's number, whatever the change's own
     verdict is."""
     # `address-change` is the scenario no change of the fixture moved: Prove's word for each of its cells is `unchanged`.
     page = dash.open(f"/{S}/scenarios/address-change", ready="P7")
-    assert d.text_of(d.part(page, "badge").first) == "steady"
+    assert d.text_of(d.part(page, "badge").first) == "no significant change"
     assert d.comparison(standin, SWAP)["verdict"] == "higher"
     page = dash.open(p7_worse(standin), ready="P7")
     badge = d.part(page, "badge").first

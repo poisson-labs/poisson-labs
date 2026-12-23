@@ -82,10 +82,10 @@ BASELINE = "This is the baseline."
 ONE_EDIT = "The demo now makes one edit for you, to one agent's instructions:"
 EDITED_NOW = "The file in your folder is edited now. Nothing is committed."
 MORE_LINES = "and {n} more lines"
-SAME_AGAIN = ("Same requests, in the same order. The two versions were recorded separately, so one conversation can differ by "
-              "chance. That is why each request is played {times} times: the result is what changed across them.")
-SAME_AGAIN_UNCOUNTED = ("Same requests, in the same order. The two versions were recorded separately, so one conversation can "
-                        "differ by chance. That is why each request is played many times: the result is what changed across them.")
+SAME_AGAIN = ("The two versions were recorded separately, so the same request can end differently by chance. That is why each is "
+              "played {times} times: the result is what changed across them.")
+SAME_AGAIN_UNCOUNTED = ("The two versions were recorded separately, so the same request can end differently by chance. That is why "
+                        "each is played many times: the result is what changed across them.")
 REACHED = "{k} of the {n} requests run."
 ALL_REACHED = "All {n} requests run: none could be left out."
 SKIPPED = "{names} {verb} skipped: none of {its} recorded conversations used what the edit touches."
@@ -94,21 +94,25 @@ ONE_PAIR_LATER = "One of those {n} conversations, before and after, at the custo
 ENDED = "the whole conversation ended: {outcome}"
 READ_ONE_BELOW = "Open the page below to read one of them."
 SMALL_ONE = "A run this size can miss a small one."
-HOW_SURE = 'How sure this is, in numbers: "How sure" on the page below, or /stats in `poisson`.'
+HOW_SURE = 'The numbers: "How sure" on the page below, or /stats in `poisson` from {folder}.'
+#: Where there is no page below: run with nothing installed, the server ends with the command.
+HOW_SURE_NO_PAGE = "The numbers: install Poisson Labs, then /stats in `poisson` from {folder}."
 CALLED_TOOL = "The agent called {value}, and poisson.toml:{line} counts that call as a failure for this request."
 DECIDED_BY = "Decided by the rule at poisson.toml:{line}."
 READ_BOTH = "Read both conversations in full, and the other {n} pairs:"
 READ_EVERY = "Read every conversation, before and after:"
 OPENING_IT = "(opening in your browser)"
 OPEN_IT = "Open it in a browser"
-RUN_AGAIN = ("Run it again:  delete {folder} and run `poisson demo`. The counts come out the same, because the customers and the "
-             "model's replies are recorded.")
+RUN_AGAIN = ("Run it again:  {again} shows this result and runs nothing. For a fresh run, delete {folder} first: its "
+             "conversations go with it and the counts come out the same.")
+AGAIN_INSTALLED = "`poisson demo`"
+AGAIN_NOT_INSTALLED = "the same command"
 YOUR_OWN = "Your own agent, from its repo:"
 INSTALL_LINE = "pip install poisson-labs"
 LOOK_ROW = ("poisson look", "reads it as step 2 did. Writes nothing, runs nothing, needs no key.")
 INIT_ROW = ("poisson init", 'sets it up. In a coding agent, ask it: "set this repo up"')
 STILL_UP = "The dashboard is running. Stop it with `poisson down`."
-UP_AGAIN = "`poisson up` prints its address again."
+UP_AGAIN = "`poisson up` prints a link to it."
 FOREGROUND = "Dashboard running. Ctrl-C stops it."
 #: Run with nothing installed and no browser to open, the server this command started ends with it.
 SEE_IT_LATER = ("To read every conversation in the dashboard: install Poisson Labs, then run `poisson up` in {folder}.")
@@ -562,11 +566,14 @@ class Story:
     `how_sure` is given for a throwaway demo: the line step 6 ends with in place of the one
     that names the page below, which a throwaway never has."""
 
-    def __init__(self, screen: Screen, lab: Any, host: Any, *, system: str, folder: Path, shown: str, how_sure: str | None = None) -> None:
+    def __init__(self, screen: Screen, lab: Any, host: Any, *, system: str, folder: Path, shown: str, how_sure: str | None = None,
+                 no_page: bool = False, installed: bool = True) -> None:
         self.screen, self.lab, self.host = screen, lab, host
         self.system, self.name = system, quote(system, safe="")
         self.folder, self.shown = Path(folder), shown
-        self.throwaway, self.how_sure = how_sure is not None, how_sure or HOW_SURE
+        self.installed = installed
+        self.throwaway = how_sure is not None
+        self.how_sure = how_sure or (HOW_SURE_NO_PAGE if no_page else HOW_SURE).format(folder=shown)
         self.setup, self.setup_text = setup_of(self.folder)
         self.success = success_of(self.setup)
         held = self.setup.get("scenarios")
@@ -1005,7 +1012,7 @@ class Story:
         else:
             s.para(SEE_IT_LATER.format(folder=self.shown))
         s.say()
-        s.para(RUN_AGAIN.format(folder=self.shown))
+        s.para(RUN_AGAIN.format(folder=self.shown, again=AGAIN_INSTALLED if installed else AGAIN_NOT_INSTALLED))
         s.say()
         s.para(YOUR_OWN)
         if not installed:

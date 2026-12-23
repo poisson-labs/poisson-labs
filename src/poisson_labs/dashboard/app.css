@@ -411,6 +411,8 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 .three .partmark { color: var(--worse); font-weight: 600; font-size: 12.5px; margin-bottom: 6px; }
 .three [data-marked="true"] { box-shadow: inset 3px 0 0 var(--worse); }
 .openedmark { font-weight: 400; color: var(--muted); }
+.nextlist { margin: 0; padding-left: 34px; }
+.nextlist li { margin: 0 0 6px; }
 .toast { padding: 9px 14px; border-radius: 8px; background: var(--well); color: var(--soft); margin-bottom: 14px; }
 .statsrow { display: flex; gap: 6px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); }
 .legendrow { padding: 8px 16px 12px; font-size: 12px; color: var(--muted); display: flex; gap: 4px 14px; flex-wrap: wrap; }

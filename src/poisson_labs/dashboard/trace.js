@@ -18,6 +18,10 @@
 
   const NO_STEP_COUNTS = "The installed Trace does not print step counts. poisson doctor shows its version.";
   const COMPARE_NOT_ASKED = "Trace was not asked whether the two sides end at different steps; that needs the hazard ratio worth catching.";
+  /** The one term of Trace's that sentence uses, said once beside it. */
+  const HAZARD_RATIO = "A hazard ratio is how many times more often conversations end at a step on one side than on the other. A person names the size worth catching; none was named for this run.";
+  /** Trace's words for how a conversation ended at a step, as a person reads them. */
+  const END_WORDS = { died: "did not resolve", ended: "finished here another way" };
   const COMPARE_REFUSED = "Trace could not compare where this scenario's conversations end on the two sides.";
 
   // ------------------------------------------------------------------ the funnel
@@ -143,6 +147,7 @@
       h("div", { class: "under" },
         excluded > 0 ? h("p", { "data-piece": "excluded" }, `${excluded === 1 ? "1 conversation is" : excluded + " conversations are"} not on Trace's step clock and ${excluded === 1 ? "is" : "are"} not counted here.`) : null,
         notCompared ? h("p", { "data-piece": "trace-compare" }, notCompared) : null,
+        notCompared === COMPARE_NOT_ASKED ? h("p", { class: "small", "data-piece": "trace-term" }, HAZARD_RATIO) : null,
         // Trace's sentences say what it cannot say without saying that they do: one line of the
         // page's own stands above them.
         cannot.length ? h("p", { class: "k", "data-piece": "cannot-say-heading" }, "What Trace cannot say") : null,
@@ -173,7 +178,7 @@
       if (old) old.remove();
       if (!now) {
         const ends = Object.entries(entry.ends || {}).filter(([, n]) => typeof n === "number" && n > 0);
-        cell.append(h("div", { class: "ends", "data-piece": "ends" }, ends.length ? ends.map(([word, n], i) => [i ? ", " : "", `${n} ${word}`]) : "none ended at this step"));
+        cell.append(h("div", { class: "ends", "data-piece": "ends" }, ends.length ? ends.map(([word, n], i) => [i ? ", " : "", h("span", { "data-end": word }, `${n} ${word}`, END_WORDS[word] ? h("small", {}, ` (${END_WORDS[word]})`) : null)]) : "none ended at this step"));
       }
     });
     return h("tr", { "data-step": entry.step },
