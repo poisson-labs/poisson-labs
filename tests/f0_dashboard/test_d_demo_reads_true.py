@@ -298,6 +298,18 @@ def test_the_demos_first_action_opens_the_failing_conversation(real: Ran, browse
     assert d.route_of(primary.get_attribute("href")) == f"/{system}/runs/{after}/conversations/{pair.get_attribute('data-scenario')}:{pair.get_attribute('data-seed')}"
 
 
+def test_the_banner_and_the_terminal_say_the_same_of_what_decides_a_conversation(real: Ran, browser: Any) -> None:
+    """Some of the recording's conversations ended by an error or at the turn limit, with no rule
+    of the setup file matched: neither place says a rule decides each of them."""
+    banner = d.words(d.part(change_page(real, browser), "demo-banner").inner_text())
+    assert "Actions, errors and turn limits decide how each conversation ended. No model grades." in banner, banner
+    assert "A rule in" not in banner, banner
+    assert "Actions, errors and turn limits decide. No model grades." in real.shown.flat(2), real.shown.step(2)
+    success, comparison = real.told().success, real.comparison()
+    rows = [row for side in ("before", "after") for row in real.stage.items(f"/runs/{real.kd.q(comparison['runs'][side]['name'])}/rows")]
+    assert any(row["outcome"] == "app_error" != success for row in rows), "no conversation of the recording ended by an error"
+
+
 def test_a_replayed_conversations_cost_says_what_its_run_cost(real: Ran, browser: Any) -> None:
     system, _, comparison = names(real)
     pair = real.stage.items(f"/comparisons/{real.kd.q(comparison['name'])}/rows")[0]

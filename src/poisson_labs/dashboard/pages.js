@@ -593,7 +593,7 @@
       h("p", { class: "pad" }, "A sample airline support agent, on your machine: a fork of OpenAI’s open source Customer Service Agents Demo. ",
         "The model’s replies were recorded", demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? ` on ${day}` : "",
         ", once for the agent as it was and once after one edit, and are played back; the agent’s code ran here. ",
-        "A rule in ", h("code", {}, "poisson.toml"), ", and no model, says how each conversation ended."),
+        "Actions, errors and turn limits decide how each conversation ended. No model grades."),
       h("p", { class: "pad small demofoot" }, h("span", {}, "How the lab reads the agent: ", h("a", { class: "lnk", href: routes.setup(s) }, "Setup")),
         h("span", {}, "The folder: ", h("code", {}, `./${s}`))));
   }
