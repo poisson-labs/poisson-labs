@@ -114,7 +114,7 @@ def test_d_9_o40s_not_captured_answer_is_the_no_text_state(dash: Dash, standin: 
     text = d.text_of(box)
     assert "Text was not captured for this run" in text and "[capture] content" in text
     assert "this text is read from your own disk" not in text
-    assert len(standin.calls("O40")) == 1
+    assert sorted(r.path for r in standin.calls("O40")) == sorted(d.text_paths(standin))      # each side of the pair, once
 
 
 def test_d_9_copy_as_text_says_text_was_not_captured(dash: Dash, standin: Standin) -> None:

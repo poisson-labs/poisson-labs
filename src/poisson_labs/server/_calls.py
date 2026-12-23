@@ -441,6 +441,13 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
             raise wire.Refuse("unavailable", "git_missing", sentence=refused.sentence) from refused
         raise wire.Refuse("refused", "demo_folder_taken" if refused.reason == "taken" else "demo_not_laid",
                           sentence=refused.sentence) from refused
+    if made:
+        # A copy laid now starts clean. A plan made on an earlier copy, since deleted, that
+        # nobody started is no plan of this one, and is not left waiting on it.
+        for waiting in [name for name, kept in lab.plans.items()
+                        if kept["plan"].get("system") == found.system and kept["plan"].get("job") is None
+                        and kept["plan"].get("replaced_by") is None]:
+            lab.drop_plan(waiting)
     held = lab.folders()
     for slug, known in held.items():
         if os.path.realpath(known) == os.path.realpath(folder):

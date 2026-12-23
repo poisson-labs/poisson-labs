@@ -6,7 +6,15 @@ every Python it starts, and changes nothing the look does unless a test asks:
   server) is written down: method, host, port, path, headers and body;
 - `KD_LOOK_FAIL_ON=<pattern>`: the look's own first request whose `METHOD path` matches raises a
   `RuntimeError` in the look's own process, as a failure nobody expected would;
-- `KD_LOOK_STDIN`: every read of standard input is written down, with what was read.
+- `KD_LOOK_STDIN`: every read of standard input is written down, with what was read;
+- `KD_LOOK_HOLD=<pattern>`: the look's own k-th request whose `METHOD path` matches leaves a file
+  `held-<k>` in `$KD_LOOK_CONTROL` and waits, before it is sent, for as long as a file `hold-<k>`
+  is there: a test looks at what is on the screen before the request the look is about to make.
+- `KD_LOOK_ALTER=<file>`: a JSON list of `{"on": pattern, "set": {key: value}}`. The answer the
+  look reads to each of its own requests whose `METHOD path` matches is given with those
+  top-level keys set, as if the server had returned them. The server itself is not touched.
+
+Every request written down carries the time it was about to be sent (`at`, `time.time()`).
 
 It reads no key and calls nothing.
 """
@@ -20,11 +28,17 @@ if os.environ.get("KD_NETOFF_LOG") and os.path.isfile(_NETOFF):
     with open(_NETOFF, encoding="utf-8") as _f:
         exec(compile(_f.read(), _NETOFF, "exec"), {"__name__": "kd_netoff", "__file__": _NETOFF})  # noqa: S102
 
-#: Whether this process is the look itself (`python -m poisson_labs look …`), not a tool it started.
-_LOOK = "poisson_labs" in getattr(sys, "orig_argv", []) and "look" in getattr(sys, "orig_argv", [])
+#: Whether this process is the look itself (`python -m poisson_labs look …`, or the demo by its
+#: own first word, `python -m poisson_labs demo …`), not a tool it started.
+_ARGV = list(getattr(sys, "orig_argv", []))
+_WORDS = _ARGV[_ARGV.index("poisson_labs") + 1:] if "poisson_labs" in _ARGV else []
+_LOOK = "look" in _WORDS or _WORDS[:1] == ["demo"]
 _REQUESTS = os.environ.get("KD_LOOK_REQUESTS")
 _FAIL_ON = os.environ.get("KD_LOOK_FAIL_ON") if _LOOK else None
 _STDIN = os.environ.get("KD_LOOK_STDIN") if _LOOK else None
+_HOLD = os.environ.get("KD_LOOK_HOLD") if _LOOK else None
+_CONTROL = os.environ.get("KD_LOOK_CONTROL")
+_ALTER = os.environ.get("KD_LOOK_ALTER") if _LOOK else None
 
 
 def _note(path, doc):
@@ -35,19 +49,28 @@ def _note(path, doc):
         pass
 
 
-if _REQUESTS or _FAIL_ON:
+if _REQUESTS or _FAIL_ON or _HOLD or _ALTER:
     import http.client
     import re
+    import time
 
     _real = http.client.HTTPConnection.request
     _count = [0]
     _failed = []
+    _held = [0]
 
     def _request(self, method, url, body=None, headers=None, **more):
         _count[0] += 1
+        self._kd_asked = f"{method} {url}"
+        if _HOLD and _CONTROL and re.search(_HOLD, f"{method} {url}"):
+            _held[0] += 1
+            with open(os.path.join(_CONTROL, f"held-{_held[0]}"), "w", encoding="utf-8") as f:
+                f.write(f"{method} {url}")
+            while os.path.exists(os.path.join(_CONTROL, f"hold-{_held[0]}")):
+                time.sleep(0.02)
         if _REQUESTS:
             text = body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else (body if isinstance(body, str) else None)
-            _note(_REQUESTS, {"pid": os.getpid(), "look": _LOOK, "n": _count[0], "method": method, "host": self.host, "port": self.port, "path": url,
+            _note(_REQUESTS, {"pid": os.getpid(), "look": _LOOK, "n": _count[0], "at": time.time(), "method": method, "host": self.host, "port": self.port, "path": url,
                               "headers": {str(k): str(v) for k, v in dict(headers or {}).items()}, "body": text})
         if _FAIL_ON and not _failed and re.search(_FAIL_ON, f"{method} {url}"):
             _failed.append(1)
@@ -55,6 +78,31 @@ if _REQUESTS or _FAIL_ON:
         return _real(self, method, url, body=body, headers=headers or {}, **more)
 
     http.client.HTTPConnection.request = _request
+
+if _ALTER:
+    _answer = http.client.HTTPConnection.getresponse
+
+    def _getresponse(self, *a, **k):
+        reply = _answer(self, *a, **k)
+        asked = getattr(self, "_kd_asked", "")
+        try:
+            with open(_ALTER, encoding="utf-8") as f:
+                rules = [rule for rule in json.load(f) if re.search(rule["on"], asked)]
+        except (OSError, ValueError):
+            rules = []
+        if rules:
+            raw = reply.read()
+            try:
+                doc = json.loads(raw)
+                for rule in rules:
+                    doc.update(rule["set"])
+                raw = json.dumps(doc).encode("utf-8")
+            except (ValueError, AttributeError):
+                pass
+            reply.read = lambda *a, **k: raw
+        return reply
+
+    http.client.HTTPConnection.getresponse = _getresponse
 
 if _STDIN:
     class _Watched:

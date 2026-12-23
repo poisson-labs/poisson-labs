@@ -482,6 +482,16 @@ def row_doc(standin: Standin, run: str, row: dict) -> dict:
     return standin.get(f"/runs/{run}/rows/{row['id']}")
 
 
+def text_paths(standin: Standin, run: str = SWAP_RUN, row: dict | None = None) -> list[str]:
+    """The O40 paths a conversation's Transcript reads: its own row's text and, when the row is
+    one side of a pair, the other side's, which is shown beside it."""
+    doc = row_doc(standin, run, row or row_of(standin, run))
+    paths = [f"/runs/{run}/rows/{doc['id']}/content"]
+    if doc.get("pair"):
+        paths.append(f"/runs/{doc['pair']['run']}/rows/{doc['pair']['row']}/content")
+    return paths
+
+
 def conversation_route(run: str = SWAP_RUN, scenario: str = SCENARIO, seed: int = SEED, **query: str) -> str:
     return f"/{S}/runs/{run}/conversations/{scenario}:{seed}" + ("?" + urllib.parse.urlencode(query) if query else "")
 

@@ -166,6 +166,7 @@ jobs:
           - folder: demo_recording
             tools-on-path: true
           - folder: f0_dashboard
+            build: true
             browsers: true
           - folder: f1_distribution
             build: true

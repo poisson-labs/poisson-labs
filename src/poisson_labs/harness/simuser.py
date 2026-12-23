@@ -229,6 +229,21 @@ def messages_reply(doc: Any) -> str:
     )
 
 
+_TRUST: Any = None
+
+
+def trust() -> Any:
+    """The certificate authorities a call's client trusts, as `httpx` builds them by default,
+    built once in a process. A client made for one call would read the whole bundle again:
+    a few milliseconds each time, several times in every conversation."""
+    global _TRUST
+    if _TRUST is None:
+        import httpx
+
+        _TRUST = httpx.create_ssl_context(trust_env=False)
+    return _TRUST
+
+
 def _ask_messages(
     user_base_url: str, model: str, system: str, transcript: Sequence[tuple[str, str]]
 ) -> str:
@@ -243,6 +258,7 @@ def _ask_messages(
             headers={"x-api-key": SENTINEL, "anthropic-version": ANTHROPIC_VERSION},
             timeout=CUSTOMER_TIMEOUT_S,
             trust_env=False,
+            verify=trust(),
         )
     except httpx.HTTPError as exc:
         raise CustomerCallError(

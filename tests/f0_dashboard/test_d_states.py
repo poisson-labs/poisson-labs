@@ -221,7 +221,7 @@ STATES: list[tuple] = [
     ("P2", "part of the set run", p2_part, "P2", "read", ["2 scenarios were not run", "not run"], "See where it fails"),
     ("P2", "trade", p2_trade, "P2", "read", ["trade"], "See where it fails"),
     ("P2", "too small to tell", at(d.change_route(d.TOO_SMALL)), "P2", "read", ["too small to tell"], "Plan a larger run"),
-    ("P2", "no significant change", at(d.change_route(d.NO_CHANGE)), "P2", "read", ["no significant change", "This run could not have seen a change smaller than"], None),
+    ("P2", "no significant change", at(d.change_route(d.NO_CHANGE) + "?stats=1"), "P2", "read", ["no significant change", "This run could not have seen a change smaller than"], None),
     ("P2", "stopped by the cap", p2_capped, "P2", "capped", ["cap"], "Plan the rest"),
     ("P2", "not read", p2_not_read, "P2", "not-read", ["This result needs a newer version of the lab."], None),
     ("P2", "no change at this address", at(d.change_route(d.GONE)), "P2", "not-here", ["This change is not on this machine."], "See the changes that are here"),
@@ -304,9 +304,9 @@ def test_d_35_setup_behind_shows_each_change_and_its_two_actions(dash: Dash, sta
 def test_d_35_a_change_that_is_worse_is_orange_and_one_that_trades_is_split(dash: Dash, standin: Standin) -> None:
     """D.35: the badge of a change that is worse has the worse tone; a trade's has the trade
     tone; stopped by the cap has no verdict word at all."""
-    page = dash.open(d.change_route(WORSE), ready="P2")
+    page = dash.open(d.change_route(WORSE) + "?stats=1", ready="P2")     # the verdict's sheet is inside "How sure"
     assert d.part(page, "badge", d.part(page, "verdict-line")).get_attribute("data-tone") == "worse"
-    page = dash.open(p2_trade(standin), ready="P2")
+    page = dash.open(p2_trade(standin) + "?stats=1", ready="P2")
     assert d.part(page, "badge", d.part(page, "verdict-line")).get_attribute("data-tone") == "trade"
     page = dash.open(p2_capped(standin), ready="P2")
     words = [d.words(t) for t in d.part(page, "badge").all_inner_texts()]
@@ -353,12 +353,13 @@ def test_d_35_a_scenario_with_none_failing_says_so_and_draws_no_funnel(dash: Das
 
 
 def test_d_35_a_scenarios_badge_is_the_cells_own_word_or_steady(dash: Dash, standin: Standin) -> None:
-    """D.35: a scenario no change moved reads "steady". One a change moved reads that
+    """D.35: a scenario no change moved reads "no significant change" and the number of the newest
+    change that was read. One a change moved reads that
     scenario's own word from Prove's cell and the change's number, whatever the change's own
     verdict is."""
     # `address-change` is the scenario no change of the fixture moved: Prove's word for each of its cells is `unchanged`.
     page = dash.open(f"/{S}/scenarios/address-change", ready="P7")
-    assert d.text_of(d.part(page, "badge").first) == "steady"
+    assert re.fullmatch(r"no significant change in #\d+", d.text_of(d.part(page, "badge").first))
     assert d.comparison(standin, SWAP)["verdict"] == "higher"
     page = dash.open(p7_worse(standin), ready="P7")
     badge = d.part(page, "badge").first

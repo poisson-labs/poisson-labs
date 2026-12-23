@@ -116,8 +116,9 @@
     legend.append(h("span", {}, "A line: declared in poisson.toml."));
     if (kinds.has("dashed")) legend.append(h("span", {}, "Dashed: only seen in runs."));
     if (kinds.has("dotted")) legend.append(h("span", {}, "Dotted: stale."));
-    legend.append(h("span", {}, "A line from a scenario: a part its recorded runs went through."));
-    legend.append(h("span", {}, "An orange count: conversations of the latest change that ended at that part."));
+    legend.append(h("span", {}, "A line from a scenario: a part its recorded conversations used."));
+    legend.append(h("span", {}, "An orange “ended here” count: conversations of the latest change that did not resolve and whose last step was that part. It is not how many failed."));
+    legend.append(h("span", {}, "A service is a part poisson.toml declares with files of its own; in an agent system that is often one specialist agent."));
 
     const shown = show(ctx, "P9", "map",
       head([], "System map", [h("span", { class: "sp" }), seg]),
@@ -130,7 +131,8 @@
       h("div", { class: "sheet" }, PL.band([
         ["baseline", "Baseline", hasBaseline ? PL.runChip(s, system.baseline.name, true) : h("span", { class: "mut" }, "none yet")],
         ["checkout", "Read from", !doc.checkout ? h("span", { class: "mut" }, "not known") : doc.checkout.git === false ? "a folder that is not a git checkout"
-          : h("span", {}, "the git checkout of ", h("code", {}, doc.checkout.here || "a repo not named in poisson.toml"), doc.checkout.shallow ? " (a shallow clone)" : "")],
+          : doc.checkout.here ? h("span", {}, "the git checkout of ", h("code", {}, doc.checkout.here), doc.checkout.shallow ? " (a shallow clone)" : "")
+            : h("span", {}, "this folder’s git checkout", doc.checkout.shallow ? " (a shallow clone)" : "")],
       ])),
       notOnMap ? h("p", { class: "callout q", "data-no-such-part": true }, NO_SUCH_PART) : null,
       declaredNothing ? h("p", { class: "callout q" }, h("span", {}, h("code", {}, "poisson setup"), " proposes the rest from your code."), copyButton("poisson setup", {})) : null,
@@ -222,7 +224,7 @@
           h("span", { class: "nm" }, n.name),
           sub ? [" ", h("span", { class: "sub" }, sub)] : null,
           fact.changed_since_baseline === true ? [" ", h("span", { class: "changed" }, "changed")] : null,
-          count ? [" ", h("span", { "data-ended-here": true, title: `${count} conversations of the latest change ended here` }, String(count))] : null,
+          count ? [" ", h("span", { "data-ended-here": true, title: `${count} conversations of the latest change ended here` }, String(count)), h("small", { "data-piece": "ended-here-words" }, " ended here")] : null,
           view.mode === "changes" && git && commits > 0 ? [" ",
             h("span", { "data-commit-bar": true, "data-strength": strength, title: `${commits} commits in the last 30 days` }), " ",
             h("span", { "data-commit-pill": true, "data-strength": strength, title: `${commits} commits in the last 30 days` }, String(commits))] : null);
@@ -377,7 +379,7 @@
           h("a", { class: "btn2", href: routes.scenario(view.s, name) }, "Open the scenario"), clearButton(view))),
       h("div", { class: "pad" }, !row || !row.runs
         ? h("p", {}, "This scenario is not yet run: no run of it is recorded here.")
-        : h("p", {}, `It went through these parts in ${row.runs} recorded runs: `,
+        : h("p", {}, `Its ${row.runs} recorded conversations, across every run here, used these parts: `,
           reached.length ? h("span", { class: "chips" }, reached.map((id) => (view.byId.get(id) ? partChip(view.s, id, view.byId.get(id).name) : h("code", {}, id)))) : "no part is named in them."))));
     PL.applyStopped();
   }
@@ -392,7 +394,9 @@
     const env = !refused && got && got.downstream ? got.downstream : null;
     const lines = [];
     lines.push(line("what", h("b", {}, node.name), `, a ${node.kind}. `,
-      declared.length ? ["Declared at ", declared.map((d, i) => [i ? ", " : "", h("code", {}, d)]), "."] : "It is not declared in poisson.toml; recorded runs show it."));
+      declared.length ? ["Declared at ", declared.map((d, i) => [i ? ", " : "", h("code", {}, d)]), "."]
+        : (node.origins || []).includes("declared") ? ["Named in ", h("code", {}, "poisson.toml"), ", with no file and line of its own."]
+          : "It is not declared in poisson.toml; recorded runs show it."));
     if (refused) {
       lines.push(h("p", { class: "callout q pad" }, (refused.sentence) || "The change library could not answer for this part."));
     } else if (env) {
@@ -406,10 +410,19 @@
       const walk = env.walk || {};
       const reachedParts = (walk.downstream || []).map((x) => x.node).filter((id) => id !== node.id);
       const reachedScenarios = (walk.scenarios || []).filter((x) => x.outcome === "reached");
+      // How many of a scenario's recorded conversations used this part, of how many: the map
+      // gives them in groups, one for each set of parts a conversation used, and a part's count is
+      // the sum over the groups that hold it. `null` where the map holds no such record.
+      const usedBy = (name) => {
+        const row = view.rows.get(name);
+        if (!row || typeof row.runs !== "number" || !Array.isArray(row.reaches)) return null;
+        const used = row.reaches.filter((g) => typeof g.runs === "number" && (g.nodes || []).includes(node.id)).reduce((n, g) => n + g.runs, 0);
+        return { used, of: row.runs };
+      };
       lines.push(line("reaches", h("p", {}, `Reaches ${phrase}`),
         reachedParts.length ? h("p", { class: "chips" }, reachedParts.map((id) => (view.byId.get(id) ? partChip(s, id, view.byId.get(id).name) : h("code", {}, id)))) : null,
         reachedScenarios.length ? h("p", { class: "chips" }, reachedScenarios.map((x) => [scenarioChip(s, x.scenario),
-          noRuns || !x.runs ? null : h("small", { class: "mut" }, ` in ${x.runs} recorded runs `)])) : null,
+          noRuns || !x.runs ? null : h("small", { class: "mut" }, usedBy(x.scenario) && usedBy(x.scenario).used > 0 ? ` ${usedBy(x.scenario).used} of ${usedBy(x.scenario).of} recorded conversations used it ` : ` · ${plural(x.runs, "recorded conversation")} of that scenario `)])) : null,
         noRuns ? h("p", { class: "soft" }, "How often is unknown: no run is recorded yet.") : null));
       if (typeof sc.not_seen === "number") lines.push(line("not-seen", `Not seen in recorded runs: ${sc.not_seen}`));
       if (typeof sc.unknown === "number") lines.push(line("unknown", `Unknown: ${sc.unknown}`));

@@ -162,9 +162,23 @@
     return { word: plan, name: null };
   }
 
+  /** Whether a plan is one `poisson demo` makes and starts without a question on a demo system:
+   * the command's own baseline or comparison, with no key to use and nothing to pay. Any other
+   * run on a demo system starts as on any system, when a person says yes. */
+  function demoOwn(plan) {
+    if (!plan || typeof plan !== "object" || plan.made_by !== "cli" || !["baseline", "compare"].includes(plan.kind)) return false;
+    const free = plan.estimate_usd !== null && plan.estimate_usd !== undefined && plan.estimate_usd !== "" && Number(plan.estimate_usd) === 0;
+    return free && !(Array.isArray(plan.keys) && plan.keys.length);
+  }
+
+  const TYPED_Y = " · y in the terminal";
+  const BY_THE_DEMO = " · poisson demo";
+
   /** Started by, worded from `started`. `plan` is the run's plan, or its
-   * `made_by` word. */
-  function startedBy(started, plan) {
+   * `made_by` word. `demo` is the system's demo record where the page has it: with the plan, it
+   * says at once whether the run is one the demo's command started without asking. Where the
+   * page has not both, the words are put right once the page is shown (`demoStarts`). */
+  function startedBy(started, plan, demo) {
     const madeBy = makerOf(plan).word;
     if (started === null || started === undefined) return notRecorded();
     const by = started.by || {};
@@ -183,7 +197,10 @@
     const who = by.name || "You";
     if (madeBy === "mcp") return `${makerOf(plan).name || by.name || AGENT} · plan, you approved`;
     if (client === "dashboard") return `${who} · Start`;
-    if (client === "chat" || client === "cli") return `${who} · y in the terminal`;
+    if (client === "chat" || client === "cli") {
+      const own = client === "cli" && !!demo && demoOwn(plan);
+      return h("span", { "data-started": client, "data-plan": typeof started.plan === "string" ? started.plan : null }, who + (own ? BY_THE_DEMO : TYPED_Y));
+    }
     return "unknown";
   }
 
@@ -498,9 +515,46 @@
     m.dataset.state = pageState;
     add(m, children);
     applyStopped();
+    demoLine(ctx, m, page);
+    demoStarts(ctx, m, page);
     return m;
   }
   PL.show = show;
+
+  /** On a demo system, the two runs `poisson demo` starts are started without a question: no
+   * `y` is typed for them. A page that words a start from the terminal without that run's plan
+   * at hand says so here, from the system's record and its plans, once it is shown. */
+  function demoStarts(ctx, m, page) {
+    const s = ctx.route && ctx.route.system;
+    if (!s || !m.querySelector('[data-started="cli"][data-plan]')) return;
+    Promise.all([ctx.maybe(`/systems/${enc(s)}`), ctx.maybe(`/systems/${enc(s)}/plans`, { limit: 200 })]).then(([system, plans]) => {
+      if (!ctx.alive || m.dataset.page !== page || !system || !system.demo || !plans) return;
+      const own = new Set((plans.items || []).filter(demoOwn).map((plan) => plan.name));
+      for (const said of m.querySelectorAll('[data-started="cli"][data-plan]')) {
+        if (own.has(said.dataset.plan) && said.textContent.endsWith(TYPED_Y)) said.textContent = said.textContent.slice(0, -TYPED_Y.length) + BY_THE_DEMO;
+      }
+    });
+  }
+
+  /** On a demo system, every page says so in one line above its title: that this is the keyless
+   * demo, the model and the day its replies were recorded, and where what the edit did is. The
+   * change's own page holds the whole banner, and is given no line. */
+  function demoLine(ctx, m, page) {
+    const s = ctx.route && ctx.route.system;
+    if (!s || page === "P11" || page === "P12" || m.querySelector('[data-piece="demo-banner"]')) return;
+    ctx.maybe(`/systems/${enc(s)}`).then((system) => {
+      const demo = system && system.demo;
+      if (!ctx.alive || !demo || m.dataset.page !== page || m.querySelector('[data-piece="demo-banner"]')) return;
+      const day = typeof demo.recorded_at === "string" ? demo.recorded_at.slice(0, 10) : null;
+      const latest = system.latest && system.latest.name;
+      m.prepend(h("p", { class: "demoline", "data-piece": "demo-banner", "data-size": "line" },
+        h("b", {}, "The keyless demo"),
+        h("span", {}, "a sample agent on recorded replies", demo.model ? [" from ", h("code", {}, String(demo.model))] : null, day ? `, ${day}` : "",
+          ". No model is called."),
+        latest ? h("a", { class: "lnk", href: routes.change(s, latest) }, "What the edit did →") : null));
+      applyStopped();
+    });
+  }
 
   function loading(r) {
     const m = main();
@@ -565,7 +619,8 @@
     nav.replaceChildren(...TABS.map(([id, words, to]) => {
       const a = h("a", { href: to(r.system), "data-tab": id, "aria-current": TAB_OF[r.page] === id ? "page" : null }, words);
       const count = c[id];
-      if (count !== undefined && count !== null) a.append(h("span", { class: "count", "data-tab-count": true, "data-tone": id === "setup" && count > 0 ? "worse" : null }, String(count)));
+      // Setup's count is of changes waiting to be read: none waiting shows no count.
+      if (count !== undefined && count !== null && !(id === "setup" && count === 0)) a.append(h("span", { class: "count", "data-tab-count": true, "data-tone": id === "setup" && count > 0 ? "worse" : null }, String(count)));
       if (id === "runs" && c.running) a.append(h("span", { class: "livedot", "data-running-dot": true, title: "A run is going" }));
       return a;
     }));
@@ -1054,6 +1109,6 @@
   Object.assign(PL, { pathDrawing, nodeIdOf, runCells, acrossBars });
 
   Object.assign(PL, { h, add, svg, icon, chip, badge, toneOf, notRecorded, money, when, clock, plural, copyText, copyButton, ranRow,
-                      startedBy, plannedBy, head, band, paidLine, empty, primaryLink, planButton, changeChip, runChip, scenarioChip,
+                      startedBy, plannedBy, demoOwn, head, band, paidLine, empty, primaryLink, planButton, changeChip, runChip, scenarioChip,
                       partChip, conversationChip, enc, titleOf, conversationTitle, escapeRe });
 })();

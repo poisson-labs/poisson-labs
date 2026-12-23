@@ -188,6 +188,16 @@ td:first-child, th:first-child { padding-left: 16px; }
 td:last-child, th:last-child { padding-right: 16px; }
 tr:last-child td { border-bottom: 0; }
 td.wrap { white-space: normal; }
+/* The statistics: ten columns of names and figures. They wrap, so the table is never wider than
+   its sheet; a name breaks only where it must. */
+table.figures th, table.figures td { white-space: normal; padding-left: 7px; padding-right: 7px; font-size: 12.5px; height: 40px; }
+table.figures th { font-size: 11px; }
+table.figures th:nth-child(3), table.figures td:nth-child(3), table.figures td:nth-child(7), table.figures td:nth-child(8), table.figures [data-figure] { white-space: nowrap; }
+table.figures code { overflow-wrap: anywhere; }
+table.figures td:first-child, table.figures th:first-child { padding-left: 16px; }
+table.figures td:last-child, table.figures th:last-child { padding-right: 16px; }
+table.figures code { font-size: 11.5px; }
+table.figures [data-figure] { border-bottom: 1px dotted var(--muted); cursor: help; }
 .small { font-size: 12px; color: var(--soft); }
 .sep td { height: 36px; background: var(--well); font-size: 12.5px; color: var(--soft); }
 
@@ -399,6 +409,17 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 .three [data-part="true"] { background: var(--worse-tint); }
 .three .whole { grid-column: 1 / -1; background: var(--well); }
 .three .partmark { color: var(--worse); font-weight: 600; font-size: 12.5px; margin-bottom: 6px; }
+.three [data-marked="true"] { box-shadow: inset 3px 0 0 var(--worse); }
+/* a transcript opened at one of its steps: the line that says which, and the names of the two
+   columns under it, stay in view, and the step starts below them */
+.landed { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px 16px; align-items: center; justify-content: space-between; min-height: 40px;
+  padding: 4px 16px; background: var(--sheet); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.landed .linkbtn { flex: none; }
+.landed + .three .hd { position: sticky; top: 40px; z-index: 1; }
+.landed + .three [data-marked="true"] { scroll-margin-top: 78px; }
+.openedmark { font-weight: 400; color: var(--muted); }
+.nextlist { margin: 0; padding-left: 34px; }
+.nextlist li { margin: 0 0 6px; }
 .toast { padding: 9px 14px; border-radius: 8px; background: var(--well); color: var(--soft); margin-bottom: 14px; }
 .statsrow { display: flex; gap: 6px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--line); }
 .legendrow { padding: 8px 16px 12px; font-size: 12px; color: var(--muted); display: flex; gap: 4px 14px; flex-wrap: wrap; }
@@ -418,9 +439,43 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
   .trk, .axis { margin-right: 120px; }
   .three { grid-template-columns: 1fr; }
   .three .st { padding-bottom: 0; border-bottom: 0; }
+  .landed + .three .hd { position: static; }
   .ph .btn, .ph .btn2 { flex: 0 1 auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* a change's page as a story: the edit, what ran, the one conversation before and after */
+.editfile { padding: 10px 16px 6px; font-size: 12.5px; }
+.diff.wrapped span { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
+.restline { padding: 12px 16px; border-top: 1px solid var(--line); color: var(--soft); }
+.paircount { display: flex; gap: 6px 14px; align-items: baseline; flex-wrap: wrap; padding: 0 16px 12px; font-weight: 500; }
+.pair { margin: 0 16px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.pairsides { display: flex; flex-wrap: wrap; }
+.pairside { flex: 1 1 320px; min-width: 0; padding: 12px 14px; }
+.pairside + .pairside { border-left: 1px solid var(--line); }
+.pairside[data-side="after"] { background: var(--worse-tint); }
+.pairside .k { letter-spacing: 0.04em; }
+.turnline { margin: 0 0 8px; overflow-wrap: anywhere; }
+.replytext { white-space: pre-wrap; }
+.toolline { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--soft); }
+.toolline .flag { color: var(--worse); font-weight: 600; }
+.toolresult { margin: -2px 0 8px 14px; padding-left: 8px; border-left: 2px solid var(--worse); font-size: 12.5px; overflow-wrap: anywhere; }
+.toolresult .k { color: var(--soft); }
+.ended { margin: 10px 0 0; font-size: 12.5px; color: var(--soft); }
+.ruleline { margin: 6px 0 0; font-size: 12.5px; color: var(--worse); }
+.pairlinks { display: flex; gap: 8px 22px; flex-wrap: wrap; justify-content: flex-end; padding: 9px 14px; border-top: 1px solid var(--line); margin: 0; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+/* a demo system: the banner on its change page, the block of what to do next, and the one line
+   every other page of it holds */
+.sheet.demo { border-color: var(--primary); }
+main > .sheet.demo:first-child, main > .demoline:first-child { margin-top: 18px; }
+.sheet > .sh .num { display: inline-block; min-width: 1.5em; color: var(--muted); font-weight: 500; }
+td.reasoned { white-space: normal; min-width: 15em; }
+.demofoot { display: flex; gap: 6px 22px; flex-wrap: wrap; padding-top: 0; }
+.demoline { display: flex; gap: 4px 12px; align-items: baseline; flex-wrap: wrap; margin: 0 0 18px; padding: 7px 14px; border: 1px solid var(--primary);
+  border-radius: 8px; background: var(--safer-tint); font-size: 12.5px; color: var(--soft); }
+.demoline b { color: var(--ink); }
