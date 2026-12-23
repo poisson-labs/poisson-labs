@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from urllib.parse import quote
 
 USAGE = "poisson results preview NAME | poisson results format"
-NOT_REACHED = "The lab's local server could not be reached."
+NOT_REACHED = "The lab's local server could not be reached. Run poisson up, then try again."
 
 
 class WrongLine(Exception):
