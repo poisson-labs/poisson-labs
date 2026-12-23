@@ -107,11 +107,12 @@ def _between(folder: Path | None, work: Path, name: str, was: bool, is_now: bool
         return None
     text = done.stdout.decode("utf-8", "replace")
     first, newline, rest = text.partition("\n")
-    if was is not is_now and first.startswith("diff --git "):
-        # With one side only, git names that side twice. In a checkout it is a/ and then b/.
-        twice = first.removeprefix("diff --git ")
+    if was is not is_now and text:
+        # With one side only, git's first line names that side twice. In a checkout it is a/ and
+        # then b/. The two names are one text written twice, whatever is in it.
+        command, form, twice = first.split(" ", 2)
         half = twice[:len(twice) // 2]
-        first = "diff --git " + " ".join(half.replace("a/" if was else "b/", side, 1) for side in ("a/", "b/"))
+        first = " ".join([command, form, *[half.replace("a/" if was else "b/", side, 1) for side in ("a/", "b/")]])
     return first + newline + rest
 
 
