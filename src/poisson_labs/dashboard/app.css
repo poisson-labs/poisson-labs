@@ -462,6 +462,11 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 .replytext { white-space: pre-wrap; }
 .toolline { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--soft); }
 .toolline .flag { color: var(--worse); font-weight: 600; }
+.aboutcall { margin: 8px 0; overflow-wrap: anywhere; }
+.samemessage { border-left: 3px solid var(--line); padding-left: 12px; margin-bottom: 12px; }
+.three details > summary { cursor: pointer; font-size: 12px; color: var(--soft); }
+.turnmark { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+[data-piece="funnel-lead"] { margin: 0 0 10px; }
 .toolresult { margin: -2px 0 8px 14px; padding-left: 8px; border-left: 2px solid var(--worse); font-size: 12.5px; overflow-wrap: anywhere; }
 .toolresult .k { color: var(--soft); }
 .ended { margin: 10px 0 0; font-size: 12.5px; color: var(--soft); }
