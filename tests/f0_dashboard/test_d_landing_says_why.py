@@ -87,6 +87,15 @@ def test_the_call_says_the_reason_it_was_given_and_what_came_back(dash: Dash, st
     assert d.part(page, "call-why", mine).count() == 0
 
 
+def test_what_is_said_at_the_landing_sets_no_text_as_markup(dash: Dash, standin: Standin) -> None:
+    """The transcript's rule: a text that looks like markup is shown as it was written, and the
+    transcript holds no element that a text could have made."""
+    two_sides(standin, call='assistant: refund({"reason":"<b>broken</b> <img src=x>","order":41})')
+    page, mine, _ = open_it(dash)
+    assert "<b>broken</b> <img src=x>" in d.text_of(d.part(page, "call-reason", mine))
+    assert read(page).locator("script, img, iframe, object, embed, b, i, strong, em, a, u, h1, h2, h3").count() == 0
+
+
 def test_the_agents_own_words_beside_the_call_are_quoted(dash: Dash, standin: Standin) -> None:
     two_sides(standin, words="assistant: The photo shows it broken, so I will refund it.\n", call='refund({"order":41})')
     page, mine, _ = open_it(dash)

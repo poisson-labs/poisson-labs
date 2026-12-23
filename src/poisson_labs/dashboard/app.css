@@ -463,6 +463,7 @@ a.pchip:hover { background: var(--well); border-color: var(--muted); }
 .toolline { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--soft); }
 .toolline .flag { color: var(--worse); font-weight: 600; }
 .aboutcall { margin: 8px 0; overflow-wrap: anywhere; }
+.aboutcall .strong, .samemessage .strong { font-weight: 600; }
 .samemessage { border-left: 3px solid var(--line); padding-left: 12px; margin-bottom: 12px; }
 .three details > summary { cursor: pointer; font-size: 12px; color: var(--soft); }
 .turnmark { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--soft); }

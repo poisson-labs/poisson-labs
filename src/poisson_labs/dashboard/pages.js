@@ -2468,7 +2468,7 @@
   function aboutTheCall(view) {
     const { doc, landing, whole } = view;
     if (!whole || !whole.mine || landing.why !== "call") return null;
-    const line = (piece, label, text) => h("p", { class: "aboutcall", "data-piece": piece }, h("b", {}, label), text);
+    const line = (piece, label, text) => h("p", { class: "aboutcall", "data-piece": piece }, h("span", { class: "strong" }, label), text);
     const why = reasonOf(doc, whole.mine, landing.step);
     const back = resultOf(whole.mine, landing.step);
     return [
@@ -2500,9 +2500,9 @@
     if (told.customer === null && told.reply === null) return null;
     return { turn: other, block: h("div", { class: "samemessage", "data-piece": "same-message", "data-turn": turn },
       h("p", { class: "k" }, `${label}, at the same point: ${at}`),
-      told.customer !== null ? h("p", { class: "turnline", "data-piece": "same-customer" }, h("b", {}, "Customer: "), told.customer) : null,
+      told.customer !== null ? h("p", { class: "turnline", "data-piece": "same-customer" }, h("span", { class: "strong" }, "Customer: "), told.customer) : null,
       told.tools.map((tool) => h("p", { class: "toolline" }, "→ ", h("code", {}, tool.name))),
-      told.reply !== null ? h("p", { class: "turnline", "data-piece": "same-reply" }, h("b", {}, "Agent: "), h("span", { class: "replytext" }, told.reply.replace(/\*\*/g, ""))) : h("p", { class: "mut" }, "The agent wrote no reply in words to it.")) };
+      told.reply !== null ? h("p", { class: "turnline", "data-piece": "same-reply" }, h("span", { class: "strong" }, "Agent: "), h("span", { class: "replytext" }, told.reply.replace(/\*\*/g, ""))) : h("p", { class: "mut" }, "The agent wrote no reply in words to it.")) };
   }
 
   function errorMessages(content) {
