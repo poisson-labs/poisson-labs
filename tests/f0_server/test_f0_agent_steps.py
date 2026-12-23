@@ -129,7 +129,7 @@ class _Lab:
 
         return [(one, labs.Lab.row_record(self, "run-1", one)) for one in self.stored]  # type: ignore[arg-type]
 
-    def listed(self, slug: str) -> list[Any]:
+    def comparisons(self, slug: str) -> list[Any]:
         return []
 
 
