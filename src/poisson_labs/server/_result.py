@@ -90,7 +90,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
     ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
-    ("consent", "list", "each `poisson.consent/1` line for the send switch: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`", "the system's registration"),
+    ("consent", "list", "each `poisson.consent/1` line for the send switch, with these eight keys and no other: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`. `by` is the name given with the change, 200 characters at most, or null when none was given", "the system's registration"),
 )
 
 NEVER = ("prompts, outputs and any text of a trace", "scenario inputs, personas and facts", "a file's contents",

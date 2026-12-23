@@ -126,7 +126,7 @@ def test_FT3_result_sent_twice_is_stored_once(api, fx, backend):
 
 @pytest.mark.needs("C1", "C2")
 def test_FT4_result_with_an_unnamed_field_refused(api, fx, backend, contract_document):
-    """A record with a field the format does not name, at the top, in a run and in a row, or whose `pr` carries a `title`, answers 400 `unknown_field` each time; a record whose `schema` is not the format's answers 400 `bad_request`, reason `schema`; a body one byte over C1's stated `max_bytes` answers 413 `too_large`; C2 says the record is not held; and the record with the `pr` of six keys the format names is then stored."""
+    """A record with a field the format does not name, at the top, in a run and in a row, whose `pr` carries a `title`, or one line of whose `consent` has a ninth key, answers 400 `unknown_field` each time; a record whose `schema` is not the format's answers 400 `bad_request`, reason `schema`; a body one byte over C1's stated `max_bytes` answers 413 `too_large`; C2 says the record is not held; and the record with the `pr` of six keys the format names is then stored."""
     taking(api, fx, backend)
     good = record_of(preview(api, fx, fx.comparison("model_swap")["name"]))
     variants = []
@@ -136,6 +136,9 @@ def test_FT4_result_with_an_unnamed_field_refused(api, fx, backend, contract_doc
     pr = {"number": 7, "branch": "made-up", "commit": "8b1d5f3a", "base_branch": "main", "base_commit": "3f9a1c7e",
           "url": "https://git.example.invalid/fixture/cs-agents/pull/7"}
     variants.append({**good, "pr": {**pr, "title": "made up"}})
+    line = {"schema": "poisson.consent/1", "install": good["install"], "system_ids": ["cs-agents"], "switch": "send", "value": True,
+            "at": "2026-11-16T12:00:00Z", "format": "poisson.api.result/1", "by": "A. Tester"}
+    variants.append({**good, "consent": [line, {**line, "note": "made up"}]})
     for record in variants:
         store(api, as_bytes(record)).must_be_error(400, "unknown_field")
     store(api, as_bytes({**good, "schema": "poisson.api.result/9"})).must_be_error(400, "bad_request", "schema")

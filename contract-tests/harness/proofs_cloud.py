@@ -129,5 +129,6 @@ PROOFS += [
     Proof(F, "OT132", "job_record_of_a_failed_run", "a baseline that failed or was stopped with part of a run kept has a record", "added"),
     Proof(F, "OT132", "job_record_with_kind", "a job's `record` has a fourth key, `kind`", "added"),
     Proof(F, "OT132", "job_record_left_out", "an ended job has no `record`", "added"),
+    Proof(F, "OT134", "consent_lines_whole", "O43 copies each line of the consent file whole", "added"),
     Proof(F, "OT135", "preview_ignores_system", "O43 with `?system=` answers the first system's record", "added"),
 ]

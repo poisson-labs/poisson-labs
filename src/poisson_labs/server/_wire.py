@@ -154,6 +154,14 @@ def parse_utc(text: Any) -> datetime | None:
     return read.astimezone(UTC) if read.utcoffset() is not None else None
 
 
+def is_utc(text: Any) -> bool:
+    """Whether a text is a time exactly as `utc` writes one."""
+    try:
+        return isinstance(text, str) and datetime.strptime(text, UTC_FORMAT).strftime(UTC_FORMAT) == text
+    except ValueError:
+        return False
+
+
 def utc_text(text: Any) -> str | None:
     """A tool's time, rewritten as the contract writes one, or `None`."""
     read = parse_utc(text)

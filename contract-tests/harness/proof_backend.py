@@ -879,6 +879,19 @@ class ProofBackend(NewCalls, FakeBackend):
         for job in self.jobs.values():
             self.job_view(job)
 
+    def consent_lines(self) -> list[dict]:
+        """The send switch's lines: those kept in its file that are the format's, and the ones written since."""
+        file = self.root / "repo" / ".poisson" / "lab" / "consent.jsonl"
+        held = [json.loads(one) for one in file.read_text(encoding="utf-8").splitlines()] if file.is_file() else []
+
+        def named(line: dict) -> bool:
+            texts = [line.get(k) for k in ("schema", "install", "switch", "at", "format", "by")] + list(line.get("system_ids") or [None])
+            return set(line) == {"schema", "install", "system_ids", "switch", "value", "at", "format", "by"} \
+                and isinstance(line["value"], bool) and isinstance(line["system_ids"], list) \
+                and all(isinstance(one, str) and len(one) <= 200 for one in texts)
+
+        return [*self.consent, *(one for one in held if named(one) or planted("consent_lines_whole"))]
+
     def _O17(self, s, m, b):
         b = b or {}
         copied = self.copy_of(m["system"])
@@ -1837,7 +1850,7 @@ class ProofBackend(NewCalls, FakeBackend):
         if made_r:
             return {**base, "id": make_id("res", made_r["name"]), "kind": "baseline" if made_r["role"] == "baseline" else "run",
                     "name": made_r["name"], "created_at": made_r["created_at"], **common, "runs": [self.result_made_run(made_r)],
-                    "comparison": None, "setup": setup, "receipt": None, "consent": list(self.consent)}
+                    "comparison": None, "setup": setup, "receipt": None, "consent": self.consent_lines()}
         c, r = self.fixture_comparison(record), self.a_fixture_run(record)
         if c:
             read = self._read(c)
@@ -1850,11 +1863,11 @@ class ProofBackend(NewCalls, FakeBackend):
                                                   "recording": None, "model": c["arm"]["model"], "ref": c["arm"]["ref"], "model_map": {}},
                                    "prove": json.loads(fx.bytes(c["diff"])), **read, "stopped": None,
                                    "trace_compare": json.loads(fx.bytes(compare)) if compare and self.setting["tool_names"] != "keyed" else None},
-                    "setup": setup, "receipt": None, "consent": list(self.consent)}
+                    "setup": setup, "receipt": None, "consent": self.consent_lines()}
         if r:
             return {**base, "id": make_id("res", r["name"]), "kind": "baseline" if r["role"] == "baseline" else "run", "name": r["name"],
                     "created_at": r["created_at"], **common, "runs": [self.result_run(r)], "comparison": None, "setup": setup,
-                    "receipt": None, "consent": list(self.consent)}
+                    "receipt": None, "consent": self.consent_lines()}
         return None
 
     def pr_of(self, name: str | None) -> dict | None:

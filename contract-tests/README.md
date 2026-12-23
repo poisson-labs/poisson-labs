@@ -2,12 +2,12 @@
 
 The shared tests of the Poisson lab's API contract, as one installable package.
 Written to contract 1.3:
-311 tests, each with the contract's own number, name and sentence,
+312 tests, each with the contract's own number, name and sentence,
 each checking what the contract says it checks.
 
 | Group | Tests | Runs against |
 |---|---|---|
-| O, the open part | 134 | every backend; the tests of the open calls 1.2 adds (O47 to O67) where `GET /contract` says each is served, and on a backend with no checkout those of the open calls it serves |
+| O, the open part | 135 | every backend; the tests of the open calls 1.2 adds (O47 to O67) where `GET /contract` says each is served, and on a backend with no checkout those of the open calls it serves |
 | L, the local server only | 17 | the lab's local server |
 | F, the full contract | 144 | a full backend, and one that only stores results |
 | K, the clients | 16 | each lab client, against the fake backend this package ships |
@@ -51,7 +51,7 @@ These are a loader's checks, not contract tests.
 ```bash
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... --contract-groups=O
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... -m group_f
-pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 311, no backend needed
+pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 312, no backend needed
 ```
 
 ## What is skipped, and what is not run yet
@@ -87,7 +87,7 @@ lists). On the local server, where none is served, they hold what they always di
 
 | Path | What |
 |---|---|
-| `catalogue.py` | the 311 tests by id and name, with the contract's sentence for each and the parts of the contract it checks |
+| `catalogue.py` | the 312 tests by id and name, with the contract's sentence for each and the parts of the contract it checks |
 | `calls.py` | every call of the contract, as data |
 | `loader.py` | the loader interface: `start(fixture, work, environ)`, and beside it the client's way in |
 | `client_folder.py`, `client_fixture/` | the folder the client's way in loads, and how one is made |
@@ -461,9 +461,9 @@ gives a shape to the calls a client makes at a cloud address to sign in, find it
 four switches and store a result (C1, C2, C20, C22.1, C22.3, C25 to C27), lists ten more (C28 to
 C37), and adds to three calls a local server answers already.
 
-- **Added, 27:** OT129 (`GET /health` is `ok` or 503), OT130 (a record's `pr`), OT131 (what a
+- **Added, 28:** OT129 (`GET /health` is `ok` or 503), OT130 (a record's `pr`), OT131 (what a
   backend with no checkout serves), OT132 (a job names its record), OT133 (`GET /keys?system=`),
-  OT135 (a record asked for through its system); LT17 (the calls made only at a cloud address are
+  OT134 (what a consent line in a record is), OT135 (a record asked for through its system); LT17 (the calls made only at a cloud address are
   not served at home); and FT117 to FT136: signing in and out, `GET /whoami` for each kind of
   caller, the calls only a session makes, the project and the switch a send needs, a held id sent
   with other bytes, a machine's token, a deleted record.

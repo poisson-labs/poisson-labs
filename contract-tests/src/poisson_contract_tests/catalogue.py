@@ -1,5 +1,5 @@
-"""The 311 contract tests of contract 1.3, by name: 1.1 final's 222, the 50 that 1.2 adds, the four that
-1.2.13 adds (OT125 to OT128), and the 35 more of 1.3: 27 new ones, and eight of group F split in two (an
+"""The 312 contract tests of contract 1.3, by name: 1.1 final's 222, the 50 that 1.2 adds, the four that
+1.2.13 adds (OT125 to OT128), and the 36 more of 1.3: 28 new ones, and eight of group F split in two (an
 `a` that runs on the calls 1.3 gives a shape, a `b` that waits for the rest).
 
 One row per test: its id, its contract name, the parts of the contract it checks, and
@@ -243,6 +243,7 @@ OT130|result_pr_is_six_keys_or_null|the result record's fields, 1.3's additions|
 OT131|records_backend_says_what_it_serves|the contract document, 1.3's additions|(1.3) where `limits.checkout` is `false`, O1, O2, O3 and O46 are served, and each open call `GET /contract` says is not served answers 404 `not_in_this_version`
 OT132|job_names_its_record|the job record, 1.3's additions|(1.3) an ended job's `record` is `null` or `{id, send, system_id}`: `id` the one O43 answers for the record the job made; `send` and `system_id` the setup file's when the job ended, not when it started, and neither moves afterwards; `null` while a job runs, for one that failed or that a person stopped with part of a run kept, for a proposal and an import; a comparison the cap stopped has one
 OT133|keys_answer_for_the_system_asked|the open calls (O5), 1.3's additions|(1.3) with two systems that need one key, and the key in one's `.env` alone, O5 with `?system=` calls it found for that system and missing for the other, in the same shape; without the field it is missing; an unknown system is 404 `not_found`
+OT134|record_consent_lines_hold_eight_keys|send consent records, the result record's fields, 1.3's additions|(1.3) with a line in the consent file that carries a ninth key, and one with a wrong type, O43's `consent` holds neither, and each line it holds has exactly the eight keys
 OT135|preview_answers_for_the_system_asked|the open calls (O43), 1.3's additions|(1.3) two systems hold the same Prove runs: O43 with `?system=` answers each one's own record under the one id, built from its own setup file; a name of the other's, a downstream answer, and a system there is none of are 404 `not_found`; with no `system` the answer is as it was
 LT1|every_live_cloud_call_answers_402|the 402 answer|each live cloud call answers 402 with the cloud-feature document (restated at 1.3: its list named: the seven calls of 1.0, C7, C11, C13, C14, C15, C16's `GET` and C18)
 LT2|cloud_feature_document_shape|the 402 answer, cloud feature sentences|the five keys, a feature word from `GET /contract`, the fixed sentence, `next` `https://poissonlabs.ai/platform/`
@@ -436,5 +437,5 @@ def _parse() -> tuple[Entry, ...]:
 ENTRIES: tuple[Entry, ...] = _parse()
 BY_ID: dict[str, Entry] = {e.id: e for e in ENTRIES}
 BY_FUNCTION: dict[str, Entry] = {e.function: e for e in ENTRIES}
-COUNTS = {"O": 134, "L": 17, "F": 144, "K": 16}  # contract 1.3
+COUNTS = {"O": 135, "L": 17, "F": 144, "K": 16}  # contract 1.3
 assert {g: sum(1 for e in ENTRIES if e.group == g) for g in "OLFK"} == COUNTS, "the catalogue is not what COUNTS says"

@@ -1,8 +1,8 @@
 """The harness's own tests.
 
-No backend serves all of contract 1.3 yet, so the 311 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
+No backend serves all of contract 1.3 yet, so the 312 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
 1.2.0, 276 at 1.2.13; the two tests named for 218 keep their names). These prove the harness instead:
-all 311 collect under their contract names, each group selects, the skips follow
+all 312 collect under their contract names, each group selects, the skips follow
 `limits`, a cloud call's test is not run until the call is served, and the loader,
 the fixture loading, `restart` and `advance` work against the stub backend.
 
@@ -78,17 +78,17 @@ SPLIT = (6, 14, 47, 76, 78, 100, 103, 116)
 
 def test_the_catalogue_is_contract_1_1s_218():
     """Named for 1.1's 218; the catalogue is 1.2.13's 276 (1.1 final's 222, the 50 1.2 adds and the four of the
-    money paths, OT125 to OT128) and the 35 more of contract 1.3: 311."""
+    money paths, OT125 to OT128) and the 36 more of contract 1.3: 312."""
     assert CONTRACT == "1.3"
-    # 1.3 adds OT129 to OT133 and OT135, LT17 and FT117 to FT136, and splits eight tests in two (`SPLIT`).
-    assert len(catalogue.ENTRIES) == 276 + 6 + 1 + 20 + len(SPLIT) == 311
-    assert catalogue.COUNTS == {"O": 134, "L": 17, "F": 144, "K": 16}
-    assert [e.id for e in catalogue.ENTRIES if e.group == "O"] == [f"OT{n}" for n in range(1, 136) if n != 134]
+    # 1.3 adds OT129 to OT135, LT17 and FT117 to FT136, and splits eight tests in two (`SPLIT`).
+    assert len(catalogue.ENTRIES) == 276 + 7 + 1 + 20 + len(SPLIT) == 312
+    assert catalogue.COUNTS == {"O": 135, "L": 17, "F": 144, "K": 16}
+    assert [e.id for e in catalogue.ENTRIES if e.group == "O"] == [f"OT{n}" for n in range(1, 136)]
     assert [e.id for e in catalogue.ENTRIES if e.group == "L"] == [f"LT{n}" for n in range(1, 18)]
     assert [e.id for e in catalogue.ENTRIES if e.group == "F"] == \
         [f"FT{n}{half}" for n in range(1, 137) for half in (("a", "b") if n in SPLIT else ("",))]
     assert [e.id for e in catalogue.ENTRIES if e.group == "K"] == [f"KT{n}" for n in range(1, 17)]
-    assert len({e.name for e in catalogue.ENTRIES}) == 311
+    assert len({e.name for e in catalogue.ENTRIES}) == 312
     assert all(re.fullmatch(r"[a-z0-9_]+", e.name) and any(e.checks.startswith(part) for part in catalogue.PARTS) and e.holds
                for e in catalogue.ENTRIES)
 
@@ -123,11 +123,11 @@ def test_the_call_table_holds_every_call_of_section_5():
 # ---------------------------------------------------------------- collection
 
 def test_all_218_collect_one_for_each_row_under_its_contract_name():
-    assert len(collected_ids()) == 311 + len(TWO_CASES)
+    assert len(collected_ids()) == 312 + len(TWO_CASES)
     functions = collected()
-    assert len(functions) == 311
+    assert len(functions) == 312
     assert sorted(functions) == sorted(e.function for e in catalogue.ENTRIES)
-    assert group_counts(functions) == {"O": 134, "L": 17, "F": 144, "K": 16}
+    assert group_counts(functions) == {"O": 135, "L": 17, "F": 144, "K": 16}
 
 
 def test_every_test_says_what_it_asserts():
@@ -152,7 +152,7 @@ def test_the_shared_package_holds_no_stub_backend():
 
 # ---------------------------------------------------------------- each group selects
 
-@pytest.mark.parametrize("group, count", [("O", 134), ("L", 17), ("F", 144), ("K", 16)])
+@pytest.mark.parametrize("group, count", [("O", 135), ("L", 17), ("F", 144), ("K", 16)])
 def test_a_group_is_selected_by_option_and_by_marker(group, count):
     by_option = collected(f"--contract-groups={group}")
     by_marker = collected("-m", f"group_{group.lower()}")
@@ -161,15 +161,15 @@ def test_a_group_is_selected_by_option_and_by_marker(group, count):
 
 
 def test_two_groups_are_selected_together():
-    assert group_counts(collected("--contract-groups=O,F")) == {"O": 134, "F": 144}
+    assert group_counts(collected("--contract-groups=O,F")) == {"O": 135, "F": 144}
 
 
 def test_a_local_loader_runs_o_and_l():
-    assert group_counts(collected("--contract-loader=stub_backend:local")) == {"O": 134, "L": 17}
+    assert group_counts(collected("--contract-loader=stub_backend:local")) == {"O": 135, "L": 17}
 
 
 def test_a_full_loader_runs_o_and_f():
-    assert group_counts(collected("--contract-loader=stub_backend:full")) == {"O": 134, "F": 144}
+    assert group_counts(collected("--contract-loader=stub_backend:full")) == {"O": 135, "F": 144}
 
 
 def test_the_option_overrides_the_loaders_kind():
@@ -925,7 +925,7 @@ def test_the_schema_other_scene_lays_an_id_of_no_family_over_schema_2(tmp_path):
 
 def test_the_catalogue_holds_what_1_3_adds_and_restates():
     """The tests 1.3 adds are listed together, and each one it restates keeps its sentence and says how."""
-    added = [f"OT{n}" for n in (129, 130, 131, 132, 133, 135)] + ["LT17"] + [f"FT{n}a" for n in SPLIT] + [f"FT{n}" for n in range(117, 137)]
+    added = [f"OT{n}" for n in (129, 130, 131, 132, 133, 134, 135)] + ["LT17"] + [f"FT{n}a" for n in SPLIT] + [f"FT{n}" for n in range(117, 137)]
     assert sorted(e.id for e in catalogue.ENTRIES if e.listed == "1.3's additions") == sorted(added)
     assert all(catalogue.BY_ID[i].holds.startswith("(1.3) ") or i.endswith("a") for i in added)
     restated = [e.id for e in catalogue.ENTRIES if "restated at 1.3: " in e.holds]

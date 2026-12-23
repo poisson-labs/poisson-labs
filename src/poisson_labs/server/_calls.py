@@ -726,6 +726,8 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
     if not isinstance(send, bool) or names not in ("clear", "keyed") or not (key_env is None or setups.is_variable(key_env)):
         raise wire.Refuse("bad_request", "bad_value")
     by = by_name(data)
+    if by is not None and len(by) > setups.CONSENT_TEXT_LIMIT:
+        raise wire.Refuse("bad_request", "bad_value")       # its consent line would be in no record
     setup = lab.setup_of(folder)
     if setup.text is None or setup.table is None:
         raise wire.Refuse("bad_request", "invalid_setup")

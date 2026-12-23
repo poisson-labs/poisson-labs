@@ -1,7 +1,8 @@
-"""Group O, the tests contract 1.3 adds: OT129 to OT133, and OT135."""
+"""Group O, the tests contract 1.3 adds: OT129 to OT135."""
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -183,6 +184,27 @@ def test_OT133_keys_answer_for_the_system_asked(api, fx, backend):
         assert rows[asked]["found"] is False and rows[asked]["where"] is None, f"asked for {asked}: {rows[asked]}"
     assert set(rows[second]) == set(rows[fx.system]) == set(rows[None])
     api.get("/keys", query={"system": "no-such-system"}).must_be_error(404, "not_found")
+
+
+def test_OT134_record_consent_lines_hold_eight_keys(api, fx, backend):
+    """With a line in the consent file that carries a ninth key, and one with a wrong type, O43's `consent` holds neither, for a comparison and for a run; the good line beside them is there once; and each line it holds has exactly the eight keys."""
+    keys = {"schema", "install", "system_ids", "switch", "value", "at", "format", "by"}
+    set_send(api, fx.system, True)
+    records = (fx.comparison("model_swap")["name"], fx.captured_run["name"])
+    line = api.get(f"/results/{q(records[0])}/preview").must_be(200).json["consent"][-1]
+    assert set(line) == keys
+    good, mark = {**line, "value": False, "by": "Alex Other"}, "planted-consent-mark"
+    wrong = [{**line, "note": mark}, {**line, "by": {"name": mark}}, {**line, "system_ids": mark}, {**line, "value": mark},
+             {**line, "by": mark * 11}, {k: v for k, v in line.items() if k != "format"}]
+    file = Path(need(backend, "root")) / "repo" / ".poisson" / "lab" / "consent.jsonl"
+    with open(file, "a", encoding="utf-8") as lines:
+        lines.writelines(json.dumps(one) + "\n" for one in (*wrong[:3], good, *wrong[3:]))
+    for record in records:
+        reply = api.get(f"/results/{q(record)}/preview").must_be(200)
+        consent = reply.json["consent"]
+        assert not holds(reply.raw, mark), f"{record}: the record holds a line that is not the format's"
+        assert all(set(one) == keys for one in consent), f"{record}: a line has other keys than the eight"
+        assert consent.count(good) == 1 and line in consent, f"{record}: a good line is not in the record"
 
 
 def test_OT135_preview_answers_for_the_system_asked(api, fx, backend):
