@@ -65,7 +65,7 @@ usage: {USAGE}
 DEMO_HELP = f"""poisson demo [--work FOLDER] [--no-open]
 
   Shows what Poisson Labs does, on a sample agent: an airline's customer support bot. Six steps,
-  about a minute: it puts the agent's code in a folder of its own inside this one, reads the
+  a minute or two: it puts the agent's code in a folder of its own inside this one, reads the
   code, runs the agent on recorded replies, makes one edit to it, plays the same conversations
   again, and shows what the edit did. Then it opens the result in your browser.
 

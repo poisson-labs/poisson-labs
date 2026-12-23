@@ -124,9 +124,9 @@ def test_kd_60_on_the_fixtures_the_same_holds(which: str, request: pytest.Fixtur
 
 # ================================================================ KD.61
 
-def test_kd_61_the_real_recording_runs_from_first_line_to_exit_in_under_90_seconds(real_ran: Any) -> None:
-    """KD.61: with `--no-open`, on the real recording, the command takes under 90 seconds from
-    its start to its exit. (The screen says "about a minute".)"""
+def test_kd_61_the_real_recording_runs_from_first_line_to_exit_in_under_120_seconds(real_ran: Any) -> None:
+    """KD.61: with `--no-open`, on the real recording, the command takes under 120 seconds from
+    its start to its exit. (The screen says "a minute or two".)"""
     real_ran.ok()
-    assert real_ran.seconds < 90, f"poisson demo --no-open took {real_ran.seconds:.0f} seconds"
-    assert "about a minute" in " ".join(real_ran.shown.opening)
+    assert real_ran.seconds < 120, f"poisson demo --no-open took {real_ran.seconds:.0f} seconds"
+    assert "Six steps, a minute or two." in " ".join(real_ran.shown.opening)

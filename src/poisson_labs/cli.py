@@ -71,7 +71,7 @@ poisson prove | trace | tasks | break | graph ...
   open          opens a pull request check's result file on this machine.
   look          reads a repo through a copy and shows its map and a dry-run plan. It writes nothing there.
   demo          the keyless demo: a sample agent, one edit to it, and what the edit did, on
-                recorded replies. Six steps, about a minute, no key and $0.
+                recorded replies. Six steps, a minute or two, no key and $0.
   look --demo   the same as poisson demo.
   pin verify    runs a pinned test on your code and on the code before your change, and says
                 whether it tells the two apart.

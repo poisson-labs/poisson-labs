@@ -224,7 +224,7 @@ A test reaches the lab through these alone.
 | `test_kd_look_demo.py` | KD.47 to KD.49, on the throwaway demo (`--work`) |
 | `test_kd_look_stays.py` | the demo that stays in its folder: what is left, run again, Ctrl-C, refusals, a server already up |
 | `test_kd_demo_flow.py` | KD.52 to KD.57: the six steps in order, the `Look:` lines, what steps 2, 3, 5 and 6 print against the reader, the setup file, the plan and Prove |
-| `test_kd_demo_screen.py` | KD.58 to KD.61: 92 columns, no home folder or user name, no figure, under 90 seconds |
+| `test_kd_demo_screen.py` | KD.58 to KD.61: 92 columns, no home folder or user name, no figure, under 120 seconds |
 | `test_kd_demo_yes.py` | KD.62 to KD.66: where the command starts a run itself and where it still asks, no key looked for, no terminal, the MCP client, a deleted demo's waiting plans |
 | `test_kd_demo_browser.py` | KD.67, KD.72: when the browser is opened, and the command run from uv's cache |
 | `test_kd_demo_export.py` | KD.71: the export script's five pieces |

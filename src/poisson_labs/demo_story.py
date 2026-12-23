@@ -41,7 +41,7 @@ OPENING = (
     "change, and shows you the conversations that came out differently.",
     "",
     "This demo does that to a sample agent: an airline's customer support bot, a fork of OpenAI's open source \"Customer Service "
-    "Agents Demo\". Six steps, about a minute. The files, the edit and the conversations stay here for you to check.",
+    "Agents Demo\". Six steps, a minute or two. The files, the edit and the conversations stay here for you to check.",
     "",
 )
 RECORDED = ("the model's replies. They were recorded from {model} on {date} and are played back here. So: no key, no call to any "
