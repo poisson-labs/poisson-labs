@@ -255,7 +255,7 @@ def test_f1_24_every_tested_version_meets_its_bound(lab: Lab) -> None:
 
 def test_f1_24_the_readmes_table_equals_tested_row_for_row(lab: Lab) -> None:
     table = s5.tested(lab.wheel)
-    rows = s.table_rows(lab.wheel.readme)
+    rows = s.table_rows(s.tested_section(lab.wheel.readme))
     assert [canonicalize_name(cells[0]) for cells in rows[:-1]] == list(s5.ROWS), "the rows are not the thirteen, in order"
     assert rows[-1][0].lower() == "python" and len(rows) == 14
     readme = s.tested_with(lab.wheel.readme)

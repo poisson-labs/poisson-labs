@@ -441,10 +441,21 @@ def table_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def tested_section(text: str) -> str:
+    """The README's "Tested with" section, which holds the tested-with table: the README has one,
+    and its other sections may hold tables of their own. A text with no section heading is read
+    whole."""
+    if not re.search(r"^## ", text, re.MULTILINE):
+        return text
+    parts = re.split(r"^## Tested with[ \t]*$", text, flags=re.MULTILINE)
+    assert len(parts) == 2, "the README does not have one section named Tested with"
+    return re.split(r"^## ", parts[1], maxsplit=1, flags=re.MULTILINE)[0]
+
+
 def tested_with(text: str) -> dict[str, str]:
     """The tested-with table as name to value: one row per requirement and
     one for Python, cells split by `|`."""
-    rows = table_rows(text)
+    rows = table_rows(tested_section(text))
     assert rows, "the README holds no table of `|` rows"
     table: dict[str, str] = {}
     for cells in rows:
