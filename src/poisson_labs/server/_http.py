@@ -321,11 +321,17 @@ class App:
             where = _own_path(path) + ("?" + rest if rest else "")
             if lab.use_code(codes[0]):
                 cookie = f"{labs.COOKIE_NAME}={lab.new_cookie()}; Path=/; Max-Age={labs.SESSION_SECONDS}; HttpOnly; SameSite=Strict"
-                return _html(b"", 302, {"Location": where, "Set-Cookie": cookie})
+                # A link that names no page of its own (the one `poisson up` prints) lands on the
+                # page a browser with no session last asked for, when one did.
+                kept = lab.take_page() if where == "/" else None
+                return _html(b"", 302, {"Location": kept or where, "Set-Cookie": cookie})
             if has_session:
                 return _html(b"", 302, {"Location": where})
             return _html(pages.USED_OR_OLD)
         if not has_session:
+            if method == "GET" and path.strip("/"):
+                rest = urllib.parse.urlencode(pairs)
+                lab.remember_page(_own_path(path) + ("?" + rest if rest else ""))
             return _html(pages.OPENS_FROM_TERMINAL)
         systems = lab.folders()
         if path == "/":
