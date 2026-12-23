@@ -11,7 +11,6 @@ import copy
 import hashlib
 import hmac
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -228,9 +227,16 @@ def test_an_errors_type_that_may_be_a_tools_name_is_keyed(monkeypatch: pytest.Mo
 
 
 @pytest.fixture
-def cleaned(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """The record's one cleaner on a machine whose home folder is `/Users/samtester`."""
+def home(monkeypatch: pytest.MonkeyPatch) -> str:
+    """A person's own home folder, whatever account the tests run under: a hosted machine's shared one
+    (`runner`) names no one, and is cleaned only where a path starts."""
     monkeypatch.setenv("HOME", "/Users/samtester")
+    return "/Users/samtester"
+
+
+@pytest.fixture
+def cleaned(home: str) -> Any:
+    """The record's one cleaner on a machine whose home folder is `/Users/samtester`."""
     from poisson_labs.server import _names
 
     return _names.Cleaner(Path("/srv-agents/teams/desk")).clean
@@ -283,20 +289,19 @@ def test_a_long_text_is_cleaned_in_time(cleaned: Any, text: str) -> None:
 def test_a_home_folder_with_a_common_name_cleans_no_ordinary_name(monkeypatch: pytest.MonkeyPatch) -> None:
     from poisson_labs.server import _names
 
-    for home in ("/root", "/home/user"):
+    for home in ("/root", "/home/user", "/home/runner"):
         monkeypatch.setenv("HOME", home)
         clean = _names.Cleaner().clean
-        for name in ("fix/root/cause", "root", "home-user", "feature/home/user-profile"):
+        for name in ("fix/root/cause", "root", "home-user", "feature/home/user-profile", "fix/home/runner/x"):
             assert clean(name) == name, (home, name)
         assert clean(f"{home}/agent/main.py") == "[path]"
 
 
 @pytest.mark.parametrize("form", ["clear", "keyed"])
-def test_every_name_field_is_cleaned_the_same_way(labs: Any, form: str) -> None:
+def test_every_name_field_is_cleaned_the_same_way(home: str, labs: Any, form: str) -> None:
     """A path under the home folder, a path of the system's folder and characters no name should hold are
     planted in every name: none is in the record, and every field writes the same text the same way."""
     lab = labs("pull_request")
-    home = os.path.expanduser("~")
     word = f"x{home}/agents \u202e\x1b[31m{lab.folder}/y"
     names = planted.plant(lab, word)
     if form == "keyed":
@@ -316,10 +321,10 @@ def test_every_name_field_is_cleaned_the_same_way(labs: Any, form: str) -> None:
             assert any(text.startswith(before + "[path]") for text in planted.at(body, path) if isinstance(text, str)), path
 
 
-def test_a_pull_requests_branches_are_cleaned_as_the_systems_branch_is(labs: Any) -> None:
+def test_a_pull_requests_branches_are_cleaned_as_the_systems_branch_is(home: str, labs: Any) -> None:
     lab = labs("pull_request")
     check = lab.fx.flags["started_by_pull_request"]["comparison"]
-    branch = f"fix{os.path.expanduser('~')}/agent\u202e"
+    branch = f"fix{home}/agent\u202e"
 
     def branches(doc: dict) -> None:
         doc["job"]["started"]["pr"].update(branch=branch, base_branch=branch)

@@ -78,7 +78,7 @@ class Cleaner:
             if not parts or not os.path.isabs(folder):
                 continue
             # A long path, or a person's own home, is no other name's: it is found inside a word
-            # too. A short one (`/app`, `/home/user`) could be, and is found where a path starts.
+            # too. A short one (`/app`) or a shared account's could be, and is found where a path starts.
             a_persons = folder in homes and len(parts) > 1 and os.path.basename(folder).lower() not in _NO_ONE
             anywhere = a_persons or len(parts) > 2
             found.append(rf"(?i:{_FIRST if anywhere else _STARTS}{_SLASH}{_SLASH.join(parts)})(?![^\W_]){_REST}")
