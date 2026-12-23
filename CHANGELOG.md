@@ -106,6 +106,11 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   request check is already serving the home.
 - `GET /health` answers 503 `unavailable` when the lab's home folder is not there, and `PUT
   /systems/{system}/send` refuses a `by` over 200 characters.
+- A result record writes every name by one rule, which `poisson results format` now states: a path of
+  the machine is `[path]`, and a control or direction character is U+FFFD.
+- With `tool_names = "keyed"`, a tool's name is keyed wherever it stands as a word of its own in a
+  record. The system's own name and id are never keyed.
+- A row's `config` in a result record holds its scenario and the axes the setup declares.
 
 ### Fixed
 
@@ -125,6 +130,8 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
 - The server's refusal of a setup text says the first thing wrong with it, and its line.
 - Laying the demo down again after deleting it no longer leaves the old copy's waiting plans in
   Runs.
+- `poisson results preview` finds a comparison's record however old the comparison is, and a
+  conversation's page shows its before-and-after pair however old the comparison is.
 
 ## 0.1.2 — 2026-12-17
 
