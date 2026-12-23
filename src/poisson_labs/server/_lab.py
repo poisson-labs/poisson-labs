@@ -609,20 +609,11 @@ class Lab:
         done = [h for h in self.jobs_of(slug) if h["job"].get("kind") == "baseline" and h["job"].get("status") == "done" and h.get("runs")]
         return max(done, key=self._newest_first) if done else None
 
-    @staticmethod
-    def made_comparison(held: dict[str, Any], job: dict[str, Any]) -> bool:
-        """Whether a job made a comparison the lab counts: a compare or a fix job that holds one
-        and ended `done` or at the cap; and a fix job whose comparison of its new side against
-        the baseline was made before Trace refused and the job ended `failed`. `job` is the job
-        as it ended, which `held` may not hold yet."""
-        kind, status = job.get("kind"), job.get("status")
-        return (kind in ("compare", "fix") and isinstance(held.get("comparison"), dict)
-                and (status == "done" or (status == "stopped" and job.get("stop_reason") == "cap")
-                     or (kind == "fix" and status == "failed")))
-
     def comparisons(self, slug: str) -> list[dict[str, Any]]:
         """Every comparison the lab made, the newest first."""
-        made = [h for h in self.jobs_of(slug) if self.made_comparison(h, h["job"])]
+        from . import _jobs as jobs
+
+        made = [h for h in self.jobs_of(slug) if jobs.made_comparison(h, h["job"])]
         return sorted(made, key=self._newest_first, reverse=True)
 
     def listed(self, slug: str) -> list[dict[str, Any]]:

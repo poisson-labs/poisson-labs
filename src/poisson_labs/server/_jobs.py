@@ -213,6 +213,17 @@ def demo_smoke(folder: Path, kind: Any, scenarios: Any, *, live: bool = False) -
     return demo.smoke if demo is not None else None
 
 
+def made_comparison(held: dict[str, Any], job: dict[str, Any]) -> bool:
+    """Whether a job made a comparison the lab counts: a compare or a fix job that holds one and
+    ended `done` or at the cap; and a fix job whose comparison of its new side against the
+    baseline was made before Trace refused and the job ended `failed`. `job` is the job as it
+    ended, which `held` may not hold yet."""
+    kind, status = job.get("kind"), job.get("status")
+    return (kind in ("compare", "fix") and isinstance(held.get("comparison"), dict)
+            and (status == "done" or (status == "stopped" and job.get("stop_reason") == "cap")
+                 or (kind == "fix" and status == "failed")))
+
+
 def pairing(baseline: dict[str, Any] | None, replicates: int) -> list[str]:
     """Prove's own flags that give a comparison the baseline's seeds and replicates."""
     if baseline is None or not baseline.get("runs"):
@@ -562,7 +573,7 @@ class Worker:
         and a smoke; one that failed or was stopped with no comparison made, though it kept part
         of a run; one of the demo's system; and one whose setup file cannot be read now."""
         lab = self.lab
-        compared = lab.made_comparison(held, ended)
+        compared = made_comparison(held, ended)
         measured = ended.get("kind") in ("baseline", "smoke") and ended.get("status") == "done" and bool(held.get("runs"))
         if not (compared or measured):
             return None
