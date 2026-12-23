@@ -137,6 +137,9 @@ def test_f3_3_it_stops_when_the_codes_life_is_up(box: Box, cloud: StandIn) -> No
     box.nothing_kept()
 
 
+REPLAYED = "Sign-in failed: it was answered twice, so Poisson Cloud ended it to be safe. Run poisson login again."
+
+
 # --- F3.4, F3.5 -------------------------------------------------------------------------------------
 
 
@@ -148,13 +151,14 @@ def test_f3_4_after_the_tokens_the_value_is_never_polled_again(box: Box, cloud: 
     assert not any(token.ended for token in cloud.issued.values()), "a second poll ended the tokens just issued"
 
 
-def test_f3_4_an_answer_that_never_arrived_is_not_asked_for_again(box: Box, cloud: StandIn) -> None:
-    """The value may have been used: a second poll would end the tokens it gave."""
+def test_f3_4_an_answer_that_never_arrived_is_asked_for_again_and_its_tokens_are_ended(box: Box, cloud: StandIn) -> None:
+    """The value may have been used, and nobody here holds the tokens it gave: the next poll ends them."""
     cloud.approve_next = "member"
     cloud.script("C26", s.carried_out_and_lost())
     ran = box.run("login", at=cloud)
-    assert len(cloud.received("C26")) == 1
-    assert (ran.code, ran.lines[-1]) == (1, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept. {s.MAY_BE_VALID}")
+    assert gaps(cloud) == [5] and cloud.calls() == ["O2", "C25", "C26", "C26"]
+    assert (ran.code, ran.lines[-1]) == (1, REPLAYED)
+    assert len(cloud.issued) == 2 and all(token.ended for token in cloud.issued.values())
     box.nothing_kept()
 
 

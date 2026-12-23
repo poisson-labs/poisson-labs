@@ -370,6 +370,11 @@ END_IT = "An admin, or you, can end it on Poisson Cloud's Tokens page."
 MAY_BE_VALID = f"If you approved it in the browser, a sign-in may still be valid there. {END_IT}"
 
 
+#: While the lab asks after the code has run out, because an answer to a poll was lost.
+STILL_ASKING = ("The code has run out, but an answer from Poisson Cloud was lost on the way. Asking for up to 5 more minutes whether a "
+                "sign-in was made. Ctrl-C stops.")
+
+
 def not_read(until: str | None = ENDS) -> str:
     """The first line of a sign-in over a kept one that cannot be read, by the day it ends where
     the account beside it still says so."""

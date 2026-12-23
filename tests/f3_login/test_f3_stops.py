@@ -15,6 +15,22 @@ CALLS = ("O2", "C25", "C26")
 UP_TO = {"O2": ["O2"], "C25": ["O2", "C25"], "C26": ["O2", "C25", "C26"]}
 
 
+#: More polls than any sign-in makes: a failure that lasts to the end.
+TO_THE_END = 200
+
+
+def failing(cloud: StandIn, call: str, answer) -> None:  # noqa: ANN001
+    """This call fails. A poll that fails is made again, so there it fails each time."""
+    cloud.script(call, *[answer] * (TO_THE_END if call == "C26" else 1))
+
+
+def asked_up_to(cloud: StandIn, call: str) -> None:
+    """Nothing is asked after the call that failed, but the poll itself, again and to the end."""
+    calls = cloud.calls()
+    assert call != "C26" or len(calls) > 100, "it stopped at the first poll with no answer"
+    assert calls[: len(UP_TO[call])] == UP_TO[call] and set(calls[len(UP_TO[call]) :]) <= ({"C26"} if call == "C26" else set()), calls
+
+
 def and_after_a_poll(call: str, line: str) -> str:
     """A poll the lab got no readable answer to may have been the one that gave the tokens: the line
     then says that a sign-in may be valid, and where to end it. Before the first poll there is none."""
@@ -47,9 +63,9 @@ def test_f3_6_an_address_nothing_listens_at_could_not_be_reached(box: Box, cloud
 
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_a_connection_that_closes_with_no_answer_could_not_be_reached(box: Box, cloud: StandIn, call: str) -> None:
-    cloud.script(call, hang_up())
+    failing(cloud, call, hang_up())
     stopped(box, cloud, and_after_a_poll(call, f"Could not reach Poisson Cloud at {cloud.origin}. No token was kept."))
-    assert cloud.calls() == UP_TO[call]
+    asked_up_to(cloud, call)
 
 
 def test_f3_6_a_poll_that_was_never_sent_gave_no_tokens_and_none_are_spoken_of(box: Box, cloud: StandIn) -> None:
@@ -90,9 +106,10 @@ def test_f3_6_a_redirect_from_any_call_stops_it_and_is_not_followed(box: Box, cl
 
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_a_503_from_any_call_says_it_is_not_available(box: Box, cloud: StandIn, call: str) -> None:
-    cloud.script(call, says(503, "unavailable", "database", "A sentence of its own."))
+    failing(cloud, call, says(503, "unavailable", "database", "A sentence of its own."))
     ran = stopped(box, cloud, and_after_a_poll(call, "Poisson Cloud is not available right now. No token was kept. Try again later."))
-    assert cloud.calls() == UP_TO[call] and "A sentence of its own." not in ran.said
+    asked_up_to(cloud, call)
+    assert "A sentence of its own." not in ran.said
 
 
 @pytest.mark.parametrize("version", ["1.2", "1.0", "0.9"])
@@ -252,10 +269,17 @@ def test_f3_6_a_person_in_one_team_is_not_told_to_name_another(box: Box, cloud: 
 @pytest.mark.parametrize("status", [400, 401, 403, 418, 500, 502])
 @pytest.mark.parametrize("call", CALLS)
 def test_f3_6_any_other_answer_is_said_with_its_status(box: Box, cloud: StandIn, call: str, status: int) -> None:
-    cloud.script(call, broken(status))
+    if status >= 500:
+        failing(cloud, call, broken(status))
+    else:
+        cloud.script(call, broken(status))
     ran = stopped(box, cloud, and_after_a_poll(
         call, f"Poisson Cloud at {cloud.origin} answered in a way this version of the lab does not read (HTTP {status}). No token was kept."))
-    assert cloud.calls() == UP_TO[call] and "Something went wrong" not in ran.said
+    assert "Something went wrong" not in ran.said
+    if status >= 500:
+        asked_up_to(cloud, call)
+    else:
+        assert cloud.calls() == UP_TO[call]
 
 
 NOT_THE_DOCUMENT = {"a page": broken(200), "a list": s.document(200, []), "an empty document": s.document(200, {}), "a number": s.document(200, 7)}

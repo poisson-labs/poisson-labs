@@ -58,6 +58,8 @@ MAX_IDS = 1000
 MAX_PROJECTS = 200
 KEY_LIFE = timedelta(hours=24)
 CODE_LIFE_S = 300
+#: How long a value that gave its tokens is still known, in seconds: polled again in that time, both are ended.
+USED_LIFE_S = 300
 INTERVAL_S = 5
 TOKEN_LIFE = timedelta(days=30)
 MACHINE_LIFE = timedelta(days=90)
@@ -735,7 +737,8 @@ class Cloud:
         if not isinstance(body.get("poll"), str):
             raise Refuse(error(400, "bad_request", "poll", "A poll carries the value the sign-in was started with."))
         signin = self.signins.get(body["poll"])
-        if signin is None or signin.state == "ended" or (signin.state != "used" and signin.until <= self.now()):
+        # A used value is remembered for `USED_LIFE_S` from its use, whatever was left of the code's life.
+        if signin is None or signin.state == "ended" or signin.until <= self.now():
             return error(409, "refused", "expired")
         if signin.state == "used":
             return self.replayed(signin)
@@ -752,6 +755,7 @@ class Cloud:
                 more = {"teams": ["fixture-team", "other-team"]}
             return error(409, "refused", reason, **more)
         signin.state = "used"
+        signin.until = self.now() + timedelta(seconds=USED_LIFE_S)
         assert signin.member is not None
         cli, mcp = self.issue(signin.member, signin.team, signin.poll)
         return Answer(201, {"schema": "poisson.api.device_token/1", "cli_token": cli.text, "mcp_token": mcp.text,
