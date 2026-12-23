@@ -4,6 +4,126 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## 0.1.3 — 2026-12-23
+
+The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or
+two, with no key and at $0: it runs the agent, makes one edit to a prompt, runs the same requests
+again, and opens the dashboard on a conversation that changed. The page of a change is told in the
+order things happened, and `poisson init` and `poisson doctor` say more of what stands between a
+repo and its first run. To upgrade: `pip install --upgrade poisson-labs`, or `uv tool upgrade
+poisson-labs`. Then restart the local server, with `poisson down` and `poisson up`: a server still
+running from an earlier version answers as that version does. A team server takes this version with
+`upgrade`, run with this version's image.
+
+Tested with: poisson-graph 0.2.4, poisson-prove 0.7.4, poisson-trace 0.5.3, poisson-tasks 0.5.0,
+poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
+3.11 to 3.13.
+
+### Added
+
+- **`poisson demo` is the keyless demo.** Six steps on a sample airline support agent: put the
+  agent on your machine, read its code, run it, make one edit, run the same conversations again,
+  show what the edit did. `poisson look --demo` is the same command. With no terminal it runs to
+  its end and opens no browser, and `--no-open` does the same at a terminal. Run through `uvx`, it
+  stays up until Ctrl-C and leaves no server running. When another program holds port 7878 it
+  starts its server on a free port and says so.
+- The demo says what its comparison shows: the two versions were recorded separately, and the
+  result is what changed across the tries. A request it leaves out is one whose recorded
+  conversations used nothing the edit touches. Its page ends with three things to try on the
+  result: keep the failure as a test, ask a coding agent, check a fix.
+- "Read a failing conversation" and "Read both conversations, step by step" on a change's page open
+  the conversation at the tool call that decided its outcome, both sides beside each other. Where
+  no call is known to have decided it, they open where the two sides part. "Back to the top" stays
+  in view. A plain link to a conversation still opens at the top.
+- "Why these requests?" on a change's page shows, for each request, how many recorded conversations
+  used a part the edit touches.
+- The Setup page shows where a conversation starts and which model the agent calls, and names each
+  rule's request and what it reads.
+- An experiment's page shows its verdict and each side's counts. The Runs table names experiments,
+  their sides, fix checks and pin runs, shows an experiment's verdict, and gives each side its own
+  cost.
+- A finished smoke (one conversation of each scenario) says how its conversations ended, in
+  `poisson approve`, the MCP `job` tool and the dashboard. `poisson approve` prints a `result` line
+  when a run is done.
+- The MCP `verdict` tool with no arguments reads the newest finished experiment when no change is
+  measured, and says that it did.
+- `poisson init` proposes `pythonpath = ["src"]` for a package under `src/`.
+- A baseline's plan names the working tree's uncommitted files before it starts. A comparison whose
+  baseline already ran those edits, with nothing changed since, says it would run the same code
+  twice.
+- The local server remembers the page a browser with no session asked for, for ten minutes, and the
+  next link `poisson up` prints lands on it. A session is still opened only by a one-time link.
+- The local server answers API contract 1.3. `GET /contract` gives `limits.checkout`, and lists the
+  calls made only at a cloud address as not served. An ended job has `record`: the id of the result
+  record it made, with the `send` setting and the system's id at that moment, or `null`. A result
+  record has `pr`, the pull request whose check made it, by number, branch, commit, base branch,
+  base commit and address, never its title; it is `null` in every record made by this version.
+  `GET /results/{record}/preview` and `GET /keys` take an optional `system`.
+
+### Changed
+
+- **The demo no longer asks `Run it? [y/N]` for its own two runs.** They replay recorded replies,
+  need no key and cost $0. The dashboard says `poisson demo` started them without asking, and no
+  page says they were approved. Every other run still asks.
+- **On Python 3.14 the install brings Trace.** poisson-trace installs there from 0.5.1, so the lab
+  no longer leaves it out. poisson-tasks supports Python 3.11 to 3.13 and is still left out, and
+  `poisson doctor` says so.
+- The page of a change reads in the order things happened: the edit, what ran, what it did, where
+  it lands, every conversation. The statistics are under "How sure".
+- That page shows one conversation before and after the edit, both sides at the same customer
+  message, with what the deciding tool call gave back under it. How each conversation ended is said
+  of the whole conversation. The worst scenario is listed first, and "Where it lands" draws only the
+  scenarios the change ran, with no "ended here" count.
+- Inside "How sure", each row counts its own outcome, the rows counted in the verdict come first,
+  and the one limit says which request it is the limit of. A row is counted in the verdict by
+  Prove's one-sided field, where Prove writes it. Long figures show three decimals, with the whole
+  figure in the title; a figure is never rounded onto 0 or 1, and a p or q never across its level.
+  The table fits a window 1024 wide.
+- A conversation's page keeps Before, the baseline, on the left and After, the change, on the right,
+  whichever of the two is opened, on the Transcript, the Timeline and the step counts. The text of
+  both sides is shown.
+- A scenario's page counts every conversation that reached a part. A scenario a change did not run
+  reads "not run", and one no change moved reads "no significant change", with the change it speaks
+  of and that change's own lines and limit.
+- On the System map a part's drawer counts the conversations that used it, and an orange count reads
+  "ended here".
+- A change whose runs are no longer on the machine says so, and the Changes list says which baseline
+  a change was measured against when it is not the one below.
+- `poisson look` on a repo lists one part a line, words its plan for the person reading, and says
+  "1 file" for one edited file.
+- `poisson init` says what a read is missing (no entry, no scenarios, no model) and how to supply
+  it, before the first block, and stops before the cap when the file could not be written. It leaves
+  out a function that fits neither kind of entry when another fits, and asks which entry by number
+  when several fit. The MCP `setup` tool lists them in a folder with no `poisson.toml`.
+- `poisson doctor` is not ready on a setup file a run cannot load, and gives the line and the
+  reason. It says when another folder already holds the system's name. In `doctor --json`,
+  `poisson_toml` gains the value `refused`.
+- git started by the lab never fetches. In a partial clone, a run on a commit whose files the clone
+  does not hold stops and says so, instead of git fetching them from the remote.
+- A home folder is served by one process at a time. `poisson up` says so in one line when a pull
+  request check is already serving the home.
+- `GET /health` answers 503 `unavailable` when the lab's home folder is not there, and `PUT
+  /systems/{system}/send` refuses a `by` over 200 characters.
+
+### Fixed
+
+- On Linux a replayed conversation no longer waits about 40 ms on every model call: the lab's
+  gateway sends each piece of an answer when it is written. The keyless demo takes a minute or two
+  on GitHub's four-core Linux machine, where it took over three minutes.
+- Dashboard pages load faster. The server keeps Prove's list of a store's runs between answers and
+  gives it again only while the store's files, the `poisson-prove` program and the environment are
+  unchanged; the rows of the last few finished runs are kept the same way.
+- A key held only in another system's `.env` is no longer shown as found. The chat's `/keys` and the
+  pull request check ask for their own system, and `GET /keys` with no system calls a key found only
+  when every system that needs it finds it.
+- Prove, Trace and a pin's check are no longer handed `GIT_DIR`, `GIT_WORK_TREE` and the other
+  variables that point git at another repository, so they read the system's folder.
+- The link the MCP `verdict` tool gives opens the change: the dashboard takes an address by a
+  system's id to the system's own pages.
+- The server's refusal of a setup text says the first thing wrong with it, and its line.
+- Laying the demo down again after deleting it no longer leaves the old copy's waiting plans in
+  Runs.
+
 ## 0.1.2 — 2026-12-17
 
 The hardening release. The lab now keeps provider keys to the addresses you agree to and out of
