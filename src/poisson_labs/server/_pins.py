@@ -327,7 +327,7 @@ def o51(lab: labs.Lab, req: calls.Request, system: str) -> Any:
             raise wire.Refuse("bad_request", "missing_field", sentence=SENTENCES["scenario_and_seed"])
     tape = next((t for t in tapes if t.get("scenario") == scenario and t.get("seed") == seed), None)
     if tape is None or not isinstance(tape.get("file"), str) or job.get("kind") not in SOURCE_KINDS:
-        raise refuse("no_recording", next=plan_again(job, does, scenario, seed))
+        raise unrecorded(lab, slug, folder, job, does, scenario, seed)
     job_folder = lab.job_folder(job["name"])
     recording = tape_bytes(job_folder, tape) if replayed is None else file_bytes(replayed["tapes"] / str(tape["file"]))
     if replayed is not None and (recording is None or not followed(job_folder, tape)):
@@ -554,6 +554,23 @@ def plan_again(job: dict[str, Any], does: dict[str, Any], scenario: Any, seed: A
     if does.get("finding") is not None:
         return f"/plan pin --finding {does['finding']}"
     return f"/plan pin {job['name']} --scenario {scenario} --seed {seed}"
+
+
+def unrecorded(lab: labs.Lab, slug: str, folder: Path, job: dict[str, Any], does: dict[str, Any], scenario: Any, seed: Any) -> wire.Refuse:
+    """What is said of a conversation with no recording: the plan that records it, unless that
+    plan would itself be refused, because the conversation failed on the code the folder still
+    holds. Then that is said, and no plan is named."""
+    from . import _pinjob as pinjob
+
+    source = {"compare": "comparison", "fix": "fix"}.get(str(job.get("kind")))
+    if source is not None:
+        try:
+            ended = pinjob.still_fails(lab, slug, folder, source, str(job["name"]), scenario, seed)
+        except wire.Refuse:
+            ended = None
+        if ended is not None:
+            return wire.Refuse("refused", "not_resolved_here", sentence=pinjob.STILL_FAILS.format(outcome=ended))
+    return refuse("no_recording", next=plan_again(job, does, scenario, seed))
 
 
 def before_of_pin_job(lab: labs.Lab, folder: Path, source: dict[str, Any], does: dict[str, Any],
