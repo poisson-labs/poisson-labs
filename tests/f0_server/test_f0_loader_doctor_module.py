@@ -174,17 +174,18 @@ def test_f0_70_the_loader_sees_what_the_server_opens_and_runs(lab: Lab) -> None:
     assert all(h in ("127.0.0.1", "localhost", "::1") for h in lab.backend.outbound()), lab.backend.outbound()
 
 
-def test_f0_70_the_plugin_runs_groups_o_and_l_and_skips_ot23_alone(shared: Shared) -> None:
+def test_f0_70_the_plugin_runs_groups_o_and_l_and_skips_ot23_and_ot131(shared: Shared) -> None:
     """F0.70: through the loader the plugin runs exactly groups O and L of the installed
-    catalogue, and leaves one not run: OT23, for the one token.
+    catalogue, and leaves two not run: OT23, for the one token, and OT131, which is about a
+    backend that holds no checkout.
 
-    The counts are the catalogue's own (124 and 16 at poisson-contract-tests 1.2.0). OT46 is run:
-    neither `poisson-trace.where/1` nor `poisson-trace.compare/1` is in `tools_waiting`."""
+    OT46 is run: neither `poisson-trace.where/1` nor `poisson-trace.compare/1` is in
+    `tools_waiting`."""
     from poisson_contract_tests import catalogue
 
     got = shared.outcomes
     assert sorted(got) == sorted(e.id for e in catalogue.ENTRIES if e.group in ("O", "L"))
-    assert sorted(i for i, outcome in got.items() if outcome == "skipped") == ["OT23"]
+    assert sorted(i for i, outcome in got.items() if outcome == "skipped") == ["OT131", "OT23"]
 
 
 def test_f0_71_pages_are_twelve_one_per_page_id(lab: Lab) -> None:
