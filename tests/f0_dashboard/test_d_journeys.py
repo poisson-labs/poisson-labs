@@ -140,14 +140,18 @@ def test_a_scenarios_page_words_no_limit_where_the_server_gives_no_lines(dash: D
     assert d.part(page, "verdict-line").count() == 0
 
 
-def test_a_steady_scenario_asks_for_no_lines(dash: Dash, standin: Standin) -> None:
+def test_a_scenario_no_change_moved_shows_the_lines_of_the_change_its_badge_names(dash: Dash, standin: Standin) -> None:
+    """A scenario no change moved reads "no significant change in #N", N the newest change that
+    was read and ran it. Those are a verdict's words, so that change's own fixed lines are shown
+    with them, the limit sentence among them."""
     moved(standin)
     steady = next(row["scenario"] for row in standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
                   if row["scenario"] not in _moved_scenarios(standin))
     page = dash.open(f"/{S}/scenarios/{steady}", ready="P7")
-    assert d.text_of(d.part(page, "badge").first) == "no significant change"
-    assert d.part(page, "verdict-line").count() == 0 and LIMIT not in d.main_text(page)
-    assert not [c for c in standin.calls() if c.path.endswith("/wording")]
+    badge = d.text_of(d.part(page, "badge").first)
+    assert re.fullmatch(r"no significant change in #\d+", badge), badge
+    lines = d.part(page, "verdict-line")
+    assert lines.count() == 1 and LIMIT in d.text_of(lines) and badge in d.text_of(lines)
 
 
 def _moved_scenarios(standin: Standin) -> set[str]:

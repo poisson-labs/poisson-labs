@@ -1986,17 +1986,20 @@
     const mover = details.find((c) => cellWord(c, id));
     const word = mover ? cellWord(mover, id) : null;
     const newestRead = details.find((c) => readable(c));
-    const scenarioBadge = mover ? badge(`${word} in #${numberOf(mover.name)}`, toneOf(word))
-      : newestRead && !ranScenario(newestRead, id) ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("no significant change", "neutral");
+    // With no mover, the newest change that was read is the one the badge speaks for.
+    const cited = mover || (newestRead && ranScenario(newestRead, id) ? newestRead : null);
+    const citedWord = mover ? word : "no significant change";
+    const scenarioBadge = cited ? badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord))
+      : newestRead ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("not compared yet", "outline");
     // The badge names a change's verdict word, so that change's own fixed lines are shown with
     // it, as the server words them, its limit among them. The page words none of its own.
-    const moverWording = mover ? await ctx.post("/wording", { record: mover.id, part: "verdict" }).catch(() => null) : null;
+    const moverWording = cited ? await ctx.post("/wording", { record: cited.id, part: "verdict" }).catch(() => null) : null;
     if (!ctx.alive) return;
     const moverLines = Array.isArray(moverWording && moverWording.lines) ? moverWording.lines : [];
-    const moverSheet = mover && moverLines.length ? h("div", { class: "sheet" }, h("div", { class: "verd", "data-piece": "verdict-line" },
-      badge(`${word} in #${numberOf(mover.name)}`, toneOf(word)),
+    const moverSheet = cited && moverLines.length ? h("div", { class: "sheet" }, h("div", { class: "verd", "data-piece": "verdict-line" },
+      badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord)),
       h("div", { class: "lines", "data-piece": "lines" }, moverLines.map((line) => h("p", { "data-piece": "line" }, line))),
-      h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict for ", changeChip(s, mover.name, true)))) : null;
+      h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict for ", changeChip(s, cited.name, true)))) : null;
 
     const failingPairs = pairs.filter((p) => p.after && p.after.outcome !== success);
     const failing = failingPairs[0];

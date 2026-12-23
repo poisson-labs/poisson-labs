@@ -9,6 +9,7 @@ other keys shows "not given" beside a value Prove gave.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 import d_support as d
@@ -155,13 +156,14 @@ STEADY = "address-change"                     # no comparison of the fixture mov
 
 def test_a_scenario_whose_cells_prove_calls_unchanged_is_steady(dash: Dash, standin: Standin) -> None:
     """Prove gives every cell a word, and `unchanged` is its word for a cell that did not move:
-    the scenario's badge reads "no significant change", and no change is named as having moved it."""
+    the scenario's badge reads "no significant change" with the number of the newest change that
+    was read, and no change is named as having moved it."""
     for name in [c["name"] for c in standin.lists[f"/systems/{d.S}/comparisons"]["items"]]:
         prove = d.comparison(standin, name).get("prove")
         for panel in (prove or {}).get("by_event", {}).values():
             assert all(c["verdict"] == "unchanged" for c in panel["cells"] if c["config"]["scenario"] == STEADY)
     page = dash.open(f"/{d.S}/scenarios/{STEADY}", ready="P7")
-    assert d.text_of(d.part(page, "badge").first) == "no significant change"
+    assert re.fullmatch(r"no significant change in #\d+", d.text_of(d.part(page, "badge").first))
     assert "moved it" not in d.main_text(page)
 
 
