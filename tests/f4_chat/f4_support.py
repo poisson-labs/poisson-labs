@@ -98,6 +98,21 @@ def no_command(word: str) -> str:
     return f'no command "{word}" in this version. type / for the commands.'
 
 
+#: The later commands the lab's local server answers. In the folder of a system whose server is
+#: not running they are commands of this version all the same, and the chat says what to start.
+SERVED = ("/cloud", "/verdict", "/where", "/stats", "/plan", "/setup", "/keys", "/fixcheck", "/pin", "/pins")
+
+
+def not_running(word: str) -> str:
+    """The line for a command the local server answers, while none is running."""
+    return f"{word} needs the lab's local server, which is not running. run poisson up, then type it again."
+
+
+def with_no_server(word: str) -> str:
+    """The line for a later command, in the folder of a system whose server is not running."""
+    return not_running(word) if word in SERVED else no_command(word)
+
+
 # --- the closest command without a model ----------------------------------------------------------
 
 CLOSEST: tuple[tuple[tuple[str, ...], str], ...] = (

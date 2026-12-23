@@ -598,7 +598,8 @@ class Session:
         name, args = parts[0], parts[1:]
         if name not in text.NAMES:
             self.next = None
-            self.emit([Item(text=text.no_command(name))])
+            down = name in text.SERVED and self.system is not None and self.results.server_is_down()
+            self.emit([Item(text=text.NOT_RUNNING.format(word=name) if down else text.no_command(name))])
             return None
         return self._command(name, args, question)
 
