@@ -36,6 +36,8 @@ _REST = rf"(?:[/\\]+(?:{_PART}+(?:[ ]+{_PART}+)*(?=[/\\])|{_PART}*))*"
 _STARTS = r"(?<![\w.~/\\\-])"
 #: Between two folders, and between them where a path is written flat.
 _SLASH, _FLAT = r"[/\\]+", "[-_]"
+#: At the first of a run of slashes, so a long run is read once.
+_FIRST = r"(?<![/\\])"
 #: The folders a path of a computer starts with. A path that starts with any other (`/api/orders`)
 #: may be a route's, and is cleaned only when it is one of this machine's own folders.
 _TOPS = ("Users|home|root|private|tmp|var|opt|etc|usr|mnt|media|Volumes|srv|Library|Applications|System|nix|snap"
@@ -79,7 +81,7 @@ class Cleaner:
             # too. A short one (`/app`, `/home/user`) could be, and is found where a path starts.
             a_persons = folder in homes and len(parts) > 1 and os.path.basename(folder).lower() not in _NO_ONE
             anywhere = a_persons or len(parts) > 2
-            found.append(rf"(?i:{'' if anywhere else _STARTS}{_SLASH}{_SLASH.join(parts)})(?![^\W_]){_REST}")
+            found.append(rf"(?i:{_FIRST if anywhere else _STARTS}{_SLASH}{_SLASH.join(parts)})(?![^\W_]){_REST}")
             if a_persons:
                 # The same folder written flat, as a folder made from a path is named.
                 found.append(rf"(?i:(?<![^\W_])[-_]?{_FLAT.join(parts)})(?![^\W_])")

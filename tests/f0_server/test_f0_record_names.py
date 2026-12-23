@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -269,6 +270,14 @@ def test_a_name_that_needs_no_cleaning_is_as_it_was(cleaned: Any, name: str) -> 
 ])
 def test_a_path_and_a_control_or_direction_character_are_cleaned(cleaned: Any, name: str, written: str) -> None:
     assert cleaned(name) == written
+
+
+@pytest.mark.parametrize("text", ["/", "\\", "/Users/a ", "/home/a", "~a", "-Users-", "\x1b]", "C:\\", "a b/"])
+def test_a_long_text_is_cleaned_in_time(cleaned: Any, text: str) -> None:
+    """Every text of a record goes through the cleaner, and none may hold a record up."""
+    began = time.perf_counter()
+    cleaned(text * 40_000)
+    assert time.perf_counter() - began < 2
 
 
 def test_a_home_folder_with_a_common_name_cleans_no_ordinary_name(monkeypatch: pytest.MonkeyPatch) -> None:
