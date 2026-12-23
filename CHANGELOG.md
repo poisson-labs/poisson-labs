@@ -132,6 +132,11 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   Runs.
 - `poisson results preview` finds a comparison's record however old the comparison is, and a
   conversation's page shows its before-and-after pair however old the comparison is.
+- A model call late in a long conversation is recorded whole. OpenTelemetry keeps 128 attributes of
+  a call by default, and a prompt of many messages has more: the call was stored without its reply
+  and token counts or, with OpenTelemetry before 1.46, not stored as a step, so the conversation's
+  steps were counted short. Runs already stored stay as they are; run again to have the whole
+  record. What a run cost, and its cap, never came from this record.
 
 ## 0.1.2 — 2026-12-17
 

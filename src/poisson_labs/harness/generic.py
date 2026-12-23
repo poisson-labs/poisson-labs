@@ -61,7 +61,7 @@ from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
 from opentelemetry import trace as otel_trace
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import SpanLimits, SpanProcessor, TracerProvider
 from poisson_prove.chaos import position
 
 import poisson_labs
@@ -297,10 +297,11 @@ class SpanListener(SpanProcessor):
 def install_tracer(instrument: Any) -> None:
     """An SDK tracer provider, and the named instrumentors, for a
     process that has none (the rollout called outside a Prove sweep, as `check`'s child calls
-    it). A process Prove prepared already has one, and is left as it is."""
+    it). A process Prove prepared already has one, and is left as it is. A span keeps every
+    attribute: a model call late in a long conversation has more than the SDK keeps by default."""
     if isinstance(otel_trace.get_tracer_provider(), TracerProvider):
         return
-    provider = TracerProvider()
+    provider = TracerProvider(span_limits=SpanLimits(max_span_attributes=SpanLimits.UNSET))
     otel_trace.set_tracer_provider(provider)
     if not isinstance(otel_trace.get_tracer_provider(), TracerProvider):
         return
