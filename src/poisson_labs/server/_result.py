@@ -329,7 +329,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
         return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
                 "install": lab.install, "created_at": held["created_at"], "receipt": held["receipt"]}
     try:
-        slug, made = lab.comparison(key, only)
+        slug, made = lab.comparison(key, only, every=True)
         folder = lab.folders()[slug]
         runs = {r["name"]: r for r in lab.runs(slug, folder)}
         wanted = [runs.get(made["comparison"][side]) for side in ("before", "after")]

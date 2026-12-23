@@ -2054,7 +2054,7 @@ def o39(lab: labs.Lab, req: Request, run: str, row: str) -> Any:
                 "error_type": tools.error_type(span.get("error")) if ended and failed else None,
             })
     pair = None
-    side = next(((held, "after" if held["comparison"]["before"] == record["name"] else "before") for held in lab.listed(slug)
+    side = next(((held, "after" if held["comparison"]["before"] == record["name"] else "before") for held in lab.comparisons(slug)
                  if record["name"] in (held["comparison"]["before"], held["comparison"]["after"])), None)
     if side is not None:
         other_name = side[0]["comparison"][side[1]]

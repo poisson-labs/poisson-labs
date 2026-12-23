@@ -640,12 +640,13 @@ class Lab:
         id of what it describes."""
         return wire.derived_id(self.install, "res", made)
 
-    def comparison(self, key: str, system: str | None = None) -> tuple[str, dict[str, Any]]:
-        """A listed comparison by its name or its id. One past the 10 newest is not found. With
-        `system`, a system's name, only that system's are looked through, and one is also found
-        by the id of its result record."""
+    def comparison(self, key: str, system: str | None = None, every: bool = False) -> tuple[str, dict[str, Any]]:
+        """A listed comparison by its name or its id. One past the 10 newest is not found, but
+        with `every`, which looks through all of them, however old. With `system`, a system's
+        name, only that system's are looked through, and one is also found by the id of its
+        result record."""
         for slug in self.folders() if system is None else (system,):
-            for held in self.listed(slug):
+            for held in self.comparisons(slug) if every else self.listed(slug):
                 if held["job"]["name"] == key:
                     return slug, held
                 id = self.comparison_id(slug, held)
