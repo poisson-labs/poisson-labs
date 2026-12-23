@@ -375,7 +375,11 @@ def test_f6_80_the_api_client_is_the_one_module_that_imports_an_http_client() ->
     import the standard library's `http.client`, `ssl` and `urllib`, and nothing else on this
     test's list: no third-party client. The file is the file: the rest of `github/`, a file
     beside it and another folder's `_hub.py` are still searched. The run's calls to the lab's
-    own server leave through the server's client, so `github/_lab.py` stays in the rule."""
+    own server leave through the server's client, so `github/_lab.py` stays in the rule.
+
+    The calls to a Poisson Cloud address a person signed in at are in `cloud/_http.py`. That one
+    file may import `http.client` and `ssl`, and nothing else on this test's list. The rest of
+    `cloud/`, a file beside it and another folder's `_http.py` are still searched."""
     top, sources = _lab_sources()
     assert (top / "client.py").is_file()
     outside = [p for p in sources if p.relative_to(top).parts[0] not in ("server", "model") and p.relative_to(top) != Path("client.py")]
@@ -397,8 +401,14 @@ def test_f6_80_the_api_client_is_the_one_module_that_imports_an_http_client() ->
     def hub(p: Path, name: str) -> bool:
         return p == hub_file and any(name == let or name.startswith(let + ".") for let in hub_lets)
 
+    cloud_file, cloud_lets = top / "cloud" / "_http.py", ("http.client", "ssl")
+
+    def cloud(p: Path, name: str) -> bool:
+        return p == cloud_file and any(name == let or name.startswith(let + ".") for let in cloud_lets)
+
+    assert cloud_file.is_file(), "the package holds no client for a cloud address"
     assert [(str(p.relative_to(top)), name) for p in outside for name in _imports(p)
-            if _network(name) and not lets(p, name) and not hub(p, name)] == []
+            if _network(name) and not lets(p, name) and not hub(p, name) and not cloud(p, name)] == []
     assert any(_network(name) for name in _imports(top / "client.py")), "the API client imports no HTTP client"
     # The open folders' lists, held here so that a change to them is seen.
     harness, tape = top / "harness" / "x.py", top / "tape" / "deep" / "x.py"
@@ -414,6 +424,11 @@ def test_f6_80_the_api_client_is_the_one_module_that_imports_an_http_client() ->
     beside = (top / "github" / "_lab.py", top / "github" / "x.py", top / "github" / "deep" / "_hub.py", top / "_hub.py",
               top / "github_hub.py", top / "chat" / "github" / "_hub.py", top / "github.py")
     assert [str(p.relative_to(top)) for p in beside if hub(p, "http.client") or hub(p, "ssl")] == []
+    # The cloud address's one file and its two modules, the same.
+    assert [n for n in ("http.client", "http.client.HTTPSConnection", "ssl") if not cloud(cloud_file, n)] == []
+    assert [n for n in ("httpx", "requests", "urllib3", "aiohttp", "httpcore", "socket", "http.server", "http", "urllib.request", "urllib.error") if cloud(cloud_file, n)] == []
+    beside = (top / "cloud" / "_keep.py", top / "cloud" / "deep" / "_http.py", top / "_http.py", top / "cloud.py", top / "chat" / "cloud" / "_http.py")
+    assert [str(p.relative_to(top)) for p in beside if cloud(p, "http.client") or cloud(p, "ssl")] == []
 
 
 # --- F6.81 (lane P) ---------------------------------------------------------------------------------
