@@ -375,6 +375,8 @@
     ]);
     if (!ctx.alive) return;
     const success = successOf(setup);
+    const back = await backAgain(ctx, c, (list && list.items) || []);
+    if (!ctx.alive) return;
     const n = numberOf(c.name);
     const tab = ["scenarios", "code", "run"].includes(r.q.get("tab")) ? r.q.get("tab") : "scenarios";
     const pageState = c.not_read ? "not-read" : c.stopped === "cap" ? "capped" : "read";
@@ -500,10 +502,12 @@
       panel.replaceChildren();
       if (id === "code") return codePanel(ctx, s, c, map, panel, changed, ids);
       if (id === "run") return runPanel(ctx, s, c, plan, job, after, before, panel, system && system.demo);
-      panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failuresOf(setup)));
+      panel.append(scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, setup, arriving));
       PL.applyStopped();
     }
+    let arriving = true;          // the first drawing is the one the page's own address asked for
     drawPanel(tab);
+    arriving = false;
 
     /** Bring a request's row of "Every conversation" into view, on the tab that holds it. */
     function toRow(id) {
@@ -520,7 +524,7 @@
     let did;
     if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
     else {
-      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo);
+      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo, wording, back);
       const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
       const fold = h("div", {});
       const drawFold = (on) => {
@@ -555,7 +559,7 @@
       c.runs && !c.runs.before && !c.runs.after && !pairs.length && pageState !== "not-read"
         ? h("div", { class: "callout", "data-piece": "runs-gone" }, h("b", {}, "This change’s runs are no longer on this machine."),
           h("p", {}, "Its verdict and counts are kept as they were measured. Its conversations were in the folder it ran in, which has been deleted or replaced, so none can be read here.")) : null,
-      editSheet(c, diff, demo, commit),
+      editSheet(c, diff, commit),
       whatRan(c, tested, notRun, plan, !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node && notRun.length
         ? whyThese(s, map, ids, readable(c) && c.prove.by_event && eventOf(c.prove) ? c.prove.by_event[eventOf(c.prove)].cells || [] : [], notRun) : null),
       did,
@@ -602,10 +606,11 @@
    * two commands for a repo of one's own, with the ask a coding agent takes in plain words. */
   function nextBlock(s, c) {
     const folder = `./${s}`;
+    const change = `change ${numberOf(c.name)}`;
+    const ask = c.verdict === "worse" ? `Why did ${change} get worse, and which tool call did it?` : `Is any request still worse than the baseline in ${change}?`;
     return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
       h("ul", { class: "pad nextlist" },
-        h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about this result. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " in ", h("code", {}, folder), ", then ask it there: “Why did change ",
-          String(numberOf(c.name)), " get worse, and which tool call did it?” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours.")),
+        h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about this result. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " in ", h("code", {}, folder), ", then ask it there: “", h("span", { "data-piece": "ask" }, ask), "” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours.")),
       h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
         " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up. In a coding agent, ask it: “set this repo up”"));
   }
@@ -616,9 +621,28 @@
     return text.split("\n").filter((line) => (line.startsWith("+") && !line.startsWith("+++")) || (line.startsWith("-") && !line.startsWith("---")));
   }
 
+  /** Said of a file whose edit was not kept when the comparison was made. The folder may hold
+   * another edit by now, so none is shown in its place. */
+  const EDIT_NOT_KEPT = "This edit was not kept with its comparison, so its lines cannot be shown. The folder may hold another edit now.";
+
+  /** What is said of a change with no changed file: what it ran in place of an edit. */
+  function noFile(c) {
+    const arm = c.arm || {};
+    const of = (side) => (c.runs && c.runs[side] && c.runs[side].commit) || {};
+    const before = of("before");
+    const after = of("after");
+    if (arm.kind === "model") return `No file was edited: this change ran the same code with the model as ${arm.model}.`;
+    if (after.sha && after.sha === before.sha && after.dirty === false) {
+      return before.dirty === false ? `Nothing was edited: this change ran the code as the baseline did, at commit ${String(after.sha).slice(0, 7)}.`
+        : `This change ran the code of commit ${String(after.sha).slice(0, 7)} with no edit. The baseline ran it with uncommitted edits.`;
+    }
+    return "No file is recorded for this change.";
+  }
+
   /** "The edit": the change's diff as the server gives it, added and removed lines only, under
-   * each file's name. Past 40 lines, 40 are shown and "Show all" shows the rest. */
-  function editSheet(c, diff, demo, commit) {
+   * each file's name. Past 40 lines, 40 are shown and "Show all" shows the rest. The demo made
+   * the edit of the one comparison that ran the demo's edited version, and of no other. */
+  function editSheet(c, diff, commit) {
     const files = diff && Array.isArray(diff.files) ? diff.files : (c.files || []).map((path) => ({ path, text: null }));
     const total = files.reduce((n, f) => n + changedLines(f.text).length, 0);
     const body = h("div", {});
@@ -630,13 +654,13 @@
         const shown = lines.slice(0, Math.max(0, left));
         left -= shown.length;
         body.append(h("p", { class: "editfile" }, h("code", {}, String(f.path))));
-        if (!lines.length) body.append(h("p", { class: "pad soft" }, "No changed line is recorded for this file."));
+        if (!lines.length) body.append(h("p", { class: "pad soft" }, typeof f.text === "string" ? "No changed line is recorded for this file." : EDIT_NOT_KEPT));
         else if (shown.length) {
           body.append(h("pre", { class: "diff wrapped" }, shown.map((line) =>
             h("span", { class: line[0] === "+" ? "add" : "rm", "data-diff": line[0] === "+" ? "add" : "del" }, `${line[0]} ${line.slice(1)}`))));
         }
       }
-      if (!files.length) body.append(h("p", { class: "pad soft" }, "No file is recorded for this change."));
+      if (!files.length) body.append(h("p", { class: "pad soft", "data-piece": "no-file" }, noFile(c)));
       if (total > most) {
         const more = h("button", { type: "button", class: "btn2", "data-piece": "edit-more" }, "Show all");
         more.addEventListener("click", () => draw(Infinity));
@@ -646,7 +670,7 @@
     draw(40);
     return h("div", { class: "sheet", "data-piece": "edit" },
       h("div", { class: "sh" }, h("span", {}, num(1), "The edit"),
-        h("small", {}, demo && demo.change_applied_at ? "made by the demo · " : "", armShort(c),
+        h("small", {}, c.demo && c.demo.side === "change" ? "made by the demo · " : "", armShort(c),
           commit && commit.sha ? [" against ", String(commit.sha).slice(0, 7)] : null)),
       body);
   }
@@ -820,6 +844,16 @@
       && !(one.when === "tool_called" && tools.length && !tools.includes(String(one.value)))) || null;
   }
 
+  /** The one rule that gives a request this outcome, when it is a rule on a call of a tool and
+   * there is no other: its tool and its line. Else `null`. */
+  function callRule(setup, scenario, outcome) {
+    const rules = ((((setup || {}).parsed || {}).outcomes || {}).rules || []).filter((one) => one.outcome === outcome
+      && !(Array.isArray(one.scenarios) && one.scenarios.length && !one.scenarios.includes(scenario)));
+    const [rule] = rules;
+    return rules.length === 1 && rule.when === "tool_called" && rule.value !== null && rule.value !== undefined && typeof rule.line === "number"
+      ? { tool: String(rule.value), line: rule.line } : null;
+  }
+
   /** The address of a conversation, opened at the step that decided it (`landingOf`). */
   function decidedAt(href) { return `${href}?at=decided`; }
 
@@ -862,13 +896,39 @@
     return /^\d+$/.test(query.get("step") || "") ? { step: Number(query.get("step")) - 1, why: "asked" } : null;
   }
 
+  /** The requests of a change that got worse in the change that last ran them before it, against
+   * the same baseline, and are not worse in this one: each with both counts. Looked for only
+   * where nothing got worse here and an earlier change on this machine did. */
+  async function backAgain(ctx, c, listed) {
+    const cellsOfChange = (one) => (one && !one.not_read && one.prove && one.prove.by_event && eventOf(one.prove) ? one.prove.by_event[eventOf(one.prove)].cells || [] : []);
+    const base = c.runs && c.runs.before ? c.runs.before.name : null;
+    const mine = cellsOfChange(c);
+    if (!base || !mine.length || mine.some((cell) => cell.verdict === "worse")) return [];
+    const earlier = listed.slice(listed.findIndex((one) => one.name === c.name) + 1);
+    const open = new Map(mine.map((cell) => [(cell.config || {}).scenario, cell]));
+    const found = [];
+    while (listed.some((one) => one.name === c.name) && open.size && earlier.some((one) => one.verdict === "worse")) {
+      const then = await ctx.maybe(`/comparisons/${enc(earlier.shift().name)}`);
+      if (!ctx.alive) return [];
+      if (!then || !then.runs || !then.runs.before || then.runs.before.name !== base) continue;
+      for (const cell of cellsOfChange(then)) {
+        const id = (cell.config || {}).scenario;
+        const now = open.get(id);
+        if (!now) continue;
+        open.delete(id);
+        if (cell.verdict === "worse") found.push({ scenario: id, change: then.name, now: now.events_b, of: now.n_b, baseline: now.events_a, baselineOf: now.n_a, then: cell.events_b, thenOf: cell.n_b });
+      }
+    }
+    return found;
+  }
+
   /** "What it did". Prove's word, and how many requests it is about. Then, of the first scenario
    * Prove called worse, in the comparison's own order, the first pair in the rows' order that
    * ended in the success outcome before the change and not after it: each side with the
    * customer's message, the tools called, the agent's reply and how it ended, read from the
-   * rows' own text as the conversation's page reads it. With no scenario worse: the verdict's
-   * sentence, and no conversation. */
-  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo) {
+   * rows' own text as the conversation's page reads it. With no scenario worse: the lab's own
+   * sentence of the verdict, what is back since an earlier change, and no conversation. */
+  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo, wording, back) {
     const prove = c.prove || {};
     const event = prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
@@ -878,7 +938,18 @@
     const rest = quiet.length && quiet.length < cells.length
       ? `The other ${plural(quiet.length, "request")} showed no significant change. A run this size can miss a small one.` : null;
     const word = badge(c.verdict, toneOf(c.verdict));
-    if (!worse.length) return { block: h("div", { class: "verd" }, word, h("p", { class: "sentence" }, c.sentence || "")), rest };
+    if (!worse.length) {
+      const plain = (Array.isArray(wording && wording.lines) ? wording.lines : []).find((line) => typeof line === "string" && line.trim());
+      return { rest, block: [
+        h("div", { class: "verd" }, word, h("p", { class: "sentence", "data-piece": "headline" }, plain ? plain.replace(/([^.])$/, "$1.") : c.sentence || "")),
+        (back || []).map((one) => h("p", { class: "paircount", "data-piece": "back", "data-scenario": one.scenario }, scenarioChip(s, one.scenario),
+          h("span", {}, one.now >= one.baseline ? `is back: ${event} ${one.now} of ${one.of}, as many as the baseline. It was ${one.then} of ${one.thenOf} in `
+            : `is not worse here: ${event} ${one.now} of ${one.of}, against the baseline’s ${one.baseline} of ${one.baselineOf}. It was ${one.then} of ${one.thenOf} in `,
+          h("a", { class: "lnk", href: routes.change(s, one.change) }, `change #${numberOf(one.change)}`), "."))),
+        // Prove's own sentence is one click away on a demo, under "How sure", and is quoted here
+        // on a system whose owner reads Prove's words.
+        plain && !demo && c.sentence ? h("p", { class: "restline", "data-piece": "proves-words" }, "In Prove’s words: ", c.sentence) : null] };
+    }
 
     const cell = worse[0];
     const id = (cell.config || {}).scenario;
@@ -1056,8 +1127,9 @@
     return scenarios.map(key).sort((a, b) => a.rank - b.rank || b.moved - a.moved || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((k) => k.id);
   }
 
-  function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, failures) {
+  function scenarioTable(ctx, r, c, pairs, scenarios, notRun, success, setup, arriving) {
     const s = r.system;
+    const failures = failuresOf(setup);
     const open = r.q.get("scenario");
     const before = c.runs && c.runs.before ? c.runs.before.name : null;
     const after = c.runs && c.runs.after ? c.runs.after.name : null;
@@ -1075,8 +1147,22 @@
         h("td", {}, movedOf(mine, success)),
         h("td", { class: "small reasoned" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : notRun.includes(id) ? "not run" : noWord(c, id)),
         h("td", {}, btn));
-      const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" })));
-      if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => { if (sheet) drill.querySelector(".in").replaceChildren(sheet); PL.applyStopped(); });
+      const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" },
+        expanded ? h("p", { class: "soft" }, "Reading where these conversations ended…") : null)));
+      // The address asked for this one: it is what the page opens at, at once and again when it
+      // is drawn, unless the person has moved the page since.
+      let placed = null;
+      const arrive = () => {
+        if (!arriving || !ctx.alive || !row.isConnected || (placed !== null && Math.abs(window.scrollY - placed) > 2)) return;
+        row.scrollIntoView({ block: "start" });
+        placed = window.scrollY;
+      };
+      if (expanded) requestAnimationFrame(arrive);
+      if (expanded) PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures, because: (outcome) => callRule(setup, id, outcome) }).then((sheet) => {
+        if (sheet) drill.querySelector(".in").replaceChildren(sheet);
+        PL.applyStopped();
+        arrive();
+      });
       btn.addEventListener("click", () => {
         const now = btn.getAttribute("aria-expanded") === "true";
         for (const other of body.querySelectorAll(".open-btn")) other.setAttribute("aria-expanded", "false");
@@ -1085,7 +1171,7 @@
         btn.setAttribute("aria-expanded", "true");
         drill.hidden = false;
         PL.setQuery({ scenario: id });
-        PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures }).then((sheet) => {
+        PL.funnelSheet(ctx, { s, comparison: c, scenario: id, pairs: mine, success, failures, because: (outcome) => callRule(setup, id, outcome) }).then((sheet) => {
           if (sheet && btn.getAttribute("aria-expanded") === "true") drill.querySelector(".in").replaceChildren(sheet);
           PL.applyStopped();
         });
@@ -1241,9 +1327,9 @@
         return h("div", {},
           h("div", { class: "sh pad" }, h("code", {}, path)),
           text ? h("pre", { class: "diff" }, numbered(String(text).split("\n")))
-            : h("p", { class: "pad soft" }, "No diff text is recorded for this file."));
+            : h("p", { class: "pad soft" }, EDIT_NOT_KEPT));
       }));
-    if (!files.length) panel.append(h("p", { class: "pad soft" }, "No file is recorded for this change."));
+    if (!files.length) panel.append(h("p", { class: "pad soft" }, noFile(c)));
     PL.applyStopped();
   }
 
@@ -2337,9 +2423,86 @@
         ? PL.call(ctx, "GET", `/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}/content`, { content: true }).then(
           (content) => (content && content.captured === false ? null : content), () => null)
         : Promise.resolve(null);
-      view.textRead = Promise.all([mine, theirs]);
+      view.textRead = Promise.all([mine, theirs, landedText(view)]);
     }
     view.textRead.then(([content, pairContent]) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content, pairContent); });
+  }
+
+  /** The two sides' text read whole, for a transcript opened at one of its steps: what a tool
+   * gave back is the last of a long prompt, which the transcript's own reading cuts. */
+  async function landedText(view) {
+    const { ctx, doc } = view;
+    if (!view.landing) return;
+    const whole = (run, row) => PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true, query: { max_bytes: CONTENT_MOST } })
+      .then((content) => (content && content.captured === false ? null : content), () => null);
+    const [mine, theirs, system] = await Promise.all([whole(view.runName, doc.id), view.side && doc.pair ? whole(doc.pair.run, doc.pair.row) : null,
+      ctx.maybe(`/systems/${enc(view.s)}`)]);
+    view.whole = { mine, theirs, demo: !!(system && system.demo) };
+  }
+
+  /** The names an argument that gives a call's reason goes by. */
+  const REASON = /^(reason|why|rationale|justification|explanation)$/i;
+
+  /** Why an agent called the tool at `step`, in its own words, and what it called it with: the
+   * text of the model call before it. The words are what it wrote beside the call; the reason is
+   * the one it gave the tool, where the tool asks for one. `null` when that text was not read. */
+  function reasonOf(doc, content, step) {
+    const steps = doc.steps || [];
+    let from = step - 1;
+    while (from >= 0 && steps[from].kind === "tool") from -= 1;
+    const said = ((content && content.items) || []).filter((item) => item && item.step === from && item.role === "output").map(textOfItem).filter((text) => text !== null);
+    if (!said.length) return null;
+    const name = String(steps[step].name);
+    const lines = said.join("\n").replace(/^\s*(assistant|agent)\s*:\s*/i, "").split("\n");
+    const call = lines.find((line) => line.trim().startsWith(`${name}(`));
+    const words = lines.filter((line) => !/^\s*[A-Za-z_][\w.]*\(.*\)\s*$/.test(line)).join("\n").trim();
+    let given = null;
+    if (call) { try { given = JSON.parse(call.trim().slice(name.length + 1, -1)); } catch (e) { given = null; } }
+    const pairs = given && typeof given === "object" && !Array.isArray(given) ? Object.entries(given) : [];
+    const plain = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+    return { words: isJson(words) ? "" : words, reason: pairs.filter(([key, value]) => REASON.test(key) && typeof value === "string" && value.trim()).map(([, value]) => value).join(" "),
+      others: pairs.filter(([key]) => !REASON.test(key)).map(([key, value]) => `${key}: ${plain(value)}`) };
+  }
+
+  /** Under the call a transcript is opened at: why the agent made it, and what came back. */
+  function aboutTheCall(view) {
+    const { doc, landing, whole } = view;
+    if (!whole || !whole.mine || landing.why !== "call") return null;
+    const line = (piece, label, text) => h("p", { class: "aboutcall", "data-piece": piece }, h("span", { class: "strong" }, label), text);
+    const why = reasonOf(doc, whole.mine, landing.step);
+    const back = resultOf(whole.mine, landing.step);
+    return [
+      why && why.words ? line("call-why", "Why it made this call, in its own words: ", why.words) : null,
+      why && why.reason ? line("call-reason", "The reason it gave the tool, in its own words: ", why.reason) : null,
+      why && !why.words && !why.reason ? line("call-why", "Why it made this call: ", "it wrote nothing beside it.") : null,
+      why && why.others.length ? line("call-with", "It called the tool with: ", why.others.join(" · ")) : null,
+      back ? line("call-result", whole.demo ? "What the tool gave back (the sample tool’s own output, which is sample data): " : "What the tool gave back: ", back) : null];
+  }
+
+  /** Beside the call a transcript is opened at: what the other side did with the same message of
+   * the customer. Two conversations that took different steps are at different messages by the
+   * same step number, so the other side's own step of that number is folded under it. `null`
+   * where the two sides' text does not say which message they are at. */
+  function sameMessage(view) {
+    const { doc, pairDoc, side, landing, whole } = view;
+    if (!side || !pairDoc || !whole || !whole.mine || !whole.theirs) return null;
+    const mine = turnsOf(doc, whole.mine);
+    const theirs = turnsOf(pairDoc, whole.theirs);
+    const turn = mine[Math.min(landing.step, mine.length - 1)] || 0;
+    const other = theirs[landing.step];
+    if (landing.why !== "call" && (other === undefined || other === turn)) return null;
+    const label = side === "after" ? "Before" : "After";
+    const at = `customer message ${turn + 1}`;
+    if (!theirs.length || turn > theirs[theirs.length - 1]) {
+      return { turn: other, block: h("p", { class: "aboutcall", "data-piece": "same-message" }, `${label} had ended by ${at}: its outcome was `, h("code", {}, pairDoc.outcome || "not recorded"), ".") };
+    }
+    const told = sideOf(pairDoc, whole.theirs, theirs, turn);
+    if (told.customer === null && told.reply === null) return null;
+    return { turn: other, block: h("div", { class: "samemessage", "data-piece": "same-message", "data-turn": turn },
+      h("p", { class: "k" }, `${label}, at the same point: ${at}`),
+      told.customer !== null ? h("p", { class: "turnline", "data-piece": "same-customer" }, h("span", { class: "strong" }, "Customer: "), told.customer) : null,
+      told.tools.map((tool) => h("p", { class: "toolline" }, "→ ", h("code", {}, tool.name))),
+      told.reply !== null ? h("p", { class: "turnline", "data-piece": "same-reply" }, h("span", { class: "strong" }, "Agent: "), h("span", { class: "replytext" }, told.reply.replace(/\*\*/g, ""))) : h("p", { class: "mut" }, "The agent wrote no reply in words to it.")) };
   }
 
   function errorMessages(content) {
@@ -2388,6 +2551,16 @@
     if (content) box.append(h("p", { class: "pad soft" }, "this text is read from your own disk and does not leave this machine"));
     else box.append(h("p", { class: "pad soft" }, "Text was not captured for this run, so only its steps, tools and outcome are shown. ",
       `${view.setting || "[capture] content"} = true in poisson.toml turns text on.`));
+    // Where each side's answer to the customer's next message starts. The two sides reach it at
+    // steps of their own, so a row holds the same step number and not always the same message.
+    const starts = (held, text) => {
+      const turns = side && text ? turnsOf(held, text) : [];
+      return (i) => (i > 0 && i < turns.length && turns[i] !== turns[i - 1]
+        ? h("p", { class: "turnmark", "data-piece": "next-message" }, `Customer message ${turns[i] + 1} is answered from here`) : null);
+    };
+    const mineStarts = starts(doc, content);
+    const theirStarts = starts(pairDoc, pairContent);
+    const beside = view.landing ? sameMessage(view) : null;
     // One cell of a side: the opened conversation's with its text; the other side's with its
     // text where it was read, else its step alone.
     const mineCell = (i) => {
@@ -2395,11 +2568,18 @@
       return h("div", { "data-step": i, "data-part": i === first ? "true" : null, "data-marked": view.landing && i === view.landing.step ? "true" : null },
         i === first ? h("p", { class: "partmark", "data-piece": "they-part" }, side ? "They part here: from this step the two conversations go different ways."
           : "They part here: from this step the baseline's conversation goes another way.") : null,
-        step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step"));
+        mineStarts(i),
+        step ? [h("div", {}, h("code", {}, step.name), " ", h("span", { class: "mut" }, step.kind)), view.landing && i === view.landing.step ? aboutTheCall(view) : null,
+          (byStep.get(i) || []).map(turn)] : h("span", { class: "mut" }, "no step"));
     };
     const theirCell = (i) => {
       const theirs = other[i];
-      return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null },
+      if (beside && i === view.landing.step) {
+        return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null }, beside.block,
+          theirs ? h("details", { "data-piece": "own-step" }, h("summary", {}, `Its own step ${i + 1}, `, h("code", {}, theirs.name),
+            Number.isInteger(beside.turn) ? `, at customer message ${beside.turn + 1}` : ""), (theirByStep.get(i) || []).map(turn)) : null);
+      }
+      return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null }, theirStarts(i),
         theirs ? [h("div", {}, h("code", {}, theirs.name), " ", h("span", { class: "mut" }, theirs.kind)), (theirByStep.get(i) || []).map(turn)]
           : h("span", { class: "mut" }, pairDoc ? "no step" : "no baseline conversation is paired with this one"));
     };

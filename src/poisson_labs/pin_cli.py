@@ -20,7 +20,7 @@ from urllib.parse import quote
 TERMINAL = ("done", "failed", "stopped")
 VERIFY_USAGE = "poisson pin verify NAME [--path DIR]"
 PRODUCTION_USAGE = "poisson production read READER PATH… -- FLAGS… | list [READ] [--all] | pick READ N [--keep-customer-text] | forget NAME"
-NOT_REACHED = "The lab's local server could not be reached."
+NOT_REACHED = "The lab's local server could not be reached. Run poisson up, then try again."
 HOW_TO_READ = "Read your trace files with: poisson production read READER PATH… -- FLAGS…"
 
 

@@ -247,22 +247,24 @@ def test_the_next_block_gives_one_thing_to_try_on_this_result(real: Ran, browser
     assert "poisson look" in said and "poisson init" in said and "set this repo up" in said and f"./{system}" in said
 
 
-def test_a_pin_of_the_quoted_conversation_plans_one_and_starts_nothing(real: Ran, browser: Any) -> None:
+def test_a_pin_of_the_quoted_conversation_is_refused_with_the_reason_and_starts_nothing(real: Ran, browser: Any) -> None:
     """`/plan pin` of the conversation the page quotes, typed into `poisson` in the demo's folder:
-    it answers with a plan for one conversation at $0 and the command that approves it, and no
-    job is made."""
-    _, _, comparison = names(real)
+    it did not resolve, and the folder still holds the code it ran on, so a recording of it would
+    give nothing to pin. It is refused with that reason, no plan is made and no job is."""
+    system, _, comparison = names(real)
     page = change_page(real, browser)
     pair = d.part(page, "pair")
     pair.wait_for()
     command = f"/plan pin {comparison['name']} --scenario {pair.get_attribute('data-scenario')} --seed {pair.get_attribute('data-seed')}"
-    before = sorted(job["name"] for job in real.stage.items("/jobs"))
+    held = lambda: (sorted(job["name"] for job in real.stage.items("/jobs")),  # noqa: E731
+                    sorted(plan["name"] for plan in real.stage.items(f"/systems/{real.kd.q(system)}/plans")))
+    before = held()
     done = subprocess.run([sys.executable, "-m", "poisson_labs"], cwd=str(real.stage.folder()), env=real.stage.env(netoff=False),
                           input=command + "\n", capture_output=True, text=True, timeout=180)
     said = " ".join((done.stdout + done.stderr).split())
-    assert "a pinned test" in said and "1 conversation" in said and "poisson approve" in said, said[-1500:]
-    assert "that is not one of its forms" not in said and "not found" not in said
-    assert sorted(job["name"] for job in real.stage.items("/jobs")) == before
+    assert "That conversation did not resolve" in said and "Change the code so that it resolves" in said, said[-1500:]
+    assert "poisson approve" not in said and "that is not one of its forms" not in said, said[-1500:]
+    assert held() == before
 
 
 # ================================================================ a count that moved, with no verdict

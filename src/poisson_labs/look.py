@@ -107,6 +107,8 @@ NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a termin
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
 NOT_THE_DEMOS = ("This folder holds changes that are not the demo's, so its recorded replies do not cover it. Delete the folder and run "
                  "this again to start from the beginning.")
+EDIT_UNDONE = ("The demo's edit was undone before it was measured, so there is no result to show. Delete the folder and run this again to start "
+               "from the beginning.")
 NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. No sample folder was made."
 #: The port the server usually takes is held by another program: the demo starts its own on a free one.
 PORT_MOVED = "Port {wanted} is in use by another program on this machine, so the dashboard is on port {port} this time."
@@ -359,6 +361,8 @@ class _Look:
         self.stop_server = False
         self.port_moved: str | None = None
         self.ran_in: Path | None = None
+        self.result: str | None = None          # the comparison that measured the demo's edit, when there is one
+        self.newer = False                      # whether another was made after it
 
     # ---- the end: in a `finally`, however the command ends
 
@@ -792,10 +796,11 @@ class _Look:
 
         try:
             if begin is None:
-                listed = story.all_items(lab, f"/systems/{name}/comparisons")
-                if not listed:
-                    raise _Refused(NOT_READ)
-                comparison = comparison_of(listed[0].get("name"))
+                comparison = comparison_of(self.result)
+                number = words.change_number(comparison.get("name"))
+                if self.newer and number is not None:
+                    # `/stats` alone is of the newest change, which is another.
+                    tale.how_sure = tale.how_sure.replace("/stats", f"/stats {number}")
                 screen.say()
                 screen.para(story.ALREADY_RUN.format(folder=shown), indent=0)
             else:
@@ -876,12 +881,32 @@ class _Look:
         applied = held.get("change_applied_at")
         if applied is None and side == "base":
             return lab, system, folder, "baseline", not there
-        if applied is None or side != "change":
-            raise _Refused(NOT_THE_DEMOS, f"  {'demo':<9} {folder}")
-        latest = laid.body.get("latest") if isinstance(laid.body.get("latest"), dict) else {}
-        if isinstance(latest.get("created_at"), str) and latest["created_at"] >= applied:
+        # The demo's own result is shown again whatever the folder holds now: its edit may be
+        # undone, or another written over it, and neither changes what was measured.
+        self.result, self.newer = self._own_result(lab, system, applied, side) if applied is not None else (None, False)
+        if self.result is not None:
             return lab, system, folder, None, False
+        if applied is None or side != "change":
+            raise _Refused(EDIT_UNDONE if applied is not None and side == "base" else NOT_THE_DEMOS, f"  {'demo':<9} {folder}")
         return lab, system, folder, "compare", False
+
+    @staticmethod
+    def _own_result(lab: Any, system: str, applied: str, side: str | None) -> tuple[str | None, bool]:
+        """The newest comparison that measured the demo's edit, by its name, and whether another
+        was made after it; `(None, False)` when there is none. One an earlier version made does
+        not say which of the demo's versions it ran: it is the demo's where the folder still
+        holds the demo's edit, or where it is the first made since the edit."""
+        from poisson_labs import demo_story as story
+
+        listed = [one for one in story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
+                  if str(one.get("created_at") or "") >= applied]
+        for n, one in enumerate(listed):
+            got = lab.get(f"/comparisons/{quote(str(one.get('name')), safe='')}")
+            held = got.body.get("demo") if got.ok and isinstance(got.body, dict) else None
+            ran = held.get("side") if isinstance(held, dict) else None
+            if ran == "change" or (ran is None and (side == "change" or n == len(listed) - 1)):
+                return str(one["name"]), n > 0
+        return None, False
 
     def _serve_home(self, installed: bool) -> Any:
         """The lab's local server on the person's own lab home: the one that is running, or one
