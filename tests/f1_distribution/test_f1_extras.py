@@ -92,7 +92,7 @@ def test_f1_s2_the_wheel_and_the_sdist_define_exactly_the_two_extras(lab: Lab) -
 def test_f1_s2_the_plain_installs_requirements_are_still_exactly_two(lab: Lab) -> None:
     # Twelve, whatever the test's name says: `poisson-graph` and `mcp`, the open harness's five
     # (`openai` among them, never `anthropic`), the demo's wheel at one exact version, and the
-    # four other tools. Trace and Tasks carry the one marker.
+    # four other tools. Tasks carries the one marker.
     twelve = sorted([s.SDK, s.UPSTREAM, "httpx", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-labs-demo", "requests",
                      "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break"])
     plain = [one for one in lab.wheel.requires if not s.for_an_extra(one)]

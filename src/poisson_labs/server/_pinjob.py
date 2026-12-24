@@ -116,6 +116,39 @@ def selecting_run(lab: Any, slug: str, kind: str, key: str) -> dict[str, Any]:
     return {"run": record.get("name"), "prove_run": prove.get("run_id"), "commit": commit.get("sha")}
 
 
+#: The sentence of a plan refused because the conversation it names still fails here.
+STILL_FAILS = ("That conversation did not resolve: it ended as {outcome}, and this folder still holds the code it ran on. A pinned test is "
+               "made only from a conversation that resolved, so nothing was planned. Change the code so that it resolves, then ask again.")
+
+
+def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario: Any, seed: Any) -> str | None:
+    """How a conversation that did not resolve ended, when the folder still holds the code it ran
+    on: a recording of it made now has nothing to pin. `None` when it resolved, when the code has
+    changed since (a failure is pinned after its fix), and whenever either is not known: a run
+    that kept no digest of its tree, one of another model, or one whose rows cannot be read."""
+    from . import _fixes as fixes
+    from . import _pins as pins
+
+    made = lab.run_names(slug)
+    if kind == "fix":
+        # A fix is pinned from its new side, the code that is meant to have fixed it.
+        run = next((r for r in made.values() if r.get("role") == "new" and key in (r["held"]["job"]["name"], r["held"]["job"].get("id"))), None)
+    else:
+        run = made.get(selecting_run(lab, slug, kind, key)["prove_run"])
+    then = run.get("commit") if run is not None else None
+    if run is None or run.get("arm") == "model" or not isinstance(then, dict) or not isinstance(run.get("tree"), str):
+        return None
+    now = tools.commit(folder)
+    if now is None or now["sha"] != then.get("sha") or tools.tree_digest(folder) != run["tree"]:
+        return None
+    good = pins.resolved_outcomes(setups.read(folder))
+    for (_, held), row in fixes.conversation_rows(folder, run["prove_run"]).items():
+        config = row.get("config") if isinstance(row.get("config"), dict) else {}
+        if held == seed and config.get("scenario") == scenario and isinstance(row.get("outcome"), str):
+            return None if row["outcome"] in good else str(row["outcome"])
+    return None
+
+
 #: Asks Break, in a child of the lab's own Python, what `chosen(path)` reads of a finding, and
 #: prints one JSON line: the fields, or which of Break's refusals it met. Break is never loaded
 #: into the server's process: the server reaches it as it reaches every tool but Prove's and
@@ -397,6 +430,8 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     scenario = does["scenario"]
     if kind != "finding" and scenario is not None and setup.table is not None and scenario not in setup.scenarios:
         raise unknown_scenario("pin_of.scenario")
+    if kind in SOURCES and (ended := still_fails(lab, slug, folder, kind, of[kind], scenario, does["seed"])) is not None:
+        raise wire.Refuse("refused", "not_resolved_here", sentence=STILL_FAILS.format(outcome=ended))
     told: dict[str, Any] | None = None
     if not_ready is None:
         # A pin's job records, so it is held back as every other plan is: by the lab's own read
@@ -689,7 +724,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
         files.write_atomic(spec_folder / specs.ROLLOUT_NAME, rollout_text(setup_file, code, does).encode("utf-8"))
         condition = spec_folder / "condition.json"
         files.write_atomic(condition, (json.dumps({"scenario": scenario}) + "\n").encode("utf-8"))
-        env = worker._environment(folder, setup, names)
+        env = worker._environment(folder, setup, names, replay=replay)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)
         # The capture look, by the one rule every paid job has.
@@ -808,7 +843,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             ended = call.get("ended") if isinstance(call.get("ended"), str) else "did not end"
             return "failed", {}, f"The recorded conversation did not end: the call {ended}. Nothing was recorded to pin."
         if code_ != 0 or tried is None:
-            return "failed", {}, worker._last_line(err, setup, folder=folder, names=names).replace("Prove's sweep", "The recorded conversation")
+            return "failed", {}, worker._last_line(err, setup, folder=folder, names=names, replay=replay).replace("Prove's sweep", "The recorded conversation")
         if not landed:
             limits = reapplied.get("limits") if isinstance(reapplied, dict) and isinstance(reapplied.get("limits"), list) else []
             said = ", ".join(str(one) for one in limits) if limits else "none"

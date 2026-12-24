@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import urllib.parse
 
+import pytest
 from f0_support import OPENS_FROM_TERMINAL, Lab, send, words_of
 
 
@@ -107,3 +108,36 @@ def test_only_an_address_of_this_server_is_remembered(lab: Lab) -> None:
     send("GET", lab.origin + "/" + "a" * 2000, {}, None)
     where, _ = landing(lab, plain_link(lab))
     assert where == "/", where
+
+
+@pytest.mark.parametrize("path", ["/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/robots.txt",
+                                  "/.well-known/appspecific/com.chrome.devtools.json"])
+def test_what_a_browser_asks_for_by_itself_is_not_the_page_asked_for(lab: Lab, path: str) -> None:
+    """A browser shown the fixed page asks for the site's icon by itself, a moment later and with
+    no session either. The page the person asked for is still the one remembered."""
+    page = lab.backend.pages[2]
+    lab.open_page(page)
+    send("GET", lab.origin + path, {}, None)
+    where, _ = landing(lab, plain_link(lab))
+    assert where == page.removeprefix(lab.origin), where
+
+
+def test_only_a_page_is_remembered_where_the_browser_says_what_it_asks_for(lab: Lab) -> None:
+    """A browser that names what a request is for is taken at its word: a page is remembered, an
+    image or a script is not, whatever its address."""
+    page = lab.backend.pages[2]
+    send("GET", page, {"Sec-Fetch-Dest": "document"}, None)
+    for what in ("image", "script", "empty", "manifest"):
+        send("GET", lab.backend.pages[4], {"Sec-Fetch-Dest": what}, None)
+    where, _ = landing(lab, plain_link(lab))
+    assert where == page.removeprefix(lab.origin), where
+
+
+def test_the_fixed_page_says_how_long_the_link_lasts(lab: Lab) -> None:
+    """The link lasts one minute, and the page that asks for one says so and names no other time."""
+    words = words_of(lab.open_page(lab.backend.pages[2]).text)
+    assert "works for one minute" in words and "ten minutes" not in words, words
+    link = plain_link(lab)
+    lab.backend.advance(61)
+    late = send("GET", link, {}, None)
+    assert late.status == 200 and late.header("set-cookie") is None

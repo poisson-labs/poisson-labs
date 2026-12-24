@@ -479,3 +479,8 @@ C37), and adds to three calls a local server answers already.
   "Added at 1.3". What a test had to read into the contract is in [GAPS.md](GAPS.md), section E.
 - **The harness:** the stand-in cloud is held to the tests of the calls it answers, with
   every one of those tests failing on a mistake planted for it (`harness/proofs_cloud.py`).
+
+**Version 1.3.1 (2026-12-23) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.5.3 and poisson-prove
+0.7.4, the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.4)
+and `trace.version` (0.5.3); no other key or value moved.

@@ -249,7 +249,8 @@ def test_no_child_the_server_starts_is_handed_where_another_repository_is(name: 
         def host_rows(self) -> list[dict[str, Any]]:
             return []
 
-    assert jobs.child_environment(own, Setup()) == {"PATH": own["PATH"], "KEPT": "yes"}
+    # What a job adds of its own: the limit on a recorded model call's attributes, lifted.
+    assert jobs.child_environment(own, Setup()) == {"PATH": own["PATH"], "KEPT": "yes", jobs.SPAN_LIMIT_VARIABLE: jobs.SPAN_LIMIT}
     held = check.check_environ(tmp_path, own)
     assert name not in held and held.get("KEPT") == "yes"
 

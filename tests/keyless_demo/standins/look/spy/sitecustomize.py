@@ -13,6 +13,8 @@ every Python it starts, and changes nothing the look does unless a test asks:
 - `KD_LOOK_ALTER=<file>`: a JSON list of `{"on": pattern, "set": {key: value}}`. The answer the
   look reads to each of its own requests whose `METHOD path` matches is given with those
   top-level keys set, as if the server had returned them. The server itself is not touched.
+- `KD_LOOK_DROP={"on": pattern, "from": n, "times": k}`: of the look's own requests whose
+  `METHOD path` matches, the n-th and the k - 1 after it get no answer: the connection is reset.
 
 Every request written down carries the time it was about to be sent (`at`, `time.time()`).
 
@@ -39,6 +41,7 @@ _STDIN = os.environ.get("KD_LOOK_STDIN") if _LOOK else None
 _HOLD = os.environ.get("KD_LOOK_HOLD") if _LOOK else None
 _CONTROL = os.environ.get("KD_LOOK_CONTROL")
 _ALTER = os.environ.get("KD_LOOK_ALTER") if _LOOK else None
+_DROP = json.loads(os.environ.get("KD_LOOK_DROP") or "null") if _LOOK else None
 
 
 def _note(path, doc):
@@ -49,7 +52,7 @@ def _note(path, doc):
         pass
 
 
-if _REQUESTS or _FAIL_ON or _HOLD or _ALTER:
+if _REQUESTS or _FAIL_ON or _HOLD or _ALTER or _DROP:
     import http.client
     import re
     import time
@@ -58,6 +61,7 @@ if _REQUESTS or _FAIL_ON or _HOLD or _ALTER:
     _count = [0]
     _failed = []
     _held = [0]
+    _dropped = [0]
 
     def _request(self, method, url, body=None, headers=None, **more):
         _count[0] += 1
@@ -75,6 +79,10 @@ if _REQUESTS or _FAIL_ON or _HOLD or _ALTER:
         if _FAIL_ON and not _failed and re.search(_FAIL_ON, f"{method} {url}"):
             _failed.append(1)
             raise RuntimeError("planted: a failure the look did not expect")
+        if _DROP and re.search(_DROP["on"], f"{method} {url}"):
+            _dropped[0] += 1
+            if _DROP["from"] <= _dropped[0] < _DROP["from"] + _DROP["times"]:
+                raise ConnectionResetError(54, "Connection reset by peer")
         return _real(self, method, url, body=body, headers=headers or {}, **more)
 
     http.client.HTTPConnection.request = _request

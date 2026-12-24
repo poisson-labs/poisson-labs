@@ -12,8 +12,8 @@ contradicted another page, or could not be followed:
 - "How sure" says what its one limit is the limit of, and each row of its table counts its own
   outcome, with the rows Prove counted in the verdict first.
 - A part's drawer on the System map counts the conversations that used that part.
-- The Next block gives three things to do with the result, each a command that works on the
-  demo's own folder; the first is tried here.
+- The Next block gives two things to do with the result, each with commands that work on the
+  demo's own folder, and none that would be refused there.
 - A row with two different counts and no verdict says the lab does not call it.
 - A change whose runs are gone says so, and the Changes list does not put it under a baseline
   it was not measured against.
@@ -25,7 +25,7 @@ Pieces these tests find, beside the folder's list (`README.md`): in `what-ran`, 
 `why-these` and `why-these-body` (a row is `[data-why="<scenario id>"]`); on the Code tab
 `its-part`; on Setup each `rule`, `rules-order`, `cap-note`, `demo-setup-note`; in "How sure"
 `limit-scope` and, in each row of the table, `own-count` (a row Prove counted in the verdict has
-`data-counted`); in `next`, `[data-next="pin"|"agent"|"fix"]` and `pin-command`; in a row of
+`data-counted`); in `next`, `[data-next="agent"]` and `[data-next="fix"]`; in a row of
 "Every conversation", `not-called`; `runs-gone`; in a row of the Changes list, `against`.
 """
 
@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 from typing import Any
 
 import d_support as d
@@ -230,37 +231,48 @@ def test_a_parts_drawer_counts_the_conversations_that_used_it(real: Ran, browser
 
 # ================================================================ what to do next
 
-def test_the_next_block_gives_three_things_to_try_on_this_result(real: Ran, browser: Any) -> None:
+def test_the_next_block_gives_two_things_to_try_on_this_result(real: Ran, browser: Any) -> None:
+    """Two things to try, and each command it prints works as printed: ask a coding agent, and undo
+    the edit and measure again. It does not offer to keep the failure as a test: a conversation
+    that did not resolve cannot be pinned. The README's table offers the same two."""
     system, number, comparison = names(real)
     page = change_page(real, browser)
     pair = d.part(page, "pair")
     pair.wait_for()
     following = d.part(page, "next")
-    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["pin", "agent", "fix"]
-    wanted = f"/plan pin {comparison['name']} --scenario {pair.get_attribute('data-scenario')} --seed {pair.get_attribute('data-seed')}"
-    assert d.words(d.part(page, "pin-command", following).inner_text()) == wanted
+    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["agent", "fix"]
     agent = d.words(following.locator('[data-next="agent"]').inner_text())
     assert "poisson mcp install --for claude-code" in agent and f"change {number}" in agent and "none can start a run" in agent, agent
-    fix = d.words(following.locator('[data-next="fix"]').inner_text())
-    assert "git checkout ." in fix and "/plan compare" in fix and "approve the plan it names" in fix, fix
+    fix = following.locator('[data-next="fix"]')
+    assert fix.locator("code").all_inner_texts() == [f"./{system}", "git checkout .", "poisson", "/plan compare", "y"]
+    assert "$0" in d.words(fix.inner_text()) and "git checkout .." not in fix.inner_text(), fix.inner_text()
     said = d.text_of(following)
+    assert "/plan pin" not in said and "as a test" not in said, said
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    [row] = [line for line in readme.splitlines() if line.startswith("| Check a fix |")]
+    assert all(f"`{command}`" in row for command in ("git checkout .", "poisson", "/plan compare", "y")), row
+    assert "as a test |" not in readme and "/plan pin" not in readme
     assert "poisson look" in said and "poisson init" in said and "set this repo up" in said and f"./{system}" in said
 
 
-def test_the_pin_line_makes_a_one_conversation_plan_and_starts_nothing(real: Ran, browser: Any) -> None:
-    """The first of the three, typed as the page gives it into `poisson` in the demo's folder:
-    it answers with a plan for one conversation at $0 and the command that approves it, and no
-    job is made."""
+def test_a_pin_of_the_quoted_conversation_is_refused_with_the_reason_and_starts_nothing(real: Ran, browser: Any) -> None:
+    """`/plan pin` of the conversation the page quotes, typed into `poisson` in the demo's folder:
+    it did not resolve, and the folder still holds the code it ran on, so a recording of it would
+    give nothing to pin. It is refused with that reason, no plan is made and no job is."""
+    system, _, comparison = names(real)
     page = change_page(real, browser)
-    d.part(page, "pair").wait_for()
-    command = d.words(d.part(page, "pin-command").inner_text())
-    before = sorted(job["name"] for job in real.stage.items("/jobs"))
+    pair = d.part(page, "pair")
+    pair.wait_for()
+    command = f"/plan pin {comparison['name']} --scenario {pair.get_attribute('data-scenario')} --seed {pair.get_attribute('data-seed')}"
+    held = lambda: (sorted(job["name"] for job in real.stage.items("/jobs")),  # noqa: E731
+                    sorted(plan["name"] for plan in real.stage.items(f"/systems/{real.kd.q(system)}/plans")))
+    before = held()
     done = subprocess.run([sys.executable, "-m", "poisson_labs"], cwd=str(real.stage.folder()), env=real.stage.env(netoff=False),
                           input=command + "\n", capture_output=True, text=True, timeout=180)
     said = " ".join((done.stdout + done.stderr).split())
-    assert "a pinned test" in said and "1 conversation" in said and "poisson approve" in said, said[-1500:]
-    assert "that is not one of its forms" not in said and "not found" not in said
-    assert sorted(job["name"] for job in real.stage.items("/jobs")) == before
+    assert "That conversation did not resolve" in said and "Change the code so that it resolves" in said, said[-1500:]
+    assert "poisson approve" not in said and "that is not one of its forms" not in said, said[-1500:]
+    assert held() == before
 
 
 # ================================================================ a count that moved, with no verdict

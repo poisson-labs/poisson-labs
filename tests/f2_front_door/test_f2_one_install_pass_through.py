@@ -367,7 +367,7 @@ def test_f2_44_when_the_installed_version_cannot_be_read_the_command_names_the_f
 @pytest.mark.parametrize("word", ["trace", "tasks"])
 def test_f2_44_on_3_11_to_3_13_a_marked_tool_that_is_missing_is_just_not_installed(box: Box, word: str) -> None:
     s5.fresh_env(box)
-    box.world(tools={WORDS[word]: None})
+    box.world(tools={WORDS[word]: None}, markers=s5.TWO_MARKED)
     refused(box, s5.through(box, word), s5.through_line("missing", word, floor=FLOORS[WORDS[word]]))
 
 
@@ -377,7 +377,7 @@ def test_f2_44_on_3_11_to_3_13_a_marked_tool_that_is_missing_is_just_not_install
 def test_f2_44_on_3_14_a_tool_left_out_by_its_marker_says_which_python_it_needs(box: Box, word: str, how: str) -> None:
     installer, receipt, form = s5.MADE_BY[how]
     s5.fresh_env(box, receipt=receipt)
-    box.world(installer=installer, tools={WORDS[word]: None})
+    box.world(installer=installer, tools={WORDS[word]: None}, markers=s5.TWO_MARKED)
     refused(box, s5.through(box, word, "where"), s5.through_line("wrong_python", word, form))
 
 

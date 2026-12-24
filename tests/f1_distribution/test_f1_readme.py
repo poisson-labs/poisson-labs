@@ -65,6 +65,13 @@ def test_f1_12_the_reading_of_the_table() -> None:
         s.tested_with("no table here")
     with pytest.raises(AssertionError):
         s.tested_with("| mcp | 2.3.0 | extra |")
+    # Another section's table is not read, and the section is there once.
+    other = "## First\n| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n"
+    assert s.tested_with(other + "## Tested with\n| mcp | 2.3.0 |\n## Last\n| x | y |\n") == {"mcp": "2.3.0"}
+    with pytest.raises(AssertionError):
+        s.tested_with(other)
+    with pytest.raises(AssertionError):
+        s.tested_with(other + "## Tested with\n| mcp | 2.3.0 | extra |\n")
 
 
 # --- F1.13 ----------------------------------------------------------------------------------------

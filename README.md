@@ -17,27 +17,40 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.2. Until 1.0 a new minor version may change commands,
+This is 0.1.3. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
 
-The demo is a small made-up airline support agent with its model replies recorded, so it uses
-no key and costs $0:
+    poisson demo
 
-    poisson look --demo
+A minute or two, no key, $0. It puts a sample airline support agent in `./airline-support`
+(a fork of OpenAI's open source Customer Service Agents Demo), shows what Poisson Labs
+reads from its code, runs it, makes one edit to a prompt, runs the same requests again,
+and shows you a conversation that changed, before and after. Then it opens the dashboard
+on that change. The model's replies were recorded, once for each version; the agent's
+code runs on your machine. Actions, errors and turn limits decide how each conversation
+ended. No model grades.
 
-It lays the agent down in a folder of its own, `airline-support`, inside the folder you run it
-in, and asks you to type `y` twice: once for the baseline and once for a comparison with a
-planted change. Then it prints Prove's verdict, with the smallest change the run could have
-caught. The folder stays, with both runs recorded, and the command ends by saying where it is.
-From that folder, `poisson up` shows the two runs in the dashboard, and
-`poisson mcp install --for claude-code` lets your coding agent ask about the demo, as it would
-about your own agent (below). Delete the folder when you are done with it.
+It asks nothing for its own two runs: they replay recordings and cost $0. Every other
+run shows its plan first and starts only on your yes.
 
-To try it without installing anything, run it through uvx:
+With nothing installed:
 
-    uvx --from "poisson-labs==0.1.2" poisson look --demo
+    uvx --from "poisson-labs==0.1.3" poisson demo
+
+Run this way it stays up until Ctrl-C. Install the lab to keep the dashboard.
+
+The folder is yours. What to try in it, each at $0:
+
+| Try | How | What it shows |
+|---|---|---|
+| Read the numbers | `poisson`, then `/stats` | the statistics behind the verdict |
+| Ask where they ended | `poisson`, then `/where` | Trace's answer for the request |
+| Ask a coding agent | `poisson mcp install --for claude-code`, then "Why did change 1 get worse, and which tool call did it?" | the lab's read tools on a real result |
+| Check a fix | `git checkout .`, then `/plan compare` in `poisson`, and `y` | the same conversations again, and whether the request is back |
+| See it again | `poisson demo` | the saved result; nothing runs |
+| Start over | delete `./airline-support`, then `poisson demo` | a fresh run; the old conversations go with the folder |
 
 `poisson look` in one of your own repos reads it through a throwaway copy and prints its system
 map, what is downstream of your last change, and a dry-run plan. It writes nothing in the repo.
@@ -75,7 +88,7 @@ one that answers:
 - `plan`: the plan for a run: how many conversations, the estimated cost and the cap, the smallest change it could catch, and how you approve it.
 - `job`: whether a run is waiting for you, queued, running or done, and what it found.
 - `fix_check`: what a fix check found: whether the conversations that did not resolve now do, and whether anything else moved.
-- `pin`: a pinned test made from one recorded conversation, with the command that copies it into your repo.
+- `pin`: a pinned test made from one recorded conversation that resolved, with the command that copies it into your repo.
 - `pins`: the pinned tests made on this machine.
 
 None of them can start a run or spend. `plan` makes a plan and stops: the run starts only when
@@ -112,10 +125,8 @@ Each tool keeps its own command, and `poisson` reaches each one:
 the tool's own. `poisson doctor` has a line for each tool and for the demo, and when one is
 missing or does not start it prints the one command that mends it.
 
-Tasks supports Python 3.11 to 3.13: on Python 3.14 the install leaves it out and `poisson doctor`
-says so. The lab leaves Trace out on 3.14 too, but Break 0.3.6 and later require Trace there (0.5.1
-or later, the first Trace that installs on 3.14), so a fresh install on 3.14 brings Trace with
-Break.
+On Python 3.14, Prove, Trace, Break and Graph install with the lab. Tasks supports Python 3.11 to
+3.13: on 3.14 the install leaves it out and `poisson doctor` says so.
 
 To move to a newer release, run the install line again with `--upgrade`:
 
@@ -130,10 +141,10 @@ your local git clone. With no `poisson.toml` in the folder, `poisson init` propo
 The `downstream` tool and `poisson look` on a repo run nothing, spend nothing and send nothing: they
 start no agent and no run, call no model, and open no connection. A run starts in one of two
 ways, both yours: a `y` you type at a plan in your own terminal, or Start pressed on the plan's
-page in the dashboard. Nothing in the lab starts one on a flag, and no tool your coding agent
-calls can start one. A run of
-your own agent calls the model API you set up, with your key, and the plan shows its estimated
-cost first.
+page in the dashboard. The demo's own two runs are the one exception: they replay recordings, need
+no key, cost $0 and start without asking. Nothing in the lab starts one on a flag, and no tool your
+coding agent calls can start one. A run of your own agent calls the model API you set up, with your
+key, and the plan shows its estimated cost first.
 
 A key is sent to its provider's own address. When `poisson.toml` names any other address for a
 key (a proxy in front of your provider, or a tool host of your agent's), the plan says the
@@ -170,20 +181,23 @@ This release's tests ran against exactly these versions.
 
 | | version |
 |---|---|
-| poisson-graph | 0.2.3 |
-| mcp | 2.4.0 |
+| poisson-graph | 0.2.5 |
+| mcp | 2.4.1 |
 | opentelemetry-api | 1.46.2 |
 | opentelemetry-sdk | 1.46.2 |
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
-| openai | 3.74.1 |
-| poisson-prove | 0.7.3 |
-| poisson-trace | 0.5.2 |
-| poisson-tasks | 0.4.8 |
-| poisson-break | 0.3.5 |
+| openai | 3.76.1 |
+| poisson-prove | 0.7.4 |
+| poisson-trace | 0.5.3 |
+| poisson-tasks | 0.5.0 |
+| poisson-break | 0.3.6 |
 | poisson-labs-demo | 0.1.0 |
-| anthropic | 2.23.0 |
+| anthropic | 2.25.0 |
 | Python | 3.11, 3.12, 3.13 |
+
+On Python 3.14 poisson-prove, poisson-trace, poisson-break and poisson-graph install with the lab,
+and poisson-tasks does not. The lab's own tests run on 3.11, 3.12 and 3.13 only.
 
 ## Not built yet
 

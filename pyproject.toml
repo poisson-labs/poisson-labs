@@ -23,10 +23,10 @@ classifiers = [
 # Exactly twelve. Five are the tools: poisson-graph, poisson-prove, poisson-trace, poisson-tasks
 # and poisson-break, each a floor and no cap. A floor is the oldest release that holds what the
 # lab reads from that tool, and it is written here and nowhere else: the lab reads it back from
-# its own installed metadata. poisson-trace and poisson-tasks do not support Python 3.14, so each
-# carries that marker and is left out there. mcp carries the one cap. Five are the open
-# harness's, each a floor at the minor of the release the tests froze on, and no cap; requests'
-# floor is that release itself, 2.34.2, because the ragas extra's instructor requires it.
+# its own installed metadata. poisson-tasks does not support Python 3.14, so it carries that marker
+# and is left out there. mcp carries the one cap. Five are the open harness's, each a floor at the
+# minor of the release the tests froze on, and no cap; requests' floor is that release itself,
+# 2.34.2, because the ragas extra's instructor requires it.
 # poisson-labs-demo is the keyless demo's recorded run, required at one exact version so the lab
 # and its demo are one pair. tests/f1_distribution holds this list as it is.
 dependencies = [
@@ -38,7 +38,7 @@ dependencies = [
     "requests>=2.34.2",
     "openai>=3.60",
     "poisson-prove>=0.6.0",
-    'poisson-trace>=0.4.0; python_version < "3.14"',
+    "poisson-trace>=0.4.0",
     'poisson-tasks>=0.4.5; python_version < "3.14"',
     "poisson-break>=0.3.1",
     "poisson-labs-demo==0.1.0",

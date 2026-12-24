@@ -301,6 +301,37 @@ class App:
 
     # ---- the dashboard's addresses
 
+    def is_a_page(self, path: str) -> bool:
+        """Whether an address of this server is a page a person can open: one of the dashboard's
+        own, of a system, a change, a run, a plan or a scenario that is on this machine. Not an
+        icon, a file, a data call, or an address that names nothing here."""
+        parts = [urllib.parse.unquote(part) for part in path.strip("/").split("/")]
+        if parts in (["systems"], ["cloud"]):
+            return True
+        slug, rest = parts[0], parts[1:]
+        if slug not in self.lab.folders():
+            return False
+        if not rest or rest in (["changes"], ["runs"], ["scenarios"], ["map"], ["setup"]):
+            return True
+        try:
+            if rest[0] == "changes" and len(rest) == 2:
+                name = f"{slug}-compare-{rest[1]}" if rest[1].isascii() and rest[1].isdigit() else rest[1]
+                return self.lab.comparison(name)[0] == slug
+            if rest[0] == "scenarios" and len(rest) == 2:
+                return rest[1] in self.lab.setup_of(self.lab.folders()[slug]).scenarios
+            if rest[0] == "runs" and len(rest) == 2 and self.of_system(rest[1], slug):
+                return True
+            if (rest[0] in ("runs", "baselines") and len(rest) == 2) or (rest[0] == "runs" and len(rest) == 4 and rest[2] == "conversations"):
+                return self.lab.run(rest[1])[0] == slug
+        except wire.Refuse:
+            pass
+        return False
+
+    def of_system(self, name: str, slug: str) -> bool:
+        """Whether a plan or a job of this system has this name: a run's page is theirs too."""
+        plan, job = self.lab.plans.get(name), self.lab.jobs.get(name)
+        return (plan is not None and plan["plan"].get("system") == slug) or (job is not None and job["job"].get("system") == slug)
+
     def page(self, method: str, path: str, query_text: str, headers: Any) -> Answer:
         lab = self.lab
         if method not in ("GET", "HEAD"):
@@ -329,7 +360,7 @@ class App:
                 return _html(b"", 302, {"Location": where})
             return _html(pages.USED_OR_OLD)
         if not has_session:
-            if method == "GET" and path.strip("/"):
+            if method == "GET" and path.strip("/") and _a_person_asked(headers) and self.is_a_page(path):
                 rest = urllib.parse.urlencode(pairs)
                 lab.remember_page(_own_path(path) + ("?" + rest if rest else ""))
             return _html(pages.OPENS_FROM_TERMINAL)
@@ -340,6 +371,12 @@ class App:
         if len(parts) == 1 and parts[0] in systems:
             return _html(b"", 302, {"Location": f"/{urllib.parse.quote(parts[0])}/changes"})
         return _html(_document(), 200, {"Content-Security-Policy": CSP})
+
+
+def _a_person_asked(headers: Any) -> bool:
+    """Whether a request may be a page a person opened. Most browsers say what a request is for,
+    and mark one made ahead of time; they are taken at their word."""
+    return (headers.get("Sec-Fetch-Dest") or "document") == "document" and "prefetch" not in (headers.get("Sec-Purpose") or "")
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):

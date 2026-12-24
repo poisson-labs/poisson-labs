@@ -64,8 +64,10 @@ WORDS = {"prove": "poisson-prove", "trace": "poisson-trace", "tasks": "poisson-t
          "break": "poisson-break", "graph": UPSTREAM}  # fmt: skip
 PRODUCT = {"poisson-prove": "Prove", "poisson-trace": "Trace", "poisson-tasks": "Tasks",
            "poisson-break": "Break", UPSTREAM: "Graph"}  # fmt: skip
-#: The two requirements that carry `python_version < "3.14"`.
-MARKED = ("poisson-trace", "poisson-tasks")
+#: The one requirement that carries `python_version < "3.14"`, and a pair made up for the words that
+#: name more than one tool.
+MARKED = ("poisson-tasks",)
+TWO_MARKED = ("poisson-trace", "poisson-tasks")
 MARKER = 'python_version < "3.14"'
 #: The open harness's five requirements, each a floor and no cap, with the floor the lab writes.
 HARNESS = {"opentelemetry-api": "1.45", "opentelemetry-sdk": "1.45", "httpx": "0.29", "requests": "2.34.2", "openai": "3.60"}

@@ -20,7 +20,7 @@ import f4_verdict_where as f  # noqa: E402
 import f5_documents as d  # noqa: E402
 import f5_fixed_text as words  # noqa: E402
 from f4_verdict_where import ARM, BASE, CHANGE_2, CHANGE_3, SCENARIO, Lab, answer, holds, row  # noqa: E402
-from f4_support import NO_SUCH, Box, closest, no_command, said, slash_words, squeeze  # noqa: E402
+from f4_support import NO_SUCH, Box, closest, no_command, not_running, said, slash_words, squeeze  # noqa: E402
 
 pytest_plugins = ("f4_verdict_where",)
 
@@ -109,8 +109,21 @@ def test_f4_50_with_no_local_server_the_three_are_not_listed(box: Box) -> None:
     box.setup()
     ran = box.script("/help", "/verdict", env={"F4_WORDS": None, "POISSON_LAB_HOME": str(box.root / "no-such-home")})
     text = "\n".join(answer(ran))
-    assert not set(slash_words(text.split("no command", 1)[0])) & set(f.STAGE_4)
-    assert no_command("/verdict") in text
+    assert not set(slash_words(text.split(not_running("/verdict"), 1)[0])) & set(f.STAGE_4)
+    assert not_running("/verdict") in text and "no command" not in text
+
+
+@pytest.mark.parametrize("line", ["/plan compare", "/stats", "/where", "/pin cs-compare-1", "/pins", "/fixcheck", "/keys", "/setup", "/cloud"])
+def test_with_no_local_server_its_commands_say_what_to_start(box: Box, line: str) -> None:
+    """A command the local server answers is one of this version's while the server is stopped:
+    the chat names the command that starts it. A word that is no command, and a folder that is no
+    system, get the line they always did."""
+    box.setup()
+    home = {"F4_WORDS": None, "POISSON_LAB_HOME": str(box.root / "no-such-home")}
+    lines = answer(box.script(line, "/verdicts", env=home))
+    assert lines == [not_running(line.split()[0]), no_command("/verdicts")], lines
+    (box.project / "poisson.toml").unlink()
+    assert answer(box.script(line, env=home)) == [no_command(line.split()[0])]
 
 
 @pytest.mark.parametrize(("line", "command"), [("did that make it worse", "/verdict"), ("where do my runs die", "/where"),

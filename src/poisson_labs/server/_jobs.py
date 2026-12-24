@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
 from . import _new as new
@@ -275,6 +276,12 @@ def sweep_environment(setup: setups.Setup) -> dict[str, str] | None:
 key_shaped = tools.key_shaped
 #: The variable a job's gateway reads the agreed `[[hosts]]` rows from (`poisson_labs.tape`).
 AGREED_VARIABLE = "POISSON_LABS_HOSTS_AGREED"
+#: How many attributes OpenTelemetry's SDK keeps of one span. An instrumentor writes a model call
+#: as one span, with an attribute or more for each message of its prompt, and the SDK's own limit
+#: is 128: past it a call late in a long conversation loses its reply and its token counts, or,
+#: before the SDK's 1.46, what says it is a model call at all. A run's process is given a limit
+#: no conversation reaches, whatever limit the person's own environment sets.
+SPAN_LIMIT_VARIABLE, SPAN_LIMIT = "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "1000000"
 
 
 def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> dict[str, str]:
@@ -284,11 +291,12 @@ def child_environment(env: dict[str, str], setup: Any, declared: Any = ()) -> di
     and the cloud's key variables, and every other variable whose name is shaped like a key or
     a token, but for the names the setup file declares its agent needs (`[agent] env`) and
     those in `declared`. A provider's key is never let through: the setup reader keeps it out
-    of the declared names, and the model client's and the cloud's stay dropped here."""
+    of the declared names, and the model client's and the cloud's stay dropped here. One
+    variable is added: the limit on a recorded model call's attributes (`SPAN_LIMIT_VARIABLE`)."""
     never = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env")) if name}
     wanted = getattr(setup, "agent_env", None)
     kept = [name for name in [*(wanted() if callable(wanted) else ()), *(declared or ())] if name not in never]
-    return tools.without_keys(env, [*never, *host_keys(setup), AGREED_VARIABLE], kept)
+    return {**tools.without_keys(env, [*never, *host_keys(setup), AGREED_VARIABLE], kept), SPAN_LIMIT_VARIABLE: SPAN_LIMIT}
 
 
 def ledger_spent(job_folder: Path, side: str | None = None) -> str:
@@ -311,20 +319,32 @@ def ledger_spent(job_folder: Path, side: str | None = None) -> str:
     return importlib.import_module("poisson_labs.tape").money(total)
 
 
-def key_values(setup: Any, folder: Path | None = None, more: Any = ()) -> list[str]:
+def key_values(setup: Any, folder: Path | None = None, more: Any = (), *, keychain: bool = True) -> list[str]:
     """The value of every key a job of this setup may have read, from every place one is read:
     the keys folder, the environment, the system's `.env` and the keychain; and the value of every variable
-    of the environment shaped like a key. Read to keep them out of a log line, and kept nowhere."""
+    of the environment shaped like a key. Read to keep them out of a log line, and kept nowhere.
+    With `keychain` false that one place is not asked: a run on recorded replies read no key from
+    it, so nothing the run printed can hold one."""
     names = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env"),
                                *host_keys(setup), *(more or ())) if name}
     values: set[str] = set()
     for name in names:
         held = [os.environ.get(name), files.read_key(name), setups.env_file_value(folder, name) if folder is not None else None]
-        if not any(held):
+        if keychain and not any(held):
             held.append(files.read_keychain(name))       # read by the job only when found nowhere else
         values.update(value for value in held if value)
     values.update(value for name, value in os.environ.items() if value and key_shaped(name))
     return sorted(values, key=len, reverse=True)
+
+
+def key_values_in_reach(setup: Any, folder: Path) -> list[str]:
+    """The value of every key of this setup the environment, the keys folder or the system's
+    `.env` holds. The keychain is not asked: this is read for every comparison, and one that
+    replays a recording needs no key."""
+    names = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env"), *host_keys(setup)) if name}
+    held = [value for name in names for value in (os.environ.get(name), files.read_key(name), setups.env_file_value(folder, name))]
+    held += [value for name, value in os.environ.items() if key_shaped(name)]
+    return sorted({value for value in held if value}, key=len, reverse=True)
 
 
 class Worker:
@@ -707,13 +727,15 @@ class Worker:
             held["failed"] = {"reason": reason, "count": count}
         return "failed", {}, line
 
-    def _environment(self, folder: Path, setup: setups.Setup, names: list[str]) -> dict[str, str]:
+    def _environment(self, folder: Path, setup: setups.Setup, names: list[str], *, replay: bool = False) -> dict[str, str]:
         """The environment the job hands its gateway: the server's own, with each key the run
         needs read for this job alone from where the plan found it, in the plan's order: a file
         of the keys folder, the shell, the folder's `.env`, the keychain. Nothing is put in the
-        server's own environment, and Prove's child is given none of them (`child_environment`)."""
-        env = dict(sweep_environment(setup) or os.environ)
-        wanted = list(dict.fromkeys([*names, *([setup.model_key] if getattr(setup, "model_key", None) else [])]))
+        server's own environment, and Prove's child is given none of them (`child_environment`).
+        A `replay` answers from recorded replies and sends no request on, so no place is asked
+        for a key: the agent's client starts on the harness's placeholder, as in every run."""
+        env = dict(os.environ) if replay else dict(sweep_environment(setup) or os.environ)
+        wanted = [] if replay else list(dict.fromkeys([*names, *([setup.model_key] if getattr(setup, "model_key", None) else [])]))
         for key in wanted:
             value = files.read_key(key)
             if value is None and not env.get(key):
@@ -776,6 +798,9 @@ class Worker:
         # What the tree holds beyond its commit as the run starts: a later plan tells from it
         # whether the code has changed since. A side that runs an exported commit has none.
         tree = tools.tree_digest(folder) if commit is not None and export is None else None
+        # The change itself, read before anything runs: what the folder holds later is not it.
+        edit = edits.taken(folder, baseline["runs"][0].get("commit"), arm.get("commit") if export is not None else None, changed,
+                           key_values_in_reach(setup, folder)) if kind == "compare" and baseline is not None and arm.get("kind") in ("working_tree", "ref") else None
         run_name = name if kind != "compare" else f"{slug}-arm-{name.rsplit('-', 1)[1]}"
         store = Path(tools.store_of(folder))
         arm_kind = arm.get("kind")
@@ -784,12 +809,13 @@ class Worker:
         live = runs.planned_live(plan)
         demo = runs.demo_of(folder, arm_kind, live=live) if export is None else None
         demo_tapes: Path | None = None
+        demo_side: str | None = None
         if demo is not None:
             demos = importlib.import_module("poisson_labs.demo")
             side = demos.side_of(folder, demo)
             if side is None:
                 return self._failed(held, "no_recording", demos.EDITED)
-            demo_tapes = demo.tapes(side)
+            demo_tapes, demo_side = demo.tapes(side), side
         replay = arm_kind == "replay" or demo is not None
         record = bool(plan.get("record")) and not replay
 
@@ -823,7 +849,7 @@ class Worker:
         if demo is not None:
             tapes = demo_tapes
         names = [key["name"] for key in plan.get("keys") or [] if isinstance(key, dict) and isinstance(key.get("name"), str)]
-        env = self._environment(folder, setup, names)
+        env = self._environment(folder, setup, names, replay=replay)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)       # an evaluation package's home
         # A paid run whose setup asks for a capture looks at its first conversation. A replay
@@ -978,9 +1004,9 @@ class Worker:
                 # be measured against: it is done, and its last line says what it holds.
                 line = f"{line} {importlib.import_module('poisson_labs.words').all_errored(errored[0], getattr(session, 'rejected', None), errored[1], fix=False)}"
         elif code_ in (1, 3):
-            status, fields, line = self._failed(held, "prove_failed", self._last_line(err, setup, folder=folder, names=names))
+            status, fields, line = self._failed(held, "prove_failed", self._last_line(err, setup, folder=folder, names=names, replay=replay))
         else:
-            status, fields, line = self._failed(held, "tool_failed", self._last_line(err, setup, folder=folder, names=names))
+            status, fields, line = self._failed(held, "tool_failed", self._last_line(err, setup, folder=folder, names=names, replay=replay))
 
         if status == "done" and kind == "baseline":
             fields["result"] = {"kind": "baseline", "id": wire.derived_id(lab.install, "run", str(run_id)), "name": run_name}
@@ -996,10 +1022,15 @@ class Worker:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,
                           "label": arm.get("model") if arm_kind == "model" else None,
-                          "files": [f for f in (changed or "").splitlines() if f] if arm_kind == "working_tree" else [],
+                          "files": [one["path"] for one in edit or []],
                           "arm": plan.get("arm"), "left_out": []}
+            if demo_side is not None:
+                comparison["demo_side"] = demo_side
+            if edit is not None:
+                comparison[edits.FIELD] = edit
             if status == "done":
-                failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup)
+                failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup,
+                                              replay=replay)
                 if failed is not None:
                     status, fields, line = failed
             if status != "failed":
@@ -1059,7 +1090,7 @@ class Worker:
         return len(errored) or len(missed)
 
     def _diff_and_check(self, name: str, held: dict[str, Any], folder: Path, doc: dict[str, Any], before: str, after: str,
-                        comparison: dict[str, Any], setup: setups.Setup) -> tuple[str, dict[str, Any], str] | None:
+                        comparison: dict[str, Any], setup: setups.Setup, *, replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
         """Prove's `diff` and `check` of the baseline's run and the arm's, once each, each kept
         as printed. `check` is asked about the failures the setup declares that a conversation
         of either run ended with, one `--event` each, in the setup's order:
@@ -1072,10 +1103,9 @@ class Worker:
                 ran = tools.run(tools.PROVE, tools.prove(folder, verb, before, after, *extra), folder)
             except wire.Refuse:
                 return self._failed(held, "tool_failed", f"poisson-prove {verb} could not be run.")
-            if ran.code == 1:
-                return self._failed(held, "prove_failed", self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error."))
-            if ran.code not in fine:
-                return self._failed(held, "tool_failed", self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error."))
+            if ran.code == 1 or ran.code not in fine:
+                return self._failed(held, "prove_failed" if ran.code == 1 else "tool_failed",
+                                    self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error.", replay=replay))
             try:
                 printed = wire.loads_exact(ran.out)
             except ValueError:
@@ -1106,21 +1136,21 @@ class Worker:
 
     @staticmethod
     def _last_line(err: bytes, setup: setups.Setup, fixed: str = "Prove's sweep stopped with an error.", *,
-                   folder: Path | None = None, names: Any = ()) -> str:
+                   folder: Path | None = None, names: Any = (), replay: bool = False) -> str:
         """What the tool said, for a failed job's log: the last line it wrote that starts
         `error:`, kept as written and said as its error line, never the `next:` step after it.
         With no such line (a crash that ends in a traceback) it is the last line it wrote, said
         as its last line. A line that holds the value of a key is never kept: the fixed line
         stands in its place. The key's value is looked for in the whole line, before the line is
         cut to its length, so a key that lies across the cut leaves no part of itself; the keys
-        are those of every place a job reads one (`key_values`)."""
+        are those of every place the job read one (`key_values`): a `replay` asks no keychain."""
         lines = [line.strip() for line in err.decode("utf-8", "replace").splitlines() if line.strip()]
         if not lines:
             return fixed
         errors = [line for line in lines if line.startswith("error:")]
         lead, whole = ("Its error line", errors[-1]) if errors else ("Its last line", lines[-1])
         kept = whole[:400]
-        if any(value in whole for value in key_values(setup, folder, names)) or not kept.isprintable():
+        if any(value in whole for value in key_values(setup, folder, names, keychain=not replay)) or not kept.isprintable():
             return fixed
         return f"{fixed} {lead}: {kept}"
 
