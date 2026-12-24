@@ -48,7 +48,7 @@ IN_THE_WAY = {
 MEASURE_IT = {
     "export-ignore": "To measure that commit, check it out and start a full run there.",
     "export-subst": "To measure that commit, check it out and start a full run there.",
-    SUBMODULE: "To measure that commit, check it out, run `git submodule update --init`, and start a full run there.",
+    SUBMODULE: "To measure that commit, check it out, fetch its submodules with git, and start a full run there.",
 }
 
 
