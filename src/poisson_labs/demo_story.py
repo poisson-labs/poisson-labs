@@ -703,8 +703,12 @@ class Story:
         if before_start is not None:
             before_start(plan)
         began = time.monotonic()
+        # The job has its plan's name. It is said before the start is asked for, so that a run
+        # whose start was not answered is stopped with the command.
+        self.host.running(str(plan.get("name")))
         started = lab.post(f"/plans/{quote(str(plan.get('name')), safe='')}/start", lab.decided_by())
         if started.status != 202 or not isinstance(started.body, dict):
+            self.host.running(None)
             raise Stop(started.sentence(), STOPPED_AT.format(n=step))
         job = str(started.body["name"])
         self.host.running(job)
