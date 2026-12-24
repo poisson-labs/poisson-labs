@@ -484,3 +484,8 @@ C37), and adds to three calls a local server answers already.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.5.3 and poisson-prove
 0.7.4, the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.4)
 and `trace.version` (0.5.3); no other key or value moved.
+
+**Version 1.3.2 (2026-12-23) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.0 and poisson-prove
+0.7.4, the versions the lab is now tested with. One value moved in each, `trace.version` (0.6.0);
+no other key or value moved.

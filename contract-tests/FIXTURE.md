@@ -510,6 +510,12 @@ prints, with poisson-prove 0.7.4, for the same store and the same commands. Two 
 each document, `prove.version` (0.7.4) and `trace.version` (0.5.3); every other key and value is
 as before.
 
+## Changed at 1.3.2
+
+`trace/where/<run>.json` and `trace/compare/<comparison>.json` are what poisson-trace 0.6.0
+prints, with poisson-prove 0.7.4, for the same store and the same commands. One value moved in
+each document, `trace.version` (0.6.0); every other key and value is as before.
+
 ## Changing it
 
 Edit `tools/build_fixture.py`, run it from `contract-tests/`, and commit the script and
