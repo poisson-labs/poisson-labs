@@ -9,7 +9,9 @@ It is the one module of the lab outside `server/` and `model/` that imports an H
   and its name is not looked up. `localhost` is this machine, whatever a lookup would say.
 - **It reads.** Every request here is a `GET` of one of the contract's read calls. Nothing is
   planned, started, stopped, accepted, registered or sent, and no request carries a body.
-- **When the server is down** (no address file, or `GET /health` there does not answer `ok`
+- **It asks who is there first.** `GET /health` carries no token, and only the lab's own
+  answer, from a server that started before the address file was written, is this home's server.
+- **When the server is down** (no address file, or `GET /health` there does not answer so
   within 2 s) `connect` runs `poisson up` once, in the folder it is given, and waits at most 10 s
   for it. It never runs `poisson down` and never stops a server.
 - Nothing is kept between calls: each `connect` reads the two files afresh.
@@ -33,11 +35,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from poisson_labs.server import _probe as probe
+
 CONTRACT = "1.1"
 HOME_VARIABLE = "POISSON_LAB_HOME"
 ADDRESS_NAME = "service.address"
 TOKEN_NAME = "service.token"
 INSTALL_NAME = "install"
+#: The call that asks who is at an address. It is sent neither the token nor the install's id.
+HEALTH = "/health"
 PROGRAM = "poisson"
 
 HEALTH_SECONDS = 2.0
@@ -135,9 +141,9 @@ class Api:
         conversation's text, which the server gives only when the request says so."""
         headers = {"X-Poisson-Client": self.word, "X-Poisson-Contract": CONTRACT, "Accept": "application/json",
                    "Host": f"{'[::1]' if self._host == '::1' else self._host}:{self._port}"}
-        if self._token:
+        if self._token and route != HEALTH:
             headers["Authorization"] = f"Bearer {self._token}"
-        if self._install:
+        if self._install and route != HEALTH:
             headers["X-Poisson-Install"] = self._install
         if content:
             headers["X-Poisson-Content"] = "yes"
@@ -160,8 +166,9 @@ class Api:
         return Reply(status, text, doc)
 
     def healthy(self, timeout: float = HEALTH_SECONDS) -> bool:
-        reply = self.get("/health", timeout=timeout)
-        return reply is not None and reply.status == 200 and reply.get("ok") is True
+        """Whether this home's own server answers at the address."""
+        reply = self.get(HEALTH, timeout=timeout)
+        return reply is not None and reply.status == 200 and probe.is_this_homes(home_folder(), reply.doc)
 
     def more(self, first: Reply, route: str, query: Mapping[str, Any] | None = None) -> list[Any]:
         """Every item of a list whose first page is `first`: the pages after it are asked by
