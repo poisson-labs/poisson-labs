@@ -132,6 +132,9 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   not kept, and its page says so.
 - The demo, run again, shows its result whatever its folder holds since. `poisson look --demo` used to
   refuse once the edit was undone.
+- `poisson demo` and `poisson look` go on when one call to the local server gets no answer: a read is
+  asked again for ten seconds. They used to stop there. When the server stays silent they say so,
+  and what to do.
 - The links a coding agent is given name `localhost`, where the dashboard signs the browser in.
 - On Linux a replayed conversation no longer waits about 40 ms on every model call: the lab's
   gateway sends each piece of an answer when it is written. The keyless demo takes a minute or two
