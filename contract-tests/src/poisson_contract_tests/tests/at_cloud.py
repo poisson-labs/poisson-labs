@@ -171,6 +171,10 @@ def token_calls(document: dict) -> list[calls.Call]:
     return [c for c in calls.AT_A_CLOUD_ADDRESS if c.id in ("C1", "C2", "C27") and c.id in have]
 
 
+#: The calls `sweep` makes, each where it is served.
+SWEPT = ("C1", "C2", "C20", "C25", "C26", "C27")
+
+
 def sweep(api: Api, fx: Fixture, backend: Any, document: dict, surprise: bool = False) -> list[tuple[calls.Call, Reply]]:
     """One good request of each of C1, C2, C20, C25, C26, C27 and a session's O3 that `GET /contract` says is
     served, and what each answered; with `surprise`, the same requests each with a field no version knows. Empty on

@@ -139,7 +139,7 @@ OPEN_AND_LOCAL = [
 
 PROOFS: list[Proof] = list(OPEN_AND_LOCAL)
 for _module in ("proofs_full", "proofs_clients", "proofs_additions", "proofs_local_server", "proofs_final", "proofs_real_documents", "proofs_follow_up",
-                "proofs_tool_too_new", "proofs_link_and_reasons", "proofs_money_paths", "proofs_compare_not_read", "proofs_cloud"):
+                "proofs_tool_too_new", "proofs_link_and_reasons", "proofs_money_paths", "proofs_compare_not_read", "proofs_cloud", "proofs_answers"):
     try:
         PROOFS += __import__(_module).PROOFS
     except ImportError:
