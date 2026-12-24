@@ -145,7 +145,8 @@ def test_a_look_that_fails_still_opens_the_dashboard(lab: Lab, monkeypatch: pyte
 
     ask(lab, f"/{lab.s}/runs/{lab.captured}")
     url = link(lab)
-    monkeypatch.setattr(served(lab), "run", broken)
+    for name in ("system", "run"):
+        monkeypatch.setattr(served(lab), name, broken)
     reply = opened(url)
     assert reply.status == 302 and reply.header("set-cookie") and reply.header("location") == "/"
 
