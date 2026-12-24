@@ -172,19 +172,23 @@ import os, sys
 from pathlib import Path
 from poisson_labs.chat._files import Files, KEY_NOT_KEPT
 files = Files(Path(os.environ["XDG_STATE_HOME"]) / "poisson-labs", os.getcwd(), os.environ)
-token, refuse = sys.argv[1:]
+token, refuse, before = sys.argv[1:]
 form = "use abcdefghij0123456789 here"
 said = [files.holds_key(f"use {token} here"), files.holds_key(form), files.holds_key("why did it fail"), files.kept(form) == KEY_NOT_KEPT]
+files.add_turn(form, [form] * 30)
+asked = sum(1 for line in open(os.path.join(os.path.dirname(refuse), "argv.jsonl")) if "find-generic-password" in line)
 os.unlink(refuse)
-print(said, [files.holds_key(f"use {token} here"), files.holds_key(form), files.holds_key("why did it fail")])
+print(asked - int(before), said, [files.holds_key(f"use {token} here"), files.holds_key(form), files.holds_key("why did it fail")])
 """
 
 
 def test_a_chat_hides_what_could_be_the_token_until_the_keychain_gives_it_and_then_the_token(box: Box, cloud: StandIn, kept: str) -> None:
+    """And it asks once for each line typed, however long the answer is."""
     box.keychain.refuse()
-    done = subprocess.run([sys.executable, "-c", LOCKED, kept, str(box.keychain.folder / "refuse")], env=box.environ(), cwd=box.project, capture_output=True,
-                          text=True, timeout=60)
-    assert done.stdout.strip() == "[True, True, False, True] [True, False, False]", done.stderr[-400:]
+    before = (box.keychain.folder / "argv.jsonl").read_text(encoding="utf-8").count("find-generic-password")
+    done = subprocess.run([sys.executable, "-c", LOCKED, kept, str(box.keychain.folder / "refuse"), str(before)], env=box.environ(), cwd=box.project,
+                          capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "1 [True, True, False, True] [True, False, False]", done.stdout + done.stderr[-400:]
 
 
 @pytest.mark.parametrize("damage", ["{", "[]"])
