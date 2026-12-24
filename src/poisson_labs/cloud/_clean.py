@@ -15,6 +15,7 @@ NAME, SENTENCE = 80, 300
 _NOT_PRINTED = ("Cc", "Cf", "Zl", "Zp", "Cs")
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _TOKEN = re.compile(r"[!-~]{20,200}")
+_MAY_HOLD_ONE = re.compile(r"[!-~]{20}")
 
 
 def clean(text: str, length: int = NAME) -> str:
@@ -38,6 +39,11 @@ def is_token(text: object) -> bool:
     """Whether this can be a token: printable ASCII with no space, 20 to 200 characters. Nothing
     else is ever sent as one."""
     return isinstance(text, str) and _TOKEN.fullmatch(text) is not None
+
+
+def may_hold_a_token(line: str) -> bool:
+    """Whether anything in the line has a token's form."""
+    return _MAY_HOLD_ONE.search(line) is not None
 
 
 def day(stamp: object) -> str | None:

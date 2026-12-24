@@ -96,6 +96,7 @@ class Files:
         self._recall: list[str] | None = None
         self._sign_in: tuple[int, int] | None = None
         self._tokens: set[str] = set()
+        self._token_not_read = False
 
     # what is never written
 
@@ -111,20 +112,29 @@ class Files:
 
     def _cloud_tokens(self) -> set[str]:
         """The token of the sign-in kept on this machine, and of any kept earlier in this session.
-        The keychain is asked once for each sign-in, not at each line, and never while none is kept."""
+        The keychain is asked once for each sign-in, not at each line, and never while none is kept.
+        Where it did not give the token it is asked again at the next line."""
         from poisson_labs.cloud import _keep
 
         now_kept = _keep.version()
         if now_kept is not None and now_kept != self._sign_in:
             account = _keep.account()
-            token = _keep.token(account["kept"]) if account is not None else None
+            token = _keep.token(account["kept"]) if account is not None else _keep.UNREADABLE
             if token:
                 self._tokens.add(token)
-            self._sign_in = now_kept
+            self._token_not_read = token == _keep.UNREADABLE
+            if not self._token_not_read:
+                self._sign_in = now_kept
+        elif now_kept is None:
+            self._token_not_read = False
         return self._tokens
 
     def holds_key(self, line: str) -> bool:
-        return any(secret in line for secret in self._secrets())
+        """Whether the line holds a key, or could: while the token of a kept sign-in is not known,
+        anything of a token's form may be it."""
+        from poisson_labs.cloud._clean import may_hold_a_token
+
+        return any(secret in line for secret in self._secrets()) or (self._token_not_read and may_hold_a_token(line))
 
     def kept(self, line: str) -> str:
         """A line as it may be written: itself, or the fixed words when it holds a key."""

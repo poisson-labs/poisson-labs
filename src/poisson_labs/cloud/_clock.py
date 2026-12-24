@@ -6,8 +6,12 @@ import time
 from datetime import UTC, datetime
 
 
+#: A clock that also runs while the machine sleeps, which `time.monotonic` does not on every system.
+_RUNS_ON = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
+
+
 def monotonic() -> float:
-    return time.monotonic()
+    return time.clock_gettime(_RUNS_ON)
 
 
 def now() -> datetime:
