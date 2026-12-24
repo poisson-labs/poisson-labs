@@ -244,9 +244,9 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
                 kinds[kind] = kinds.get(kind, 0) + 1
         rows.append({
             "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": config_part(row, axes, names),
-            "replicate_index": row.get("replicate_index"), "seed": row.get("seed"),
+            "replicate_index": wire.finite(row.get("replicate_index")), "seed": wire.finite(row.get("seed")),
             "outcome": names.name(row.get("outcome")) if isinstance(row.get("outcome"), str) else None,
-            "t": row.get("t"), "horizon": row.get("horizon"),
+            "t": wire.finite(row.get("t")), "horizon": wire.finite(row.get("horizon")),
             "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in stores.tool_calls(spans)],
             "span_kinds": kinds, "rule": None, "error_type": names.error(tools.error_type(row.get("error"))), "cost_usd": None,
             "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None,

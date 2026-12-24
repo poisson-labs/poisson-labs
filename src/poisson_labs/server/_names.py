@@ -201,7 +201,7 @@ class Names:
     def tool(self, name: Any) -> Any:
         """A tool's name, or a step's."""
         if type(name) is not str:
-            return name if _plain(name) else None
+            return wire.finite(name) if _plain(name) else None
         return self._hmac(name) if self.keyed else self.clean(name)
 
     def name(self, value: Any) -> Any:
@@ -209,7 +209,7 @@ class Names:
         if isinstance(value, list):
             return [self.name(one) for one in value if not isinstance(one, list)]
         if type(value) is not str:
-            return value if _plain(value) else None
+            return wire.finite(value) if _plain(value) else None
         written = self.clean(self._keyed_in(value) if self.keyed else value)
         if written != value:
             self._written[value] = written
@@ -219,7 +219,7 @@ class Names:
         """The system's own name or id, or a name the lab made from it. It says which project the
         record belongs to, so it is cleaned and never keyed."""
         if type(value) is not str:
-            return value if _plain(value) else None
+            return wire.finite(value) if _plain(value) else None
         written = self.clean(value)
         if value:
             self._written.setdefault(value, written)
@@ -230,7 +230,7 @@ class Names:
         if isinstance(value, list):
             return [self.text(one) for one in value if not isinstance(one, list)]
         if type(value) is not str:
-            return value if _plain(value) else None
+            return wire.finite(value) if _plain(value) else None
         return self.clean(self._keyed_in(value, own_words=True) if self.keyed else value)
 
     def rule(self, when: Any) -> Any:
