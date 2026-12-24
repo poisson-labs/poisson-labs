@@ -19,7 +19,7 @@ from poisson_labs import __version__
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
-from ._names import Names, hunted
+from ._names import Names, hunted, receipt
 
 SCHEMA = "poisson.api.result/1"
 
@@ -86,16 +86,22 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole, with the store named as in `runs[].where`. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
     ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
-    ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
+    ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole but for what is taken out of an address in it. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
     ("consent", "list", "each `poisson.consent/1` line for the send switch, with these eight keys and no other: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`. `by` is the name given with the change, 200 characters at most, or null when none was given", "the system's registration"),
 )
 
 #: How a name is written, under a heading of its own in the format.
 NAMES = (
-    "A name is written as its source holds it, with two things taken out. A path of the machine that made the record (its home "
+    "A name is written as its source holds it, with three things taken out. A path of the machine that made the record (its home "
     "folder, the system's folder, the lab's, or any other folder of a computer) is written `[path]`, with the user's name in it. "
     "A control character, an escape sequence and a character that changes the direction of text are each written U+FFFD. "
+    "What may be secret in an address is left out, as the next paragraph says. "
     "The names in Prove's and Trace's documents are written the same way. A name that holds none of these is there byte for byte.",
+    "An address is anything with `://` in it. It is written without its user name and password, and without `?` or `#` and what follows "
+    "them, in every name, in Prove's and Trace's documents and in a downstream answer's `receipt`. Where a password holds a character that "
+    "hides which part is the host, only the scheme is written. A secret in an address's path cannot be told from the rest of the path, "
+    "and stays. Two names that would be written alike because of this are kept apart: the second has ` (2)` after it, the next ` (3)`, "
+    "in the order the record meets them, and a name with nothing left out keeps its own text. The numbers hold within one record only.",
     "Under `tool_names: keyed`, a tool's name is written in its keyed form wherever it stands as a word of its own in another name: "
     "a branch, a scenario's id, an outcome, a model, a version, and those names in Prove's document. The tools are the ones the "
     "record's runs called, asked for or changed, and the ones the setup file names. The system's own name and id, and the names of "
@@ -118,7 +124,7 @@ def format_markdown() -> str:
              "and Trace's documents are left out.", "",
              "| Field | Type | What it is | From |", "|---|---|---|---|"]
     lines += [f"| `{name}` | {kind} | {what} | {source} |" for name, kind, what, source in FIELDS]
-    lines += ["", "## How a name is written", "", NAMES[0], "", NAMES[1]]
+    lines += ["", "## How a name is written", "", *[line for one in NAMES for line in (one, "")][:-1]]
     lines += ["", "## Never in it", ""] + [f"- {one}" for one in NEVER]
     return "\n".join(lines) + "\n"
 
@@ -345,7 +351,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
     held = lab.answers.get(key) if only is None else None
     if held is not None:
         return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
-                "install": lab.install, "created_at": held["created_at"], "receipt": held["receipt"]}
+                "install": lab.install, "created_at": held["created_at"], "receipt": receipt(held["receipt"])}
     try:
         slug, made = lab.comparison(key, only, every=True)
         folder = lab.folders()[slug]
@@ -409,4 +415,4 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
             "trace_compare": compare,
             "trace_compare_not_read": {"reason": "keyed" if names.keyed else "not_asked", "found": None},
         }
-    return record
+    return names.settle(record)
