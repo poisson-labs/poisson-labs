@@ -612,7 +612,7 @@
     return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
       h("ul", { class: "pad nextlist" },
         h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about this result. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " in ", h("code", {}, folder), ", then ask it there: “", h("span", { "data-piece": "ask" }, ask), "” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours."),
-        c.verdict === "worse" ? h("li", { "data-next": "fix" }, h("b", {}, "Check a fix. "), "In ", h("code", {}, folder), ", undo the edit with ", h("code", {}, "git checkout ."), ". Then run ", h("code", {}, "poisson"), " there, type ", h("code", {}, "/plan compare"),
+        c.verdict === "worse" ? h("li", { "data-next": "fix" }, h("b", {}, "Check a fix. "), "In ", h("code", {}, folder), ", undo the edit with ", h("code", {}, "git checkout ."), " and run ", h("code", {}, "poisson"), " there. Then type ", h("code", {}, "/plan compare"),
           " and answer ", h("code", {}, "y"), ". The baseline’s conversations run again at $0, and a new change here says whether the request is back. This change keeps its edit.") : null),
       h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
         " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up. In a coding agent, ask it: “set this repo up”"));

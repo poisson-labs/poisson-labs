@@ -245,7 +245,7 @@ def test_the_next_block_gives_two_things_to_try_on_this_result(real: Ran, browse
     assert "poisson mcp install --for claude-code" in agent and f"change {number}" in agent and "none can start a run" in agent, agent
     fix = following.locator('[data-next="fix"]')
     assert fix.locator("code").all_inner_texts() == [f"./{system}", "git checkout .", "poisson", "/plan compare", "y"]
-    assert "$0" in d.words(fix.inner_text()), fix.inner_text()
+    assert "$0" in d.words(fix.inner_text()) and "git checkout .." not in fix.inner_text(), fix.inner_text()
     said = d.text_of(following)
     assert "/plan pin" not in said and "as a test" not in said, said
     readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
