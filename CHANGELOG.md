@@ -15,7 +15,7 @@ poisson-labs`. Then restart the local server, with `poisson down` and `poisson u
 running from an earlier version answers as that version does. A team server takes this version with
 `upgrade`, run with this version's image.
 
-Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.0, poisson-tasks 0.5.0,
+Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.1, poisson-tasks 0.5.0,
 poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
 3.11 to 3.13.
 

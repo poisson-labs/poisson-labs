@@ -489,3 +489,9 @@ and `trace.version` (0.5.3); no other key or value moved.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.6.0 and poisson-prove
 0.7.4, the versions the lab is now tested with. One value moved in each, `trace.version` (0.6.0);
 no other key or value moved.
+
+**Version 1.3.3 (2026-12-24) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.1 and poisson-prove
+0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.1), and the
+command under `next` gained `--max-mde-hr 1.5` or `--max-mde 0.2` at its end in two of the
+three; no other key or value moved.

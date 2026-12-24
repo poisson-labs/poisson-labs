@@ -16,7 +16,7 @@ TESTED = {
     "requests": "2.34.2",
     "openai": "3.76.1",
     "poisson-prove": "0.7.4",
-    "poisson-trace": "0.6.0",
+    "poisson-trace": "0.6.1",
     "poisson-tasks": "0.5.0",
     "poisson-break": "0.3.6",
     "poisson-labs-demo": "0.1.0",
