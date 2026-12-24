@@ -325,8 +325,9 @@ def in_setup_order(names: list[str], order: list[str]) -> list[str]:
 
 
 def clean(folder: Path) -> bool:
-    """Whether the registered folder is a git checkout with nothing uncommitted in it."""
-    if not git.is_checkout(folder):
+    """Whether the registered folder is the top of a git checkout with nothing uncommitted in it.
+    A recording's two trees are read from their tops, so a folder further down is not one."""
+    if not git.is_checkout(folder) or git.place(folder):
         return False
     status = git.ask(folder, "status", "--porcelain")
     return status is not None and not status.strip()
@@ -390,7 +391,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             try:
                 trees.export(folder, commit, into)
             except trees.Refused as refused:
-                raise wire.Refuse("unavailable", "tool_failed") from refused
+                in_the_way = arms.in_the_way(folder, commit)
+                raise wire.Refuse("unavailable", "tool_failed",
+                                  sentence=None if in_the_way is None else arms.IN_THE_WAY[in_the_way]) from refused
             setup = setup_at(into / trees.BASE)
             if setup is not None and setup.table is not None:
                 known = setup.scenarios

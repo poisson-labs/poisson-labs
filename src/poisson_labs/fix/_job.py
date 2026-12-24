@@ -32,6 +32,7 @@ from poisson_labs.runs import _store as stores
 from poisson_labs.server import _edits as edits
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
+from poisson_labs.server import _measured as measured
 from poisson_labs.server import _runs as runs
 from poisson_labs.server import _setup as setups
 from poisson_labs.server import _tools as tools
@@ -143,19 +144,18 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     store = Path(tools.store_of(folder))
     doc = specs.read(folder / files.SETUP_NAME) or {}
     cap = Decimal(str(plan["cap_usd"]))
-    here = tools.commit(folder)
-    changed = tools.changed_files(folder) if here is not None else None
-    # The new side's code, read before anything runs: its digest, and its edit against the
-    # baseline's commit, which the comparison keeps as its own.
-    tree = tools.tree_digest(folder) if here is not None else None
+    changed = tools.changed_files(folder) if tools.is_checkout(folder) else None
+    # The new side's edit against the baseline's commit, read before anything runs, which the
+    # comparison keeps as its own.
     edit = edits.taken(folder, base.get("commit"), None, changed, jobs.key_values_in_reach(setup, folder))
 
     # 1. The old code, read only: `git archive` of the old commit, and nothing else.
     if not arms.export(folder, sha, export):
-        return _failed(worker, held, "tool_failed", arms.why_not(folder, "The old commit could not be exported from git."))
-    for rel in plans.declared_files(folder, export):
+        return _failed(worker, held, "tool_failed", arms.why_not(folder, "The old commit could not be exported from git.", sha))
+    old_code = arms.code_in(folder, export)
+    for rel in plans.declared_files(folder, old_code):
         try:
-            same = (folder / rel).read_bytes() == (export / rel).read_bytes()
+            same = (folder / rel).read_bytes() == (old_code / rel).read_bytes()
         except OSError:
             same = False
         if not same:
@@ -171,9 +171,9 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
 
-    def sweep(side: str, code: Path, commit: dict[str, Any] | None, picked: list[str] | None, cap_text: str) -> Ending | None:
-        """One side's sweep, from its sweep file to its sealed tapes. Returns the job's end when
-        the side did not end `done`, else `None`."""
+    def sweep(side: str, code: Path, exported: str | None, picked: list[str] | None, cap_text: str) -> Ending | None:
+        """One side's sweep, from its sweep file to its sealed tapes: on the commit `exported`, or
+        on the system's folder as it stands when it is `None`. Returns the job's end when the side did not end `done`, else `None`."""
         nonlocal spent_all
         setup_file = code / files.SETUP_NAME
         side_doc = sides.get(side)
@@ -182,7 +182,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                            cost=side_cost(plan, side))
         if spec is None:
             return _failed(worker, held, "setup_invalid", "The setup file could not be read.")
-        core_sha = core.digest(code, setup.data, store=store, repo=setups.checkout_repo(folder), export=code == export)
+        core_sha = core.digest(code, setup.data, store=store, repo=setups.checkout_repo(folder),
+                               export=exported is not None, top=export if exported is not None else None)
         run_name = f"{name}-{side}"
         env = worker._environment(folder, setup, names)
         env["POISSON_LABS_SETUP"] = str(setup_file)
@@ -196,9 +197,11 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             env[jobs.FIRST_VARIABLE] = str(first)
         else:
             env.pop(jobs.FIRST_VARIABLE, None)
+        start = measured.at_start(folder, setup_file, exported=exported, pinned=pinned)
         watched = threading.Event()
         tapes = job_folder / "tapes" / side
-        gateway = {"environ": env, "cap_usd": cap_text, "commit": commit["sha"] if commit is not None else None, "pinned_date": pinned,
+        gateway = {"environ": env, "cap_usd": cap_text, "commit": start.commit["sha"] if start.commit is not None else None,
+                   "pinned_date": pinned,
                    # Each conversation's line says what scenario it ran, as the code it ran on had it.
                    "scenario_sha256": runs.digests(code, setup_file),
                    "on_cap": lambda: worker._on_cap(name), "on_fault": lambda reason, model=None: worker._on_fault(name, str(reason), model)}
@@ -280,30 +283,28 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         if side_spent is not None:
             spent_all += Decimal(side_spent)
             progress["spent_usd"] = plans.money(spent_all)
-        with lab.lock:
-            job["progress"] = dict(progress)
-            if run_id is not None:
-                held["runs"] = [*(held.get("runs") or []),
-                                {"name": run_name, "role": side, "prove_run": str(run_id), "commit": commit, "core_sha256": core_sha,
-                                 # What this side's own gateway tallied: the run is listed at it.
-                                 "spent_usd": side_spent,
-                                 "arm": "ref" if side == "old" else "working_tree",
-                                 **({"tree": tree} if side == "new" and tree is not None else {})}]
-        if out.strip():
-            files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it
-        ran[side] = {"run_id": run_id, "spent": Decimal(side_spent) if side_spent is not None else Decimal(0), "doc": printed}
-
-        # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         rows: list[dict[str, Any]] | None = None
         if run_id is not None:
             try:
                 rows = stores.rows(store, str(run_id))
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 rows = None
+        with lab.lock:
+            job["progress"] = dict(progress)
+            if run_id is not None:
+                held["runs"] = [*(held.get("runs") or []),
+                                # The run is listed at what this side's own gateway tallied.
+                                measured.kept(start, rows, spec, name=run_name, role=side, prove_run=str(run_id), core_sha256=core_sha,
+                                              arm="ref" if side == "old" else "working_tree", spent_usd=side_spent)]
+        if out.strip():
+            files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it
+        ran[side] = {"run_id": run_id, "spent": Decimal(side_spent) if side_spent is not None else Decimal(0), "doc": printed}
+
         for host in stores.refused_hosts(rows or []):
             lab.log(name, f"A conversation called a host no [[hosts]] row names: {host}")
         for line in stores.left_out(rows or [], side):
             lab.log(name, line)
+        # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         if record and run_id is not None:
             seal(worker, name, recorder, tapes, store, str(run_id), rows)
 
@@ -346,12 +347,12 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
 
     # The old side runs the old code or nothing runs: the entry point is looked for in the
     # export before anything is spent.
-    if plans.entry_outside(export):
+    if plans.entry_outside(old_code):
         return _failed(worker, held, "old_side_not_old_code",
                        "The old side would not run the old code: the exported commit does not hold this setup's entry point.")
 
     # 2. The old side: the plan's scenarios, in the export, on the old code.
-    old_end = sweep("old", export, {"sha": sha, "branch": None, "dirty": False}, list(scenarios), str(plan["cap_usd"]))
+    old_end = sweep("old", old_code, sha, list(scenarios), str(plan["cap_usd"]))
     if old_end is not None:
         # The cap, on the old side: the record says so, and no comparison is made.
         return ended(old_end)
@@ -366,7 +367,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     # What the comparison's own side planned and the cap it ran under: the new side's, so a
     # comparison the cap stopped says how far that side got.
     comparison.update(planned=plans.rollouts(sides.get("new")), cap_usd=left)
-    new_end = sweep("new", folder, here, None, left)
+    new_end = sweep("new", folder, None, None, left)
     new_id = ran.get("new", {}).get("run_id")
     if new_end is not None:
         if new_end[1].get("stop_reason") == "cap" and new_id is not None:

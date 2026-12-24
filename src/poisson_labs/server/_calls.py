@@ -37,6 +37,7 @@ from . import _imports as imports
 from . import _jobs as jobs
 from . import _lab as labs
 from . import _map as maps
+from . import _measured as measured
 from . import _result as results
 from . import _runner as runner
 from . import _runs as runs
@@ -1308,18 +1309,15 @@ def baseline_scenarios(lab: labs.Lab, baseline: dict[str, Any]) -> set[str] | No
 
 def same_code(folder: Path, baseline: dict[str, Any] | None) -> bool:
     """Whether the working tree still holds the uncommitted edits the baseline ran with, and
-    nothing else: the same commit, and the same content beyond it. Only a baseline that ran a
+    nothing else: the same commit, the same content beyond it, and the same setup file. Only a baseline that ran a
     tree with uncommitted edits is asked about: there the person's change is inside the
     baseline, and a comparison would report no change for it. A tree with no edits compared
     with its own baseline is a comparison of nothing with nothing, and says so truthfully. Not
-    known, and so false, for a baseline whose job kept no digest of its tree (one made by an
-    earlier version), outside a checkout, or when git cannot say."""
+    known, and so false, for a baseline whose record does not say all of what it measured (one
+    made by an earlier version), outside a checkout, or when git cannot say (`_measured.stands`)."""
     run = (baseline.get("runs") or [None])[0] if isinstance(baseline, dict) else None
     then = run.get("commit") if isinstance(run, dict) else None
-    if not isinstance(then, dict) or then.get("dirty") is not True or not isinstance(run.get("tree"), str):
-        return False
-    now = tools.commit(folder)
-    return now is not None and now["sha"] == then.get("sha") and tools.tree_digest(folder) == run["tree"]
+    return isinstance(then, dict) and then.get("dirty") is True and measured.stands(run, folder)
 
 
 def not_ready_sentence(reason: str, missing: str | None) -> str:
@@ -1772,8 +1770,9 @@ def o34(lab: labs.Lab, req: Request, comparison: str) -> Any:
     before, after = commits.get(held["comparison"]["before"]), commits.get(held["comparison"]["after"])
     committed = isinstance(before, dict) and isinstance(after, dict) and after.get("dirty") is False and before.get("sha") != after.get("sha")
     out = []
+    top = tools.checkout_top(folder) or folder          # git names a file from the checkout's top
     for path in held["comparison"].get("files") or []:
-        text = tools.git(folder, "diff", str(before.get("sha")), str(after.get("sha")), "--", path) \
+        text = tools.git(top, "diff", str(before.get("sha")), str(after.get("sha")), "--", path) \
             if committed and isinstance(before, dict) and isinstance(after, dict) and isinstance(path, str) else None
         out.append({"path": path, "text": text})
     return 200, {"schema": "poisson.api.diff_text/1", "files": out}

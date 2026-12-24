@@ -233,7 +233,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         planted = trees.plant(into, patch)
     except trees.Refused as refused:
         if refused.reason != "patch_refused":
-            raise gate_1_failed("tool_failed", arms.why_not(folder, "The commit could not be exported from git.")) from refused
+            raise gate_1_failed("tool_failed", arms.why_not(folder, "The commit could not be exported from git.", commit)) from refused
         raise gate_1_failed("patch_refused") from refused
     if planted != file:
         raise gate_1_failed("patch_refused")
