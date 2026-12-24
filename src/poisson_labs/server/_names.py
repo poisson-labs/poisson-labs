@@ -162,9 +162,14 @@ class Names:
 
     def learn(self, stored: Iterable[dict[str, Any]]) -> None:
         """Know every tool these rows name: those their spans called, those a model asked for, and
-        those a Break condition changed."""
+        those a Break condition changed. Know the cells of a Break hunt, whose hash is made from
+        the condition's name, so that a document names one as the hunt's rows do."""
         if not self.keyed:
             return
+        stored = list(stored)
+        if any(hunted(row) is not None for row in stored):
+            self._written.update({row["config_hash"]: self._hmac(row["config_hash"]) for row in stored
+                                  if isinstance(row.get("config_hash"), str) and row["config_hash"]})
         for row in stored:
             meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
             trace = meta.get("trace")
@@ -232,6 +237,20 @@ class Names:
         if type(value) is not str:
             return wire.finite(value) if _plain(value) else None
         return self.clean(self._keyed_in(value, own_words=True) if self.keyed else value)
+
+    def hunts(self, stored: list[dict[str, Any]]) -> bool:
+        """Whether these rows are a Break hunt's and their ids are keyed: a run is a hunt's when any
+        of its rows is, so a row Break kept nothing on is keyed with the rest."""
+        return self.keyed and any(hunted(row) is not None for row in stored)
+
+    def cell(self, config_hash: Any) -> Any:
+        """The hash of a hunt's cell, keyed."""
+        return self._hmac(config_hash) if isinstance(config_hash, str) else None
+
+    def row(self, row_id: str) -> str:
+        """The id of a hunt's row, keyed and in the form of a row's id."""
+        assert self._key is not None
+        return wire.keyed_id(self._key, row_id)
 
     def rule(self, when: Any) -> Any:
         """A rule's condition, with each tool in it keyed."""

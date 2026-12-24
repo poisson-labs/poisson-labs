@@ -51,11 +51,11 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].tally", "object", "counts: `rows`, `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`", "Prove"),
     ("runs[].capture", "object", "`active`, `reason`, `instrument`, `instrumented`. No captured content", "the runtime"),
     ("runs[].rows", "list", "one entry for each conversation, with no text", "Prove's rows"),
-    ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters", "the server"),
-    ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values", "Prove"),
+    ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters. Under `tool_names: keyed`, a Break hunt's rows each have an id of the same form made under your own key, and stand in the order of those ids", "the server"),
+    ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values. Under `tool_names: keyed`, a Break hunt's is written in its keyed form, 64 characters, because it is made from the condition's name", "Prove"),
     ("runs[].rows[].config", "map", "the conversation's axis values: its scenario's id, never its input, and each other axis the setup declares, and nothing else. A row of a Break hunt has its case under `scenario`; the condition it ran under is not in it", "Prove"),
     ("runs[].rows[].replicate_index", "whole number", "which repeat of its configuration this is", "Prove"),
-    ("runs[].rows[].seed", "whole number or null", "the conversation's seed", "Prove's stored row"),
+    ("runs[].rows[].seed", "whole number or null", "the conversation's seed. Null for a Break hunt's row under `tool_names: keyed`, because it is made from that hash", "Prove's stored row"),
     ("runs[].rows[].outcome", "name or null", "the declared outcome", "the outcome rules"),
     ("runs[].rows[].t", "number or null", "where the conversation ended, in `t_unit`", "Prove"),
     ("runs[].rows[].horizon", "number or null", "the horizon", "Prove"),
@@ -227,11 +227,18 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
     if stored is None:
         stored = tools.rows(folder, entry["run_id"])
         names.learn(stored)
+    # The hash of a hunt's cell is made from its condition's name, and the row's id, its seed and
+    # the order Prove's reader gives the rows in are made from the hash. Under keyed names the ids
+    # are keyed, the seed is null and the rows are in the order of their keyed ids.
+    hidden = names.hunts(stored)
+    ids = [(names.row if hidden else str)(lab.row_id(entry["run_id"], row)) for row in stored]
+    if hidden:
+        ids, stored = map(list, zip(*sorted(zip(ids, stored, strict=True), key=lambda one: one[0]), strict=True))
     declared = (setup.table or {}).get("axes")
     axes = set(declared) if isinstance(declared, dict) else set()
     step_names: list[str] = []
     rows = []
-    for row in stored:
+    for row_id, row in zip(ids, stored, strict=True):
         spans = tools.spans_of(row)
         for name in tools.step_names(spans, tools.steps_of(spans) or []):
             if name not in step_names:
@@ -243,8 +250,8 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
                 kind = names.text(str(span.get("kind")))
                 kinds[kind] = kinds.get(kind, 0) + 1
         rows.append({
-            "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": config_part(row, axes, names),
-            "replicate_index": wire.finite(row.get("replicate_index")), "seed": wire.finite(row.get("seed")),
+            "row": row_id, "config_hash": names.cell(row.get("config_hash")) if hidden else row.get("config_hash"), "config": config_part(row, axes, names),
+            "replicate_index": wire.finite(row.get("replicate_index")), "seed": None if hidden else wire.finite(row.get("seed")),
             "outcome": names.name(row.get("outcome")) if isinstance(row.get("outcome"), str) else None,
             "t": wire.finite(row.get("t")), "horizon": wire.finite(row.get("horizon")),
             "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in stores.tool_calls(spans)],

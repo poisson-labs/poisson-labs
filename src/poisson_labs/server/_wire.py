@@ -10,6 +10,7 @@ each is written `null`.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -214,6 +215,13 @@ def derived_id(install: str, kind: str, own: str) -> str:
     install's id, the kind and the tool's own id, joined by line breaks."""
     digest = hashlib.sha256("\n".join((install, kind, own)).encode("utf-8")).digest()
     return f"{kind}_{_base32(int.from_bytes(digest[:16], 'big'))}"
+
+
+def keyed_id(key: bytes, own: str) -> str:
+    """An id of the same kind and the same form as `own`, made from it under a key: the same each
+    time, and nothing to whoever does not hold the key."""
+    digest = hmac.new(key, own.encode("utf-8"), hashlib.sha256).digest()
+    return f"{own.partition('_')[0]}_{_base32(int.from_bytes(digest[:16], 'big'))}"
 
 
 def new_id(kind: str, moment: datetime) -> str:
