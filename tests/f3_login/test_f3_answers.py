@@ -3,6 +3,7 @@ that is not for the screen."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -111,7 +112,9 @@ def test_a_kept_token_that_has_not_the_terminals_form_is_not_sent(box: Box, clou
         box.no_keychain()
     box.signed_in(cloud)
     cloud.requests.clear()
-    text = str(box.token()).replace("pc_cli_", "pc_mcp_")
+    text, account = str(box.token()).replace("pc_cli_", "pc_mcp_"), box.account()
+    account["token_check"] = hashlib.sha256(f"{account['address']}\n{text}".encode()).hexdigest()
+    box.account_file.write_text(json.dumps(account), encoding="utf-8")          # a pair but for its form
     box.keychain.plant(s.SERVICE, s.ACCOUNT, text) if keychain else box.token_file.write_text(text, encoding="utf-8")
     assert "The kept sign-in cannot be read. Run poisson login." in box.run("cloud").lines and cloud.requests == []
 
