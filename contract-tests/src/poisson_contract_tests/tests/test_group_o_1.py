@@ -49,7 +49,7 @@ def _made(api: Api, fx: Fixture, backend: Any, document: dict) -> Session | None
 def _sweepable(document: dict) -> list[calls.Call]:
     """The calls `GET /contract` says are served that `_made`, or `bare` where there is no checkout, and `_swept` ask."""
     have = at_cloud.served(document)
-    cloud = [c for c in calls.CLOUD + calls.SIGN_IN if c.id in at_cloud.SWEPT and c.state == "address"]
+    cloud = [c for c in calls.CLOUD + calls.SIGN_IN if c.id in at_cloud.swept(document) and c.state == "address"]
     product_ = [c for c in calls.PRODUCT if c.id not in product.LEFT_OUT]
     return [c for c in [*calls.OPEN, *cloud, *product_] if c.id in have]
 
@@ -294,7 +294,7 @@ def test_OT7_error_document_shape(api, fx, backend, contract_document):
 
 @pytest.mark.scene("setup_pending")
 def test_OT8_response_names_contract_version(api, fx, backend, contract_document):
-    """Every response, success or error, carries `X-Poisson-Contract` with the version `GET /contract` gives. Among them is at least one answer for each open call of 1.1 and each cloud call the sweep has a request for that `GET /contract` says is served; on a backend with a checkout there are more than 100."""
+    """Every response, success or error, carries `X-Poisson-Contract` with the version `GET /contract` gives. Among them is at least one answer for each open call of 1.1 and each cloud call the sweep has a request for that `GET /contract` says is served (C2 where C1 is served too, C26 and C27 where C25 is); on a backend with a checkout there are more than 100."""
     session = _made(api, fx, backend, contract_document)
     made = session.made if session else [(c, bare(api, c, fx, **({} if c.token else {"token": None})))
                                          for c in _open_served(contract_document)[0]]

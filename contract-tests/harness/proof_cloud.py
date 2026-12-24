@@ -91,7 +91,8 @@ class WrongCloud(Cloud):
         return Answer(status, answer.body, {} if planted("replay_unmarked") else answer.headers)
 
     def is_served(self, call: calls.Call) -> bool:
-        return super().is_served(call) and not (planted("serves_results_alone") and call.id not in ("O1", "O2", "O3", "O46", "C1", "C2"))
+        return (super().is_served(call) and not (planted("serves_results_alone") and call.id not in ("O1", "O2", "O3", "O46", "C1", "C2"))
+                and not (planted("signs_out_and_not_in") and call.id in ("C25", "C26")) and not (planted("serves_c2_and_not_c1") and call.id == "C1"))
 
     def _listen(self) -> None:
         super()._listen()

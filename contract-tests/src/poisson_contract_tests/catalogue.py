@@ -117,7 +117,7 @@ OT4|every_body_has_schema_first|schema first|every JSON body, success or error, 
 OT5|unknown_path_is_not_in_this_version|the error document|a path outside the call table answers 404 `not_in_this_version`
 OT6|unknown_field_refused|the error document, unknown request fields|a body or query field the version does not know answers 400 `unknown_field` and changes nothing
 OT7|error_document_shape|the error document|every error has the five keys and an `error` word from the closed list (restated at 1.3: the closed list of `error` words gains `too_many_tries`)
-OT8|response_names_contract_version|the version header|every response carries `X-Poisson-Contract`; its sweep holds at least one answer for each call the backend serves, and no fixed number
+OT8|response_names_contract_version|the version header|every response carries `X-Poisson-Contract`; its sweep holds at least one answer for each call the backend serves that it can make (C2 with C1, C26 and C27 with C25), and no fixed number
 OT9|every_record_carries_the_six_keys|record ownership|`id`, `name`, `tenant`, `install`, `by`, `created_at` on every record of every call (1.2.3: its comparison is planned after a baseline that ran the scenarios it covers) (restated at 1.3: `install` is an id or, on a record a session made, `null`)
 OT10|tenant_is_the_tokens|record ownership|a request that names a tenant is refused; no record of another tenant is ever returned
 OT11|whoami_names_tenant_and_scopes|the open calls (O3), token scopes|O3 gives the tenant, `by`, the scopes and the feature words (restated at 1.3: a member's token; a machine's is FT123's and a session's FT132's)

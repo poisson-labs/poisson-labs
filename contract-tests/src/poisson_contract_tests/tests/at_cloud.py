@@ -171,8 +171,15 @@ def token_calls(document: dict) -> list[calls.Call]:
     return [c for c in calls.AT_A_CLOUD_ADDRESS if c.id in ("C1", "C2", "C27") and c.id in have]
 
 
-#: The calls `sweep` makes, each where it is served.
-SWEPT = ("C1", "C2", "C20", "C25", "C26", "C27")
+#: The calls `sweep` makes, by the one it waits for: it asks C2 where C1 is served, and C26 and C27 where C25 is,
+#: since it signs in to sign out.
+SWEPT = {"C1": ("C1", "C2"), "C20": ("C20",), "C25": ("C25", "C26", "C27")}
+
+
+def swept(document: dict) -> set[str]:
+    """The ids of the served calls that `sweep` asks. One served without the call `sweep` waits for is not among them."""
+    have = served(document)
+    return {id for first, ids in SWEPT.items() if first in have for id in ids} & have
 
 
 def sweep(api: Api, fx: Fixture, backend: Any, document: dict, surprise: bool = False) -> list[tuple[calls.Call, Reply]]:
