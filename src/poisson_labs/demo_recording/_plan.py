@@ -393,7 +393,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             except trees.Refused as refused:
                 in_the_way = arms.in_the_way(folder, commit)
                 raise wire.Refuse("unavailable", "tool_failed",
-                                  sentence=None if in_the_way is None else arms.IN_THE_WAY[in_the_way]) from refused
+                                  sentence=None if in_the_way is None else arms.refusal(in_the_way)) from refused
             setup = setup_at(into / trees.BASE)
             if setup is not None and setup.table is not None:
                 known = setup.scenarios

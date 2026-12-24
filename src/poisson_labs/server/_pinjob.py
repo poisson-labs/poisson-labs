@@ -960,7 +960,10 @@ def pin_check(*, pin: dict[str, Any], copy: Path, folder: Path, work: Path) -> d
     export = Path(work) / "export"
     try:
         if not arms.export(Path(folder), commit, export):
-            return {"here": here, "before": None}
+            # There is code before, and it could not be copied. The test has run here by now.
+            reason = arms.in_the_way(Path(folder), commit)
+            message = arms.why_not(Path(folder), COULD_NOT_RUN) if reason is None else arms.IN_THE_WAY[reason]
+            return {"here": here, "before": {"commit": commit, "holds": None, "message": message}}
         code = arms.code_in(Path(folder), export)
         if pin.get("fault") is not None and (Path(folder) / "break.toml").is_file():
             arms.place_setup(code, Path(folder) / "break.toml")

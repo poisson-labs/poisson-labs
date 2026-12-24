@@ -38,14 +38,17 @@ ATTRIBUTES = ("export-ignore", "export-subst")
 SUBMODULE = "submodule"
 #: git's mode of a submodule among a commit's paths.
 _SUBMODULE_MODE = "160000"
-#: What is said for each thing in the way of an export, with what the person can do next.
+#: What is said for each thing in the way of an export.
 IN_THE_WAY = {
-    "export-ignore": ("This repository's git attributes mark files export-ignore, so git leaves them out when the lab copies a commit. "
-                      "Nothing was run. To measure that commit, check it out and start a full run there."),
-    "export-subst": ("This repository's git attributes mark files export-subst, so git rewrites them when the lab copies a commit. "
-                     "Nothing was run. To measure that commit, check it out and start a full run there."),
-    SUBMODULE: ("That commit holds a submodule, and git leaves its folder empty when the lab copies a commit. "
-                "Nothing was run. To measure that commit, check it out, run `git submodule update --init`, and start a full run there."),
+    "export-ignore": "This repository's git attributes mark files export-ignore, so git leaves them out when the lab copies a commit.",
+    "export-subst": "This repository's git attributes mark files export-subst, so git rewrites them when the lab copies a commit.",
+    SUBMODULE: "That commit holds a submodule, and git leaves its folder empty when the lab copies a commit.",
+}
+#: What the person can do next, for each.
+MEASURE_IT = {
+    "export-ignore": "To measure that commit, check it out and start a full run there.",
+    "export-subst": "To measure that commit, check it out and start a full run there.",
+    SUBMODULE: "To measure that commit, check it out, run `git submodule update --init`, and start a full run there.",
 }
 
 
@@ -182,13 +185,18 @@ def code_in(folder: Path, export: Path) -> Path:
     return export / place if place else export
 
 
+def refusal(reason: str) -> str:
+    """What a job that needed the export says as it ends, before it ran anything."""
+    return f"{IN_THE_WAY[reason]} Nothing was run. {MEASURE_IT[reason]}"
+
+
 def why_not(folder: Path, otherwise: str, commit: str | None = None) -> str:
     """The sentence for a commit that could not be exported: what is in the way of one, when
     `commit` is given and something is; that the clone does not hold its files, in a partial
     clone; and `otherwise` in any other checkout."""
     reason = in_the_way(folder, commit) if commit is not None else None
     if reason is not None:
-        return IN_THE_WAY[reason]
+        return refusal(reason)
     return NOT_HELD if git.partial(folder) else otherwise
 
 

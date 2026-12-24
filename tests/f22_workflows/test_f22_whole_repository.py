@@ -239,3 +239,28 @@ def test_the_edit_of_a_repository_that_leaves_files_out_of_an_archive_is_still_s
     _, job = world.run(kind="compare", arm={"kind": "working_tree"}, scenarios=ONE)
     shown = {one["path"]: one["text"] for one in world.api.get(f"/comparisons/{job['name']}/diff").must_be(200).json["files"]}
     assert "+# a change in the system" in (shown["agent/app.py"] or "")
+
+
+# ---------------------------------------------------------------- a pinned test's look at a commit that cannot be copied
+
+
+@pytest.mark.parametrize("word, line", [("export-ignore", "data/** export-ignore\n"), ("export-subst", "*.txt export-subst\n")])
+def test_a_pinned_tests_check_says_why_the_code_before_was_not_run(worlds: Any, monkeypatch: pytest.MonkeyPatch, word: str, line: str) -> None:
+    """The pinned test ran here and the commit before could not be copied. The answer names the
+    commit and says why, and is not the one for a pinned test with no code before."""
+    from poisson_labs.server import _pinjob as pinjob
+    from poisson_labs.server import _pins as pins
+
+    world = worlds()
+    repos.put(world.top, ".gitattributes", line)
+    sha = repos.commit(world.top, "a rule about what an archive holds")
+    monkeypatch.setattr(pinjob, "check_in", lambda *_, **__: {"holds": True, "message": None, "ran": True})
+    work = world.notes / "work"
+    work.mkdir()
+    answer = pinjob.pin_check(pin={"before": {"commit": sha}}, copy=world.notes, folder=world.folder, work=work)
+    before = answer["before"]
+    assert before is not None, "said as if there were no code before"
+    assert before["commit"] == sha and before["holds"] is None and word in before["message"], before
+    assert "Nothing was run" not in before["message"], "the pinned test was run here"
+    assert pins.lead_of(answer["here"], before) == pins.BEFORE_NOT_RUN
+    assert not any(work.iterdir()), "something was left where the export is made"
