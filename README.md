@@ -48,6 +48,7 @@ The folder is yours. What to try in it, each at $0:
 | Read the numbers | `poisson`, then `/stats` | the statistics behind the verdict |
 | Ask where they ended | `poisson`, then `/where` | Trace's answer for the request |
 | Ask a coding agent | `poisson mcp install --for claude-code`, then "Why did change 1 get worse, and which tool call did it?" | the lab's read tools on a real result |
+| Check a fix | `git checkout .`, then `/plan compare` in `poisson`, and `y` | the same conversations again, and whether the request is back |
 | See it again | `poisson demo` | the saved result; nothing runs |
 | Start over | delete `./airline-support`, then `poisson demo` | a fresh run; the old conversations go with the folder |
 
@@ -87,7 +88,7 @@ one that answers:
 - `plan`: the plan for a run: how many conversations, the estimated cost and the cap, the smallest change it could catch, and how you approve it.
 - `job`: whether a run is waiting for you, queued, running or done, and what it found.
 - `fix_check`: what a fix check found: whether the conversations that did not resolve now do, and whether anything else moved.
-- `pin`: a pinned test made from one recorded conversation, with the command that copies it into your repo.
+- `pin`: a pinned test made from one recorded conversation that resolved, with the command that copies it into your repo.
 - `pins`: the pinned tests made on this machine.
 
 None of them can start a run or spend. `plan` makes a plan and stops: the run starts only when

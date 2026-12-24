@@ -29,12 +29,14 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   starts its server on a free port and says so.
 - The demo says what its comparison shows: the two versions were recorded separately, and the
   result is what changed across the tries. A request it leaves out is one whose recorded
-  conversations used nothing the edit touches. Its page ends with a question to ask your coding
-  agent about the result.
+  conversations used nothing the edit touches. Its page ends with two things to try on the result:
+  ask a coding agent about it, and check a fix.
 - "Read a failing conversation" and "Read both conversations, step by step" on a change's page open
   the conversation at the tool call that decided its outcome, both sides beside each other. Where
-  no call is known to have decided it, they open where the two sides part. "Back to the top" stays
-  in view. A plain link to a conversation still opens at the top.
+  no call is known to have decided it, they open where the two sides part. The step they open at
+  says why the agent made the call, in its own words, and what the tool gave back, beside the other
+  side at the same customer message. "Back to the top" stays in view. A plain link to a conversation
+  still opens at the top.
 - "Why these requests?" on a change's page shows, for each request, how many recorded conversations
   used a part the edit touches.
 - The Setup page shows where a conversation starts and which model the agent calls, and names each
@@ -52,7 +54,9 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   baseline already ran those edits, with nothing changed since, says it would run the same code
   twice.
 - The local server remembers the page a browser with no session asked for, for ten minutes, and the
-  next link `poisson up` prints lands on it. A session is still opened only by a one-time link.
+  next link `poisson up` prints lands on it. Only a page that exists on this machine is remembered:
+  not an icon, a script, a data call or a mistyped address. A session is still opened only by a
+  one-time link.
 - The local server answers API contract 1.3. `GET /contract` gives `limits.checkout`, and lists the
   calls made only at a cloud address as not served. An ended job has `record`: the id of the result
   record it made, with the `send` setting and the system's id at that moment, or `null`. A result
@@ -62,8 +66,12 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
 
 ### Changed
 
-- **With the local server stopped, the chat's commands that need it say to run `poisson up`.** They
-  used to be answered as commands this version does not have.
+- **With the local server stopped, a command that needs it says to run `poisson up`.** The chat's
+  commands used to be answered as commands this version does not have, and `poisson pin verify` and
+  `poisson results preview` did not say what to do.
+- **A plan to pin a conversation that still fails is refused when it is asked for,** with the reason,
+  while the folder holds the code it failed on. The recording used to run and then give nothing to
+  pin. Once the code has changed, the plan is made as before.
 - **The demo no longer asks `Run it? [y/N]` for its own two runs.** They replay recorded replies,
   need no key and cost $0. The dashboard says `poisson demo` started them without asking, and no
   page says they were approved. Every other run still asks.
@@ -76,6 +84,11 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
   message, with what the deciding tool call gave back under it. How each conversation ended is said
   of the whole conversation. The worst scenario is listed first, and "Where it lands" draws only the
   scenarios the change ran, with no "ended here" count.
+- A change with no edit says so, and names a request an earlier change broke that is back, with both
+  counts. A change's headline is the lab's own sentence; Prove's is under "How sure" on the demo and
+  beside it elsewhere.
+- "See where it fails" brings the request it opens into view, and starts with how its conversations
+  ended and, where a rule of `poisson.toml` decided it, the call that did.
 - Inside "How sure", each row counts its own outcome, the rows counted in the verdict come first,
   and the one limit says which request it is the limit of. A row is counted in the verdict by
   Prove's one-sided field, where Prove writes it. Long figures show three decimals, with the whole
@@ -114,6 +127,12 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
 
 ### Fixed
 
+- A change keeps the edit it measured. Its page used to read the folder each time, so undoing the edit
+  emptied it and another edit took its place. An uncommitted edit an earlier version measured was
+  not kept, and its page says so.
+- The demo, run again, shows its result whatever its folder holds since. `poisson look --demo` used to
+  refuse once the edit was undone.
+- The links a coding agent is given name `localhost`, where the dashboard signs the browser in.
 - On Linux a replayed conversation no longer waits about 40 ms on every model call: the lab's
   gateway sends each piece of an answer when it is written. The keyless demo takes a minute or two
   on GitHub's four-core Linux machine, where it took over three minutes.

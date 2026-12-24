@@ -129,6 +129,13 @@ def test_each_changes_next_question_is_one_its_result_can_answer(checked: tuple[
     assert "get worse" not in asked and "change 2" in asked, asked
 
 
+def test_a_fix_is_offered_where_there_is_one_to_check(checked: tuple[Ran, str], browser: Any) -> None:
+    """The change that made a request worse offers to undo its edit and measure again. The one
+    made with the edit undone has nothing to undo, and does not."""
+    offered = [d.part(change(checked, browser, n), "next").locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") for n in (1, 2)]
+    assert offered == [["agent", "fix"], ["agent"]]
+
+
 def test_see_where_it_fails_brings_what_it_opened_into_view(checked: tuple[Ran, str], browser: Any) -> None:
     """The click lands on the request's own row, with what it opened under it, and that starts
     with how the conversations ended and the call that made them end so."""

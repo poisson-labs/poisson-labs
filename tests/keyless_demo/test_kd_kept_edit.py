@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tomllib
 from typing import Any
 from urllib.parse import quote as q
 
@@ -59,6 +60,16 @@ def test_the_edit_a_change_measured_is_its_own_after_it_is_undone(world: Any, fi
     second = job["result"]["name"]
     assert diff_of(world, name) == first and diff_of(world, second) == []
     assert world.comparison(second)["files"] == []
+
+
+def test_with_the_edit_undone_a_plain_comparison_runs_every_request_again(world: Any) -> None:
+    """`/plan compare` with no option, as the demo's page and the README give it: nothing is
+    edited, so no request is left out, it is ready at $0, and it runs to its end."""
+    measured(world)
+    world.git("checkout", ".")
+    plan, _ = world.done("compare")
+    assert plan["ready"] and float(plan["estimate_usd"]) == 0 and not plan.get("leaves_out"), plan
+    assert len(plan["covers"]) == len(tomllib.loads(world.setup_text())["scenarios"]), plan["covers"]
 
 
 def test_a_later_edit_is_never_shown_as_an_earlier_changes(world: Any) -> None:

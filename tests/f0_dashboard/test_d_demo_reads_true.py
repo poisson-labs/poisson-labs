@@ -12,8 +12,8 @@ contradicted another page, or could not be followed:
 - "How sure" says what its one limit is the limit of, and each row of its table counts its own
   outcome, with the rows Prove counted in the verdict first.
 - A part's drawer on the System map counts the conversations that used that part.
-- The Next block gives three things to do with the result, each a command that works on the
-  demo's own folder; the first is tried here.
+- The Next block gives two things to do with the result, each with commands that work on the
+  demo's own folder, and none that would be refused there.
 - A row with two different counts and no verdict says the lab does not call it.
 - A change whose runs are gone says so, and the Changes list does not put it under a baseline
   it was not measured against.
@@ -25,7 +25,7 @@ Pieces these tests find, beside the folder's list (`README.md`): in `what-ran`, 
 `why-these` and `why-these-body` (a row is `[data-why="<scenario id>"]`); on the Code tab
 `its-part`; on Setup each `rule`, `rules-order`, `cap-note`, `demo-setup-note`; in "How sure"
 `limit-scope` and, in each row of the table, `own-count` (a row Prove counted in the verdict has
-`data-counted`); in `next`, `[data-next="agent"]`; in a row of
+`data-counted`); in `next`, `[data-next="agent"]` and `[data-next="fix"]`; in a row of
 "Every conversation", `not-called`; `runs-gone`; in a row of the Changes list, `against`.
 """
 
@@ -35,6 +35,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 from typing import Any
 
 import d_support as d
@@ -230,20 +231,27 @@ def test_a_parts_drawer_counts_the_conversations_that_used_it(real: Ran, browser
 
 # ================================================================ what to do next
 
-def test_the_next_block_gives_one_thing_to_try_on_this_result(real: Ran, browser: Any) -> None:
-    """One thing to try, and each command it prints works as printed. It does not offer to keep the
-    failure as a test (a conversation that did not resolve cannot be pinned), nor to undo the edit
-    (this page reads the edit from the folder)."""
+def test_the_next_block_gives_two_things_to_try_on_this_result(real: Ran, browser: Any) -> None:
+    """Two things to try, and each command it prints works as printed: ask a coding agent, and undo
+    the edit and measure again. It does not offer to keep the failure as a test: a conversation
+    that did not resolve cannot be pinned. The README's table offers the same two."""
     system, number, comparison = names(real)
     page = change_page(real, browser)
     pair = d.part(page, "pair")
     pair.wait_for()
     following = d.part(page, "next")
-    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["agent"]
+    assert following.locator("[data-next]").evaluate_all("ls => ls.map(l => l.dataset.next)") == ["agent", "fix"]
     agent = d.words(following.locator('[data-next="agent"]').inner_text())
     assert "poisson mcp install --for claude-code" in agent and f"change {number}" in agent and "none can start a run" in agent, agent
+    fix = following.locator('[data-next="fix"]')
+    assert fix.locator("code").all_inner_texts() == [f"./{system}", "git checkout .", "poisson", "/plan compare", "y"]
+    assert "$0" in d.words(fix.inner_text()), fix.inner_text()
     said = d.text_of(following)
-    assert "/plan" not in said and "git checkout" not in said and "as a test" not in said, said
+    assert "/plan pin" not in said and "as a test" not in said, said
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    [row] = [line for line in readme.splitlines() if line.startswith("| Check a fix |")]
+    assert all(f"`{command}`" in row for command in ("git checkout .", "poisson", "/plan compare", "y")), row
+    assert "as a test |" not in readme and "/plan pin" not in readme
     assert "poisson look" in said and "poisson init" in said and "set this repo up" in said and f"./{system}" in said
 
 
