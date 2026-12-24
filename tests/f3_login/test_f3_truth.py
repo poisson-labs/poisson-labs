@@ -157,11 +157,11 @@ def test_each_words_help_starts_with_its_usage_and_asks_nothing(box: Box, cloud:
 # --- the chat ---------------------------------------------------------------------------------------
 
 
-def test_the_chat_asks_the_keychain_once_however_much_is_typed(box: Box, cloud: StandIn, kept: str) -> None:
+def test_the_chat_never_asks_the_keychain_however_much_is_typed(box: Box, cloud: StandIn, kept: str) -> None:
     before = len(box.keychain.command_lines())
     ran = box.run(typed="one\ntwo\nthree\n/help\n/exit\n")
     asked = box.keychain.command_lines()[before:]
-    assert ran.code == 0 and [line[0] for line in asked] == ["find-generic-password"], asked
+    assert ran.code == 0 and asked == []
 
 
 def test_a_chat_with_no_sign_in_kept_never_starts_the_keychain(box: Box) -> None:
@@ -191,4 +191,4 @@ def test_a_chat_that_is_open_while_the_sign_in_changes_hides_the_new_token_and_t
 
     done = subprocess.run([sys.executable, "-c", SWAPPED, f"pc_cli_{MARK}{'1' * 16}", f"pc_cli_{MARK}{'2' * 16}"], env=box.environ(), cwd=box.project,
                           capture_output=True, text=True, timeout=60)
-    assert done.stdout.strip() == "[False, True, True, True, True, False]", done.stdout + re.sub(MARK, "...", done.stderr)
+    assert done.stdout.strip() == "[True, True, True, True, True, False]", done.stdout + re.sub(MARK, "...", done.stderr)

@@ -24,7 +24,8 @@ Asked for through the environment:
 - `F3_LATE`: `N:SECONDS`, so many seconds more pass at that sleep, as when the machine was asleep.
 - `F3_STRIKE`: at that line the cloud package runs, counted from one, the process gets the signal
   Ctrl-C sends; `N+`, and at the lines after it too. `F3_LINES`: a file the lines are written to, one a line, as they are run.
-- `F3_HOLDS_FILES`: `on`, and no file under `.poisson/cloud` that a sign-in left can be removed.
+- `F3_HOLDS_FILES`: `on`, and no file under `.poisson/cloud` that a sign-in left can be removed; or
+  the name of the one that cannot.
 - `F3_REFUSES_FILE`: `N`, and the Nth thing done to a file under `.poisson/cloud` is refused; `N+`,
   and so is all after it.
 - `F3_CLOUD`: `on` sets `poisson_labs._released.CLOUD`.
@@ -142,7 +143,7 @@ _CHANGES = ("os.rename", "os.mkdir", "os.remove", "os.rmdir", "os.symlink", "os.
 
 def _watch(note) -> None:  # noqa: ANN001
     folder = os.path.join(".poisson", "cloud")
-    holds = os.environ.get("F3_HOLDS_FILES") == "on"
+    holds = {"on": ("account.json", "token.cli")}.get(os.environ.get("F3_HOLDS_FILES", ""), (os.environ.get("F3_HOLDS_FILES"),))
     refused, done = os.environ.get("F3_REFUSES_FILE", ""), [0]
 
     def words(value: object) -> list[object]:
@@ -163,7 +164,7 @@ def _watch(note) -> None:  # noqa: ANN001
             for one in paths:
                 if folder in one:
                     note("cloud file", event=event, path=one)
-                    if holds and event == "os.remove" and os.path.basename(one) in ("account.json", "token.cli"):
+                    if event == "os.remove" and os.path.basename(one) in holds and os.path.lexists(one):
                         raise PermissionError("the tests of signing in hold this file")
                     done[0] += 1
                     if refused and (done[0] == int(refused.rstrip("+")) or refused.endswith("+") and done[0] > int(refused[:-1])):

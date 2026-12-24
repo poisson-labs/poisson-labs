@@ -24,6 +24,7 @@ def live(cloud: StandIn) -> bool:
 
 def holds_true(box: Box, cloud: StandIn, ran: Ran, where: str) -> bool:
     """That what was said last is so. Whether anything was said at all."""
+    word = where.partition(",")[0]
     held = {one for one in box.keychain.items().values()} | ({box.token_file.read_text().strip()} if box.token_file.is_file() else set())
     account, text, last = box.account_file.is_file(), ran.out, ran.lines[-1] if ran.lines else ""
     about = f"{where}: exit {ran.code}, said {last!r}; an account: {account}, tokens kept: {len(held)}, live: {live(cloud)}"
@@ -36,6 +37,10 @@ def holds_true(box: Box, cloud: StandIn, ran: Ran, where: str) -> bool:
     else:
         assert not live(cloud) or "may stay valid" in last or "may still be valid" in last, about
         assert not (account or held) or "did not let" in last or "may still hold" in last, about
+    if word == "logout" and box.token_file.is_file() and "still valid" not in last:
+        assert "Not signed out" in last or "is ended, but" in last or "Nothing was changed" in last or not text, about
+    if "Not signed out" in last:
+        assert account, about
     if held or account:
         assert "is removed" not in last and "No token was kept" not in last, about
     return bool(text)
@@ -118,8 +123,7 @@ n=0; [ -f {count} ] && read n < {count}; n=$((n + 1)); echo $n > {count}
 @pytest.mark.parametrize("word", ["login", "logout"])
 def test_a_keychain_that_refuses_at_any_step_is_told_as_it_is(box: Box, cloud: StandIn, word: str, does: bool, after: bool) -> None:
     met, count, front = [], box.harness / "count", box.harness / "front"
-    # One that takes the token and then says of every call that it refused it cannot be known to have it.
-    for step in range(3 if word == "login" and does and after else 1, 7):
+    for step in range(1, 7):
         box.security = str(box.keychain.command)
         again(box, cloud, word)
         count.unlink(missing_ok=True)

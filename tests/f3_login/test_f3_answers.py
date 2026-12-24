@@ -88,6 +88,77 @@ def test_f3_1_a_code_that_would_live_longer_than_five_minutes_stops_it(box: Box,
     assert ran.code == 1 and "answered in a way this version of the lab does not read" in ran.lines[-1] and "C26" not in cloud.calls()
 
 
+@pytest.mark.parametrize("prefix", ["pc_ses_", "pc_mcp_", "pc_poll_", "PC_CLI_", "another-form-"])
+def test_f3_5_a_token_that_has_not_the_terminals_form_is_ended_and_not_kept(box: Box, cloud: StandIn, prefix: str) -> None:
+    def another(request, usual):  # noqa: ANN001, ANN202
+        given = usual()
+        text = given.body["cli_token"]
+        given.body["cli_token"] = prefix + text.removeprefix("pc_cli_")
+        cloud.issued[given.body["cli_token"]] = cloud.issued.pop(text)
+        return given
+
+    cloud.approve_next = "member"
+    cloud.script("C26", another)
+    ran = box.run("login", at=cloud)
+    assert ran.code == 1 and "so the sign-in was ended. No token was kept." in ran.lines[-1] and not s.marked(ran.said)
+    assert cloud.received("C27")[0].token.startswith(prefix) and all(token.ended for token in cloud.issued.values())
+    box.nothing_kept()
+
+
+@pytest.mark.parametrize("keychain", [True, False], ids=["keychain", "files"])
+def test_a_kept_token_that_has_not_the_terminals_form_is_not_sent(box: Box, cloud: StandIn, keychain: bool) -> None:
+    if not keychain:
+        box.no_keychain()
+    box.signed_in(cloud)
+    cloud.requests.clear()
+    text = str(box.token()).replace("pc_cli_", "pc_mcp_")
+    box.keychain.plant(s.SERVICE, s.ACCOUNT, text) if keychain else box.token_file.write_text(text, encoding="utf-8")
+    assert "The kept sign-in cannot be read. Run poisson login." in box.run("cloud").lines and cloud.requests == []
+
+
+def test_the_form_of_the_terminals_token_is_written_once() -> None:
+    assert [str(file.relative_to(s.SRC)) for file in sorted(s.SRC.rglob("*.py")) for _ in range(file.read_text(encoding="utf-8").count("pc_cli_"))] \
+        == ["cloud/_clean.py"]
+
+
+# --- the code's life --------------------------------------------------------------------------------
+
+SLOW_SCREEN = """
+import sys
+from poisson_labs.cloud import _clock, _commands
+real = _commands.main
+def main(word, rest, say):
+    def slow(text):
+        say(text)
+        if "Waiting for you" in text:
+            _clock.sleep(float(sys.argv[1]))
+    return real(word, rest, slow)
+_commands.main = main
+from poisson_labs.cli import main
+raise SystemExit(main(["login"]))
+"""
+
+
+@pytest.mark.parametrize(("seconds", "polls"), [(303, 0), (300, 0), (296, 1), (13, 58)])
+def test_f3_3_no_poll_goes_out_after_the_codes_life_whatever_the_screen_took(box: Box, cloud: StandIn, seconds: int, polls: int) -> None:
+    done = subprocess.run([sys.executable, "-c", SLOW_SCREEN, str(seconds)], env=box.environ({s.ADDRESS: cloud.address}), cwd=box.project, capture_output=True,
+                          text=True, timeout=60)
+    assert done.returncode == 1 and done.stdout.endswith("Sign-in ran out: the code was not approved in time. Run poisson login again.\n")
+    asked = [(one.at - cloud.received("C25")[0].at).total_seconds() for one in cloud.received("C26")]
+    assert (len(asked), all(at < 300 for at in asked)) == (polls, True), asked
+
+
+def test_f3_3_the_codes_life_runs_from_before_it_was_asked_for(box: Box, cloud: StandIn) -> None:
+    def late(request, usual):  # noqa: ANN001, ANN202
+        given = usual()
+        box.clock.advance(13)
+        return given
+
+    cloud.script("C25", late)
+    assert box.run("login", at=cloud).code == 1
+    assert (cloud.received("C26")[-1].at - cloud.received("C25")[0].at).total_seconds() < 300
+
+
 # --- what is shown ----------------------------------------------------------------------------------
 
 
@@ -121,6 +192,14 @@ def test_a_name_a_member_or_a_team_that_holds_a_secret_stops_it_and_ends_it(box:
     assert ran.code == 1 and "so the sign-in was ended. No token was kept." in ran.lines[-1] and not s.marked(ran.said)
     assert all(token.ended for token in cloud.issued.values())
     box.nothing_kept()
+
+
+@pytest.mark.parametrize("page", ["https://auth.poissonlabs.ai:99999/device", "https://auth.poissonlabs.ai:65536", "http://127.0.0.1:65536/device",
+                                  "https://auth.poissonlabs.ai:0/device", "http://localhost:99999/device", "https://[::1]:70000/device"])
+def test_a_page_at_a_port_no_machine_has_is_not_shown(box: Box, cloud: StandIn, page: str) -> None:
+    cloud.script("C25", changed(verification_uri=page))
+    ran = box.run("login", at=cloud)
+    assert ran.code == 1 and page not in ran.out and "C26" not in cloud.calls()
 
 
 @pytest.mark.parametrize("page", ["https:///device", "https://", "https://?x", "https://:443/device", "https://[abc]/device", "https://[::::]/d", "https://-a/device",
@@ -167,34 +246,65 @@ def test_a_cloud_folder_that_cannot_be_read_leaves_the_commands_as_they_were(box
 
 # --- an open chat ----------------------------------------------------------------------------------
 
-LOCKED = """
+CHAT = """
 import os, sys
 from pathlib import Path
 from poisson_labs.chat._files import Files, KEY_NOT_KEPT
 files = Files(Path(os.environ["XDG_STATE_HOME"]) / "poisson-labs", os.getcwd(), os.environ)
-token, refuse, before = sys.argv[1:]
-form = "use abcdefghij0123456789 here"
-said = [files.holds_key(f"use {token} here"), files.holds_key(form), files.holds_key("why did it fail"), files.kept(form) == KEY_NOT_KEPT]
-files.add_turn(form, [form] * 30)
-asked = sum(1 for line in open(os.path.join(os.path.dirname(refuse), "argv.jsonl")) if "find-generic-password" in line)
-os.unlink(refuse)
-print(asked - int(before), said, [files.holds_key(f"use {token} here"), files.holds_key(form), files.holds_key("why did it fail")])
+token, *ordinary = sys.argv[1:]
+said = [files.holds_key(f"use {token} here"), files.holds_key(token[:20]), files.kept(token) == KEY_NOT_KEPT]
+print(said, [line for line in ordinary if files.holds_key(line)])
+"""
+#: Lines a person types or reads, each with 20 and more characters in a row or with the first of a token's.
+ORDINARY = ["explain reports/checkout-2026-12-23.json", "see https://example.com/a/page/of/some/length?at=2026-12-23T23:20:00Z", "abcdefghij0123456789",
+            "0123456789abcdef0123456789abcdef01234567", "a token begins pc_cli_", "pc_cli_ and pc_cli_short", "why did it fail"]
+
+
+@pytest.mark.parametrize("how", ["it opens", "it is locked", "the account is damaged", "the account is a list", "the folder does not say", "signed out"])
+def test_a_chat_hides_what_has_the_form_of_a_token_and_no_ordinary_line_and_never_asks_the_keychain(box: Box, cloud: StandIn, kept: str, how: str) -> None:
+    if how == "it is locked":
+        box.keychain.refuse()
+    elif how.startswith("the account"):
+        box.account_file.write_text("{" if how == "the account is damaged" else "[]", encoding="utf-8")
+    elif how == "the folder does not say":
+        os.chmod(box.cloud_folder, 0)
+    elif how == "signed out":
+        box.run("logout")
+    before = box.keychain.command_lines()
+    try:
+        done = subprocess.run([sys.executable, "-c", CHAT, kept, *ORDINARY], env=box.environ(), cwd=box.project, capture_output=True, text=True, timeout=60)
+    finally:
+        os.chmod(box.cloud_folder, 0o700)
+    assert done.stdout.strip() == "[True, True, True] []", done.stdout + done.stderr[-400:]
+    assert box.keychain.command_lines() == before
+
+
+def test_a_question_with_a_path_in_it_is_kept_while_the_keychain_is_locked(box: Box, cloud: StandIn, kept: str) -> None:
+    box.keychain.refuse()
+    assert box.run(typed=f"{ORDINARY[0]}\nwhat is {kept}\n/exit\n").code == 0
+    written = b"\n".join(raw for name, raw in box.files().items() if name.startswith("state")).decode()
+    assert ORDINARY[0] in written and "[a line holding a key was not kept]" in written and kept not in written
+
+
+# --- Ctrl-C and another thread ----------------------------------------------------------------------
+
+ANOTHER_THREAD = """
+import os, signal, threading, time
+from poisson_labs.cloud import _ctrl_c
+def another():
+    with _ctrl_c.guarded():
+        pass
+with _ctrl_c.guarded():
+    _ctrl_c.shut()
+    one = threading.Thread(target=another)
+    one.start()
+    one.join()
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(0.2)
+    print("noted", _ctrl_c.struck())
 """
 
 
-def test_a_chat_hides_what_could_be_the_token_until_the_keychain_gives_it_and_then_the_token(box: Box, cloud: StandIn, kept: str) -> None:
-    """And it asks once for each line typed, however long the answer is."""
-    box.keychain.refuse()
-    before = (box.keychain.folder / "argv.jsonl").read_text(encoding="utf-8").count("find-generic-password")
-    done = subprocess.run([sys.executable, "-c", LOCKED, kept, str(box.keychain.folder / "refuse"), str(before)], env=box.environ(), cwd=box.project,
-                          capture_output=True, text=True, timeout=60)
-    assert done.stdout.strip() == "1 [True, True, False, True] [True, False, False]", done.stdout + done.stderr[-400:]
-
-
-@pytest.mark.parametrize("damage", ["{", "[]"])
-def test_a_chat_beside_an_account_it_cannot_read_hides_what_could_be_a_token(box: Box, cloud: StandIn, kept: str, damage: str) -> None:
-    code = "import os\nfrom pathlib import Path\nfrom poisson_labs.chat._files import Files\n" \
-           "f = Files(Path(os.environ['XDG_STATE_HOME']) / 'poisson-labs', os.getcwd(), os.environ)\nprint(f.holds_key('abcdefghij0123456789'), f.holds_key('a line'))"
-    box.account_file.write_text(damage, encoding="utf-8")
-    done = subprocess.run([sys.executable, "-c", code], env=box.environ(), cwd=box.project, capture_output=True, text=True, timeout=60)
-    assert done.stdout.strip() == "True False", done.stderr[-400:]
+def test_a_command_in_another_thread_does_not_open_the_door_to_ctrl_c(box: Box) -> None:
+    done = subprocess.run([sys.executable, "-c", ANOTHER_THREAD], env=box.environ(), cwd=box.project, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "noted True", done.stdout + done.stderr[-400:]
