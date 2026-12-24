@@ -27,9 +27,9 @@ def guarded() -> Iterator[None]:
     """One command, from its first line to its last. A program started with Ctrl-C ignored, or with
     a way of its own to take it, keeps that."""
     global _open, _struck
-    _open, _struck = True, False
     ours = threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGINT) is signal.default_int_handler
     if ours:
+        _open, _struck = True, False
         signal.signal(signal.SIGINT, _taken)
     try:
         yield

@@ -47,6 +47,7 @@ _WRONG = {
     "cloud": "poisson cloud: an argument was given that it does not take. usage: poisson cloud [--json]",
 }
 CANNOT_READ = "The kept sign-in cannot be read. Run poisson login."
+BUSY = "Another poisson command is using the sign-in kept on this machine. Nothing was changed. Try again when it has ended."
 #: What Poisson Cloud takes as a system's id.
 _SYSTEM_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
 
@@ -70,6 +71,9 @@ def main(word: str, rest: list[str], say: Callable[[str], None]) -> int:
         except Stop as stop:
             out(stop.line)
             return stop.code
+        except _keep.Busy:
+            out(BUSY)
+            return 1
 
 
 # --- login ----------------------------------------------------------------------------------------
@@ -87,8 +91,9 @@ def _login(rest: list[str], out: Callable[[str], None]) -> int:
         raise WrongLine(str(wrong)) from None
     flow, begun = Flow(address, team, out), False
     try:
-        if _signed_in_already(flow, out):
-            return 0
+        with _keep.held():
+            if _signed_in_already(flow, out):
+                return 0
         begun = True
         out(f"Signing in to Poisson Cloud at {flow.where}" + ("" if address == _address.DEFAULT else f" (set by {_address.VARIABLE})"))
         poll, page, code, life, gap = flow.begin()
@@ -120,7 +125,7 @@ def _signed_in_already(flow: Flow, out: Callable[[str], None]) -> bool:
         if held is not None or _keep.left_over():
             ends = day(held["expires_at"]) if held is not None else None
             stays = f"It may stay valid on Poisson Cloud until {ends}." if ends else "It may still be valid on Poisson Cloud."
-            _clear(flow, found, out, lambda left: "The sign-in kept on this machine could not be read, "
+            _clear(out, lambda left: "The sign-in kept on this machine could not be read, "
                    f"{f'and {what_is_left(left)}' if left else 'so it is removed'}. {stays} {END_IT}")
         return False
     if held["address"] != address:
@@ -130,7 +135,7 @@ def _signed_in_already(flow: Flow, out: Callable[[str], None]) -> bool:
     except _http.CallFailed as failed:
         raise Stop(f"{not_reached(address, failed)} You are still signed in on this machine.") from None
     if answer.status == 401:
-        _clear(flow, found, out, lambda left: "Your earlier sign-in had ended. "
+        _clear(out, lambda left: "Your earlier sign-in had ended. "
                + (sentence(what_is_left(left)) if left else "Its token is removed from this machine."))
         return False
     if not holds(answer, held):
@@ -141,11 +146,13 @@ def _signed_in_already(flow: Flow, out: Callable[[str], None]) -> bool:
     return True
 
 
-def _clear(flow: Flow, found: _keep.Found, out: Callable[[str], None], line: Callable[[_keep.Left], str]) -> None:
-    """Remove a sign-in before a new one, and say so: the two are one thing to Ctrl-C."""
+def _clear(out: Callable[[str], None], line: Callable[[_keep.Left], str]) -> None:
+    """Remove a sign-in before a new one, and say so: the two are one thing to Ctrl-C. Where the
+    folder lets no file go it would take none either, and it ends there."""
     _ctrl_c.shut()
-    left = _keep.remove(found.version)
-    flow.over = found.version if _keep.FILES_LEFT in left else None
+    left = _keep.remove()
+    if left & {_keep.FILES_LEFT, _keep.ACCOUNT_LEFT}:
+        raise Stop(line(left))
     out(line(left))
     _ctrl_c.open_again()
 
@@ -157,37 +164,42 @@ def _logout(rest: list[str], out: Callable[[str], None]) -> int:
     if rest:
         raise WrongLine(_WRONG["logout"])
     try:
-        found = _keep.found()
-        held = found.account
-        if held is None and not _keep.left_over():
-            out("Not signed in.")
-            return 0
-        ends = day(held["expires_at"]) if held is not None else None
-        until = f" until {ends}" if ends else ""
-        if held is None or not found.token:
-            _ctrl_c.shut()
-            left = _keep.remove(found.version)
-            out(_unread_and(left) + f" could not be read, so Poisson Cloud was not asked to end it, and it may stay valid there{until}. {END_IT}")
-            return 1
-        ended = end(held["address"], found.token)
-        # From here to the line that says it Ctrl-C is only noted: `end` leaves its door shut.
-        left = _keep.remove(found.version)
-        if ended:
-            out(f"Signed out of {slug(held['team'])}. The sign-in is ended, "
-                + (f"but {what_is_left(left)}." if left else "and its token is removed from this machine."))
-            return 1 if left else 0
-        start = (f"Not signed out: {what_is_left(left)}." if _keep.FILES_LEFT in left
-                 else f"Signed out on this machine, but {what_is_left(left)}." if left else "Signed out on this machine: the token is removed.")
-        out(f"{start} Poisson Cloud did not confirm that the sign-in is ended, so it may stay valid there{until}. {END_IT}")
-        return 1
+        with _keep.held():
+            return _sign_out(out)
     except KeyboardInterrupt:
         raise Stop("Stopped. Nothing was changed.", 130) from None
+
+
+def _sign_out(out: Callable[[str], None]) -> int:
+    """End the sign-in kept here and remove it, while the folder is held."""
+    found = _keep.found()
+    held = found.account
+    if held is None and not _keep.left_over():
+        out("Not signed in.")
+        return 0
+    ends = day(held["expires_at"]) if held is not None else None
+    until = f" until {ends}" if ends else ""
+    if held is None or not found.token:
+        _ctrl_c.shut()
+        out(_unread_and(_keep.remove()) + f" could not be read, so Poisson Cloud was not asked to end it, and it may stay valid there{until}. {END_IT}")
+        return 1
+    ended = end(held["address"], found.token)
+    # From here to the line that says it Ctrl-C is only noted: `end` leaves its door shut.
+    left = _keep.remove()
+    if ended:
+        out(f"Signed out of {slug(held['team'])}. The sign-in is ended, "
+            + (f"but {what_is_left(left)}." if left else "and its token is removed from this machine."))
+        return 1 if left else 0
+    start = (f"Not signed out: {what_is_left(left)}." if _keep.FILES_LEFT in left
+             else f"Signed out on this machine, but {what_is_left(left)}." if left else "Signed out on this machine: the token is removed.")
+    out(f"{start} Poisson Cloud did not confirm that the sign-in is ended, so it may stay valid there{until}. {END_IT}")
+    return 1
 
 
 def _unread_and(left: _keep.Left) -> str:
     if not left:
         return "Signed out on this machine: what was kept of the sign-in is removed. It"
-    if _keep.FILES_LEFT in left:
+    if left & {_keep.FILES_LEFT, _keep.ACCOUNT_LEFT}:
         return f"Not signed out: {what_is_left(left)}. The token"
     whose = what_is_left(left).replace("remove its token", "remove the sign-in's token")
     return f"Signed out on this machine, but {whose}. The token"

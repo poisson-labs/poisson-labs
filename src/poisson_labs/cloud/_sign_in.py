@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from poisson_labs.cloud import _address, _clock, _ctrl_c, _http, _keep
-from poisson_labs.cloud._clean import SENTENCE, clean, day, is_slug, is_token, slug
+from poisson_labs.cloud._clean import SENTENCE, clean, day, is_slug, is_the_terminals, is_token, slug
 
 LOGIN_TO = "poisson login --team"
 #: Who can end a sign-in the lab has no token for, and where.
@@ -32,7 +32,7 @@ MAY_BE_VALID = f"If you approved it in the browser, a sign-in may still be valid
 #: The first contract that has signing in.
 _FIRST = (1, 3)
 _CODE = re.compile(r"[A-Z0-9-]{4,20}")
-_PAGE = re.compile(r"https://([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:[/?#][!-~]*)?|http://(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?(?:/[!-~]*)?")
+_PAGE = re.compile(r"https://([A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\])(?::([0-9]{1,5}))?(?:[/?#][!-~]*)?|http://(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?(?:/[!-~]*)?")
 _PAGE_LENGTH = 200
 #: How long Poisson Cloud remembers a value that gave its tokens, in seconds. Used again in that time,
 #: it ends them. Later "expired" is said of it, as of any value that is not known.
@@ -145,6 +145,7 @@ def _is(doc: Any, schema: str) -> bool:
 #: What is said of each thing that could not be removed.
 _LEFT = {_keep.TOKEN_LEFT: "the keychain did not let the lab remove its token", _keep.MAY_BE_LEFT: "the keychain may still hold its token",
          _keep.FILES_LEFT: "the folder ~/.poisson/cloud did not let the lab remove what is kept there"}
+_LEFT[_keep.ACCOUNT_LEFT] = _LEFT[_keep.FILES_LEFT]
 
 
 def what_is_left(left: _keep.Left) -> str:
@@ -163,9 +164,7 @@ class Flow:
         self.where = _address.shown(address)
         #: Whether tokens may have been given that nobody here saw.
         self.may_be_valid = False
-        #: What a sign-in may be written over: what was left when the last one was removed.
-        self.over: tuple[int, int] | None = None
-        #: When the sign-in began, and the values of it that are never shown.
+        #: When the sign-in began, before its code was asked for, and the values of it that are never shown.
         self.began = 0.0
         self._secrets: list[str] = []
 
@@ -240,9 +239,9 @@ class Flow:
         """Ask until the code is approved, refused or out of time, and longer only where an answer was
         lost. After the answer that gives the tokens the same value is never asked with again.
 
-        `unused` is a moment before which the value was surely not used: when the last poll went out
-        that was answered "waiting", or when the sign-in began."""
-        ends, unused, line = _clock.monotonic() + life, self.began, REFUSED["expired"]
+        The code's life is counted from before it was asked for. `unused` is a moment before which the
+        value was surely not used: that one, or when the last poll went out that was answered "waiting"."""
+        ends, unused, line = self.began + life, self.began, REFUSED["expired"]
         lost = told = False                     # whether any poll went without an answer; whether the wait was explained
         while True:
             sent_at = _clock.monotonic()
@@ -302,7 +301,7 @@ class Flow:
         try:
             by, team = doc.get("by"), doc.get("team")
             self._secrets += [one for one in (token, doc.get("mcp_token")) if is_token(one)]
-            if (status != 201 or not _is(doc, _TOKENS) or ends is None or not isinstance(team, str) or not isinstance(by, dict)
+            if (status != 201 or not is_the_terminals(token) or not _is(doc, _TOKENS) or ends is None or not isinstance(team, str) or not isinstance(by, dict)
                     or not isinstance(by.get("id"), str) or not isinstance(by.get("name"), str | None)
                     or self._shows_a_secret(by["id"], by.get("name"), team)):
                 if end(self.address, token):
@@ -310,7 +309,7 @@ class Flow:
                 raise Stop(f"{self._unread(status)}. No token was kept. {_not_confirmed(None)}")
             by = {"id": by["id"], "name": by.get("name")}
             where, copy = _keep.keep(token, {"address": self.address, "team": team, "by": by, "expires_at": doc["expires_at"],
-                                             "signed_in_at": _clock.now().strftime("%Y-%m-%dT%H:%M:%SZ")}, self.over)
+                                             "signed_in_at": _clock.now().strftime("%Y-%m-%dT%H:%M:%SZ")})
             return SignedIn(by, team, str(ends), where, copy)
         except _keep.NotKept as not_kept:
             why, left = not_kept.why, not_kept.left
@@ -353,7 +352,7 @@ def _not_confirmed(ends: str | None) -> str:
 def _is_page(text: object) -> bool:
     """Whether this is an address of a page the lab shows: `https`, or `http` on this machine."""
     found = _PAGE.fullmatch(text) if isinstance(text, str) and len(text) <= _PAGE_LENGTH else None
-    return found is not None and (found[1] is None or _address.is_host(found[1]))
+    return found is not None and _address.is_place(found[1] or found[3], found[2] or found[4])
 
 
 def _seconds(value: object) -> bool:

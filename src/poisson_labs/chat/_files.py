@@ -94,50 +94,24 @@ class Files:
         self._started = datetime.now(UTC).strftime("%Y-%m-%dT%H-%M-%S.%fZ")
         self._transcript: Path | None = None
         self._recall: list[str] | None = None
-        self._sign_in: tuple[int, int] | None = None
-        self._tokens: set[str] = set()
-        self._token_not_read = False
-        self._asked_for: tuple[int, int] | None = None
 
     # what is never written
 
     def _secrets(self) -> list[str]:
         """The value of each variable whose name ends in `_KEY`, `_TOKEN` or `_SECRET`, and of
-        the variable the model access reads a key from, and the token of a sign-in to Poisson
-        Cloud. A variable set to nothing hides nothing."""
+        the variable the model access reads a key from. A variable set to nothing hides nothing."""
         names = {name for name in self._environ if name.endswith(_KEY_ENDINGS)}
         chosen = _read_json(self.state / "model.json")
         if isinstance(chosen, dict) and isinstance(chosen.get("key_env"), str):
             names.add(chosen["key_env"])
-        return [value for value in (self._environ.get(name, "") for name in names) if value] + sorted(self._cloud_tokens())
-
-    def _cloud_tokens(self) -> set[str]:
-        """The token of the sign-in kept on this machine, and of any kept earlier in this session.
-        The keychain is asked once for each sign-in, not at each line, and never while none is kept.
-        Where it did not give the token it is asked again at the next line typed."""
-        from poisson_labs.cloud import _keep
-
-        now_kept = _keep.version()
-        if now_kept is not None and now_kept not in (self._sign_in, self._asked_for):
-            account = _keep.account()
-            token = _keep.token(account["kept"]) if account is not None else _keep.UNREADABLE
-            if token:
-                self._tokens.add(token)
-            self._token_not_read = token == _keep.UNREADABLE
-            if self._token_not_read:
-                self._asked_for = now_kept
-            else:
-                self._sign_in = now_kept
-        elif now_kept is None:
-            self._token_not_read = False
-        return self._tokens
+        return [value for value in (self._environ.get(name, "") for name in names) if value]
 
     def holds_key(self, line: str) -> bool:
-        """Whether the line holds a key, or could: while the token of a kept sign-in is not known,
-        anything of a token's form may be it."""
-        from poisson_labs.cloud._clean import may_hold_a_token
+        """Whether the line holds a key, or anything with the form of a terminal's token of Poisson
+        Cloud. The token kept on this machine is not looked up for it."""
+        from poisson_labs.cloud._clean import holds_a_token
 
-        return any(secret in line for secret in self._secrets()) or (self._token_not_read and may_hold_a_token(line))
+        return holds_a_token(line) or any(secret in line for secret in self._secrets())
 
     def kept(self, line: str) -> str:
         """A line as it may be written: itself, or the fixed words when it holds a key."""
@@ -215,7 +189,6 @@ class Files:
                 except OSError:
                     pass
         turn = {"at": now(), "typed": self.kept(typed), "answer": [self.kept(line) for line in answer]}
-        self._asked_for = None
         _append(self._transcript, (json.dumps(turn, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
 
     # failures

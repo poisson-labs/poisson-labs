@@ -7,8 +7,9 @@ token is. Both files are under `~/.poisson/cloud`, which no variable moves, read
 alone. The folder is made only when there is a token to keep.
 
 The two belong together. The account holds a digest of its address and its token, so an account
-beside another sign-in's token is no sign-in, and that token is sent nowhere. Whoever writes,
-removes or reads the pair holds the folder's lock for that moment."""
+beside another sign-in's token is no sign-in, and that token is sent nowhere. Signing out, and the
+look at what is kept that signing in begins with, hold the folder's lock from the first read to the
+last removal, and keeping a sign-in holds it too, so none of them meets another half done."""
 
 from __future__ import annotations
 
@@ -18,13 +19,13 @@ import json
 import os
 import secrets
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poisson_labs.cloud import _address, _ctrl_c
-from poisson_labs.cloud._clean import day, is_token
+from poisson_labs.cloud import _address, _clock, _ctrl_c
+from poisson_labs.cloud._clean import day, is_the_terminals
 
 #: The keychain's program, by its full path. It is never looked for.
 SECURITY = "/usr/bin/security"
@@ -36,14 +37,14 @@ KEYCHAIN, FILES = "keychain", "files"
 UNREADABLE = ""
 #: How long the keychain is waited for: it may be asking the person to unlock it.
 _KEYCHAIN_S = 60
+#: How long another command's hold on the folder is waited for, and the gap between two tries, in seconds.
+_HOLD_S, _TRY_S = 60, 0.2
 _DONE, _NO_ITEM = 0, 44
 #: What can be left where something was to be removed: the token, in the keychain; perhaps the token,
-#: where the keychain says neither; a file, in the folder.
-TOKEN_LEFT, MAY_BE_LEFT, FILES_LEFT = "token", "perhaps", "files"
+#: where the keychain says neither; in the folder, the token's file and the account, or the account alone.
+TOKEN_LEFT, MAY_BE_LEFT, FILES_LEFT, ACCOUNT_LEFT = "token", "perhaps", "files", "account"
 Left = frozenset[str]
 NOTHING: Left = frozenset()
-#: Stands for whichever sign-in is kept.
-_ANY = (-1, -1)
 #: Why a token was not kept: neither place took it, Ctrl-C, or another sign-in is there by now.
 REFUSED, STOPPED, ANOTHER = "refused", "stopped", "another"
 
@@ -56,15 +57,17 @@ class NotKept(Exception):
         self.why, self.left = why, left
 
 
+class Busy(OSError):
+    """Another command still held the folder when the wait for it was over."""
+
+
 @dataclass(frozen=True)
 class Found:
-    """What is kept: an account and its token, and the `version` they were read at. The token is
-    `None` or `UNREADABLE` where there is none to send, and the account `None` where it is not one
-    this version reads, or not this token's."""
+    """What is kept: an account and its token. The token is `None` or `UNREADABLE` where there is
+    none to send, and the account `None` where it is not one this version reads, or not this token's."""
 
     account: dict[str, Any] | None
     token: str | None
-    version: tuple[int, int] | None
 
 
 def folder() -> Path:
@@ -100,14 +103,13 @@ def _security(*words: str, typed: str | None = None) -> tuple[int | None, bytes]
 
 def _put_in_keychain(text: str) -> bool:
     """Put a token in the keychain, in hex and on standard input, so that no command line holds it.
-    Whether it may be there now: it is there for certain only once it is read back, and a keychain that
-    says it did not take it is asked whether an item is there all the same."""
+    Whether it is there for certain: the keychain said so, and it is read back."""
     code = _security("-i", typed=f"add-generic-password -U -a {ACCOUNT} -s {SERVICE} -X {text.encode('ascii').hex()}\n")[0]
-    return code in (_DONE, None) or _item() == _DONE
+    return code == _DONE and token(KEYCHAIN) == text
 
 
 def _out_of_keychain(was_there: bool) -> Left:
-    """Delete the item, and say what is left of it."""
+    """Delete the item, and say what is left of it: nothing only where the keychain says so plainly."""
     if _security("delete-generic-password", "-s", SERVICE, "-a", ACCOUNT)[0] in (_DONE, _NO_ITEM):
         return NOTHING
     code = _item()
@@ -125,25 +127,34 @@ def _item() -> int | None:
 
 
 @contextmanager
-def _locked(*, make: bool = False) -> Iterator[None]:
-    """Hold the folder, so that no other command writes, removes or reads the pair meanwhile. Where
-    there is no folder there is nothing to hold, and where the system has no such lock the digest
-    still tells a pair that is none."""
-    place, at = folder(), None
-    if make:
-        place.mkdir(parents=True, mode=0o700, exist_ok=True)
-        os.chmod(place, 0o700)
+def held() -> Iterator[None]:
+    """Hold the folder against every other command that keeps or removes a sign-in, or raise `Busy`.
+    It is entered with the door to Ctrl-C open: the other may be waiting for its person's password.
+    Where there is no folder, or no such lock, nothing is held; the digest still tells a pair that
+    is none."""
+    at = None
+    with suppress(OSError):
+        at = os.open(folder(), os.O_RDONLY | os.O_DIRECTORY)
     try:
-        at = os.open(place, os.O_RDONLY | os.O_DIRECTORY)
-        fcntl.flock(at, fcntl.LOCK_EX)
-    except OSError:
-        if make and at is None:
-            raise
-    try:
+        if at is not None:
+            _lock(at)
         yield
     finally:
         if at is not None:
             os.close(at)
+
+
+def _lock(at: int) -> None:
+    until = _clock.monotonic() + _HOLD_S
+    while True:
+        try:
+            return fcntl.flock(at, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if _clock.monotonic() >= until:
+                raise Busy from None
+        except OSError:
+            return None
+        _clock.sleep(_TRY_S)
 
 
 def _there(file: Path) -> bool | None:
@@ -174,15 +185,6 @@ def kept() -> bool:
 def may_be_kept() -> bool:
     """The same, and also where the folder does not say."""
     return _there(_account_file()) is not False
-
-
-def version() -> tuple[int, int] | None:
-    """What changes when another sign-in is kept, and `None` while none is."""
-    try:
-        held = os.stat(_account_file())
-    except OSError:
-        return None
-    return held.st_ino, held.st_mtime_ns
 
 
 def account() -> dict[str, Any] | None:
@@ -218,7 +220,7 @@ def token(where: str) -> str | None:
         text = raw.decode("ascii").removesuffix("\n")
     except UnicodeDecodeError:
         return UNREADABLE
-    return text if is_token(text) else UNREADABLE
+    return text if is_the_terminals(text) else UNREADABLE
 
 
 def _check(address: str, text: str) -> str:
@@ -227,13 +229,12 @@ def _check(address: str, text: str) -> str:
 
 
 def found() -> Found:
-    """The account and the token kept, read as one."""
-    with _locked():
-        at, held = version(), account()
-        text = token(held["kept"]) if held is not None else None
-        if held is not None and text and _check(held["address"], text) != held["token_check"]:
-            return Found(None, None, at)
-        return Found(held, text, at)
+    """The account and the token kept, as one."""
+    about = account()
+    text = token(about["kept"]) if about is not None else None
+    if about is not None and text and _check(about["address"], text) != about["token_check"]:
+        return Found(None, None)
+    return Found(about, text)
 
 
 def left_over() -> bool:
@@ -256,73 +257,58 @@ def _write(file: Path, text: str) -> None:
         raise
 
 
-def keep(text: str, about: dict[str, Any], over: tuple[int, int] | None = None) -> tuple[str, bool]:
+def keep(text: str, about: dict[str, Any]) -> tuple[str, bool]:
     """Keep a token and its account, and say where the token is, `KEYCHAIN` or `FILES`, and whether
-    the keychain may hold a copy beside the file. `over` is the `version` this may write over: a
-    sign-in kept since then is left as it is. Whatever stops it raises `NotKept`. Once it is done
-    the door to Ctrl-C stays shut, for the caller to say so."""
+    the keychain may hold a copy beside the file. A sign-in that is there by now is left as it is.
+    Whatever stops it raises `NotKept`. Once it is done the door to Ctrl-C stays shut, for the caller
+    to say so."""
     try:
-        with _locked(make=True):
+        folder().mkdir(parents=True, mode=0o700, exist_ok=True)
+        os.chmod(folder(), 0o700)
+        with held():
             _ctrl_c.shut()
-            if version() != over:
-                raise NotKept(ANOTHER)
-            put, there = _put_in_keychain(text), False
+            if (another := _there(_account_file())) is not False:
+                raise NotKept(REFUSED if another is None else ANOTHER)
+            there = False
             try:
+                there = _put_in_keychain(text)
                 _go_on()
-                there = put and token(KEYCHAIN) == text
-                where = KEYCHAIN if there else FILES
-                copy = _out_of_keychain(False) if put and not there else NOTHING
+                copy = NOTHING if there else _out_of_keychain(False)
                 if not there:
                     _write(_token_file(), text + "\n")
-                _write(_account_file(), json.dumps({"schema": SCHEMA, **about, "kept": where, "token_check": _check(about["address"], text),
-                                                    "cli_ended_at": None}, indent=2) + "\n")
+                _write(_account_file(), json.dumps({"schema": SCHEMA, **about, "kept": KEYCHAIN if there else FILES,
+                                                    "token_check": _check(about["address"], text), "cli_ended_at": None}, indent=2) + "\n")
                 _go_on()
-            except OSError:
-                raise NotKept(REFUSED, _remove(there, put)) from None
-            except _Struck:
-                raise NotKept(STOPPED, _remove(there, put)) from None
-            except BaseException:
-                _remove(there, put)
-                raise
-            return where, bool(copy)
+            except (OSError, NotKept) as stop:
+                raise NotKept(stop.why if isinstance(stop, NotKept) else REFUSED, _remove(there)) from None
+            return KEYCHAIN if there else FILES, bool(copy)
     except OSError:
         raise NotKept(REFUSED) from None
 
 
-class _Struck(Exception):
-    """Ctrl-C came while a token was being kept."""
-
-
 def _go_on() -> None:
     if _ctrl_c.struck():
-        raise _Struck
+        raise NotKept(STOPPED)
 
 
-def remove(at: tuple[int, int] | None = _ANY) -> Left:
-    """Remove the sign-in that was read at that `version`, and say what is left of it. One that was
-    kept since is another, and is left as it is."""
-    with _locked():
-        if at != _ANY and version() != at:
-            return NOTHING
-        held = account()
-        return _remove(held is not None and held["kept"] == KEYCHAIN, held is None or held["kept"] == FILES)
+def remove() -> Left:
+    """Remove the sign-in kept here, and say what is left of it. The caller holds the folder."""
+    about = account()
+    return _remove(about is not None and about["kept"] == KEYCHAIN)
 
 
-def _remove(in_keychain: bool, perhaps: bool) -> Left:
-    """Take out the token and the account, wherever they are. The keychain is asked where the token
-    is there or may be. The account goes last: while it stands, what is left is still said to be a
-    sign-in."""
-    left = _out_of_keychain(in_keychain) if in_keychain or perhaps else NOTHING
-    try:
+def _remove(in_keychain: bool) -> Left:
+    """Take out the token and the account, wherever they are. The account goes last, and stays where
+    the token's file does: while it stands, what is left is still said to be a sign-in."""
+    left = _out_of_keychain(in_keychain)
+    with suppress(OSError):
         if folder().is_dir():
             os.chmod(folder(), 0o700)
-    except OSError:
-        pass
-    for file in (_token_file(), _account_file()):
+    for file, stays in ((_token_file(), FILES_LEFT), (_account_file(), ACCOUNT_LEFT)):
         try:
             file.unlink()
         except (FileNotFoundError, NotADirectoryError):
             pass
         except OSError:
-            left |= {FILES_LEFT}
+            return left | {stays}
     return left
