@@ -77,7 +77,7 @@
   /** The funnel sheet of one scenario of one change: drawn, not captured, no step counts, none
    * failing, or Trace not asked or refusing. */
   async function funnelSheet(ctx, opts) {
-    const { s, comparison, scenario, pairs, success, failures } = opts;
+    const { s, comparison, scenario, pairs, success, failures, because } = opts;
     const sheet = (st, ...children) => h("div", { "data-piece": "funnel-sheet", "data-state": st }, children);
     const ran = (pairs || []).filter((p) => p.after);
     if (ran.length && ran.every((p) => p.after.outcome === success)) {
@@ -140,6 +140,7 @@
     const run = compare && compare.runs ? compare.runs.b : change && change.where ? change.where.run : null;
     const excluded = placementExcluded(run);
     return sheet("drawn",
+      leadOf(outcomesOf("after"), success, mine, because),
       // above the funnel, whose every row says that the baseline is not given
       noBaseline ? h("p", { class: "soft", "data-piece": "trace-baseline" }, noBaseline.text) : null,
       h("div", { class: "scroll" }, h("table", { class: "funnel", "data-piece": "funnel" },
@@ -153,6 +154,26 @@
         cannot.length ? h("p", { class: "k", "data-piece": "cannot-say-heading" }, "What Trace cannot say") : null,
         cannot.map((line) => h("p", { "data-piece": "cannot-say" }, line))),
       doc.ran ? ranRow(doc.ran, "Trace ran") : null);
+  }
+
+  /** The funnel's first lines: how this change's conversations of the scenario ended and, where
+   * one rule on a tool's call gives them that outcome, that call. A conversation goes on after
+   * such a call, so the steps below are where each stopped, and not where it went wrong. */
+  function leadOf(outcomes, success, steps, because) {
+    const missed = outcomes.filter((word) => word !== success);
+    if (!missed.length) return null;
+    const counts = [...new Set(missed)].map((word) => [word, missed.filter((one) => one === word).length]).sort((a, b) => b[1] - a[1]);
+    const rule = because ? because(counts[0][0]) : null;
+    const last = steps.filter((entry) => typeof entry.ended_here === "number" && entry.ended_here > 0).map((entry) => entry.step);
+    const from = Math.min(...last);
+    const to = Math.max(...last);
+    return h("div", { "data-piece": "funnel-lead" },
+      h("p", {}, h("b", {}, `After this change, ${missed.length} of ${outcomes.length} conversations did not end ${success}: `),
+        counts.map(([word, n], i) => [i ? ", " : "", `${n} ended `, h("code", {}, String(word))]), ".",
+        rule ? [" What gives a conversation ", h("code", {}, String(counts[0][0])), " here is a call of ", h("code", {}, rule.tool), ` (poisson.toml:${rule.line}).`] : null),
+      last.length ? h("p", {}, from === to ? `They stopped at step ${from}. ` : `They stopped at different steps, from ${from} to ${to}. `,
+        rule ? "A conversation goes on after that call, so a row below says where conversations stopped, not where they went wrong."
+          : "Each row below is a step: how many conversations reached it, and how many stopped there.") : null);
   }
 
   function funnelRow(entry, baseReached, top) {

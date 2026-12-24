@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
 from . import _new as new
@@ -332,6 +333,16 @@ def key_values(setup: Any, folder: Path | None = None, more: Any = ()) -> list[s
         values.update(value for value in held if value)
     values.update(value for name, value in os.environ.items() if value and key_shaped(name))
     return sorted(values, key=len, reverse=True)
+
+
+def key_values_in_reach(setup: Any, folder: Path) -> list[str]:
+    """The value of every key of this setup the environment, the keys folder or the system's
+    `.env` holds. The keychain is not asked: this is read for every comparison, and one that
+    replays a recording needs no key."""
+    names = {name for name in (getattr(setup, "model_key", None), (getattr(setup, "cloud", None) or {}).get("key_env"), *host_keys(setup)) if name}
+    held = [value for name in names for value in (os.environ.get(name), files.read_key(name), setups.env_file_value(folder, name))]
+    held += [value for name, value in os.environ.items() if key_shaped(name)]
+    return sorted({value for value in held if value}, key=len, reverse=True)
 
 
 class Worker:
@@ -783,6 +794,9 @@ class Worker:
         # What the tree holds beyond its commit as the run starts: a later plan tells from it
         # whether the code has changed since. A side that runs an exported commit has none.
         tree = tools.tree_digest(folder) if commit is not None and export is None else None
+        # The change itself, read before anything runs: what the folder holds later is not it.
+        edit = edits.taken(folder, baseline["runs"][0].get("commit"), arm.get("commit") if export is not None else None, changed,
+                           key_values_in_reach(setup, folder)) if kind == "compare" and baseline is not None and arm.get("kind") in ("working_tree", "ref") else None
         run_name = name if kind != "compare" else f"{slug}-arm-{name.rsplit('-', 1)[1]}"
         store = Path(tools.store_of(folder))
         arm_kind = arm.get("kind")
@@ -791,12 +805,13 @@ class Worker:
         live = runs.planned_live(plan)
         demo = runs.demo_of(folder, arm_kind, live=live) if export is None else None
         demo_tapes: Path | None = None
+        demo_side: str | None = None
         if demo is not None:
             demos = importlib.import_module("poisson_labs.demo")
             side = demos.side_of(folder, demo)
             if side is None:
                 return self._failed(held, "no_recording", demos.EDITED)
-            demo_tapes = demo.tapes(side)
+            demo_tapes, demo_side = demo.tapes(side), side
         replay = arm_kind == "replay" or demo is not None
         record = bool(plan.get("record")) and not replay
 
@@ -1003,8 +1018,12 @@ class Worker:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,
                           "label": arm.get("model") if arm_kind == "model" else None,
-                          "files": [f for f in (changed or "").splitlines() if f] if arm_kind == "working_tree" else [],
+                          "files": [one["path"] for one in edit or []],
                           "arm": plan.get("arm"), "left_out": []}
+            if demo_side is not None:
+                comparison["demo_side"] = demo_side
+            if edit is not None:
+                comparison[edits.FIELD] = edit
             if status == "done":
                 failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup)
                 if failed is not None:

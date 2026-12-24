@@ -327,7 +327,8 @@ def test_f6_97_nothing_measured_is_none_yet(tmp_path: Path, baseline: bool) -> N
         assert doc["answer"]["word"] == "not measured"
         assert doc["answer"]["next"] == f'the plan tool, with kind "{"compare" if baseline else "baseline"}"'
         system = lab.world.systems[0]
-        assert doc["answer"]["open"] == f"{lab.origin}/{system['id']}/changes"
+        # by the name the lab opens its pages under, which is the one a browser is signed in on
+        assert doc["answer"]["open"] == f"{lab.origin.replace('127.0.0.1', 'localhost')}/{system['id']}/changes"
         text = s.answer_text(doc["answer"])
         assert s.verdict_words_in(text) == [] and "points" not in text and "smallest change" not in text and "chance" not in text
         assert doc["comparison"] is None and doc["ran"] is None

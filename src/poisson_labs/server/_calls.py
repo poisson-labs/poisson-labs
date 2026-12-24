@@ -31,6 +31,7 @@ from typing import Any
 from poisson_labs import __version__
 
 from . import _contract as contract
+from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
 from . import _jobs as jobs
@@ -1707,7 +1708,9 @@ def comparison_record(lab: labs.Lab, slug: str, folder: Path, held: dict[str, An
     # holds, for the line that says what size of change its design was let through at.
     demo = importlib.import_module("poisson_labs.demo").of(folder)
     if demo is not None:
-        record["demo"] = {"replicates": demo.replicates}
+        # And which of the demo's two versions its run was of, where its job kept that: only the
+        # comparison that measured the demo's edit is said to be of an edit the demo made.
+        record["demo"] = {"replicates": demo.replicates, "side": comparison.get("demo_side")}
     return record
 
 
@@ -1759,17 +1762,19 @@ def o33(lab: labs.Lab, req: Request, comparison: str) -> Any:
 
 def o34(lab: labs.Lab, req: Request, comparison: str) -> Any:
     slug, held = lab.comparison(comparison)
+    kept = edits.kept(held["comparison"])
+    if kept is not None:
+        return 200, {"schema": "poisson.api.diff_text/1", "files": kept}
+    # A comparison an earlier version made kept no edit. Between two commits the diff is what it
+    # was; an uncommitted edit is gone or changed since, and what the folder holds now is not it.
     folder = lab.folders()[slug]
     commits = {run["name"]: run.get("commit") for run in lab.run_names(slug).values()}
     before, after = commits.get(held["comparison"]["before"]), commits.get(held["comparison"]["after"])
+    committed = isinstance(before, dict) and isinstance(after, dict) and after.get("dirty") is False and before.get("sha") != after.get("sha")
     out = []
     for path in held["comparison"].get("files") or []:
-        text = None
-        if isinstance(before, dict) and isinstance(after, dict) and isinstance(path, str):
-            if before.get("sha") == after.get("sha") and after.get("dirty"):
-                text = tools.git(folder, "diff", "HEAD", "--", path)
-            else:
-                text = tools.git(folder, "diff", str(before.get("sha")), str(after.get("sha")), "--", path)
+        text = tools.git(folder, "diff", str(before.get("sha")), str(after.get("sha")), "--", path) \
+            if committed and isinstance(before, dict) and isinstance(after, dict) and isinstance(path, str) else None
         out.append({"path": path, "text": text})
     return 200, {"schema": "poisson.api.diff_text/1", "files": out}
 
