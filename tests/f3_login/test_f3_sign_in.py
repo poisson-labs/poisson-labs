@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import signal
 import time
@@ -265,10 +266,11 @@ def test_the_account_file_holds_who_where_and_until_when_and_no_secret(box: Box,
     box.clock.advance(0.75)
     box.signed_in(cloud)
     member = cloud.people["member"]
+    tie = hashlib.sha256(f"{cloud.address}\n{box.token()}".encode()).hexdigest()
     assert box.account() == {
         "schema": "poisson.lab.cloud_account/1", "address": cloud.address, "team": "fixture-team",
         "by": {"id": member.id, "name": member.name}, "expires_at": f"{s.ENDS}T12:00:00Z", "signed_in_at": "2026-12-28T12:00:00Z",
-        "kept": "keychain" if keychain else "files", "cli_ended_at": None,
+        "kept": "keychain" if keychain else "files", "token_check": tie, "cli_ended_at": None,
     }
     assert box.account_file.stat().st_mode & 0o777 == 0o600 and box.cloud_folder.stat().st_mode & 0o777 == 0o700
 

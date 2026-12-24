@@ -12,6 +12,9 @@ Each has tests of its own, and none lets a test reach a network, a real keychain
   that one starts. A connection to another machine, or a name looked up, is refused and written down
   with its host and port. `/usr/bin/security` is never started: a try is refused, written down, and
   fails the test whatever the command did next. One test reads that name, and starts nothing.
+  It can also send Ctrl-C at the Nth line the package runs, or refuse the Nth thing done to a file
+  of the sign-in, so a test can walk all of them. `F3_EVERY_TIME=on` walks each line every time it
+  runs, not only the first and the last.
 - **The clock**: a file that holds how many seconds have passed. A wait adds to it and returns at
   once, so five minutes of polling take no time and each gap is exact.
 - **The stand-in keychain** (`f3_keychain.py`): macOS's `security` command, which keeps its items in

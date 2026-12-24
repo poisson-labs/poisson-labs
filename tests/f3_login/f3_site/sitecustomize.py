@@ -21,6 +21,12 @@ Asked for through the environment:
 - `F3_CLOCK`: a file holding how many seconds have passed since `F3_START`. The cloud package's
   clock, `poisson_labs.cloud._clock`, reads it, and its `sleep` adds to it and returns at once.
 - `F3_INTERRUPT`: at that many sleeps, counted from one, the process gets the signal Ctrl-C sends.
+- `F3_LATE`: `N:SECONDS`, so many seconds more pass at that sleep, as when the machine was asleep.
+- `F3_STRIKE`: at that line the cloud package runs, counted from one, the process gets the signal
+  Ctrl-C sends; `N+`, and at the lines after it too. `F3_LINES`: a file the lines are written to, one a line, as they are run.
+- `F3_HOLDS_FILES`: `on`, and no file under `.poisson/cloud` that a sign-in left can be removed.
+- `F3_REFUSES_FILE`: `N`, and the Nth thing done to a file under `.poisson/cloud` is refused; `N+`,
+  and so is all after it.
 - `F3_CLOUD`: `on` sets `poisson_labs._released.CLOUD`.
 - `F3_TIMEOUT`: the longest any socket waits, in seconds. What it was told to wait is written down.
 """
@@ -136,6 +142,8 @@ _CHANGES = ("os.rename", "os.mkdir", "os.remove", "os.rmdir", "os.symlink", "os.
 
 def _watch(note) -> None:  # noqa: ANN001
     folder = os.path.join(".poisson", "cloud")
+    holds = os.environ.get("F3_HOLDS_FILES") == "on"
+    refused, done = os.environ.get("F3_REFUSES_FILE", ""), [0]
 
     def words(value: object) -> list[object]:
         return [_text(one) for one in value] if isinstance(value, (list, tuple)) else [_text(value)]
@@ -155,6 +163,11 @@ def _watch(note) -> None:  # noqa: ANN001
             for one in paths:
                 if folder in one:
                     note("cloud file", event=event, path=one)
+                    if holds and event == "os.remove" and os.path.basename(one) in ("account.json", "token.cli"):
+                        raise PermissionError("the tests of signing in hold this file")
+                    done[0] += 1
+                    if refused and (done[0] == int(refused.rstrip("+")) or refused.endswith("+") and done[0] > int(refused[:-1])):
+                        raise PermissionError("the tests of signing in refuse this")
 
     sys.addaudithook(hook)
 
@@ -187,7 +200,8 @@ def _set_names(module) -> None:  # noqa: ANN001
 
     def sleep(seconds: float) -> None:
         slept[0] += 1
-        now = passed() + max(0.0, float(seconds))
+        at, _, more = env.get("F3_LATE", "").partition(":")
+        now = passed() + max(0.0, float(seconds)) + (float(more) if at == str(slept[0]) else 0.0)
         with open(env["F3_CLOCK"], "w", encoding="utf-8") as held:
             held.write(repr(now))
         if env.get("F3_INTERRUPT") == str(slept[0]):
@@ -237,6 +251,42 @@ class _Finder:
         return spec
 
 
+# --- Ctrl-C at any line --------------------------------------------------------------------------
+
+
+def _strike() -> None:
+    package, ran, strike = os.path.join("poisson_labs", "cloud", ""), [0], os.environ.get("F3_STRIKE") or "0"
+    at, on = int(strike.rstrip("+")), strike.endswith("+")
+    lines = open(os.environ["F3_LINES"], "a", encoding="utf-8") if os.environ.get("F3_LINES") else None  # noqa: SIM115
+
+    def line(frame, event, arg):  # noqa: ANN001, ANN202
+        if event == "line":
+            ran[0] += 1
+            if lines is not None:
+                lines.write(f"{os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}\n")
+                lines.flush()
+            if ran[0] == at or (on and ran[0] > at):
+                import signal
+
+                if not on:
+                    sys.settrace(None)
+                os.kill(os.getpid(), signal.SIGINT)
+        return line
+
+    # A module's own lines, and a class's, run once, when it is imported, before the command has done
+    # anything. Only a function's code has the first of these flags.
+    def call(frame, event, arg):  # noqa: ANN001, ANN202
+        return line if package in frame.f_code.co_filename and frame.f_code.co_flags & 1 else None
+
+    def again(frame, event, arg):  # noqa: ANN001, ANN202
+        if sys.gettrace() is None:              # a trace that raised is taken away
+            sys.settrace(call)
+
+    sys.settrace(call)
+    if on:
+        sys.setprofile(again)
+
+
 def _start() -> None:
     env = os.environ
     if not env.get("F3_LOG"):
@@ -245,6 +295,8 @@ def _start() -> None:
     _network(note, float(env["F3_TIMEOUT"]) if env.get("F3_TIMEOUT") else None)
     sys.meta_path.insert(0, _Finder())
     _watch(note)
+    if env.get("F3_STRIKE") or env.get("F3_LINES"):
+        _strike()
 
 
 _start()

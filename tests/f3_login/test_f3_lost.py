@@ -4,6 +4,8 @@ ends what it gave."""
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from collections.abc import Callable
 
 import f3_support as s
@@ -148,9 +150,10 @@ def test_f3_3_a_poll_that_was_overlapped_is_asked_after_too(box: Box, cloud: Sta
 # --- what "ran out" proves --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("first", "last", "proof"), [(0, 295, True), (0, 300, False), (100, 395, True), (100, 400, False)])
+@pytest.mark.parametrize(("first", "last", "proof"), [(5, 295, False), (0, 295, False), (10, 295, True), (100, 385, True), (100, 390, False), (100, 400, False)])
 def test_f3_3_ran_out_is_proof_that_nothing_was_given_for_five_minutes_only(box: Box, cloud: StandIn, first: int, last: int, proof: bool) -> None:
-    """Poisson Cloud remembers a used value for five minutes. Later it says "ran out" of that one too."""
+    """Poisson Cloud remembers a used value for five minutes. Later it says "ran out" of that one too. The
+    value was surely unused only when the last poll went out that was answered, so they count from there."""
     lost_between(cloud, first, last)
     ran = box.run("login", at=cloud)
     assert at(cloud)[-1] == last + 5 and ran.code == 1
@@ -184,7 +187,52 @@ def test_f3_9_ctrl_c_after_a_lost_answer_stops_at_once_and_says_what_may_be_vali
     assert (s.STILL_ASKING in ran.lines) is (sleep == 70)
 
 
-def test_f3_9_ctrl_c_once_a_later_poll_was_answered_says_nothing_of_a_sign_in(box: Box, cloud: StandIn) -> None:
+def test_f3_9_ctrl_c_once_a_later_poll_said_waiting_still_says_what_may_be_valid(box: Box, cloud: StandIn) -> None:
+    """The lost one may still be being answered: "waiting" is also said to a poll that crossed it."""
     lost_between(cloud, 0, 5)
     ran = box.run("login", at=cloud, env={"F3_INTERRUPT": "4"})
-    assert (ran.code, ran.lines[-1]) == (130, "Stopped. No token was kept.")
+    assert (ran.code, ran.lines[-1]) == (130, f"Stopped. No token was kept. {s.MAY_BE_VALID}")
+
+
+def test_f3_9_ctrl_c_after_a_waiting_that_crossed_the_tokens_says_so_and_they_are_live(box: Box, cloud: StandIn) -> None:
+    def crossed(request, answer):  # noqa: ANN001, ANN202
+        approved_and_lost(cloud)(request, answer)
+        return s.Answer(200, {"schema": "poisson.api.device_token/1", "status": "pending"})
+
+    cloud.script("C26", hang_up(), crossed)
+    ran = box.run("login", at=cloud, env={"F3_INTERRUPT": "2"})
+    assert (ran.code, ran.lines[-1]) == (130, f"Stopped. No token was kept. {s.MAY_BE_VALID}")
+    assert len(cloud.issued) == 2 and not any(token.ended for token in cloud.issued.values()), "the line is there because this is so"
+
+
+# --- the edge, and a machine that slept -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("answered_at", [295, 300])
+def test_f3_3_tokens_given_at_the_start_are_ended_or_said_at_either_side_of_the_edge(box: Box, cloud: StandIn, answered_at: int) -> None:
+    cloud.approve_next = "member"
+    cloud.script("C26", s.carried_out_and_lost(), *[hang_up()] * (answered_at // 5 - 1))
+    ran = box.run("login", at=cloud)
+    assert at(cloud)[-1] == answered_at
+    assert ran.lines[-1] == (REPLAYED if answered_at == 295 else f"{RAN_OUT} {s.MAY_BE_VALID}")
+    assert {token.ended for token in cloud.issued.values()} == {answered_at == 295}
+
+
+def test_f3_3_a_machine_that_woke_after_the_end_does_not_poll(box: Box, cloud: StandIn) -> None:
+    ran = box.run("login", at=cloud, env={"F3_LATE": "59:8"})
+    assert at(cloud)[-1] == 290 and (ran.code, ran.lines[-1]) == (1, RAN_OUT)
+
+
+def test_f3_3_a_machine_that_woke_long_after_a_lost_answer_says_what_may_be_valid(box: Box, cloud: StandIn) -> None:
+    cloud.approve_next = "member"
+    cloud.script("C26", s.carried_out_and_lost())
+    ran = box.run("login", at=cloud, env={"F3_LATE": "1:3600"})
+    assert at(cloud) == [0] and ran.code == 1 and ran.lines[-1].endswith(s.MAY_BE_VALID)
+    assert not any(token.ended for token in cloud.issued.values())
+
+
+def test_the_clock_that_is_waited_by_runs_while_the_machine_sleeps(box: Box) -> None:
+    code = ("import time; from poisson_labs.cloud import _clock; "
+            "print(abs(_clock.monotonic() - time.clock_gettime(getattr(time, 'CLOCK_BOOTTIME', time.CLOCK_MONOTONIC))) < 5)")
+    done = subprocess.run([sys.executable, "-c", code], env=box.environ({"F3_CLOCK": None}), capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "True", done.stderr

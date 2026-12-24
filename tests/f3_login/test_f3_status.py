@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import unicodedata
 
@@ -288,6 +289,8 @@ def one_life(box: Box, cloud: StandIn, team: str | None) -> tuple[list[str], dic
         says_.append(box.run(*line, at=cloud if line == ("login",) else None).said)
         if line == ("login",) and not files:
             files = {name: raw.decode("utf-8") for name, raw in box.files().items() if ".poisson/cloud" in name}
+    # What ties the account to its token differs with each token.
+    files = {name: re.sub(r'("token_check": ")[0-9a-f]{64}"', r'\1THE-TIE"', text) for name, text in files.items()}
     codes = {one.user_code: "CODE" for one in cloud.signins.values()}
 
     def plain(text: str) -> str:
