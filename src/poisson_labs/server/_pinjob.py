@@ -689,7 +689,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
         files.write_atomic(spec_folder / specs.ROLLOUT_NAME, rollout_text(setup_file, code, does).encode("utf-8"))
         condition = spec_folder / "condition.json"
         files.write_atomic(condition, (json.dumps({"scenario": scenario}) + "\n").encode("utf-8"))
-        env = worker._environment(folder, setup, names)
+        env = worker._environment(folder, setup, names, replay=replay)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)
         # The capture look, by the one rule every paid job has.
@@ -808,7 +808,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             ended = call.get("ended") if isinstance(call.get("ended"), str) else "did not end"
             return "failed", {}, f"The recorded conversation did not end: the call {ended}. Nothing was recorded to pin."
         if code_ != 0 or tried is None:
-            return "failed", {}, worker._last_line(err, setup, folder=folder, names=names).replace("Prove's sweep", "The recorded conversation")
+            return "failed", {}, worker._last_line(err, setup, folder=folder, names=names, replay=replay).replace("Prove's sweep", "The recorded conversation")
         if not landed:
             limits = reapplied.get("limits") if isinstance(reapplied, dict) and isinstance(reapplied.get("limits"), list) else []
             said = ", ".join(str(one) for one in limits) if limits else "none"

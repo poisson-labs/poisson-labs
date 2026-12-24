@@ -123,6 +123,10 @@ poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropi
 - A key held only in another system's `.env` is no longer shown as found. The chat's `/keys` and the
   pull request check ask for their own system, and `GET /keys` with no system calls a key found only
   when every system that needs it finds it.
+- A run on recorded replies is given no key from the keys folder, a `.env` or the macOS keychain, and
+  the keychain is not asked for a key's value. That holds for the demo, for a comparison that replays
+  a recording and for a pin made on recorded replies. A run that calls a model finds its key in the
+  same places as before, in the same order.
 - Prove, Trace and a pin's check are no longer handed `GIT_DIR`, `GIT_WORK_TREE` and the other
   variables that point git at another repository, so they read the system's folder.
 - The link the MCP `verdict` tool gives opens the change: the dashboard takes an address by a
