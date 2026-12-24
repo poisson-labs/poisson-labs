@@ -97,6 +97,7 @@ class Files:
         self._sign_in: tuple[int, int] | None = None
         self._tokens: set[str] = set()
         self._token_not_read = False
+        self._asked_for: tuple[int, int] | None = None
 
     # what is never written
 
@@ -113,17 +114,19 @@ class Files:
     def _cloud_tokens(self) -> set[str]:
         """The token of the sign-in kept on this machine, and of any kept earlier in this session.
         The keychain is asked once for each sign-in, not at each line, and never while none is kept.
-        Where it did not give the token it is asked again at the next line."""
+        Where it did not give the token it is asked again at the next line typed."""
         from poisson_labs.cloud import _keep
 
         now_kept = _keep.version()
-        if now_kept is not None and now_kept != self._sign_in:
+        if now_kept is not None and now_kept not in (self._sign_in, self._asked_for):
             account = _keep.account()
             token = _keep.token(account["kept"]) if account is not None else _keep.UNREADABLE
             if token:
                 self._tokens.add(token)
             self._token_not_read = token == _keep.UNREADABLE
-            if not self._token_not_read:
+            if self._token_not_read:
+                self._asked_for = now_kept
+            else:
                 self._sign_in = now_kept
         elif now_kept is None:
             self._token_not_read = False
@@ -212,6 +215,7 @@ class Files:
                 except OSError:
                     pass
         turn = {"at": now(), "typed": self.kept(typed), "answer": [self.kept(line) for line in answer]}
+        self._asked_for = None
         _append(self._transcript, (json.dumps(turn, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
 
     # failures
