@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from poisson_contract_tests import CONTRACT, calls
-from poisson_contract_tests.fake import TOOL_SCHEMAS, FakeBackend, Seen, downstream_words, feature_sentence, make_id
+from poisson_contract_tests.fake import NOT_KNOWN, TOOL_SCHEMAS, FakeBackend, Seen, downstream_words, feature_sentence, make_id
 from poisson_contract_tests.fixture import Fixture, parse_utc, utc
 from proof_new_calls import NewCalls
 
@@ -1291,6 +1291,16 @@ class ProofBackend(NewCalls, FakeBackend):
     def fail_after(self, conversations: int | None) -> None:
         self._fails_after = conversations
 
+    def measured(self, commit: dict | None, talks: list[dict]) -> dict:
+        """What a run made here measured (O29, O30): the fixture's checkout at its commit, unedited, and the setup file
+        in it. Every scenario has one cell here, so its repeats are its conversations."""
+        repeats: dict[str, int] = {}
+        for talk in talks:
+            repeats[talk["scenario"]] = repeats.get(talk["scenario"], 0) + 1
+        return {"tree": hashlib.sha256(b"").hexdigest() if commit is not None else None,
+                "setup_sha256": hashlib.sha256(self.setup_file().read_bytes()).hexdigest(),
+                "pinned_date": self.stamp()[:10], "repos": None, "repeats": repeats}
+
     def finish(self, job: dict, view: dict, done: int) -> None:
         """A job has ended: file its run, its comparison and the run layer."""
         state, name = job["_"], job["name"]
@@ -1322,7 +1332,7 @@ class ProofBackend(NewCalls, FakeBackend):
             spent = float(Decimal(spent))          # the backend's own `cost_usd` written as a number (a wrong behaviour, OT75)
         run = self.record(None, "run", "run", run_name, at=job["created_at"], role="arm" if job["kind"] == "compare" else job["kind"],
                           episodes=done, cost_usd=spent, captured_steps=False, captured_text=False,
-                          started=job["started"], commit=commit, prove=entry)
+                          started=job["started"], commit=commit, **self.measured(commit, state["talks"][:done]), prove=entry)
         run["by"] = job["by"]
         run["_rows"] = rows
         self.made_runs[run_name] = run
@@ -1405,7 +1415,7 @@ class ProofBackend(NewCalls, FakeBackend):
     def fixture_run(self, r: dict) -> dict:
         return {**self._rec("run", r["name"], r["created_at"], doc="run", role=r["role"], episodes=r["episodes"],
                             cost_usd=r["cost_usd"], captured_steps=r["captured"], captured_text=r["captured"],
-                            started=None, commit=r["commit"]),
+                            started=None, commit=r["commit"], **NOT_KNOWN),
                 "prove": json.loads(self.fx.bytes("prove/runs.json"))["runs"][self.fx.runs.index(r)]}
 
     def run_public(self, run: dict) -> dict:
@@ -1422,7 +1432,7 @@ class ProofBackend(NewCalls, FakeBackend):
             cost = (entry.get("cost") or {}).get("total_usd")
             out.append({**self._rec("run", f"{self.fx.system}-run-{n + 1}", entry["created_at"], doc="run", role=None,
                                     episodes=entry.get("rows"), cost_usd=money(Decimal(str(cost))) if cost is not None else None,
-                                    captured_steps=False, captured_text=False, started=None, commit=None), "prove": entry})
+                                    captured_steps=False, captured_text=False, started=None, commit=None, **NOT_KNOWN), "prove": entry})
         return out
 
     def all_runs(self) -> list[dict]:
@@ -1745,7 +1755,7 @@ class ProofBackend(NewCalls, FakeBackend):
             rows = [json.loads(line) for line in z.read(top + f"rows/{side}.jsonl").decode().splitlines() if line.strip()]
             name = run.get("name")
             record = self.record(None, "run", "run", name, role=side if side == "after" else "baseline", episodes=len(rows),
-                                 cost_usd=None, captured_steps=False, captured_text=bool(text), started=None, commit=None,
+                                 cost_usd=None, captured_steps=False, captured_text=bool(text), started=None, commit=None, **NOT_KNOWN,
                                  imported=imported, prove=None)
             record["_rows"] = rows
             record["_text"] = {r: json.loads(z.read(top + f"content/{r}.json")) for r in text}

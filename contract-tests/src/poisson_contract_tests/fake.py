@@ -78,6 +78,13 @@ def too_new_sentence(found: str, reads: str = DIFF_READ) -> str:
             f'a newer poisson-labs may read it. run: pip install "poisson-prove=={TOO_NEW_TESTED}"')
 
 
+#: What a run measured, on every run of O29 and O30. Each is optional: `null`, or absent, says that it is not known.
+MEASURED = ("tree", "setup_sha256", "pinned_date", "repos", "repeats")
+
+#: A run kept before a backend recorded any of it, as every run of the fixture was.
+NOT_KNOWN = dict.fromkeys(MEASURED)
+
+
 def comparison_not_read(found: Any, reads: str = DIFF_READ) -> dict:
     """A comparison's `not_read` for a `diff` document that is not `reads`: `not_read_of`'s reason
     and id, and with `tool_too_new` the backend's sentence. `schema` carries no `sentence` key."""
@@ -344,7 +351,8 @@ class FakeBackend:
     def _run(self, r: dict) -> dict:
         return self._rec("run", r["name"], r["created_at"], doc="run", role=r["role"], episodes=r["episodes"],
                          cost_usd=r["cost_usd"], captured_steps=r["captured"], captured_text=r["captured"],
-                         started=None, commit=r["commit"], prove=self.fx.plain("prove/runs.json")["runs"][self.fx.runs.index(r)])
+                         started=None, commit=r["commit"], **NOT_KNOWN,
+                         prove=self.fx.plain("prove/runs.json")["runs"][self.fx.runs.index(r)])
 
     def _find_run(self, name: str) -> dict | None:
         return next((r for r in self.fx.runs if r["name"] == name or self._run(r)["id"] == name), None)
