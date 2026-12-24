@@ -181,7 +181,7 @@ This release's tests ran against exactly these versions.
 
 | | version |
 |---|---|
-| poisson-graph | 0.2.4 |
+| poisson-graph | 0.2.5 |
 | mcp | 2.4.1 |
 | opentelemetry-api | 1.46.2 |
 | opentelemetry-sdk | 1.46.2 |
