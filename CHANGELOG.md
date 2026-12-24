@@ -4,7 +4,7 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.1.3 — 2026-12-23
+## 0.1.3 — 2026-12-25
 
 The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or
 two, with no key and at $0: it runs the agent, makes one edit to a prompt, runs the same requests
