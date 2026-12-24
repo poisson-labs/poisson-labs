@@ -656,6 +656,9 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
     recorder = engines.recorder
     if recorder is None:
         return "failed", {}, "This system's calls cannot be recorded on this machine."
+    lost = runs.lost_recording(plan, folder)
+    if lost is not None:
+        return worker._failed(held, "no_recording", lost)  # type: ignore[no-any-return]
     job_folder = lab.job_folder(name)
     job_folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     scenario, seed, cap = does.get("scenario"), does.get("seed"), str(plan["cap_usd"])

@@ -792,6 +792,9 @@ class Worker:
         lab = self.lab
         job = held["job"]
         job_folder = lab.job_folder(name)
+        lost = runs.lost_recording(plan, folder, arm.get("kind"))
+        if lost is not None:
+            return self._failed(held, "no_recording", lost)
         doc = specs.read(folder / files.SETUP_NAME) or {}
         commit = tools.commit(folder)
         changed = tools.changed_files(folder) if commit is not None else None
@@ -1024,8 +1027,9 @@ class Worker:
                           "label": arm.get("model") if arm_kind == "model" else None,
                           "files": [one["path"] for one in edit or []],
                           "arm": plan.get("arm"), "left_out": []}
-            if demo_side is not None:
-                comparison["demo_side"] = demo_side
+            # Always kept, `None` for a run that was not on the demo's recorded replies: one an
+            # earlier version made holds no such key.
+            comparison["demo_side"] = demo_side
             if edit is not None:
                 comparison[edits.FIELD] = edit
             if status == "done":

@@ -1186,14 +1186,29 @@ def read_setup_accepted(home: Path, folder: Path) -> Any:
     return {"setup_sha256": digest, "accepted_at": at}
 
 
-def write_setup_accepted(home: Path, folder: Path, setup_sha256: str | None, accepted: str | None) -> None:
+def write_setup_accepted(home: Path, folder: Path, setup_sha256: str | None, accepted: str | None, *, demo: str | None = None) -> None:
     """Keep that a person accepted the file of this digest at this time, or, with either `None`,
-    that the folder is known here and its file is accepted by nobody."""
+    that the folder is known here and its file is accepted by nobody. `demo` is the version of
+    the demo the lab laid in the folder, given by the lay alone; a later accept keeps it."""
     file = setup_accepted_path(home, folder)
     file.parent.mkdir(mode=0o700, exist_ok=True)
     kept = setup_sha256 is not None and accepted is not None
+    laid = demo if demo is not None else demo_laid(home, folder)
     files.write_json(file, {"schema": SETUP_ACCEPTED_SCHEMA, "folder_sha256": _folder_digest(folder),
-                            "setup_sha256": setup_sha256 if kept else None, "accepted_at": accepted if kept else None}, mode=0o600)
+                            "setup_sha256": setup_sha256 if kept else None, "accepted_at": accepted if kept else None,
+                            **({"demo": laid} if laid is not None else {})}, mode=0o600)
+
+
+def demo_laid(home: Path, folder: Path) -> str | None:
+    """The version of the demo this lab laid in a folder, as its home holds it; `None` for a
+    folder it did not lay, and for one laid by a version that did not keep it (before 0.1.3)."""
+    try:
+        held = files.read_json(setup_accepted_path(home, folder))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(held, dict) or held.get("schema") != SETUP_ACCEPTED_SCHEMA or held.get("folder_sha256") != _folder_digest(folder):
+        return None
+    return held["demo"] if isinstance(held.get("demo"), str) else None
 
 
 def move_setup_accepted(home: Path, folder: Path) -> Any:

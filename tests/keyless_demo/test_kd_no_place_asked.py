@@ -79,16 +79,26 @@ def test_with_no_key_set_the_whole_command_never_asks_the_keychain_for_a_value(s
 def world(tmp_path: Path, gated_demo: Any) -> Iterator[Any]:
     """The demo laid on the local server, with a word in every place a key is read from but the
     environment, and the installed Prove."""
+    assert shutil.which("poisson-prove"), "Prove is not installed: a pin needs its one-conversation call"
+    yield from laid(tmp_path, gated_demo, real_prove=True)
+
+
+@pytest.fixture
+def standin(tmp_path: Path, fixture_demo: Any) -> Iterator[Any]:
+    """The same, with this folder's stand-in Prove, which runs a baseline of the small fixture."""
+    yield from laid(tmp_path, fixture_demo, real_prove=False)
+
+
+def laid(tmp_path: Path, demo: Any, *, real_prove: bool) -> Iterator[Any]:
     if not conftest.built():
         yield None
         return
     import kd_world
 
-    assert shutil.which("poisson-prove"), "Prove is not installed: a pin needs its one-conversation call"
     keys = tmp_path / "keys"
     keys.mkdir()
     (keys / KEY).write_text(IN_FILE + "\n", encoding="utf-8")
-    made = kd_world.World(tmp_path / "places", demo=gated_demo, real_prove=True, environ={"POISSON_LAB_KEYS_DIR": str(keys)})
+    made = kd_world.World(tmp_path / "places", demo=demo, real_prove=real_prove, environ={"POISSON_LAB_KEYS_DIR": str(keys)})
     made.keychain_log = tmp_path / "keychain.jsonl"
     keychain_that_answers(made.tools.bin / "security", made.keychain_log)
     made.lay()
@@ -129,3 +139,64 @@ def test_the_demos_conversation_and_its_pin_are_handed_no_key_from_any_place(wor
     assert held == [], f"a replay's gateway was handed a key: {held}"
     assert value_asks(world.keychain_log) == []
     assert s.read_json(world.job_folder(smoke["name"]) / "replay.json")["misses"] == []
+
+
+# ---------------------------------------------------------------- a plan on recorded replies whose recording is gone
+
+NO_RECORDING = "of this plan's conversations have no recording to replay."
+
+
+def the_record_goes(world: Any, how: str) -> None:
+    """The folder stops being a system of the installed demo: its record is deleted, or names a
+    version that is not the one installed."""
+    record = world.folder / ".poisson" / "lab" / "demo.json"
+    if how == "deleted":
+        record.unlink()
+    else:
+        record.write_text(json.dumps({**json.loads(record.read_text(encoding="utf-8")), "version": "99.0.0"}), encoding="utf-8")
+
+
+def pin_plan(world: Any) -> dict:
+    _, smoke = world.done("smoke")
+    row = next(r for r in world.rows(smoke["name"]) if r["outcome"] == "resolved")
+    run = world.job_file(smoke["name"])["runs"][0]["name"]
+    return world.planned("pin", pin_of={"run": run, "scenario": row["config"]["scenario"], "seed": int(row["seed"])})
+
+
+@pytest.mark.parametrize("how", ["deleted", "another version"])
+@pytest.mark.parametrize("kind", ["smoke", "baseline", "compare", "pin"])
+def test_a_plan_that_says_it_replays_never_runs_live(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, kind: str, how: str) -> None:
+    """The plan says it replays recorded replies, that no key is used and that no model is called.
+    Before its job starts the folder's demo record goes. The job fails, says why, starts no
+    gateway, and reads a key from no place."""
+    world = request.getfixturevalue("world" if kind == "pin" else "standin")
+    if kind == "compare":
+        world.done("baseline")
+    plan = pin_plan(world) if kind == "pin" else world.planned(kind)
+    assert plan["ready"] is True and plan["keys"] == [] and any("no key is used" in line for line in plan["says"]), plan
+    the_record_goes(world, how)
+    seen = gateways(monkeypatch)
+    read = keys_read(monkeypatch)
+    job = world.wait(world.start(plan["name"]).must_be(202).json["name"])
+    assert [one["mode"] for one in seen] == [], "a gateway was started"
+    assert read == [] and value_asks(world.keychain_log) == [], f"a key was read: {read}"
+    assert job["status"] == "failed", (job, world.log(job["name"]))
+    assert world.job_file(job["name"])["failed"]["reason"] == "no_recording", world.job_file(job["name"])["failed"]
+    assert NO_RECORDING in world.log(job["name"])[-1], world.log(job["name"])
+
+
+def keys_read(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every read of a key's value from the keys folder, a `.env` or the keychain, from here on."""
+    from poisson_labs.server import _files as files
+    from poisson_labs.server import _setup as setups
+
+    read: list[str] = []
+    for module, name, at in ((files, "read_key", 0), (files, "read_keychain", 0), (setups, "env_file_value", 1)):
+        real = getattr(module, name)
+
+        def watched(*given: Any, _real: Any = real, _name: str = name, _at: int = at) -> Any:
+            read.append(f"{_name} {given[_at]}")
+            return _real(*given)
+
+        monkeypatch.setattr(module, name, watched)
+    return read

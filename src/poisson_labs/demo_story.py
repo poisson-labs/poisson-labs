@@ -739,7 +739,8 @@ class Story:
         if not plan.get("ready"):
             not_ready = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
             raise Stop(str(not_ready.get("sentence") or ""), STOPPED_AT.format(n=step))
-        if not sys.stdin.isatty():
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            # The question is asked where it can be read: with the output in a file it would go there.
             s.say(self.host.NEEDS_A_TERMINAL)
             return False
         typed = self.host.ask()

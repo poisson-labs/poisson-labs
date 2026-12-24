@@ -342,7 +342,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         return status, fields, line
 
     comparison = {"name": name, "before": base["name"], "after": f"{name}-new", "label": None,
-                  "files": [one["path"] for one in edit], "arm": dict(plans.ARM), "left_out": [], edits.FIELD: edit}
+                  "files": [one["path"] for one in edit], "arm": dict(plans.ARM), "left_out": [], edits.FIELD: edit,
+                  "demo_side": None}
 
     # The old side runs the old code or nothing runs: the entry point is looked for in the
     # export before anything is spent.
