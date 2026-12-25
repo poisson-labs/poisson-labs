@@ -2,7 +2,7 @@
 
 The shared tests of the Poisson lab's API contract, as one installable package.
 Written to contract 1.3:
-312 tests, each with the contract's own number, name and sentence,
+324 tests, each with the contract's own number, name and sentence,
 each checking what the contract says it checks.
 
 | Group | Tests | Runs against |
@@ -10,7 +10,7 @@ each checking what the contract says it checks.
 | O, the open part | 135 | every backend; the tests of the open calls 1.2 adds (O47 to O67) where `GET /contract` says each is served, and on a backend with no checkout those of the open calls it serves |
 | L, the local server only | 17 | the lab's local server |
 | F, the full contract | 144 | a full backend, and one that only stores results |
-| K, the clients | 16 | each lab client, against the fake backend this package ships |
+| K, the clients | 28 | each lab client, against the fake backend and the stand-in cloud this package ships |
 
 Python 3.11 to 3.13. One requirement, pytest. MIT.
 
@@ -51,7 +51,7 @@ These are a loader's checks, not contract tests.
 ```bash
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... --contract-groups=O
 pytest --pyargs poisson_contract_tests.tests --contract-loader=... -m group_f
-pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 312, no backend needed
+pytest --pyargs poisson_contract_tests.tests --collect-only -q     # all 324, no backend needed
 ```
 
 ## What is skipped, and what is not run yet
@@ -512,3 +512,17 @@ removed or renamed.
   after it the answer is `expired`. With `tls` it can serve a certificate for the names a test
   gives (`names`), and says where that certificate is (`certificate`).
 - **New in the package:** `proxy.py`, a stand-in for the proxy a person's own network may ask for.
+
+**Version 1.3.5 (2026-12-25) is contract 1.3 still, with the clients' tests of signing in and sending.**
+
+- **Added, 12:** KT17 to KT21, KT23 to KT25 and KT27 to KT30. They run against the stand-in cloud, on a
+  machine the client's driver makes ([CLIENTS.md](CLIENTS.md), "Signing in and sending"). KT22 and KT26,
+  which are of an MCP server that sends, are not written: no client has one.
+- **Restated, 3:** KT2 also holds that a call made only at a cloud address is never sent home. KT4's
+  "signed in" is holding a token for that address. KT6 holds that nothing is sent for a downstream
+  answer, where until now the receipt alone was; it keeps its name.
+- **The stand-in cloud** can answer a call before its body is read, and then close or hang up
+  (`before_the_body`), as a server that refuses a large record does.
+- **The harness:** `proof_sender.py`, a throwaway client that signs in and sends, and
+  `proofs_sending.py`, the mistakes planted in it. `proof_client.py` sends nothing for a downstream
+  answer.

@@ -189,6 +189,17 @@ def hang_up() -> Scripted:
     return lambda request, usual: Answer(0, hang_up=True)
 
 
+def before_the_body(status: int, word: str, reason: str | None = None, sentence: str | None = None, *, hang_up: bool = False) -> Scripted:
+    """An answer given at a request's headers, its body unread, and the connection closed: how a large record is
+    refused, by the server or by what stands in front of it. The client's write breaks, and the answer is there
+    to be read. With `hang_up` there is none. The request is held with an empty `raw`."""
+    def answer(request: "Request", usual: Callable[[], Answer]) -> Answer:
+        return Answer(0, hang_up=True) if hang_up else error(status, word, reason, sentence)
+
+    answer.unread = True  # type: ignore[attr-defined]
+    return answer
+
+
 def wrong_digest() -> Scripted:
     """C1 is carried out, and its receipt names another digest than that of the bytes sent."""
     def answer(request: "Request", usual: Callable[[], Answer]) -> Answer:
@@ -434,10 +445,13 @@ class Cloud:
 
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            disable_nagle_algorithm = True          # an answer leaves whole before its connection is closed
 
             def _any(self) -> None:
-                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                unread = cloud.leaves_unread(self.command, self.path)
+                raw = b"" if unread else self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 answer = cloud.handle(self.command, self.path, dict(self.headers.items()), raw)
+                self.close_connection = self.close_connection or unread
                 if answer.hang_up:
                     self.close_connection = True
                     return
@@ -553,6 +567,14 @@ class Cloud:
         return {h.id: h.raw for p in self.projects if p.tenant is self.tenants[tenant] for h in p.held.values()}
 
     # ---- a request
+
+    def leaves_unread(self, method: str, target: str) -> bool:
+        """Whether the next answer to this call is one given before its body is read."""
+        path = urllib.parse.urlsplit(target).path
+        call = route(method, path.removeprefix("/api/v1")) if path.startswith("/api/v1/") else None
+        with self._lock:
+            queue = self._scripts.get(call.id) if call else None
+            return bool(queue) and getattr(queue[0], "unread", False)
 
     def handle(self, method: str, target: str, headers: Mapping[str, str], raw: bytes) -> Answer:
         """One request, answered. The order of checks is the contract's."""

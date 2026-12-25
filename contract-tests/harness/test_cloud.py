@@ -15,7 +15,7 @@ import pytest
 
 from poisson_contract_tests import cloud as cloud_module
 from poisson_contract_tests import fixture as fixture_module
-from poisson_contract_tests.cloud import Cloud
+from poisson_contract_tests.cloud import Cloud, before_the_body
 from poisson_contract_tests.plugin import TEST_INSTALL
 from poisson_contract_tests.tests import at_cloud as C
 from poisson_contract_tests.wire import Api
@@ -191,3 +191,27 @@ def test_the_sweep_asks_the_served_calls_that_swept_names(tmp_path):
             assert asked <= set(every) and asked & set(some) == C.swept(document), some
     finally:
         backend.close()
+
+
+@pytest.mark.parametrize("hangs_up", [False, True], ids=["answers", "hangs_up"])
+def test_an_answer_can_come_before_the_body_is_read(cloud, hangs_up):
+    """The answer is there with most of the record unsent, the record is never read, and the connection is done."""
+    import socket
+
+    cloud.project(SYSTEM, SYSTEM, True)
+    token = cloud.sign_in("member")[0]
+    cloud.script("C1", before_the_body(413, "bad_request", "too_large", "Too large.", hang_up=hangs_up))
+    head = (f"POST /api/v1/results HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nX-Poisson-Client: cli\r\n"
+            f"X-Poisson-Contract: 1.3\r\nX-Poisson-Install: {TEST_INSTALL}\r\nIdempotency-Key: k\r\n"
+            "Content-Type: application/json\r\nContent-Length: 1000000\r\n\r\n")
+    with socket.create_connection(("127.0.0.1", cloud.port), timeout=20) as line:
+        line.sendall(head.encode() + b"{")
+        came = b""
+        while more := line.recv(65536):
+            came += more
+    if hangs_up:
+        assert came == b""
+    else:
+        assert came.startswith(b"HTTP/1.1 413 ") and b"Too large." in came
+    (seen,) = cloud.received("C1")
+    assert seen.raw == b"" and cloud.records() == {}

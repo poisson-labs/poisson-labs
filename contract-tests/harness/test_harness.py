@@ -1,8 +1,8 @@
 """The harness's own tests.
 
-No backend serves all of contract 1.3 yet, so the 312 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
+No backend serves all of contract 1.3 yet, so the 324 cannot all pass (218 at 1.1, 222 at 1.1 final, 272 at
 1.2.0, 276 at 1.2.13; the two tests named for 218 keep their names). These prove the harness instead:
-all 312 collect under their contract names, each group selects, the skips follow
+all 324 collect under their contract names, each group selects, the skips follow
 `limits`, a cloud call's test is not run until the call is served, and the loader,
 the fixture loading, `restart` and `advance` work against the stub backend.
 
@@ -48,21 +48,26 @@ def collected_ids(*args: str) -> list[str]:
     return [line.split("::")[-1] for line in done.stdout.splitlines() if "::test_" in line]
 
 
-#: The rows whose test holds two cases as parameters: a newer Prove diff and an id of no family.
-TWO_CASES = {"OT37", "OT109", "KT9"}
+#: The rows whose test holds cases as parameters, and each one's cases. In three they are a newer Prove
+#: diff and an id of no family.
+CASES = {
+    **dict.fromkeys(("OT37", "OT109", "KT9"), ("newer", "no_family")),
+    "KT19": ("a_name", "private", "with_a_port"),
+    "KT24": ("held_differs", "project_unknown", "sending_off"),
+    "KT25": ("no", "unanswered"),
+    "KT27": ("by_an_edit", "by_the_command"),
+    "KT28": ("a_copy", "a_git_worktree", "a_head_and_a_commondir", "a_second_clone", "another_folder_at_its_path", "a_git_file", "the_same_name_and_id"),
+}
 
 
 def collected(*args: str) -> list[str]:
     """The test functions collected, each once: a row whose test holds cases as parameters is
-    one function, and only the rows of TWO_CASES do, each with exactly its two cases."""
+    one function, and only the rows of CASES do, each with exactly its own."""
     ids = collected_ids(*args)
     functions = list(dict.fromkeys(one.split("[")[0] for one in ids))
     cases = {f: sorted(one[len(f) + 1:-1] for one in ids if one.startswith(f + "[")) for f in functions}
     for function, held in cases.items():
-        if catalogue.BY_FUNCTION[function].id in TWO_CASES:
-            assert held == ["newer", "no_family"], (function, held)
-        else:
-            assert held == [], (function, held)
+        assert held == sorted(CASES.get(catalogue.BY_FUNCTION[function].id, ())), (function, held)
     return functions
 
 
@@ -78,17 +83,17 @@ SPLIT = (6, 14, 47, 76, 78, 100, 103, 116)
 
 def test_the_catalogue_is_contract_1_1s_218():
     """Named for 1.1's 218; the catalogue is 1.2.13's 276 (1.1 final's 222, the 50 1.2 adds and the four of the
-    money paths, OT125 to OT128) and the 36 more of contract 1.3: 312."""
+    money paths, OT125 to OT128) and the 48 more of contract 1.3: 324."""
     assert CONTRACT == "1.3"
-    # 1.3 adds OT129 to OT135, LT17 and FT117 to FT136, and splits eight tests in two (`SPLIT`).
-    assert len(catalogue.ENTRIES) == 276 + 7 + 1 + 20 + len(SPLIT) == 312
-    assert catalogue.COUNTS == {"O": 135, "L": 17, "F": 144, "K": 16}
+    # 1.3 adds OT129 to OT135, LT17, FT117 to FT136 and twelve of KT17 to KT30, and splits eight tests in two (`SPLIT`).
+    assert len(catalogue.ENTRIES) == 276 + 7 + 1 + 20 + 12 + len(SPLIT) == 324
+    assert catalogue.COUNTS == {"O": 135, "L": 17, "F": 144, "K": 28}
     assert [e.id for e in catalogue.ENTRIES if e.group == "O"] == [f"OT{n}" for n in range(1, 136)]
     assert [e.id for e in catalogue.ENTRIES if e.group == "L"] == [f"LT{n}" for n in range(1, 18)]
     assert [e.id for e in catalogue.ENTRIES if e.group == "F"] == \
         [f"FT{n}{half}" for n in range(1, 137) for half in (("a", "b") if n in SPLIT else ("",))]
-    assert [e.id for e in catalogue.ENTRIES if e.group == "K"] == [f"KT{n}" for n in range(1, 17)]
-    assert len({e.name for e in catalogue.ENTRIES}) == 312
+    assert [e.id for e in catalogue.ENTRIES if e.group == "K"] == [f"KT{n}" for n in (*range(1, 22), 23, 24, 25, 27, 28, 29, 30)]
+    assert len({e.name for e in catalogue.ENTRIES}) == 324
     assert all(re.fullmatch(r"[a-z0-9_]+", e.name) and any(e.checks.startswith(part) for part in catalogue.PARTS) and e.holds
                for e in catalogue.ENTRIES)
 
@@ -123,11 +128,11 @@ def test_the_call_table_holds_every_call_of_section_5():
 # ---------------------------------------------------------------- collection
 
 def test_all_218_collect_one_for_each_row_under_its_contract_name():
-    assert len(collected_ids()) == 312 + len(TWO_CASES)
+    assert len(collected_ids()) == 324 + sum(len(held) - 1 for held in CASES.values())
     functions = collected()
-    assert len(functions) == 312
+    assert len(functions) == 324
     assert sorted(functions) == sorted(e.function for e in catalogue.ENTRIES)
-    assert group_counts(functions) == {"O": 135, "L": 17, "F": 144, "K": 16}
+    assert group_counts(functions) == {"O": 135, "L": 17, "F": 144, "K": 28}
 
 
 def test_every_test_says_what_it_asserts():
@@ -152,7 +157,7 @@ def test_the_shared_package_holds_no_stub_backend():
 
 # ---------------------------------------------------------------- each group selects
 
-@pytest.mark.parametrize("group, count", [("O", 135), ("L", 17), ("F", 144), ("K", 16)])
+@pytest.mark.parametrize("group, count", [("O", 135), ("L", 17), ("F", 144), ("K", 28)])
 def test_a_group_is_selected_by_option_and_by_marker(group, count):
     by_option = collected(f"--contract-groups={group}")
     by_marker = collected("-m", f"group_{group.lower()}")
@@ -926,6 +931,7 @@ def test_the_schema_other_scene_lays_an_id_of_no_family_over_schema_2(tmp_path):
 def test_the_catalogue_holds_what_1_3_adds_and_restates():
     """The tests 1.3 adds are listed together, and each one it restates keeps its sentence and says how."""
     added = [f"OT{n}" for n in (129, 130, 131, 132, 133, 134, 135)] + ["LT17"] + [f"FT{n}a" for n in SPLIT] + [f"FT{n}" for n in range(117, 137)]
+    added += [f"KT{n}" for n in (17, 18, 19, 20, 21, 23, 24, 25, 27, 28, 29, 30)]
     assert sorted(e.id for e in catalogue.ENTRIES if e.listed == "1.3's additions") == sorted(added)
     assert all(catalogue.BY_ID[i].holds.startswith("(1.3) ") or i.endswith("a") for i in added)
     restated = [e.id for e in catalogue.ENTRIES if "restated at 1.3: " in e.holds]
