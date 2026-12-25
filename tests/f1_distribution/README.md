@@ -116,6 +116,7 @@ from the metadata only: no test installs them, and the folder need not hold them
 | `test_f1_dashboard.py` | the lab's dashboard files in the wheel and the sdist |
 | `test_f1_dependencies.py` | the open harness's five requirements, `deepeval` and `ragas` |
 | `test_f1_open_harness.py` | the edges of `poisson_labs/harness/`, `poisson_labs/tape/` and `poisson_labs/runs/`, the three folders with import rules of their own |
+| `test_f1_release_check.py` | the release workflow's waits for what an index lists after an upload, against a stand-in index and the real pip |
 | `test_f1_one_install_built.py` | F1.21 to F1.24, F1.30 to F1.32: the one install's wheel and sdist, read as data |
 | `test_f1_one_install_installed.py` | F1.25 to F1.29, F1.33: the one install's wheel installed |
 | `test_f1_one_install_end_to_end.py` | F1.34 to F1.39: the one install on a clean machine |

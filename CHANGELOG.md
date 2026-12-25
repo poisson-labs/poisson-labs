@@ -4,7 +4,21 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.4 — 2026-12-25
+
+A release of fixes, most of them to `poisson demo` and the local server. The demo waits for a busy
+machine, starts on a free port when another program has the usual one, and says what to do about a
+folder it cannot use and what it leaves running when it stops. `poisson up` and `poisson down` act
+on your own server, whatever else answers at its address. A system in a folder of a larger git
+repository can be compared with an earlier commit, a comparison that could not run a commit's own
+code stops before it starts, and every run records what code it measured. To upgrade: `pip install
+--upgrade poisson-labs`, or `uv tool upgrade poisson-labs`. Then restart the local server, with
+`poisson down` and `poisson up`: a server still running from an earlier version answers as that
+version does. A team server takes this version with `upgrade`, run with this version's image.
+
+Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.2, poisson-tasks 0.5.0,
+poisson-break 0.3.7, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
+3.11 to 3.13.
 
 ### Changed
 
@@ -55,7 +69,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   cannot make its edit there and what to do. A `.DS_Store` that Finder writes is no such file.
 - `poisson demo` refuses a folder copied from elsewhere with what to do next.
 - `poisson demo` waits for its plans for as long as the local server is there, and says so when it
-  takes long. On a busy machine it used to give up after two minutes.
+  takes long, as the first one can on a busy machine.
 - Run inside its own folder, `poisson demo` calls it "this folder", and the commands it prints work
   there.
 

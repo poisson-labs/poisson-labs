@@ -524,6 +524,13 @@ in each (0.6.1). The command under `next` gained the smallest change it looks fo
 two: `--max-mde-hr 1.5` in `trace/where/cs-agents-arm-12.json`, and `--max-mde 0.2` in
 `trace/compare/cs-agents-compare-12.json`. Every other key and value is as before.
 
+## Changed at 1.3.6
+
+`trace/where/<run>.json` and `trace/compare/<comparison>.json` are what poisson-trace 0.6.2
+prints, with poisson-prove 0.7.4, for the same store and the same commands. `trace.version` moved
+in each (0.6.2), and the first two sentences of `cannot_say` are Trace's new wording of them.
+Every other key and value is as before.
+
 ## Changing it
 
 Edit `tools/build_fixture.py`, run it from `contract-tests/`, and commit the script and

@@ -141,9 +141,13 @@ stand-in cloud remembers a sign-in's used value for five minutes from its use, a
 for a name a test gives. `proxy.py` is new: a stand-in for a company's proxy.
 1.3.5 is the same contract with no test changed: a run of the fake backend carries five optional
 keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
+1.3.6 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.6.2 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
+moved in each (0.6.2), and Trace words the first two sentences of `cannot_say` anew; no other
+key or value moved.
 """
 
-__version__ = "1.3.5"
+__version__ = "1.3.6"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

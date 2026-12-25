@@ -211,7 +211,7 @@ file.
   stand-in), the run a sweep made, and the release files above.
 - **The stand-in Trace** (`standins/trace_cli.py`) prints, for `fix-check`, the document a test
   chose, byte for byte, with the exit code the test chose. The documents (`documents/trace/`,
-  written by `f15_documents.py`) are in `fix-check/2`'s own key order and layout, with Trace's six
+  written by `f15_documents.py`) are in `fix-check/2`'s own key order and layout, with Trace's seven
   `cannot_say` sentences verbatim. Trace prints no key that starts with an underscore; one
   document here carries some, saying something else, to hold that none is read.
 - **The recorders** (`f15_recorder.py`): the stand-in `Recorder`, and `Watched`, the lab's own
