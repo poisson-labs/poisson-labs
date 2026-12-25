@@ -287,7 +287,7 @@ def test_f1_29_the_running_python_is_3_11_3_12_or_3_13() -> None:
 
 
 #: The release before each release, in the order of release.
-BEFORE = {"0.1.0a1": "0.0.1", "0.1.0": "0.1.0a1", "0.1.1": "0.1.0", "0.1.2": "0.1.1", "0.1.3": "0.1.2"}
+BEFORE = {"0.1.0a1": "0.0.1", "0.1.0": "0.1.0a1", "0.1.1": "0.1.0", "0.1.2": "0.1.1", "0.1.3": "0.1.2", "0.1.4": "0.1.3"}
 ONE_INSTALL = (*s5.TOOLS, s5.DEMO)
 
 

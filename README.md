@@ -17,7 +17,7 @@ or, to have the `poisson` command on your PATH in an environment of its own:
 
     uv tool install poisson-labs
 
-This is 0.1.3. Until 1.0 a new minor version may change commands,
+This is 0.1.4. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
@@ -37,7 +37,7 @@ run shows its plan first and starts only on your yes.
 
 With nothing installed:
 
-    uvx --from "poisson-labs==0.1.3" poisson demo
+    uvx --from "poisson-labs==0.1.4" poisson demo
 
 Run this way it stays up until Ctrl-C. Install the lab to keep the dashboard.
 
