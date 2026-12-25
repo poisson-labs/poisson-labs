@@ -233,9 +233,9 @@ def test_f3_55_signing_in_over_a_token_that_cannot_be_read_replaces_it(box: Box,
 FAILS = """
 import sys, traceback
 from poisson_labs.cloud import _http
-address, method, path, token = sys.argv[1:]
+address, method, path, token, text = sys.argv[1:]
 try:
-    _http.call(address, method, path, client="cli", token=token, body={"a": "body-of-the-call"} if method == "POST" else None)
+    _http.call(address, method, path, client="cli", token=token, body={"a": text} if method == "POST" else None)
 except _http.CallFailed as error:
     print("SAYS", str(error))
     print("HOLDS", repr(error), vars(error), error.args, repr(error.__cause__), error.__suppress_context__ or error.__context__ is None)
@@ -253,8 +253,8 @@ def test_f3_55_a_failed_calls_error_holds_its_method_and_path_and_nothing_of_the
     if how == "nothing listens":
         cloud._stop()
     cloud.script("O3" if method == "GET" else "C27", hang_up())
-    done = subprocess.run([sys.executable, "-c", FAILS, cloud.address, method, path, token], env=box.environ(), cwd=box.project,
-                          capture_output=True, text=True, timeout=60)
+    done = subprocess.run([sys.executable, "-c", FAILS, cloud.address, method, path, token, "body-of-the-call"], env=box.environ(),
+                          cwd=box.project, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     said = re.search(r"^SAYS (.*)$", done.stdout, re.MULTILINE)
     assert said is not None and method in said[1] and path in said[1], done.stdout
