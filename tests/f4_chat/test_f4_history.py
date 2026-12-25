@@ -20,6 +20,7 @@ from f4_support import (
     Terminal,
     answered,
     mode_of,
+    not_running,
     squeeze,
 )
 
@@ -127,7 +128,7 @@ def test_f4_33_a_transcript_is_one_json_object_a_turn(box: Box) -> None:
     assert "/exit leave the chat" in answers[0]
     assert "downstream prompts/refunds.md, as a file" in answers[1] and squeeze(HEADLINE) in answers[1] and RAN in answers[1]
     assert "I have no model to read that with. Closest command: /downstream." in answers[2]
-    assert "coding agents" in answers[5] and 'no command "/verdict"' in answers[6]
+    assert "coding agents" in answers[5] and not_running("/verdict") in answers[6]
 
 
 def test_f4_33_on_a_terminal_the_transcript_holds_the_answers_plain(box: Box) -> None:

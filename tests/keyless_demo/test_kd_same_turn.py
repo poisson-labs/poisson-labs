@@ -263,5 +263,23 @@ def test_the_turns_counted_from_the_text_and_from_the_spans_agree_on_the_real_re
         assert story().turns_of(doc, content) == turns_by_spans(doc), (doc["scenario"], doc["seed"])
 
 
+def test_every_model_call_of_the_real_recording_is_kept_with_its_prompt_and_its_reply(real: Real) -> None:
+    """A late call of a long conversation holds the whole conversation in its prompt, more
+    attributes than OpenTelemetry keeps by default. None is without its prompt or its reply,
+    and none is gone: an agent's span with no call under it is a step only where the
+    conversation ended on a handoff, before the agent handed to had run."""
+    cut, calls = [], 0
+    for doc, content in real.rows.values():
+        held = {(item["step"], item["role"]) for item in content["items"]}
+        for n, step in enumerate(doc["steps"]):
+            if step["kind"] == "llm":
+                calls += 1
+                cut += [(doc["scenario"], doc["seed"], n, role) for role in ("prompt", "output") if (n, role) not in held]
+            if step["kind"] == "agent":
+                last = n == len(doc["steps"]) - 1 and n > 0
+                assert last and doc["steps"][n - 1]["name"] == f"handoff to {step['name']}", (doc["scenario"], doc["seed"], n, step)
+    assert calls > 1000 and not cut, (calls, len(cut), cut[:5])
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))

@@ -99,6 +99,8 @@ def hand_copy(sample: Any, where: Path, *, exclude: bool) -> Path:
     where.mkdir(parents=True, exist_ok=True)
     kd_repo.git(where, "clone", "-q", "--no-hardlinks", str(sample.folder), str(copy))
     for rel in sample.tracked_and_untracked():
+        if (copy / rel).is_file() and (copy / rel).read_bytes() == (sample.folder / rel).read_bytes():
+            continue        # no edit: written again a second after the clone, git would list it as one
         (copy / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(sample.folder / rel, copy / rel)
     for rel in sample.removed:

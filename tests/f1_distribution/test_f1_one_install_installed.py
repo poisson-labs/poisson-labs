@@ -155,7 +155,7 @@ def test_f1_27_on_3_14_it_is_this_release_that_installs(lab: Lab, how: str) -> N
 
 
 @pytest.mark.parametrize("how", ["pip", "uv pip"])
-def test_f1_27_on_3_14_trace_and_tasks_are_left_out_and_the_rest_is_there(lab: Lab, how: str) -> None:
+def test_f1_27_on_3_14_tasks_is_left_out_and_the_rest_is_there(lab: Lab, how: str) -> None:
     held = on_3_14(lab, how).versions()
     assert [name for name in s5.MARKED if name in held] == []
     assert [name for name in s5.TWELVE if name not in s5.MARKED and name not in held] == []
@@ -163,8 +163,8 @@ def test_f1_27_on_3_14_trace_and_tasks_are_left_out_and_the_rest_is_there(lab: L
 
 def test_f1_27_the_index_holds_an_older_release_to_fall_back_to(lab: Lab) -> None:
     # Without one the test above could not fail the way an installer fails on 3.14: by falling
-    # back to an older release. The older release installs on 3.14: none of its requirements on
-    # Trace or Tasks applies there (the placeholder has none; 0.1.0a1 marks both).
+    # back to an older release. The older release installs on 3.14: its requirement on
+    # Tasks does not apply there (the placeholder has none; every release since marks it).
     before = s.Wheel(lab.previous())
     assert Version(before.version) < Version(lab.wheel.version)
     on_3_14 = {"python_version": "3.14", "python_full_version": "3.14.0", "extra": ""}
@@ -287,7 +287,7 @@ def test_f1_29_the_running_python_is_3_11_3_12_or_3_13() -> None:
 
 
 #: The release before each release, in the order of release.
-BEFORE = {"0.1.0a1": "0.0.1", "0.1.0": "0.1.0a1", "0.1.1": "0.1.0", "0.1.2": "0.1.1"}
+BEFORE = {"0.1.0a1": "0.0.1", "0.1.0": "0.1.0a1", "0.1.1": "0.1.0", "0.1.2": "0.1.1", "0.1.3": "0.1.2"}
 ONE_INSTALL = (*s5.TOOLS, s5.DEMO)
 
 

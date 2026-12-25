@@ -59,7 +59,8 @@ NOT_LAID = "The demo could not be laid down in {folder}. Nothing was left there.
 AUTHOR = {"GIT_AUTHOR_NAME": "Poisson Labs", "GIT_AUTHOR_EMAIL": "demo@example.invalid",
           "GIT_COMMITTER_NAME": "Poisson Labs", "GIT_COMMITTER_EMAIL": "demo@example.invalid"}
 #: Files a run leaves in the folder, which are no part of the demo's repo.
-LEFT_BY_A_RUN = ("__pycache__", ".DS_Store")
+COMPILED = "__pycache__"
+LEFT_BY_A_RUN = (COMPILED, ".DS_Store")
 
 
 class NotLaid(Exception):
@@ -370,6 +371,68 @@ def side_of(folder: Path, found: Installed) -> str | None:
         _SIDES.clear()
     _SIDES[key] = side
     return side
+
+
+#: What the lab, Prove and git keep at the top of a folder the demo was laid in. Python imports
+#: nothing by these names.
+KEPT_THERE = (".git", ".poisson", "prove-runs")
+
+
+def as_laid(folder: Path, found: Installed) -> bool:
+    """Whether a folder holds the demo's files and no other: each reads byte for byte as shipped,
+    the setup file among them, or with the demo's one edit, and nothing is added, whatever git
+    is told to ignore. A link is no file of the demo's. What `KEPT_THERE` names is not looked
+    at, nor the compiled files Python keeps in `__pycache__`, which `drop_compiled` removes.
+
+    It says what the files are, and not who put them there: that is the lab's home to say."""
+    folder = Path(folder)
+    missing = set(_repo_files(found))
+    try:
+        for at, folders, names in os.walk(folder, onerror=_raise):
+            here = Path(at)
+            if any((here / name).is_symlink() for name in (*folders, *names)):
+                return False
+            if here == folder:
+                folders[:] = [name for name in folders if name not in KEPT_THERE]
+            if here.name == COMPILED and here != folder:
+                if folders or any(not name.endswith(".pyc") for name in names):
+                    return False
+                continue
+            for name in names:
+                if name == ".DS_Store":
+                    continue
+                rel = (here / name).relative_to(folder).as_posix()
+                if rel not in missing:
+                    return False
+                mine = (here / name).read_bytes()
+                if mine != (found.repo / rel).read_bytes() and not (rel == found.file and mine == patched(found)):
+                    return False
+                missing.discard(rel)
+    except OSError:
+        return False
+    return not missing
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def drop_compiled(folder: Path) -> bool:
+    """Remove the compiled files a run left in a folder the demo was laid in, and say whether
+    none is left. Python runs one in place of the file beside it when its header names that
+    file's time and size, so what it holds cannot be told from the file; the next run makes
+    them again."""
+    folder = Path(folder)
+    try:
+        for at, folders, _ in os.walk(folder, onerror=_raise):
+            if Path(at) == folder:
+                folders[:] = [name for name in folders if name not in KEPT_THERE]
+            if COMPILED in folders:
+                folders.remove(COMPILED)
+                shutil.rmtree(Path(at) / COMPILED)
+    except OSError:
+        return False
+    return True
 
 
 def uncovered(found: Installed, side: str, doc: Mapping[str, Any], scenarios: list[str] | None, replicates: int,

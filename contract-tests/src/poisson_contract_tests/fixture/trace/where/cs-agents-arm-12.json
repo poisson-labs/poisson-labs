@@ -3,11 +3,11 @@
   "verdict": "ok",
   "sentence": "9 of 12 tries failed; their last steps: 2 at find_order, 2 at greet, 2 at policy_check and 3 at refund (not necessarily the cause)",
   "prove": {
-    "version": "0.7.3",
+    "version": "0.7.4",
     "store": "store"
   },
   "trace": {
-    "version": "0.5.2"
+    "version": "0.6.1"
   },
   "run": {
     "run_id": "prove-run-arm-12",
@@ -258,7 +258,7 @@
     "Excluded rows are not on the curve; the header counts them by reason.",
     "On one run, this is a description. Only a comparison of two stored runs on the same cells says whether anything moved, and only within what it could not have detected."
   ],
-  "next": "poisson-trace compare cs-agents-base-1 cs-agents-arm-12 --store store --event wrong_refund --event escalated",
+  "next": "poisson-trace compare cs-agents-base-1 cs-agents-arm-12 --store store --event wrong_refund --event escalated --max-mde-hr 1.5",
   "_timed_out": 1,
   "_half_step": 2.5,
   "_last_step": 4,

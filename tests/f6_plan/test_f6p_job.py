@@ -408,13 +408,14 @@ def test_f6_60_no_token_and_no_one_time_code_is_in_any_result(lab: Lab) -> None:
 
 @pytest.mark.parametrize("status", ["running", "done"])
 def test_f6_60_open_is_a_plain_address_on_this_machine(lab: Lab, status: str) -> None:
-    """F6.60: `open` is the page's plain address, on the home address's own origin."""
+    """F6.60: `open` is the page's plain address, on the home address's own port and by the name
+    `localhost`: the lab opens its pages under that name, so a browser is signed in on it."""
     if status == "done":
         done(lab)
     else:
         lab.backend.add_job(b.job_record(NAME, status="running"))
     opened = lab.one("job", {"job": NAME}).doc["answer"]["open"]
-    assert opened.startswith(lab.backend.origin + "/"), opened
+    assert opened.startswith(lab.backend.origin.replace("127.0.0.1", "localhost") + "/"), opened
     assert "?" not in opened and "#" not in opened and "code" not in opened
 
 

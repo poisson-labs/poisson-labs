@@ -24,6 +24,7 @@ from f4_support import (
     ONE_LINES,
     RAN,
     SENTENCES,
+    SERVED,
     Box,
     Terminal,
     after_home,
@@ -38,6 +39,7 @@ from f4_support import (
     slash_words,
     squeeze,
     unlisted,
+    with_no_server,
 )
 
 TRUE = {"COLORTERM": "truecolor"}
@@ -139,7 +141,7 @@ def test_f4_14_a_later_stages_command_gets_the_same_line(box: Box, command: str)
     ran = box.script(command, "", f"{command} 3", "/help")
     assert ran.code == 0, ran.said
     lines = said(after_home(ran.out))
-    assert lines[:2] == [no_command(command)] * 2, "what follows the word changed the line, or something else was said"
+    assert lines[:2] == [with_no_server(command)] * 2, "what follows the word changed the line, or something else was said"
     assert ONE_LINES["/exit"] in ran.out, "the chat did not go on to the next line"
     assert box.f7_asked() == [] and box.model_asked("command") == []
 
@@ -313,10 +315,11 @@ def test_f4_16_nor_in_plain_lines(new: Box, how: str) -> None:
     lines = [*EVERY_LINE, *LATER]
     ran = box.script(*lines) if how == "a script" else box.plain("n", *lines)
     assert ran.code == 0, ran.said
-    typed = {no_command(command) for command in LATER} | set(LATER)
+    typed = {with_no_server(command) for command in LATER} | set(LATER)
     kept = "\n".join(line for line in ran.out.splitlines() if line.strip() not in typed)
     assert unlisted(kept) == []
-    assert ran.out.count("in this version. type / for the commands.") == len(LATER)
+    assert ran.out.count("in this version. type / for the commands.") == len(set(LATER) - set(SERVED))
+    assert ran.out.count("run poisson up, then type it again.") == len(set(LATER) & set(SERVED))
 
 
 # --- F4.17 ----------------------------------------------------------------------------------------

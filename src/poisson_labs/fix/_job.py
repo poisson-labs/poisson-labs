@@ -29,6 +29,7 @@ from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _core as core
 from poisson_labs.runs import _spec as specs
 from poisson_labs.runs import _store as stores
+from poisson_labs.server import _edits as edits
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
 from poisson_labs.server import _runs as runs
@@ -97,7 +98,7 @@ def target_outside(sweep: dict[str, Any], export: Path) -> bool:
     return True
 
 
-def trace_line(err: bytes, worker: Any, setup: setups.Setup) -> str:
+def trace_line(err: bytes, worker: Any, setup: setups.Setup, *, folder: Path | None = None, names: Any = ()) -> str:
     """Trace's own sentence for a refusal, for the job's last log line: the last line it wrote
     that starts `error:`, else its last line. A line that holds a key's value is never kept."""
     text = err.decode("utf-8", "replace")
@@ -105,7 +106,7 @@ def trace_line(err: bytes, worker: Any, setup: setups.Setup) -> str:
     fixed = "Trace's fix-check stopped with an error."
     if said is None:
         return fixed
-    kept = worker._last_line(said.encode("utf-8"), setup, fixed)
+    kept = worker._last_line(said.encode("utf-8"), setup, fixed, folder=folder, names=names)
     return kept if kept == fixed else f"Trace refused the fix check: {said}"
 
 
@@ -144,6 +145,10 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     cap = Decimal(str(plan["cap_usd"]))
     here = tools.commit(folder)
     changed = tools.changed_files(folder) if here is not None else None
+    # The new side's code, read before anything runs: its digest, and its edit against the
+    # baseline's commit, which the comparison keeps as its own.
+    tree = tools.tree_digest(folder) if here is not None else None
+    edit = edits.taken(folder, base.get("commit"), None, changed, jobs.key_values_in_reach(setup, folder))
 
     # 1. The old code, read only: `git archive` of the old commit, and nothing else.
     if not arms.export(folder, sha, export):
@@ -282,7 +287,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                                 {"name": run_name, "role": side, "prove_run": str(run_id), "commit": commit, "core_sha256": core_sha,
                                  # What this side's own gateway tallied: the run is listed at it.
                                  "spent_usd": side_spent,
-                                 "arm": "ref" if side == "old" else "working_tree"}]
+                                 "arm": "ref" if side == "old" else "working_tree",
+                                 **({"tree": tree} if side == "new" and tree is not None else {})}]
         if out.strip():
             files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it
         ran[side] = {"run_id": run_id, "spent": Decimal(side_spent) if side_spent is not None else Decimal(0), "doc": printed}
@@ -336,7 +342,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         return status, fields, line
 
     comparison = {"name": name, "before": base["name"], "after": f"{name}-new", "label": None,
-                  "files": [f for f in (changed or "").splitlines() if f], "arm": dict(plans.ARM), "left_out": []}
+                  "files": [one["path"] for one in edit], "arm": dict(plans.ARM), "left_out": [], edits.FIELD: edit,
+                  "demo_side": None}
 
     # The old side runs the old code or nothing runs: the entry point is looked for in the
     # export before anything is spent.
@@ -388,11 +395,11 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         files.write_atomic(job_folder / FIX_CHECK_NAME, done.stdout)
         lab.log(name, "Trace's fix-check finished.")
     elif done is not None:
-        refused = trace_line(done.stderr, worker, setup)
+        refused = trace_line(done.stderr, worker, setup, folder=folder, names=names)
 
     # 5. Prove's comparison of the baseline against the new side: made whether Trace answered or
     #    refused, since the new side ran.
-    failed = worker._diff_and_check(name, held, folder, doc, str(base["prove_run"]), str(new_id), comparison, setup)
+    failed = worker._diff_and_check(name, held, folder, doc, str(base["prove_run"]), str(new_id), comparison, setup, names=names)
     if failed is not None:
         return failed  # type: ignore[no-any-return]
     with lab.lock:

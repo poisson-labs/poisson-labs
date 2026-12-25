@@ -107,7 +107,12 @@ NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a termin
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
 NOT_THE_DEMOS = ("This folder holds changes that are not the demo's, so its recorded replies do not cover it. Delete the folder and run "
                  "this again to start from the beginning.")
+EDIT_UNDONE = ("The demo's edit was undone before it was measured, so there is no result to show. Delete the folder and run this again to start "
+               "from the beginning.")
 NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. No sample folder was made."
+#: How long a read of the lab's server that got no answer is asked again, in seconds.
+PATIENCE = 10.0
+SILENT = "The lab's local server stopped answering, so this command stopped. Run the same command again."
 #: The port the server usually takes is held by another program: the demo starts its own on a free one.
 PORT_MOVED = "Port {wanted} is in use by another program on this machine, so the dashboard is on port {port} this time."
 STAYS = "The demo stays in its folder, with the runs made in it. It is yours: delete the folder when you are done with it."
@@ -145,6 +150,42 @@ class _Refused(Exception):
 
 class _Stopped(BaseException):
     """The command was asked to end by a signal."""
+
+
+class _Silent(_Refused, OSError):
+    """The lab's local server gave no answer. An `OSError` still, as a call that got none is
+    wherever one is made."""
+
+
+class _Patient:
+    """The lab's local server, as this command calls it. A read that got no answer is asked again
+    for `PATIENCE` seconds: a run takes minutes and is asked after many times, and one connection
+    lost on a busy machine is not the end of it. A call that starts or makes something is sent
+    once, as whether the server took it is not known."""
+
+    def __init__(self, lab: Any) -> None:
+        self._lab = lab
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._lab, name)
+
+    def get(self, path: str, **options: Any) -> Any:
+        until: float | None = None
+        while True:
+            try:
+                return self._lab.get(path, **options)
+            except OSError:
+                now = time.monotonic()
+                until = now + PATIENCE if until is None else until
+                if now >= until:
+                    raise _Silent(SILENT) from None
+                time.sleep(0.2)
+
+    def post(self, path: str, body: dict[str, Any] | None = None, **options: Any) -> Any:
+        try:
+            return self._lab.post(path, body, **options)
+        except OSError:
+            raise _Silent(SILENT) from None
 
 
 def _say(text: str = "") -> None:
@@ -359,6 +400,8 @@ class _Look:
         self.stop_server = False
         self.port_moved: str | None = None
         self.ran_in: Path | None = None
+        self.result: str | None = None          # the comparison that measured the demo's edit, when there is one
+        self.newer = False                      # whether another was made after it
 
     # ---- the end: in a `finally`, however the command ends
 
@@ -479,7 +522,7 @@ class _Look:
         files.make_home(home)
         command.bind_engines()
         self.running = server.serve(home=home, port=0, clock=_clock)
-        self.lab = client.Lab(self.running.port, files.read_token(home) or "", files.ensure_install(home), "cli", home)
+        self.lab = _Patient(client.Lab(self.running.port, files.read_token(home) or "", files.ensure_install(home), "cli", home))
         return self.lab
 
     def _job(self, name: str, *, progress: bool = False) -> dict[str, Any]:
@@ -792,10 +835,11 @@ class _Look:
 
         try:
             if begin is None:
-                listed = story.all_items(lab, f"/systems/{name}/comparisons")
-                if not listed:
-                    raise _Refused(NOT_READ)
-                comparison = comparison_of(listed[0].get("name"))
+                comparison = comparison_of(self.result)
+                number = words.change_number(comparison.get("name"))
+                if self.newer and number is not None:
+                    # `/stats` alone is of the newest change, which is another.
+                    tale.how_sure = tale.how_sure.replace("/stats", f"/stats {number}")
                 screen.say()
                 screen.para(story.ALREADY_RUN.format(folder=shown), indent=0)
             else:
@@ -876,12 +920,33 @@ class _Look:
         applied = held.get("change_applied_at")
         if applied is None and side == "base":
             return lab, system, folder, "baseline", not there
-        if applied is None or side != "change":
-            raise _Refused(NOT_THE_DEMOS, f"  {'demo':<9} {folder}")
-        latest = laid.body.get("latest") if isinstance(laid.body.get("latest"), dict) else {}
-        if isinstance(latest.get("created_at"), str) and latest["created_at"] >= applied:
+        # The demo's own result is shown again whatever the folder holds now: its edit may be
+        # undone, or another written over it, and neither changes what was measured.
+        self.result, self.newer = self._own_result(lab, system, applied, side) if applied is not None else (None, False)
+        if self.result is not None:
             return lab, system, folder, None, False
+        if applied is None or side != "change":
+            raise _Refused(EDIT_UNDONE if applied is not None and side == "base" else NOT_THE_DEMOS, f"  {'demo':<9} {folder}")
         return lab, system, folder, "compare", False
+
+    @staticmethod
+    def _own_result(lab: Any, system: str, applied: str, side: str | None) -> tuple[str | None, bool]:
+        """The newest comparison that measured the demo's edit, by its name, and whether another
+        was made after it; `(None, False)` when there is none. One that was not played on the
+        demo's recorded replies says so, and is never the demo's. One an earlier version made
+        does not say which of the demo's versions it ran: it is the demo's where the folder still
+        holds the demo's edit, or where it is the first made since the edit."""
+        from poisson_labs import demo_story as story
+
+        listed = [one for one in story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
+                  if str(one.get("created_at") or "") >= applied]
+        for n, one in enumerate(listed):
+            got = lab.get(f"/comparisons/{quote(str(one.get('name')), safe='')}")
+            held = got.body.get("demo") if got.ok and isinstance(got.body, dict) else None
+            ran = held.get("side") if isinstance(held, dict) else None
+            if ran == "change" or (ran is None and (side == "change" or n == len(listed) - 1)):
+                return str(one["name"]), n > 0
+        return None, False
 
     def _serve_home(self, installed: bool) -> Any:
         """The lab's local server on the person's own lab home: the one that is running, or one
@@ -902,8 +967,8 @@ class _Look:
             self.stop_server = not installed
             if free is not None and wanted is not None:
                 self.port_moved = PORT_MOVED.format(wanted=wanted, port=found.port)
-        self.lab, self.borrowed = found, True
-        return found
+        self.lab, self.borrowed = _Patient(found), True
+        return self.lab
 
 
 class _Host:
@@ -950,17 +1015,20 @@ class _Host:
 
     @staticmethod
     def plan_sentences(plan: Mapping[str, Any], *, compare: bool) -> list[str]:
-        return _plan_sentences(plan, compare=compare)
+        return [_for_a_person(line) for line in _plan_sentences(plan, compare=compare)]
 
-    @staticmethod
-    def is_the_demos(folder: Path) -> bool:
-        """Whether the folder is the installed demo's, on one of its two recorded sides: its
-        record names that demo at that version, and its tree is the demo's with or without the
-        demo's one edit."""
+    def is_the_demos(self, folder: Path) -> bool:
+        """Whether the folder is the demo this lab laid, as it laid it, so that a run of it may
+        start unasked: the lab's own home says the installed demo was laid there, and the folder
+        holds that demo's files, with or without its one edit, and nothing else. What the folder
+        says of itself is no part of the answer. The compiled files an earlier run left there
+        are removed first."""
         from poisson_labs import demo as demos
+        from poisson_labs.server import _setup as setups
 
         found = demos.of(folder)
-        return found is not None and demos.side_of(folder, found) in ("base", "change")
+        return (found is not None and setups.demo_laid(self.lab.home, folder) == found.version
+                and demos.as_laid(folder, found) and demos.drop_compiled(folder))
 
     def edit(self, folder: Path) -> dict[str, Any] | None:
         """The demo's edit, when the folder holds it: its label and its file."""

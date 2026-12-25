@@ -302,6 +302,14 @@ class Results:
 
         return client.at_home(CLIENT_WORD)
 
+    def server_is_down(self) -> bool:
+        """Whether nothing answers where the local server would be. A server that answers at all,
+        whatever it says of its health or of a command it does not serve, is not down."""
+        from poisson_labs import client
+
+        api = self._api()
+        return api is None or api.get("/health", timeout=client.HEALTH_SECONDS) is None
+
     def probe(self, line: str = "") -> None:
         """List the three when the local server answers their first call for this folder's
         system, and only then. Nothing is started: a server that is down is not the chat's to

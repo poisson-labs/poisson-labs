@@ -311,6 +311,22 @@ def planned_live(plan: Any) -> bool:
     return isinstance(says, list) and REPLAY_LINE not in says
 
 
+def planned_replay(plan: Any) -> bool:
+    """Whether a plan said it replays recorded replies: no key is used and no model is called."""
+    says = plan.get("says") if isinstance(plan, dict) else None
+    return isinstance(says, list) and REPLAY_LINE in says
+
+
+def lost_recording(plan: dict[str, Any], folder: Path, arm_kind: Any = None) -> str | None:
+    """Why a job cannot run its plan, when the plan said it replays recorded replies, names no
+    job's recording, and the folder is no longer a system of the installed demo as the job
+    starts. It is asked before a key is looked for: such a job fails, and never runs live."""
+    if not planned_replay(plan) or arm_kind == "replay" or isinstance(plan.get("recording"), str) or demo_of(folder, arm_kind) is not None:
+        return None
+    count = plan.get("episodes")
+    return SENTENCES["no_recording"].format(count=count if count is not None else 1)
+
+
 #: Prove's power gate for a smoke. A smoke runs one conversation of each scenario to measure what
 #: a conversation costs and is never read for a change; at that size no condition can be flagged,
 #: and Prove refuses such a design unless the gate is set to let it through.

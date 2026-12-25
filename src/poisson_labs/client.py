@@ -103,12 +103,13 @@ class Api:
     """The local server at the address its home names, asked as one client (`chat`, `mcp`).
 
     `address` is the address file's own line, a loopback address. `origin` is where its pages
-    are. The token is held for the requests and is never part of anything handed back."""
+    are, by the name every page is opened under: a browser's session is kept by name, so the same
+    page under the number would ask the person to sign in again. The token is held for the requests and is never part of anything handed back."""
 
     def __init__(self, word: str, address: str, host: str, port: int, base: str, token: str | None, install: str | None) -> None:
         self.word = word
         self.address = address
-        self.origin = address[: -len(base)]
+        self.origin = f"http://localhost:{port}"
         self._host, self._port, self._base = host, port, base
         self._token, self._install = token, install
 
