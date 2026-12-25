@@ -34,6 +34,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - Ctrl-C stops `poisson up --foreground` when it is pressed as the server starts, too.
 - `poisson down` says that the server is stopped, and how many jobs it stopped, on a busy machine
   too: the server sends its answer before it closes.
+- `poisson demo`, stopped or refused, says that the dashboard is still running and how to stop it.
+- With a file of your own in the demo's folder, `poisson demo` says before its first run that it
+  cannot make its edit there and what to do. A `.DS_Store` that Finder writes is no such file.
+- `poisson demo` refuses a folder copied from elsewhere with what to do next.
+- `poisson demo` waits for its plans for as long as the local server is there, and says so when it
+  takes long. On a busy machine it used to give up after two minutes.
+- Run inside its own folder, `poisson demo` calls it "this folder", and the commands it prints work
+  there.
 
 ## 0.1.3 — 2026-12-25
 

@@ -96,11 +96,12 @@ class Lab:
             return {"by": None}
         return {"by": name} if name else {}
 
-    def call(self, method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float = 120.0,
+    def call(self, method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float | None = 120.0,
              key: str | None = None, headers: dict[str, str] | None = None) -> Reply:
         """One call. `key` is the caller's own `Idempotency-Key`, sent with the install id;
-        `headers` are more headers the call asks with (`X-Poisson-Content`). `OSError` when
-        nothing answers (`Unanswered` when what answered was not HTTP)."""
+        `headers` are more headers the call asks with (`X-Poisson-Content`). With a `timeout` of
+        `None` the call waits for as long as the server is there. `OSError` when nothing answers
+        (`Unanswered` when what answered was not HTTP)."""
         more = headers or {}
         headers = {"X-Poisson-Client": self.client, "X-Poisson-Contract": CONTRACT,
                    **({"Authorization": f"Bearer {self.token}"} if path != HEALTH else {}),
