@@ -512,3 +512,9 @@ removed or renamed.
   after it the answer is `expired`. With `tls` it can serve a certificate for the names a test
   gives (`names`), and says where that certificate is (`certificate`).
 - **New in the package:** `proxy.py`, a stand-in for the proxy a person's own network may ask for.
+
+**Version 1.3.5 (2026-12-25) is contract 1.3 still, with no test changed.** The two stand-ins, the
+fake backend (`fake.py`) and the reference backend the tests are proved on
+(`harness/proof_backend.py`), give every run five optional keys that say what it measured: `tree`,
+`setup_sha256`, `pinned_date`, `repos` and `repeats`. Each is `null` where it is not known, as on
+every run of the fixture. A run the reference backend makes says all but `repos`, which is `null`.

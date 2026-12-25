@@ -17,6 +17,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   `#` and what follows them.** A secret in an address's path cannot be told from the path, and
   stays. Two names that would be written alike because of this are kept apart by ` (2)`, ` (3)` at
   the end. `poisson results format` states the rule.
+- **Every run records what code it measured.** Its record holds a digest of the repository's
+  uncommitted changes, the digest of the setup file it loaded, the date its conversations ran on,
+  where the other repositories your setup declares stood, and how many repeats of each conversation
+  finished. Each is `null` where it is not known, as on runs made by earlier versions. The result
+  file of a pull request check leaves out where the other repositories stood.
+- **A system in a folder of a larger git repository is read as part of it.** Its runs record a
+  commit, and comparisons, fix checks and experiments can run an earlier commit.
+- **A comparison, fix check or experiment on a commit stops before anything runs when git would not
+  copy that commit whole**: an `export-ignore` or `export-subst` attribute, or a submodule. The
+  message says which.
+- **`poisson pin verify` says why the code before your change was not run** when its commit could
+  not be copied.
+- **In a pull request check's workflow, a first baseline and the measuring before it share one
+  cap.** Together they spend at most the cap in `poisson.yml`, and each is held to what is left of
+  the month's. A baseline that does not fit what the measuring left is not started, and the status
+  says what the measuring spent.
 
 ## 0.1.3 — 2026-12-25
 
