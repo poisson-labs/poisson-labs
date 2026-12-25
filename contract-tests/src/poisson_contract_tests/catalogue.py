@@ -1,5 +1,5 @@
-"""The 312 contract tests of contract 1.3, by name: 1.1 final's 222, the 50 that 1.2 adds, the four that
-1.2.13 adds (OT125 to OT128), and the 36 more of 1.3: 28 new ones, and eight of group F split in two (an
+"""The 324 contract tests of contract 1.3, by name: 1.1 final's 222, the 50 that 1.2 adds, the four that
+1.2.13 adds (OT125 to OT128), and the 48 more of 1.3: 40 new ones, and eight of group F split in two (an
 `a` that runs on the calls 1.3 gives a shape, a `b` that waits for the rest).
 
 One row per test: its id, its contract name, the parts of the contract it checks, and
@@ -60,7 +60,7 @@ PARTS: tuple[str, ...] = (
     "calls refused to the MCP client", "the GitHub action", "imported records",
     "the maker's name stays local", "step timings", "the hazard ratio worth catching",
     "no scenario filter", "the result file", "1.2's additions", "1.3's additions",
-    "signing in", "session-only calls",
+    "signing in", "session-only calls", "showing text from outside",
 )
 
 
@@ -84,7 +84,7 @@ class Entry:
     @property
     def listed(self) -> str:
         n = self.number
-        if self.id.endswith("a") or (self.group == "O" and n >= 129) or (self.group == "F" and n >= 117) or (self.group, n) == ("L", 17):
+        if self.id.endswith("a") or (self.group == "O" and n >= 129) or (self.group == "F" and n >= 117) or (self.group, n) == ("L", 17) or (self.group == "K" and n >= 17):
             return "1.3's additions"
         if (self.group, n) in (("L", 16), ("K", 16)) or (self.group == "O" and n >= 93) or (self.group == "F" and n >= 101):
             return "1.2's additions"
@@ -387,13 +387,13 @@ FT115|consent_state_names_the_four_switches|the consent state|`GET /consent` ans
 FT116a|invalid_name_sentence_is_fixed|the full backend's refusal sentences, 1.3's additions|(1.3, half of FT116) C22.3's `invalid_name` carries the contract's fixed sentence, the name in its place
 FT116b|c22_7_refusal_sentences_are_fixed|the full backend's refusal sentences|C22.7's `invalid_<field>` and `no_trigger_cap` each carry the contract's fixed sentence, the field's own text in its place (1.3: the other half of FT116)
 FT117|device_start_answers_a_code_and_no_filled_address|signing in, 1.3's additions|(1.3) C25 with no token answers `poll`, `user_code`, `verification_uri`, `expires_in`, `interval`, and no key that holds the code inside an address; the same answer for a team that exists and one that does not
-FT118|poll_is_pending_then_two_tokens|signing in, 1.3's additions|(1.3) before the approval C26 answers `pending`; after it, 201 with two different tokens, `expires_at`, `team` and `by`; each token answers O3 under its own client word
-FT119|second_poll_ends_both_tokens|signing in, 1.3's additions|(1.3) a second C26 with the used value answers `replayed`, and both tokens then answer 401
+FT118|poll_is_pending_then_two_tokens|signing in, 1.3's additions|(1.3) before the approval C26 answers `pending`; after it, 201 with one token, `mcp_token` null, `expires_at`, `team` and `by`; the token answers O3 under `cli` and `chat` (restated at 1.3.7: one token)
+FT119|second_poll_ends_both_tokens|signing in, 1.3's additions|(1.3) a second C26 with the used value answers `replayed`, and the token then answers 401 (restated at 1.3.7: one token)
 FT120|unknown_or_lapsed_poll_is_expired|signing in, 1.3's additions|(1.3) an unknown value, and a value past its life, each answer 409 `expired`; `team_required` is answered once with `teams`, and the next poll says `expired`
-FT121|token_bound_to_its_client_word|signing in, 1.3's additions|(1.3) the terminal's token under `mcp`, and the MCP token under `cli`, each answer 403 `not_allowed`
-FT122|logout_ends_the_terminals_token_and_its_pair|signing in, 1.3's additions|(1.3) one C27 with the terminal's token answers `poisson.api.logout/1`, and both tokens of that sign-in then answer 401; a second sign-in of the same member keeps both of its tokens; C27 with the MCP token alone ends that token, and the terminal's still answers O3
+FT121|token_bound_to_its_client_word|signing in, 1.3's additions|(1.3) the terminal's token under `mcp`, `action`, `runner` and `dashboard` answers 403 `not_allowed` (restated at 1.3.7: one token)
+FT122|logout_ends_the_terminals_token_and_its_pair|signing in, 1.3's additions|(1.3) one C27 with the terminal's token answers `poisson.api.logout/1`, and that token then answers 401; the token of a second sign-in of the same member still answers O3 (restated at 1.3.7: one token)
 FT123|whoami_answers_a_send_only_token|signing in, 1.3's additions|(1.3) O3 with a machine token answers its tenant, `by: null` and `scopes: ["send"]`
-FT124|no_token_makes_a_session_only_call|session-only calls, 1.3's additions|(1.3) every session-only call the backend serves answers 403 `not_allowed` to a member's, the MCP server's and a machine's token, and to a bad token alike, and changes nothing|1|2
+FT124|no_token_makes_a_session_only_call|session-only calls, 1.3's additions|(1.3) every session-only call the backend serves answers 403 `not_allowed` to a member's and a machine's token, and to a bad token alike, and changes nothing (restated at 1.3.7: one token)|1|2
 FT125|result_refused_without_its_project|the cloud calls (C1), 1.3's additions|(1.3) C1 for a `system.id` with no project answers `project_unknown` with the fixed sentence; with the project made and its switch off, `sending_off`; C2 holds neither afterwards
 FT126|held_id_with_other_bytes_is_refused|the cloud calls (C1), 1.3's additions|(1.3) the same `id` with other bytes answers 409 `held_differs` with the held `sha256`, and the first bytes sent again still answer 200 with the first receipt, its `sha256` and `received_at` unchanged
 FT127|machine_token_sends_for_its_project_alone|the cloud calls (C1), 1.3's additions|(1.3) a machine token's C1 for another project's system, and for an unknown one, both answer 403
@@ -407,11 +407,11 @@ FT134|viewer_reads_projects_and_changes_nothing|session-only calls, 1.3's additi
 FT135|device_poll_refuses_the_guest_seat_and_a_password|signing in, 1.3's additions|(1.3) C26 answers `read_only` for the viewer and `password_not_allowed` for a member who signed in by password, with no token in either answer
 FT136|deleted_record_same_bytes_gone_other_bytes_stored|the cloud calls (C1), 1.3's additions|(1.3) a record sent, then deleted: the same bytes answer 409 `refused`, `record_gone`, also after the key's 24 hours, and C2 does not hold the id; the same id with other bytes answers 201 with a `received_at` of its own
 KT1|mcp_server_lists_only_working_tools_and_none_starts|the MCP server starts nothing, screens and tools, 1.2's additions|it lists no tool outside the product spec's nine, and lists each only once it works (one at stage 1; `history` not while C3 is reserved); its source builds no request to O24 or O28; across a session calling every listed tool the fake backend sees neither (amended at 1.2: no tool outside the product spec's list, which is fourteen with `fix_check`, `pin`, `pins`, `production` and the agent versions tool; each listed only once it works)
-KT2|open_calls_go_home_cloud_calls_go_to_cloud|two addresses, 1.2's additions|signed in, every open call reaches the home address and every cloud call the cloud address; signed out, both reach home (amended at 1.2: O2 and O3 are left out: they go to the address asked about)
+KT2|open_calls_go_home_cloud_calls_go_to_cloud|two addresses, 1.2's additions|signed in, every open call reaches the home address and every cloud call the cloud address; signed out, both reach home (amended at 1.2: O2 and O3 are left out: they go to the address asked about) (restated at 1.3: signed out, a call made only at a cloud address is never sent home, and none is sent but the sign-in's own)
 KT3|cloud_feature_shown_once_not_retried|showing a cloud feature|on a 402 the client shows the sentence and `next`, and sends that call once
-KT4|sends_only_when_signed_in_and_on|sending only when on|with the setting off, or signed out, the fake cloud sees no `POST /results`
+KT4|sends_only_when_signed_in_and_on|sending only when on|with the setting off, or signed out, the fake cloud sees no `POST /results` (restated at 1.3: signed in means holding a token for that address)
 KT5|sends_the_preview_bytes|the local server sends nothing|the body the cloud receives equals O43's bytes
-KT6|downstream_sends_the_receipt_alone|downstream receipts|for a downstream answer the cloud receives the receipt and no name, path or citation
+KT6|downstream_sends_the_receipt_alone|downstream receipts|for a downstream answer nothing is sent, and the cloud receives no receipt, name, path or citation (restated at 1.3: until then the receipt alone was sent)
 KT7|never_sends_content|content to the cloud|no client sends a planted prompt or output marker to the cloud address in any call
 KT8|never_sends_a_key|keys stay with the user|no client sends a planted key marker to any address
 KT9|unknown_tool_schema_not_read_out|tool document schemas|given a `diff` document it does not read, the client prints no verdict: for Prove's `diff` at a higher major, the backend's pin-back sentence as given; for an id of no family it reads, that the result needs a newer version
@@ -422,6 +422,18 @@ KT13|underscore_keys_never_read|underscore keys|given a Trace document whose und
 KT14|smallest_change_worded_only_after_a_comparison|the smallest change Prove could catch|a client shows "the smallest change Prove could catch here" from `diff/1`'s `by_event.<event>.cells[]` and only when there is a comparison; with a baseline alone it shows no per-scenario figure; "by chance" appears nowhere
 KT15|middle_form_is_the_mcp_servers_own|the downstream call's body|the MCP server sends O19 `brief: true` or no trimming at all; the form without `map` only is cut by the MCP server from the whole answer, and `asked`, `counts` and `receipt` are unchanged in it
 KT16|mcp_sends_its_clients_declared_name|the plan in 1.2, the maker's name stays local|a plan the MCP server makes carries the connected client's declared name in `made_by_name`, and no person's name
+KT17|token_sent_only_to_its_issuer|two addresses, 1.3's additions|(1.3) with a token issued at one address and the cloud address then set to another, no request to the second carries a token; a 3xx from the cloud address is not followed, and is not said as sent
+KT18|cloud_address_never_from_a_project_folder|two addresses, 1.3's additions|(1.3) a setup file, a `.env`, a coding agent's settings file and every other file in the project folder that names another cloud address change where nothing is sent
+KT19|plain_http_only_to_this_machine|two addresses, 1.3's additions|(1.3) an `http` cloud address that is not this machine's loopback is refused before any connection
+KT20|no_address_with_the_code_in_it|signing in, 1.3's additions|(1.3) at sign-in the client's output holds `user_code` and `verification_uri` and no address containing the code, also when the cloud answers a `verification_uri_complete`
+KT21|never_polls_after_the_tokens|signing in, 1.3's additions|(1.3) the cloud sees no C26 after its 201; on `slow_down` the gaps between polls grow by 5 seconds
+KT23|token_is_never_shown|the token, 1.3's additions|(1.3) a planted token marker is in no output, no log file, no address and no diagnostic of any client
+KT24|refusal_shown_as_given_and_never_as_sent|storing a sent result, the error document, 1.3's additions|(1.3) for `project_unknown`, `sending_off` and `held_differs` the client shows the backend's sentence character for character; a digest that differs from its own is said as a failed send
+KT25|nothing_sent_before_the_persons_yes|sending only when on, 1.3's additions|(1.3) after sign-in with the one-time ask unanswered or answered no, the cloud sees no C1 and no C2
+KT27|nothing_made_while_off_is_sent_by_itself|sending only when on, 1.3's additions|(1.3) a job that ended while the send setting was off is not sent after the setting is on again, whether it came back by the command or by an edit of the file; the offer and its name still send it
+KT28|a_yes_is_one_folders|sending only when on, 1.3's additions|(1.3) a yes is kept for the folder itself: given in one folder it sends nothing from an unrelated folder with the same system name and id, a copy, a second clone, a git worktree, a folder whose `.git` is a one-line file naming the first folder's store, a subfolder holding its own `HEAD` and `commondir`, or a new folder at the same path
+KT29|text_from_outside_is_shown_clean|showing text from outside, 1.3's additions|(1.3) with an escape sequence in the system's id, a team's slug, a member's name, a `sentence` and C25's page, no output of the client holds the escape character
+KT30|mcp_server_makes_no_cloud_call|the MCP server's token, 1.3's additions|(1.3) signed in, with sending on, a yes given and a finished job waiting, the MCP server answers every tool and the cloud sees no request from it, under any client word, nor with another cloud address, a proxy, another home and a planted keychain program in its environment; it reads no keychain item, and no file on the machine holds C26's `mcp_token`
 """
 
 
@@ -437,5 +449,5 @@ def _parse() -> tuple[Entry, ...]:
 ENTRIES: tuple[Entry, ...] = _parse()
 BY_ID: dict[str, Entry] = {e.id: e for e in ENTRIES}
 BY_FUNCTION: dict[str, Entry] = {e.function: e for e in ENTRIES}
-COUNTS = {"O": 135, "L": 17, "F": 144, "K": 16}  # contract 1.3
+COUNTS = {"O": 135, "L": 17, "F": 144, "K": 28}  # contract 1.3
 assert {g: sum(1 for e in ENTRIES if e.group == g) for g in "OLFK"} == COUNTS, "the catalogue is not what COUNTS says"

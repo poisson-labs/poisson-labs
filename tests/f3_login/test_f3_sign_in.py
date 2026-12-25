@@ -7,6 +7,7 @@ import json
 import signal
 import time
 
+import f3_lines as lines
 import f3_support as s
 import pytest
 from f3_support import Box, StandIn
@@ -74,11 +75,10 @@ def test_the_code_works_for_as_many_whole_minutes_as_the_answer_says(box: Box, c
     assert f"The code works for {minutes} minutes. Ctrl-C stops.\n" in ran.out
 
 
-def test_in_a_folder_with_a_system_it_ends_as_it_does_anywhere(box: Box, cloud: StandIn) -> None:
-    """No line of a sign-in names a command this version does not have."""
+def test_in_a_folder_with_a_system_it_says_how_sending_is_turned_on(box: Box, cloud: StandIn) -> None:
     box.system()
     ran = box.signed_in(cloud)
-    assert ran.out.endswith("\n" + s.signed_in_as("Robin Tester", "fixture-team")), ran.said
+    assert ran.out.endswith("\n" + s.signed_in_as("Robin Tester", "fixture-team", then=lines.LOGIN_NO_TERMINAL)), ran.said
 
 
 def test_nothing_is_printed_while_it_waits(box: Box, cloud: StandIn) -> None:

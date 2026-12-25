@@ -11,6 +11,7 @@ import importlib
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -50,3 +51,17 @@ def box(new: Box) -> Box:
     """A machine the chat has opened on before, so a launch goes to the home prompt."""
     new.seen()
     return new
+
+
+@pytest.fixture
+def signed_in_machine(tmp_path: Path) -> Iterator[Any]:
+    """A machine of the tests of signing in (`tests/f3_login`): a keychain, a cloud and a clock of its own,
+    and a guard that notes every address tried and refuses each that is not this machine's."""
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "f3_login"))
+    import f3_support
+
+    made = f3_support.Box(tmp_path / "machine")
+    try:
+        yield made
+    finally:
+        made.close()

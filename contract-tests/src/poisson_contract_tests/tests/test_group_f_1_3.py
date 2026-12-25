@@ -230,7 +230,7 @@ def test_FT117_device_start_answers_a_code_and_no_filled_address(api, backend):
 
 @pytest.mark.needs("C25", "C26")
 def test_FT118_poll_is_pending_then_two_tokens(api, backend):
-    """Before the person's yes C26 answers 200 `pending` and no token; after it, 201 with two different tokens, `expires_at` 30 days on at most, `team` and `by`; and each token answers O3 as that member under its own client word."""
+    """Before the person's yes C26 answers 200 `pending` and no token; after it, 201 with one token, `cli_token`, and `mcp_token` null, `expires_at` 30 days on at most, `team` and `by`; the token answers O3 as that member under `cli` and `chat`, and answers 401 once its 30 days are over. Restated at 1.3.7: a sign-in gives one token."""
     started = C.start_sign_in(api)
     waiting = C.poll(api, started["poll"]).must_be(200)
     assert waiting.first_key == "schema" and waiting.json["schema"] == "poisson.api.device_token/1"
@@ -239,31 +239,31 @@ def test_FT118_poll_is_pending_then_two_tokens(api, backend):
     reply = C.poll(api, started["poll"]).must_be(201)
     made = reply.json
     assert reply.first_key == "schema" and made["schema"] == "poisson.api.device_token/1"
-    assert made["cli_token"] and made["mcp_token"] and made["cli_token"] != made["mcp_token"]
+    assert isinstance(made["cli_token"], str) and made["cli_token"]
+    assert "mcp_token" in made and made["mcp_token"] is None, "a second token was given"
     now = parse_utc(C.connect(api, backend)["expires_at"])
     assert UTC.match(made["expires_at"]) and abs((now - parse_utc(made["expires_at"])).total_seconds()) < 60
     assert PROJECT_NAME.match(made["team"]) and set(made["by"]) >= {"id", "name"}
-    for token, words in ((made["cli_token"], ("cli", "chat")), (made["mcp_token"], ("mcp",))):
-        for word in words:
-            who = api.get("/whoami", token=token, client=word).must_be(200).json
-            assert who["by"]["id"] == made["by"]["id"] and who["signed_in"] is True and sorted(who["scopes"]) == ["read", "send"], who
+    for word in ("cli", "chat"):
+        who = api.get("/whoami", token=made["cli_token"], client=word).must_be(200).json
+        assert who["by"]["id"] == made["by"]["id"] and who["signed_in"] is True and sorted(who["scopes"]) == ["read", "send"], who
     backend.advance(30 * A_DAY_S + 60)
-    assert ended(api, made["cli_token"]) and ended(api, made["mcp_token"], "mcp"), "a token outlives its 30 days"
+    assert ended(api, made["cli_token"]), "a token outlives its 30 days"
 
 
 @pytest.mark.needs("C25", "C26")
 def test_FT119_second_poll_ends_both_tokens(api, backend):
-    """A second C26 with a used value answers 409 `refused`, `replayed`, carries no token, and both tokens of that sign-in then answer 401."""
+    """A second C26 with a used value answers 409 `refused`, `replayed`, carries no token, and the token of that sign-in then answers 401. Restated at 1.3.7: a sign-in gives one token."""
     made = C.connect(api, backend)
-    assert not ended(api, made["cli_token"]) and not ended(api, made["mcp_token"], "mcp")
+    assert not ended(api, made["cli_token"])
     again = C.poll(api, made["poll"]).must_be_error(409, "refused", "replayed")
     assert not {"cli_token", "mcp_token"} & set(again.json)
-    assert ended(api, made["cli_token"]) and ended(api, made["mcp_token"], "mcp")
+    assert ended(api, made["cli_token"])
 
 
 @pytest.mark.needs("C25", "C26")
 def test_FT120_unknown_or_lapsed_poll_is_expired(api, backend):
-    """C26 with an unknown value, and with one past its life, approved or not, answers 409 `refused`, `expired`; for a person in two teams who named none, `team_required` is answered once with their `teams`, and the next poll says `expired`; and a sign-in that names one of them gives that team's tokens."""
+    """C26 with an unknown value, and with one past its life, approved or not, answers 409 `refused`, `expired`; for a person in two teams who named none, `team_required` is answered once with their `teams`, and the next poll says `expired`; and a sign-in that names one of them gives that team's token."""
     C.poll(api, "a-value-nobody-was-given").must_be_error(409, "refused", "expired")
     left, late = C.start_sign_in(api), C.start_sign_in(api)
     need(backend, "approve")(late["user_code"], "member")
@@ -284,25 +284,20 @@ def test_FT120_unknown_or_lapsed_poll_is_expired(api, backend):
 
 @pytest.mark.needs("C25", "C26")
 def test_FT121_token_bound_to_its_client_word(api, backend):
-    """The terminal's token under `mcp`, and the MCP server's under `cli` and `chat`, each answer 403 `not_allowed`; and so does either under `action`, `runner` and `dashboard`."""
+    """The terminal's token under `mcp`, `action`, `runner` and `dashboard` answers 403 `not_allowed` each time. Restated at 1.3.7: a sign-in gives one token."""
     made = C.connect(api, backend)
-    for token, words in ((made["cli_token"], ("mcp", "action", "runner", "dashboard")),
-                         (made["mcp_token"], ("cli", "chat", "action", "runner", "dashboard"))):
-        for word in words:
-            api.get("/whoami", token=token, client=word).must_be_error(403, "not_allowed")
+    for word in ("mcp", "action", "runner", "dashboard"):
+        api.get("/whoami", token=made["cli_token"], client=word).must_be_error(403, "not_allowed")
 
 
 @pytest.mark.needs("C25", "C26", "C27")
 def test_FT122_logout_ends_the_terminals_token_and_its_pair(api, backend):
-    """One C27 with the terminal's token answers 200 `poisson.api.logout/1`, `ended: true`, and both tokens of that sign-in then answer 401; a second sign-in of the same member keeps both of its tokens; and C27 with the MCP server's token ends that token alone, the terminal's still answering O3."""
+    """One C27 with the terminal's token answers 200 `poisson.api.logout/1`, `ended: true`, and that token then answers 401, to O3 and to a second C27; the token of a second sign-in of the same member goes on answering O3. Restated at 1.3.7: a sign-in gives one token."""
     first, second = C.connect(api, backend), C.connect(api, backend)
     assert first["by"]["id"] == second["by"]["id"]
     reply = api.post("/auth/logout", body=b"", token=first["cli_token"], key=None).must_be(200)
     assert reply.first_key == "schema" and reply.json == {"schema": "poisson.api.logout/1", "ended": True}
-    assert ended(api, first["cli_token"]) and ended(api, first["mcp_token"], "mcp")
-    assert not ended(api, second["cli_token"]) and not ended(api, second["mcp_token"], "mcp")
-    api.post("/auth/logout", body=b"", token=second["mcp_token"], client="mcp", key=None).must_be(200)
-    assert ended(api, second["mcp_token"], "mcp") and not ended(api, second["cli_token"])
+    assert ended(api, first["cli_token"]) and not ended(api, second["cli_token"])
     api.post("/auth/logout", body=b"", token=first["cli_token"], key=None).must_be_error(401, "bad_token")
 
 
@@ -332,7 +327,7 @@ def test_FT123_whoami_answers_a_send_only_token(api, fx, backend):
 
 @pytest.mark.needs("C1", "C20", "C22.1", "C22.3", "C25", "C26")
 def test_FT124_no_token_makes_a_session_only_call(api, fx, backend, contract_document):
-    """Every session-only call the backend serves answers 403 `not_allowed` to a member's token, the MCP server's, a machine's and a bad one alike, under the token's own client word and under `dashboard`, with a signed-in member's cookie beside it and without; and no project, switch or consent record has changed."""
+    """Every session-only call the backend serves answers 403 `not_allowed` to a member's token, a machine's and a bad one alike, under the token's own client word and under `dashboard`, with a signed-in member's cookie beside it and without; and no project, switch or consent record has changed. Restated at 1.3.7: a sign-in gives one token."""
     C.taking(api, fx, backend)
     admin = C.signed_in(api, backend)
     state = lambda: (admin.items("/projects"), C.state_of(admin))  # noqa: E731
@@ -340,11 +335,10 @@ def test_FT124_no_token_makes_a_session_only_call(api, fx, backend, contract_doc
     pooled = {"switch": "pooled_statistics", "value": True, "by": admin.member, "basis": before[1]["basis"],
               "text": C.entry(before[1], "pooled_statistics")["text_on"]["id"]}
     bodies = {("C20", "PUT"): pooled, ("C22.3", "POST"): {"name": C.OTHER_SYSTEM, "system": C.OTHER_SYSTEM, "by": admin.member}}
-    pair = C.connect(api, backend)
+    member = C.connect(api, backend)["cli_token"]
     asked = [c for c in calls.SESSION_ONLY if c.id in C.served(contract_document)]
     assert {("C20", "GET"), ("C20", "PUT"), ("C22.1", "GET"), ("C22.3", "POST")} <= {(c.id, c.method) for c in asked}
-    for token, word in ((pair["cli_token"], "cli"), (pair["mcp_token"], "mcp"), (loader_token(backend, "machine"), "action"),
-                        ("not-a-token-of-any-tenant", "cli")):
+    for token, word in ((member, "cli"), (loader_token(backend, "machine"), "action"), ("not-a-token-of-any-tenant", "cli")):
         for client in (word, "dashboard"):
             for extra in ({}, admin.extra):
                 for call in asked:

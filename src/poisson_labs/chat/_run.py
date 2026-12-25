@@ -260,10 +260,13 @@ class Runs:
         failures = failures_line(job.get("progress"))
         if failures is not None:
             items.append(Item(prefix=" " * 12, text=failures))
-        if status == "done" and after is not None:
+        if status != "done":
+            session.aside(items)
+        elif after is not None:
             session.aside(items, after=lambda: after(lab))
-            return
-        session.aside(items, after=(lambda: session.ended(lab, demo)) if status == "done" else None)
+        else:
+            session.aside(items, after=lambda: session.ended(lab, demo))
+        session.send_results()
 
     def _ran(self, lab: Any, job: Mapping[str, Any]) -> str | None:
         """The command the job's run ran, as the plan that started it names it."""

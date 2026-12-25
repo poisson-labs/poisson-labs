@@ -5,6 +5,7 @@ loads."""
 from __future__ import annotations
 
 import subprocess
+from typing import Any
 
 import pytest
 from f4_model import DOCTOR_LINES, NO_MODEL_HOME
@@ -409,6 +410,34 @@ def test_f4_4_on_a_first_run_too(new: Box) -> None:
         term.submit("/doctor")
         assert term.leave() == 0
     assert away(new) == []
+
+
+@pytest.mark.parametrize("yes", [True, False], ids=["with a yes for this folder", "with none"])
+def test_f4_4_signed_in_a_session_connects_to_this_machine_and_the_cloud_address_and_nothing_else(signed_in_machine: Any, yes: bool) -> None:
+    """The three above hold signed out. Signed in, the one address more is the one the sign-in was made at,
+    and all it is asked is to take the result that waited, where the person said yes to that; the lines
+    typed send nothing."""
+    from f3_support import END, host_port
+
+    machine, cloud = signed_in_machine, signed_in_machine.cloud()
+    lab = machine.lab()
+    for name in ("prompts/refunds.md", "agent/tools.py"):
+        (machine.project / name).parent.mkdir(exist_ok=True)
+        (machine.project / name).write_text("one\n", encoding="utf-8")
+    if yes:
+        machine.sends(cloud)
+    else:
+        cloud.project("cs-agents-prod", "cs-agents", send=True)
+        lab.set_send(True)
+        machine.signed_in(cloud)
+        machine.clock.advance(5)
+        cloud.requests.clear()
+    lab.made("cs-agents-compare-4")
+    machine.clock.advance(5)
+    ran = machine.at_terminal(typed=[*([] if yes else [END]), *(f"{line}\n" for line in EVERY_FORM), "/exit\n"], env={"TERM": "dumb"}, rest=END)
+    assert ran.refused == []
+    assert ran.reached == {("127.0.0.1", lab.port), *({host_port(cloud.address)} if yes else ())}
+    assert [one.raw for one in cloud.requests] == ([lab.record("cs-agents-compare-4")] if yes else [])
 
 
 def test_f4_4_the_harness_sees_a_call_out(box: Box) -> None:

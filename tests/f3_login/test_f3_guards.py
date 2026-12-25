@@ -100,3 +100,25 @@ def test_a_secret_is_seen_in_each_form_it_could_be_written_in() -> None:
     assert all(s.marked(form) for form in (secret, secret.encode().hex(), secret.encode().hex().upper(), base64.b64encode(secret.encode()),
                                            base64.b64encode(b"x" + secret.encode()), base64.b64encode(b"xy" + secret.encode())))
     assert not s.marked("a text with no secret in it: pc_cli_0123")
+
+
+def the_chat(box: Box, **env: str) -> s.Ran:
+    return box.at_terminal(typed=["/cloud\n", "/exit\n"], env={"TERM": "dumb", **env}, rest=s.END)
+
+
+def an_approval(box: Box, **env: str) -> s.Ran:
+    return box.at_terminal("approve", "cs-agents-compare-9-plan", env=env, rest="y\n")
+
+
+@pytest.mark.parametrize("run", [the_chat, an_approval], ids=["the chat", "poisson approve"])
+def test_a_try_at_the_real_keychain_from_the_chat_or_an_approval_fails_the_test(tmp_path, run) -> None:
+    box = Box(tmp_path / "another")
+    lab, cloud = box.lab(), box.cloud()
+    box.sends(cloud)
+    lab.made("cs-agents-compare-4")
+    lab.plan()
+    box.clock.advance(5)
+    run(box, F3_SECURITY=s.KEYCHAIN)
+    assert cloud.received("C1") == [], "a token was read though the keychain was never started"
+    with pytest.raises(AssertionError, match="the real keychain's program was started"):
+        box.close()

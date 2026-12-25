@@ -13,7 +13,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Collection, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Collection, Mapping, Protocol, Sequence
+
+if TYPE_CHECKING:
+    from .cloud import Cloud
 
 #: The client words a driver's `word` may be (the contract's client words, without the runner).
 WORDS = ("chat", "cli", "mcp", "dashboard", "action")
@@ -31,7 +34,11 @@ SCRIPTS = (
     "cloud_feature",  # ask for the timeline (C7), once
     "jobs",           # show the jobs list
     "sign_in",        # sign in, and send what the client sends
+    "sends",          # sign in and send from a machine of its own: the driver gives `machine()`
 )
+
+#: The script that is not run by `session`: a driver that states it gives `machine()`.
+SENDS = "sends"
 
 #: The one script every surface has: every call it can make, once round.
 ALWAYS = "everything"
@@ -58,6 +65,65 @@ class World:
     client_name: str | None = None
 
 
+class Machine(Protocol):
+    """One made-up machine for the clients of contract 1.3 (KT17 to KT30): a home folder, one registered
+    system whose setup names `system` and `system_id`, a local server with that system's jobs, a keychain of its
+    own, and a clock that moves only when it is told to. Nothing on it reaches a network, an account or
+    a real keychain. What a person types is typed at a terminal, and each answer is what they type at
+    the next question; a question with no answer given is left with the end of input."""
+
+    project: Path             #: the system's folder, which holds its setup file
+    system: str               #: the system's name
+    system_id: str            #: the system's id
+    address_variable: str     #: the variable a person sets to name another cloud address
+
+    def cloud(self, **how: Any) -> "Cloud":
+        """A stand-in cloud telling the time by this machine's clock."""
+
+    def later(self, seconds: float = 5) -> None:
+        """The clock moves on."""
+
+    def sign_in(self, address: str, *answers: str, approves: bool = True) -> str:
+        """The person signs in at this address in the system's folder, and approves in the browser at once
+        (`approves=False`: the test does, or nobody). `answers` are typed at what it asks. Gives what was
+        shown. A sign-in that fails gives what it said."""
+
+    def sign_out(self) -> str: ...
+
+    def setting(self, on: bool, *, typed: bool = True) -> str:
+        """The repository's send setting: by the client's command, or (`typed=False`) by an edit of the file."""
+
+    def job(self, system: str | None = None) -> tuple[str, bytes]:
+        """A job of the system's that ends now. Its result's name, and the bytes of its record."""
+
+    def passes(self, folder: Path | None = None, *, env: Mapping[str, str] | None = None) -> str:
+        """What this client does that sends what is waiting, by itself, in this folder."""
+
+    def send(self, name: str, folder: Path | None = None) -> str:
+        """One result sent by its name, as a person types it."""
+
+    def earlier(self, *answers: str) -> str:
+        """The offer of earlier results, asked for."""
+
+    def register(self, folder: Path, system: str) -> bool:
+        """The folder registered with the local server under this name. False where it refuses."""
+
+    def everything(self, *, env: Mapping[str, str] | None = None) -> str:
+        """Every command this client has that changes nothing, once round; for the MCP server, every tool."""
+
+    def kept(self) -> dict[str, bytes]:
+        """Every file on the machine but where the token is kept, and the words every program was
+        started with, by a name each."""
+
+    def reached(self) -> list[tuple[str, int]]:
+        """Every host and port a client on this machine connected to or tried to, so far."""
+
+    def keychain_asked(self) -> int:
+        """How many times its keychain was asked for anything, so far."""
+
+    def close(self) -> None: ...
+
+
 class Client(Protocol):
     """One lab client, driven."""
 
@@ -80,6 +146,9 @@ class Client(Protocol):
         text. For the MCP server that is the text of its tool results. Only a script
         the driver states in `scripts` is ever asked for."""
 
+    def machine(self, scratch: Path) -> Machine:
+        """A new machine in this empty folder. Only a driver that states `sends` gives it (since 1.3.6)."""
+
     def tools(self) -> Sequence[str]:
         """The tools the MCP server lists. Any other client gives an empty list."""
 
@@ -95,6 +164,8 @@ def scripts_problem(client: Any) -> str | None:
     unknown = sorted(set(stated) - set(SCRIPTS))
     if unknown:
         return f"`scripts` names {unknown}, which are not scripts; the scripts are {list(SCRIPTS)}"
+    if SENDS in stated and not callable(getattr(client, "machine", None)):
+        return f"`scripts` names `{SENDS}`, and the driver has no `machine` (CLIENTS.md)"
     if ALWAYS not in stated:
         return f"`scripts` leaves out `{ALWAYS}`, which every surface has"
     return None

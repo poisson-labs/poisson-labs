@@ -309,7 +309,7 @@ class Flow:
                 raise Stop(f"{self._unread(status)}. No token was kept. {_not_confirmed(None)}")
             by = {"id": by["id"], "name": by.get("name")}
             where, copy = _keep.keep(token, {"address": self.address, "team": team, "by": by, "expires_at": doc["expires_at"],
-                                             "signed_in_at": _clock.now().strftime("%Y-%m-%dT%H:%M:%SZ")})
+                                             "signed_in_at": _clock.stamp()})
             return SignedIn(by, team, str(ends), where, copy)
         except _keep.NotKept as not_kept:
             why, left = not_kept.why, not_kept.left

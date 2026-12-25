@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import UTC, datetime
+
+from poisson_labs.cloud import _clock
 
 #: What each kind of text is cut to: a name or an id, and a sentence of the backend's.
 NAME, SENTENCE = 80, 300
@@ -54,10 +55,5 @@ def holds_a_token(line: str) -> bool:
 
 def day(stamp: object) -> str | None:
     """The day of a time the backend wrote, in UTC, or `None` where it is no time with a zone."""
-    if not isinstance(stamp, str):
-        return None
-    try:
-        at = datetime.fromisoformat(stamp)
-        return None if at.tzinfo is None else at.astimezone(UTC).date().isoformat()
-    except (ValueError, OverflowError):
-        return None
+    at = _clock.when(stamp)
+    return None if at is None else at.date().isoformat()

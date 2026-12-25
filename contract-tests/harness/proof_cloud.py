@@ -129,7 +129,7 @@ class WrongCloud(Cloud):
         token = self.issued.get(request.token or "")
         if token is not None and planted("token_under_any_word"):
             return Caller(token.tenant, token.member, token)
-        if token is not None and token.kind == "mcp" and request.client == "cli" and planted("mcp_token_works_as_cli"):
+        if token is not None and token.kind == "cli" and request.client == "mcp" and planted("terminal_token_works_as_mcp"):
             return Caller(token.tenant, token.member, token)
         if token is not None and call.id == "O3" and "read" not in token.scopes and planted("whoami_needs_read"):
             raise Refuse(error(403, "not_allowed", sentence="That token may not read."))
@@ -192,6 +192,8 @@ class WrongCloud(Cloud):
             signin.state = "approved"
         if answer.status == 201 and planted("one_token_for_both"):
             answer.body["mcp_token"] = answer.body["cli_token"]
+        if answer.status == 201 and planted("second_token_not_named"):
+            del answer.body["mcp_token"]
         if answer.status == 201 and planted("token_never_expires"):
             self.issued[answer.body["cli_token"]].expires += cloud_module.TOKEN_LIFE
         return answer
@@ -200,10 +202,13 @@ class WrongCloud(Cloud):
         if planted("replay_ends_nothing"):
             return error(409, "refused", "replayed")
         answer = super().replayed(signin)
-        for token in self.issued.values():
-            if token.pair == signin.poll and token.kind == "mcp" and planted("replay_ends_the_terminals_alone"):
-                token.ended = False
+        if planted("replay_answers_the_token"):
+            answer.body["cli_token"] = next(token.text for token in self.issued.values() if token.pair == signin.poll)
         return answer
+
+    def issue(self, member: cloud_module.Member, team: str | None = None, pair: str | None = None) -> tuple[Token, Token | None]:
+        self.second_token = planted("second_token_given")
+        return super().issue(member, team, pair)
 
     def not_connected(self, signin: SignIn) -> tuple[str | None, dict]:
         reason, more = super().not_connected(signin)
@@ -212,12 +217,10 @@ class WrongCloud(Cloud):
         return reason, more
 
     def ended_with(self, token: Token) -> list[Token]:
-        if planted("logout_ends_the_presented_token_alone"):
-            return [token]
+        if planted("logout_ends_nothing"):
+            return []
         if planted("logout_ends_the_members_every_token"):
             return [t for t in self.issued.values() if t.member is token.member]
-        if planted("mcp_logout_ends_the_terminals"):
-            return [t for t in self.issued.values() if t.pair == token.pair]
         return super().ended_with(token)
 
     # ---- projects

@@ -168,11 +168,11 @@ class Driver:
         answer = self.ask("POST", f"/systems/{self.system}/downstream", self.downstream_body()).json
         envelope = self.cut(answer["downstream"])
         self.say(json.dumps(envelope))
-        if send and self.sending():
+        if send and planted("sends_a_citation") and self.sending():
+            cited = sorted(at for ats in answer["downstream"]["declared"].values() for at in ats)[0]
+            self.ask("GET", "/whoami?at=" + urllib.parse.quote(cited, safe=""), cloud=True)
+        if send and planted("sends_the_receipt") and self.sending():
             receipt = answer["downstream"]["receipt"]
-            if planted("sends_a_citation"):
-                cited = sorted(at for ats in answer["downstream"]["declared"].values() for at in ats)[0]
-                self.ask("GET", "/whoami?at=" + urllib.parse.quote(cited, safe=""), cloud=True)
             self.ask("POST", "/downstream/before", {"receipt": receipt}, cloud=True)
             preview = self.ask("GET", f"/results/{receipt['id']}/preview")
             if preview.status == 200:
@@ -208,6 +208,10 @@ class Driver:
                     self.say(f"Sent {newest[0]['name']}.")
 
     def do_everything(self) -> None:
+        if planted("signed_out_asks_home_what_it_holds") and not self.world.signed_in:
+            self.ask("POST", "/results/have", {"ids": []})
+        if planted("sends_with_no_token") and self.world.cloud and not self.world.signed_in:
+            self.ask("POST", "/results", raw=b"{}", cloud=True)
         self.ask("GET", "/systems")
         self.do_verdict()
         self.do_baseline()

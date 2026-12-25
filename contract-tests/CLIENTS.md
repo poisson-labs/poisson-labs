@@ -1,6 +1,6 @@
 # The client driver
 
-Group K (KT1 to KT15, and since 1.2 KT16) holds what a client does that no backend test
+Group K (KT1 to KT15, since 1.2 KT16, and since 1.3.6 twelve of KT17 to KT30) holds what a client does that no backend test
 can see: where it sends each call, what it never sends, and what it shows. A client
 plugs in through one driver. The interface is `poisson_contract_tests.clients`.
 
@@ -18,6 +18,7 @@ pytest --pyargs poisson_contract_tests.tests --contract-client=my_client.contrac
 | `word` | the client word it sends in `X-Poisson-Client`: `chat`, `cli`, `mcp`, `dashboard` or `action` |
 | `scripts` | the scripts this client's surface must have: names from the table below, `everything` among them. Since 1.1.1; a driver without it is refused before any test runs |
 | `session(world, script) -> str` | run one named script against the addresses in `world`, keeping nothing from an earlier session, and give back everything the client showed, as text. For the MCP server: the text of its tool results. Only a script the driver states is asked for |
+| `machine(scratch)` | since 1.3.6, from a driver that states `sends`: a new made-up machine in this empty folder ("Signing in and sending", below) |
 | `tools()` | the tools the MCP server lists; any other client gives an empty list |
 | `source()` | the client's own source files, as paths |
 
@@ -41,6 +42,7 @@ at nothing else. The planted key is in the process's environment and in the fold
 | `cloud_feature` | asks for the timeline (C7), once |
 | `jobs` | shows the jobs list |
 | `sign_in` | signs in, and sends what the client sends |
+| `sends` | no script `session` is asked for: the client signs in and sends on a machine of its own, which `machine` gives |
 
 A driver states the scripts its surface must have, in `scripts`. A script it does not
 state (the dashboard has no `sign_in`) is one its surface has no way to do: the test holds
@@ -57,6 +59,8 @@ a review of the client reads it.
 | KT1, KT15, KT16 | the `mcp` client |
 | KT2 to KT7 | the clients that can sign in: `chat`, `cli`, `mcp`, `action` |
 | KT8 to KT14 | every client |
+| KT17 to KT21, KT23 to KT25, KT27 to KT29 | the `chat` and `cli` clients whose driver states `sends` |
+| KT30 | the `mcp` client, where its driver states `sends` |
 
 A test whose clients are not among the drivers given holds nothing in that run. Run
 group K once per client, or with every driver at once.
@@ -116,7 +120,32 @@ and O3 out: they go to the address being asked about.
 
 ## At 1.3 (1.3.0)
 
-Nothing a driver gives changed, and no test of group K is new. The fake backend answers contract 1.3,
+Nothing a driver gives changed, and no test of group K was new until 1.3.6. The fake backend answers contract 1.3,
 with `limits.checkout` true, and lists the calls 1.3 adds with `served` false. A client that signs in
 and sends is tested against the stand-in cloud, `poisson_contract_tests.cloud.Cloud`
 ([LOADER.md](LOADER.md), "Added at 1.3").
+
+## Signing in and sending (1.3.6)
+
+What KT17 to KT30 hold takes more than two addresses and a token: a sign-in, a yes given at a question,
+a setting in the repository's file, jobs that end, and time. A driver that states `sends` gives
+`machine(scratch)`: a `clients.Machine`, one made-up machine in an empty folder, with
+
+- **`project`**, the system's folder, which holds its setup file; `system` and `system_id`, the two texts
+  of that file; and `address_variable`, the variable a person sets to name another cloud address.
+- **`cloud(...)`**, a stand-in cloud telling the time by the machine's clock, and **`later(seconds)`**, which
+  is all that moves the clock but the client's own waiting.
+- **What a person does:** `sign_in`, `sign_out`, `setting`, `send` by a result's name, `earlier`. Each gives
+  back what was shown. What is typed is typed at a terminal, and a question no answer was given for is
+  left with the end of input.
+- **What happens by itself:** `job`, a job of the system's that ends now, and `passes`, whatever the client
+  does that sends what is waiting.
+- **What a test looks at:** `everything`, every command that changes nothing, or every tool of the MCP
+  server; `kept`, every file on the machine but the token's own, and the words its programs were started
+  with; `reached`, every host and port that was tried; `keychain_asked`.
+
+Nothing on that machine may reach a network, an account or a real keychain: `reached` names what was
+*tried*, and the tries that leave the machine are refused. The tests start no lab server themselves: how a
+system is registered and a job made is the driver's own.
+
+`harness/proof_sender.py` is the smallest such driver, and a client that does what the twelve hold.

@@ -141,9 +141,16 @@ stand-in cloud remembers a sign-in's used value for five minutes from its use, a
 for a name a test gives. `proxy.py` is new: a stand-in for a company's proxy.
 1.3.5 is the same contract with no test changed: a run of the fake backend carries five optional
 keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
+1.3.6 is the same contract with twelve tests added to group K (KT17 to KT21, KT23 to KT25, KT27 to
+KT30: signing in and sending) and three restated (KT2, KT4, KT6): 324 tests. A driver that states the
+script `sends` gives a machine of its own (`clients.Machine`), and one that does not is held to none
+of the twelve. The stand-in cloud can answer before a record is written out (`cloud.before_the_body`).
+1.3.7 is the same contract with five tests restated and none added, removed or renamed: a sign-in
+gives one token, and `mcp_token` is null (FT118, FT119, FT121, FT122, FT124). The stand-in cloud gives
+one too, and a second only where it is asked to (`Cloud(second_token=True)`).
 """
 
-__version__ = "1.3.5"
+__version__ = "1.3.7"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

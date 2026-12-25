@@ -15,7 +15,7 @@ import pytest
 
 from poisson_contract_tests import cloud as cloud_module
 from poisson_contract_tests import fixture as fixture_module
-from poisson_contract_tests.cloud import Cloud
+from poisson_contract_tests.cloud import Cloud, before_the_body
 from poisson_contract_tests.plugin import TEST_INSTALL
 from poisson_contract_tests.tests import at_cloud as C
 from poisson_contract_tests.wire import Api
@@ -125,7 +125,7 @@ def test_every_reason_a_poll_can_be_refused_with_has_its_sentence(cloud):
 
 @pytest.mark.parametrize(("later", "reason"), [(0, "replayed"), (299, "replayed"), (301, "expired")])
 def test_a_used_value_is_remembered_for_five_minutes_from_its_use(cloud, later, reason):
-    """Polled again in that time, both tokens are ended, also after the code's own life; later it is not known."""
+    """Polled again in that time, the token is ended, also after the code's own life; later it is not known."""
     api = client(cloud)
     started = api.post("/auth/device", {}, token=None).must_be(200).json
     cloud.advance(290)
@@ -133,7 +133,37 @@ def test_a_used_value_is_remembered_for_five_minutes_from_its_use(cloud, later, 
     given = api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be(201).json
     cloud.advance(later)
     api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be_error(409, "refused", reason)
-    assert {cloud.issued[given[name]].ended for name in ("cli_token", "mcp_token")} == {reason == "replayed"}
+    assert cloud.issued[given["cli_token"]].ended is (reason == "replayed")
+
+
+def test_a_sign_in_gives_one_token_and_a_second_where_it_is_asked_to():
+    """The second is the MCP server's alone: refused under the terminal's words, ended by itself with its own sign-out,
+    and ended with the terminal's by a sign-out there or a second poll."""
+
+    def given(cloud: Cloud) -> tuple[dict, str]:
+        cloud.approve_next = "member"
+        poll = C.start_sign_in(Api(cloud.address, None, TEST_INSTALL))["poll"]
+        return C.poll(Api(cloud.address, None, TEST_INSTALL), poll).must_be(201).json, poll
+
+    with Cloud() as cloud:
+        made, _ = given(cloud)
+        assert made["mcp_token"] is None and list(cloud.issued) == [made["cli_token"]] and cloud.sign_in()[1] is None
+    with Cloud(second_token=True) as cloud:
+        api = Api(cloud.address, None, TEST_INSTALL)
+        ended = lambda made: [cloud.issued[made[name]].ended for name in ("cli_token", "mcp_token")]  # noqa: E731
+        first, _ = given(cloud)
+        assert first["mcp_token"] and first["mcp_token"] != first["cli_token"] and cloud_module.MARK in first["mcp_token"]
+        api.get("/whoami", token=first["mcp_token"], client="mcp").must_be(200)
+        for word in ("cli", "chat"):
+            api.get("/whoami", token=first["mcp_token"], client=word).must_be_error(403, "not_allowed")
+        api.post("/auth/logout", body=b"", token=first["mcp_token"], client="mcp", key=None).must_be(200)
+        assert ended(first) == [False, True]
+        second, _ = given(cloud)
+        api.post("/auth/logout", body=b"", token=second["cli_token"], key=None).must_be(200)
+        assert ended(second) == [True, True] and ended(first) == [False, True]
+        third, poll = given(cloud)
+        C.poll(api, poll).must_be_error(409, "refused", "replayed")
+        assert ended(third) == [True, True]
 
 
 def test_the_clock_health_restart_and_an_ended_token(cloud):
@@ -174,7 +204,7 @@ def test_every_secret_it_gives_carries_the_mark(cloud):
     started = C.start_sign_in(api)
     tokens = C.poll(api, started["poll"]).must_be(201).json
     machine = cloud.machine_token(cloud.project(SYSTEM, SYSTEM, True))
-    for secret in (started["poll"], tokens["cli_token"], tokens["mcp_token"], machine):
+    for secret in (started["poll"], tokens["cli_token"], machine):
         assert cloud_module.MARK in secret
 
 
@@ -191,3 +221,27 @@ def test_the_sweep_asks_the_served_calls_that_swept_names(tmp_path):
             assert asked <= set(every) and asked & set(some) == C.swept(document), some
     finally:
         backend.close()
+
+
+@pytest.mark.parametrize("hangs_up", [False, True], ids=["answers", "hangs_up"])
+def test_an_answer_can_come_before_the_body_is_read(cloud, hangs_up):
+    """The answer is there with most of the record unsent, the record is never read, and the connection is done."""
+    import socket
+
+    cloud.project(SYSTEM, SYSTEM, True)
+    token = cloud.sign_in("member")[0]
+    cloud.script("C1", before_the_body(413, "bad_request", "too_large", "Too large.", hang_up=hangs_up))
+    head = (f"POST /api/v1/results HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nX-Poisson-Client: cli\r\n"
+            f"X-Poisson-Contract: 1.3\r\nX-Poisson-Install: {TEST_INSTALL}\r\nIdempotency-Key: k\r\n"
+            "Content-Type: application/json\r\nContent-Length: 1000000\r\n\r\n")
+    with socket.create_connection(("127.0.0.1", cloud.port), timeout=20) as line:
+        line.sendall(head.encode() + b"{")
+        came = b""
+        while more := line.recv(65536):
+            came += more
+    if hangs_up:
+        assert came == b""
+    else:
+        assert came.startswith(b"HTTP/1.1 413 ") and b"Too large." in came
+    (seen,) = cloud.received("C1")
+    assert seen.raw == b"" and cloud.records() == {}

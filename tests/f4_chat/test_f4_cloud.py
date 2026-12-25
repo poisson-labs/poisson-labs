@@ -5,6 +5,10 @@ container.
 The chat runs in script mode in a box whose lab home points at a stand-in server on this
 machine's loopback. The stand-in answers `/health`, O16 and O17 for the box's system, keeps every
 request, and answers anything else 404. No test here reaches beyond loopback.
+
+Those tests are of a machine that names no Poisson Cloud and holds no sign-in, where the chat sends
+nothing. The last two are signed in, on a machine of the tests of signing in (`tests/f3_login`),
+where the third line says whether this machine sends.
 """
 
 from __future__ import annotations
@@ -199,3 +203,60 @@ def test_a_model_may_name_the_bare_form_alone() -> None:
         assert "/cloud" not in text.NAMES and "/cloud" not in text.MAY_NAME
     finally:
         text.list_cloud(False)
+
+
+# --- signed in ------------------------------------------------------------------------------------
+
+
+def typed(machine: Any, *lines: str) -> list[str]:
+    ran = machine.run(typed="".join(f"{line}\n" for line in (*lines, "/exit")))
+    assert ran.code == 0 and ran.refused == [], ran.said
+    return [" ".join(line.split()) for line in ran.out.splitlines()]
+
+
+def kept(machine: Any) -> dict[str, bytes]:
+    """The project and what the lab keeps under the home. The chat's own history is beside them."""
+    return {name: raw for name, raw in machine.files().items() if name.startswith("home/")}
+
+
+def test_cloud_signed_in_keeps_its_first_two_lines_and_says_whether_this_machine_sends(signed_in_machine: Any) -> None:
+    """Each time the third line is the state's own, and never that this version sends nothing."""
+    machine, cloud = signed_in_machine, signed_in_machine.cloud()
+    lab = machine.lab()
+    machine.sends(cloud)
+    before = kept(machine)
+    said_of: dict[str, str] = {}
+
+    def look(state: str, first: str) -> None:
+        lines = typed(machine, "/cloud")
+        at = lines.index(f"send [cloud] send is {first} in poisson.toml")
+        assert lines[at + 1] == WHOSE and NOTHING_SENT not in lines, lines
+        said_of[state] = lines[at + 2]
+
+    look("all three", "on")
+    assert kept(machine) == before and lab.asked("O17") == [] and cloud.received("C1") == [], "looking changed something"
+    lab.set_send(False)
+    look("the setting is off", "off")
+    lab.set_send(True)
+    assert machine.at_terminal("cloud", "send", "off").code == 0
+    lab.set_send(True)
+    look("no yes", "on")
+    assert machine.run("logout").code == 0
+    ran = machine.run(typed="/cloud\n/exit\n", at=cloud)
+    assert "not signed in, so nothing is sent. run poisson login in a terminal." in ran.out
+    assert said_of == {
+        "all three": "this machine sends this repo's results to Poisson Cloud (team fixture-team).",
+        "the setting is off": "nothing of this repo is sent from this machine: the setting is off.",
+        "no yes": "nothing of this repo is sent from this machine: you have not said yes here. /cloud send on",
+    }
+
+
+@pytest.mark.parametrize("line", ["/cloud send", "/cloud send yes", "/cloud on", "/cloud send on now", "/cloud send now", "/cloud send earlier"])
+def test_cloud_signed_in_has_the_same_three_forms(signed_in_machine: Any, line: str) -> None:
+    machine, cloud = signed_in_machine, signed_in_machine.cloud()
+    lab = machine.lab()
+    machine.signed_in(cloud)
+    cloud.requests.clear()
+    before = kept(machine)
+    assert TAKES in typed(machine, line)
+    assert kept(machine) == before and lab.asked("O17") == [] and cloud.requests == []
