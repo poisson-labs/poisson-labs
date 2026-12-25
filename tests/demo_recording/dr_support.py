@@ -80,7 +80,7 @@ DESIGN_KEYS = ("change", "outcome", "scenarios", "replicates", "sized_to_catch",
 BLOCK_KEYS = ("commit", "source_repo", "patch_sha256", "file", "label", "scenarios", "replicates", "max_mde", "smoke", "pilot",
               "salt", "design", "design_sha256", "spent_before_usd")
 #: The git commands the job may run in the registered checkout, by their first word.
-GIT_ALLOWED = ("rev-parse", "cat-file", "archive", "ls-files", "status")
+GIT_ALLOWED = ("rev-parse", "cat-file", "archive", "ls-files", "status", "ls-tree")
 #: The fixture agent's declared calls, as the keyless demo's fixture writes them.
 AGENT_CALLS = 'calls = ["bookings", "refund-policy"]'
 #: The attributes the fixture agent gives a tool call's span, and the ones the fork's agent gives it.

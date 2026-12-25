@@ -745,7 +745,8 @@ class Lab:
         """Every run Prove lists for the system's store, each with what the lab knows of it: its
         name, its role, who started it and the commit it ran on, all from the job that made it. A
         run the lab did not make has none of these, and is named from Prove's own number."""
-        from . import _versions as versions     # here, not above: the families read this module
+        from . import _measured as measured     # here, not above: the families read this module
+        from . import _versions as versions
 
         doc = tools.runs_document(folder)
         made = self.run_names(slug)
@@ -772,7 +773,10 @@ class Lab:
                           episodes=episodes, cost_usd=self.run_cost(known, entry),
                           captured={"steps": read["steps"], "text": read["text"]},
                           started=job.get("started") if job else None, commit=known.get("commit") if known else None,
-                          prove=entry)
+                          prove=entry,
+                          # What the run measured. `null` is not known: a run the lab did not
+                          # make, or one an earlier version made. It is never worked out later.
+                          **{key: known.get(key) if known else None for key in measured.KEYS})
             # The agent version the run recorded, `{id, short, tags}`,
             # or `null` with the reason word in `not_versioned`.
             record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)

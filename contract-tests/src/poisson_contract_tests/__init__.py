@@ -139,9 +139,11 @@ call sent again with its key may answer its first call's status or 200 (OT74, OT
 and OT8 asks for one answer of each call the backend serves in place of a fixed number. The
 stand-in cloud remembers a sign-in's used value for five minutes from its use, and can serve TLS
 for a name a test gives. `proxy.py` is new: a stand-in for a company's proxy.
+1.3.5 is the same contract with no test changed: a run of the fake backend carries five optional
+keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
 """
 
-__version__ = "1.3.4"
+__version__ = "1.3.5"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

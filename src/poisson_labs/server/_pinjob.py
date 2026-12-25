@@ -29,6 +29,7 @@ from typing import Any
 from ..pinned._record import one_conversation
 from . import _files as files
 from . import _jobs as jobs
+from . import _measured as measured
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
@@ -125,8 +126,8 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
     """How a conversation that did not resolve ended, when the folder still holds the code it ran
     on: a recording of it made now has nothing to pin. `None` when it resolved, when the code has
     changed since (a failure is pinned after its fix), and whenever either is not known: a run
-    that kept no digest of its tree, one of another model, on this machine or not, or one whose
-    rows cannot be read."""
+    whose record does not say all of what it measured (`_measured.stands`), one of another model, on
+    this machine or not, or one whose rows cannot be read."""
     from . import _fixes as fixes
     from . import _pins as pins
 
@@ -136,11 +137,7 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
         run = next((r for r in made.values() if r.get("role") == "new" and key in (r["held"]["job"]["name"], r["held"]["job"].get("id"))), None)
     else:
         run = made.get(selecting_run(lab, slug, kind, key)["prove_run"])
-    then = run.get("commit") if run is not None else None
-    if run is None or run.get("arm") in ("model", "local") or not isinstance(then, dict) or not isinstance(run.get("tree"), str):
-        return None
-    now = tools.commit(folder)
-    if now is None or now["sha"] != then.get("sha") or tools.tree_digest(folder) != run["tree"]:
+    if run is None or run.get("arm") in ("model", "local") or not measured.stands(run, folder):
         return None
     good = pins.resolved_outcomes(setups.read(folder))
     for (_, held), row in fixes.conversation_rows(folder, run["prove_run"]).items():
@@ -713,11 +710,12 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
             return "stopped", {"stop_reason": "person"}, "Stopped. What was recorded is kept."
         code, setup_file, commit = folder, folder / files.SETUP_NAME, here
         if at is not None:
-            if not arms.export(folder, at, export) or not arms.place_setup(export, folder / files.SETUP_NAME):
-                return "failed", {}, arms.why_not(folder, "The code before could not be exported with git archive.")
+            code = arms.code_in(folder, export)
+            if not arms.export(folder, at, export) or not arms.place_setup(code, folder / files.SETUP_NAME):
+                return "failed", {}, arms.why_not(folder, "The code before could not be exported with git archive.", at)
             if does.get("fault") is not None and (folder / "break.toml").is_file():
-                arms.place_setup(export, folder / "break.toml")
-            code, setup_file, commit = export, export / files.SETUP_NAME, {"sha": at, "branch": None, "dirty": False}
+                arms.place_setup(code, folder / "break.toml")
+            setup_file, commit = code / files.SETUP_NAME, {"sha": at, "branch": None, "dirty": False}
         spec_folder = job_folder / ("spec-old" if side == "old" else "spec")
         # The spec declares what the plan was approved on: nothing for recorded replies, else
         # this side's measured figure.
@@ -965,14 +963,18 @@ def pin_check(*, pin: dict[str, Any], copy: Path, folder: Path, work: Path) -> d
     export = Path(work) / "export"
     try:
         if not arms.export(Path(folder), commit, export):
-            return {"here": here, "before": None}
+            # There is code before, and it could not be copied. The test has run here by now.
+            reason = arms.in_the_way(Path(folder), commit)
+            message = arms.why_not(Path(folder), COULD_NOT_RUN) if reason is None else arms.IN_THE_WAY[reason]
+            return {"here": here, "before": {"commit": commit, "holds": None, "message": message}}
+        code = arms.code_in(Path(folder), export)
         if pin.get("fault") is not None and (Path(folder) / "break.toml").is_file():
-            arms.place_setup(export, Path(folder) / "break.toml")
+            arms.place_setup(code, Path(folder) / "break.toml")
         setup = Path(folder) / files.SETUP_NAME
-        if setup.is_file() and not arms.place_setup(export, setup):
+        if setup.is_file() and not arms.place_setup(code, setup):
             there = {"holds": False, "message": COULD_NOT_RUN, "ran": False}
         else:
-            there = check_in(Path(copy), export, Path(folder))
+            there = check_in(Path(copy), code, Path(folder))
     finally:
         arms.remove(export)
     return {"here": here, "before": {"commit": commit, "holds": there["holds"] if there["ran"] else None,

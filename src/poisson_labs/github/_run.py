@@ -110,6 +110,14 @@ def _text(amount: Decimal) -> str:
     return format(amount, "f")
 
 
+def _not_run(reason: str, measuring_spent: Decimal | None, **fields: Any) -> str:
+    """The status of a job not started for what it may cost: the fixed line, which says that
+    nothing was spent, or the one that says what a first baseline's measuring spent before it."""
+    if measuring_spent is None:
+        return words.status_note(reason, **fields)
+    return words._status.after_measuring(reason, spent=measuring_spent, **fields)
+
+
 def _when(value: Any) -> datetime | None:
     if not isinstance(value, str):
         return None
@@ -456,6 +464,8 @@ class Run:
             # Nothing is left of the month: no plan is made, and no cap of nothing is sent.
             self.over_month(system, None, left)
             return
+        # What the run may still spend of its own cap: all of it, until a first baseline measures.
+        run_left = settings.cap
         cap = settings.cap_text if settings.cap <= left else _text(left)
         body: dict[str, Any] = {"kind": "compare" if e.kind == "check" else "baseline", "where": "this_machine", "cap_usd": cap}
         if e.kind == "check":
@@ -470,19 +480,28 @@ class Run:
         plan = planned.json if isinstance(planned.json, dict) else {}
         report["ran"] = [line for line in (plan.get("ran"),) if isinstance(line, str)]
         told = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
-        measured_first = False
+        measuring_spent: Decimal | None = None       # what a first baseline's measuring spent, once it has
         if e.kind == "baseline" and told.get("reason") == "not_measured" and isinstance(told.get("next"), dict) and left > 0:
             # A runner's first baseline has nothing measured: the smoke the plan names measures
             # it, once, under this run's cap and counted in the month; then it is planned again.
-            smoke_spent = self.measure_first(system, dict(told["next"]), cap)
-            if smoke_spent is None:
+            # The two are one run and share its cap: the baseline's is what the smoke left of it,
+            # or what is left of the month where that is less.
+            measuring_spent = self.measure_first(system, dict(told["next"]), cap, left)
+            if measuring_spent is None:
                 return
-            measured_first = True
-            spent += smoke_spent
+            spent += measuring_spent
             self.month_spent = spent
             left = max(Decimal(0), settings.month - spent)
-            cap = settings.cap_text if settings.cap <= left else _text(left)
+            run_left = max(Decimal(0), settings.cap - measuring_spent)
             report["month"] = {"spent": spent, "cap": settings.month_text}
+            # As above, no plan is made with nothing left, and no cap of nothing is sent.
+            if run_left <= 0:
+                self.end(system, Ending("over_cap", "pending", _not_run("over_cap", measuring_spent, cap=settings.cap_text)))
+                return
+            if left <= 0:
+                self.over_month(system, None, left, measuring_spent)
+                return
+            cap = _text(min(run_left, left))
             body["cap_usd"] = cap
             planned = lab.post(f"/systems/{slug}/plans", body)
             if not planned.ok:
@@ -500,13 +519,14 @@ class Run:
             return
         estimate = _money(plan.get("estimate_usd"))
         if estimate is None:
-            self.end(system, Ending("no_estimate", "pending", words.status_note("no_estimate")))
+            self.end(system, Ending("no_estimate", "pending", _not_run("no_estimate", measuring_spent)))
             return
-        if estimate > settings.cap:
-            self.end(system, Ending("over_cap", "pending", words.status_note("over_cap", estimate=plan["estimate_usd"], cap=settings.cap_text)))
+        if estimate > run_left:
+            self.end(system, Ending("over_cap", "pending", _not_run(
+                "over_cap", measuring_spent, estimate=plan["estimate_usd"], left=run_left, cap=settings.cap_text)))
             return
         if estimate > left:
-            self.over_month(system, plan["estimate_usd"], left)
+            self.over_month(system, plan["estimate_usd"], left, measuring_spent)
             return
         episodes = plan.get("episodes") if isinstance(plan.get("episodes"), int) else 0
         covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
@@ -520,7 +540,7 @@ class Run:
         # own lock, so two checks started together cannot both fit the same month.
         started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {"month_cap_usd": settings.month_text}, key=key)
         if not started.ok and started.reason() == "over_month_cap":
-            self.over_month(system, plan["estimate_usd"], left)
+            self.over_month(system, plan["estimate_usd"], left, measuring_spent)
             return
         if not started.ok or not isinstance(started.json, dict):
             sentence = started.sentence()
@@ -561,16 +581,16 @@ class Run:
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
             line = self.baseline_line(system)
-            self.end(system, Ending(None, "success", words._status.measured_first(line) if measured_first else line))
+            self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
         self.read(system, job, plan)
 
-    def measure_first(self, system: System, body: dict[str, Any], cap: str) -> Decimal | None:
+    def measure_first(self, system: System, body: dict[str, Any], cap: str, left: Decimal) -> Decimal | None:
         """Plan the measuring smoke a first baseline names, start it and follow it to its end.
-        What it spent, or `None` when the step has ended (the smoke was refused, failed or
-        stopped), with that ending posted."""
-        lab = self.lab
-        assert lab is not None
+        `left` is what is left of the month before it. What it spent, or `None` when the step has
+        ended (the smoke was refused, failed or stopped), with that ending posted."""
+        lab, settings = self.lab, self.settings
+        assert lab is not None and settings is not None
         body.update(where="this_machine", cap_usd=cap)
         planned = lab.post(f"/systems/{labs.q(system.slug)}/plans", body)
         plan = planned.json if planned.ok and isinstance(planned.json, dict) else None
@@ -584,7 +604,10 @@ class Run:
         plan_cap = plan.get("cap_usd") if isinstance(plan.get("cap_usd"), str) else cap
         self.post(system, "pending", words._status.measuring_first(episodes, plan_cap))
         key = f"poisson-github-{system.slug}-{self.run_id}-{self.attempt}-measure"
-        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {}, key=key)
+        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {"month_cap_usd": settings.month_text}, key=key)
+        if not started.ok and started.reason() == "over_month_cap":
+            self.over_month(system, plan.get("estimate_usd"), left)
+            return None
         if not started.ok or not isinstance(started.json, dict):
             sentence = started.sentence()
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
@@ -645,15 +668,15 @@ class Run:
                 if job.get("status") in ENDED:
                     return job
 
-    def over_month(self, system: System, estimate: Any, left: Decimal) -> None:
-        """End a system not run for the month's cap. The status says so with no figure; the
-        estimate (when a plan was made), what is left and the month's cap go to the log and
-        the summary."""
+    def over_month(self, system: System, estimate: Any, left: Decimal, measuring_spent: Decimal | None = None) -> None:
+        """End a system not run for the month's cap. The status says so with no figure but what a
+        first baseline's measuring spent, when it did; the estimate (when a plan was made), what
+        is left and the month's cap go to the log and the summary."""
         settings = self.settings
         assert settings is not None
         system.report["month"] = {**(system.report.get("month") or {}), "cap": settings.month_text, "left": _text(left), "estimate": estimate}
         _say(words._summary.month_left(estimate, _text(left), settings.month_text))
-        self.end(system, Ending("over_month_cap", "pending", words.status_note("over_month_cap")))
+        self.end(system, Ending("over_month_cap", "pending", _not_run("over_month_cap", measuring_spent)))
 
     def stop(self, name: str) -> dict[str, Any]:
         """Ask the server to stop a job and wait for it to end, for as long as the server's own
@@ -790,7 +813,7 @@ class Run:
             return
         comparison = served.json
         system.comparison_name = comparison.get("name") or name
-        system.files["comparison.json"] = served.raw
+        system.files["comparison.json"] = _without_repos(served.raw)
         check = lab.get(f"/comparisons/{c}/check")
         check_doc = check.json if check.ok and isinstance(check.json, dict) else {}
         if check.ok:
@@ -801,7 +824,7 @@ class Run:
             if isinstance(run, str):
                 got = lab.get(f"/runs/{labs.q(run)}")
                 if got.ok:
-                    system.files[f"runs/{side}.json"] = got.raw
+                    system.files[f"runs/{side}.json"] = _without_repos(got.raw)
                 rows, _ = lab.items(f"/runs/{labs.q(run)}/rows")
                 system.files[f"rows/{side}.jsonl"] = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
         pairs, _ = lab.items(f"/comparisons/{c}/rows")
@@ -870,6 +893,24 @@ class Run:
         else:
             state = "success" if passed else "failure"
         self.end(system, Ending(None, state, line))
+
+
+def _without_repos(raw: bytes) -> bytes:
+    """A run, or a comparison and the two runs it carries, as the result file holds them: what the
+    server served, less each run's `repos`. That key names the branch, the commit and a digest of
+    every other repository the setup declares, a private one's too, and anyone signed in to GitHub
+    can download a public repository's artifacts. The rest is written as the server writes it,
+    every number with the characters it was served with."""
+    from poisson_labs.server import _wire as wire
+
+    served = wire.loads_exact(raw)
+    inside = served.get("runs")
+    runs = [run for run in (served, *(inside.values() if isinstance(inside, dict) else ())) if isinstance(run, dict) and "repos" in run]
+    if not runs:
+        return raw
+    for run in runs:
+        del run["repos"]
+    return wire.dumps(served).encode("utf-8")
 
 
 def _check_command(check: Any, compared: Any) -> str | None:

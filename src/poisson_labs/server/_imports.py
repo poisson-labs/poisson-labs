@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _files as files
+from . import _measured as measured
 from . import _wire as wire
 
 SCHEMA = "poisson.result_file/1"
@@ -218,15 +219,25 @@ def run(lab: Any, key: str) -> tuple[Imported, str] | None:
 # --- the answers ------------------------------------------------------------------------------------
 
 
+def _measured(run: Any) -> Any:
+    """A file's run record with every key that says what the run measured. A check's file never
+    holds `repos`, and an earlier version's holds none of them: a key that is missing is not
+    known, `null`, and nothing is read off this machine in its place."""
+    return {**run, **{key: None for key in measured.KEYS if key not in run}} if isinstance(run, dict) else run
+
+
 def comparison_record(held: Imported) -> dict[str, Any]:
     assert held.comparison is not None
-    return held.stands_apart(held.comparison)
+    record = held.stands_apart(held.comparison)
+    if isinstance(record.get("runs"), dict):
+        record["runs"] = {side: _measured(run) for side, run in record["runs"].items()}
+    return record
 
 
 def run_record(held: Imported, side: str) -> dict[str, Any]:
     document = held.runs[side]
     assert document is not None
-    return held.stands_apart(document)
+    return held.stands_apart(_measured(document))
 
 
 def check(held: Imported) -> dict[str, Any]:
