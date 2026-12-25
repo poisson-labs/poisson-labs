@@ -790,7 +790,7 @@ class Run:
             return
         comparison = served.json
         system.comparison_name = comparison.get("name") or name
-        system.files["comparison.json"] = served.raw
+        system.files["comparison.json"] = _without_repos(served.raw)
         check = lab.get(f"/comparisons/{c}/check")
         check_doc = check.json if check.ok and isinstance(check.json, dict) else {}
         if check.ok:
@@ -801,7 +801,7 @@ class Run:
             if isinstance(run, str):
                 got = lab.get(f"/runs/{labs.q(run)}")
                 if got.ok:
-                    system.files[f"runs/{side}.json"] = got.raw
+                    system.files[f"runs/{side}.json"] = _without_repos(got.raw)
                 rows, _ = lab.items(f"/runs/{labs.q(run)}/rows")
                 system.files[f"rows/{side}.jsonl"] = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
         pairs, _ = lab.items(f"/comparisons/{c}/rows")
@@ -870,6 +870,24 @@ class Run:
         else:
             state = "success" if passed else "failure"
         self.end(system, Ending(None, state, line))
+
+
+def _without_repos(raw: bytes) -> bytes:
+    """A run, or a comparison and the two runs it carries, as the result file holds them: what the
+    server served, less each run's `repos`. That key names the branch, the commit and a digest of
+    every other repository the setup declares, a private one's too, and anyone signed in to GitHub
+    can download a public repository's artifacts. The rest is written as the server writes it,
+    every number with the characters it was served with."""
+    from poisson_labs.server import _wire as wire
+
+    served = wire.loads_exact(raw)
+    inside = served.get("runs")
+    runs = [run for run in (served, *(inside.values() if isinstance(inside, dict) else ())) if isinstance(run, dict) and "repos" in run]
+    if not runs:
+        return raw
+    for run in runs:
+        del run["repos"]
+    return wire.dumps(served).encode("utf-8")
 
 
 def _check_command(check: Any, compared: Any) -> str | None:
