@@ -123,6 +123,19 @@ def test_every_reason_a_poll_can_be_refused_with_has_its_sentence(cloud):
         assert cloud_module.SENTENCES[reason], reason
 
 
+@pytest.mark.parametrize(("later", "reason"), [(0, "replayed"), (299, "replayed"), (301, "expired")])
+def test_a_used_value_is_remembered_for_five_minutes_from_its_use(cloud, later, reason):
+    """Polled again in that time, both tokens are ended, also after the code's own life; later it is not known."""
+    api = client(cloud)
+    started = api.post("/auth/device", {}, token=None).must_be(200).json
+    cloud.advance(290)
+    cloud.approve(started["user_code"])
+    given = api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be(201).json
+    cloud.advance(later)
+    api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be_error(409, "refused", reason)
+    assert {cloud.issued[given[name]].ended for name in ("cli_token", "mcp_token")} == {reason == "replayed"}
+
+
 def test_the_clock_health_restart_and_an_ended_token(cloud):
     api = client(cloud)
     api.get("/whoami").must_be(200)

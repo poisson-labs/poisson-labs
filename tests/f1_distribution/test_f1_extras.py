@@ -195,16 +195,19 @@ def test_f1_s2_the_price_table_in_the_wheel_is_dated_rows_and_holds_no_key(lab: 
 
 
 def test_f1_s2_outside_the_server_and_the_model_no_file_imports_a_network_module(lab: Lab) -> None:
-    """The open lab's one outbound connection, the pull request's status on GitHub's API, is in
-    `github/_hub.py`. That one file, and no other, may import the standard library's
-    `http.client`, `ssl` and `urllib`, and no other network module (`s.HUB`, `s.HUB_NETWORK`).
-    The rest of `github/`, a file beside it and another folder's `_hub.py` stay in the rule."""
+    """Two files of the open lab connect to another machine. The pull request's status on
+    GitHub's API is in `github/_hub.py`, which may import the standard library's `http.client`,
+    `ssl` and `urllib` (`s.HUB`, `s.HUB_NETWORK`); the calls to a Poisson Cloud address are in
+    `cloud/_http.py`, which may import `http.client` and `ssl` (`s.CLOUD_CLIENT`,
+    `s.CLOUD_NETWORK`). Neither may import another network module. The rest of both folders, a file
+    beside them and another folder's `_hub.py` or `_http.py` stay in the rule."""
     # The harness and the tape are two more folders that may, and so is the lab's API client;
     # `runs/` is not one. What each may import is held by test_f1_open_harness.py.
     found = [f"{name}:{line} {module}" for name, line, module in _imports(lab)
              if not name.startswith((SERVER, MODEL, *s.OPEN_NETWORK)) and name != s.CLIENT and _is_network(module)
-             and not s.hub_lets(module, name)]  # fmt: skip
+             and not s.hub_lets(module, name) and not s.cloud_lets(module, name)]  # fmt: skip
     assert found == []
+    s.the_cloud_clients_place((name, module) for name, _, module in _imports(lab))
     assert s.HUB == f"{s.PACKAGE}/github/_hub.py" and s.HUB_NETWORK == ("http.client", "ssl", "urllib")
     assert [m for m in ("http.server", "socket", "httpx", "requests") if s.hub_lets(m, s.HUB)] == []
     assert not s.hub_lets("http.client", f"{s.PACKAGE}/github/_lab.py") and not s.hub_lets("ssl", f"{s.PACKAGE}/github_hub.py")

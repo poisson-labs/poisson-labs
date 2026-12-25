@@ -144,12 +144,15 @@ def test_f6_6_the_labs_source_imports_no_http_client_but_its_api_client() -> Non
     """The frozen test's own search, with one more module left out of it: `poisson_labs/client.py`,
     the lab's API client.
 
-    The GitHub check puts the open lab's one outbound connection, the pull request's status on
-    GitHub's API, in `github/_hub.py`. That one file, and no other, may
-    import the standard library's `http.client`, `ssl` and `urllib`, and nothing else on this
-    test's list: no third-party client. The file is the file: the rest of `github/`, a file
-    beside it and another folder's `_hub.py` are still searched. The run's calls to the lab's
-    own server leave through the server's client, so `github/_lab.py` stays in the rule."""
+    Two files connect to another machine. The GitHub check puts the pull request's status on
+    GitHub's API in `github/_hub.py`, which may import the standard library's `http.client`, `ssl`
+    and `urllib`. The calls to a Poisson Cloud address a person signed in at are in
+    `cloud/_http.py`, which may import `http.client` and `ssl`. Neither may import anything else on
+    this test's list: no third-party client. The file is the file: the rest of `github/` and of
+    `cloud/`, a file beside them and another folder's `_hub.py` or `_http.py` are still searched.
+    The run's calls to the lab's own server leave through the server's client, so `github/_lab.py`
+    stays in the rule. What the coding agent's server may import of `cloud/` is nothing
+    (`test_f6_server.py`)."""
     stage_4()
     module = _frozen("test_f6_server")
     found = importlib.util.find_spec("poisson_labs")
@@ -176,6 +179,12 @@ def test_f6_6_the_labs_source_imports_no_http_client_but_its_api_client() -> Non
     def hub(path: Path, name: str) -> bool:
         return path == hub_file and any(name == let or name.startswith(let + ".") for let in hub_lets)
 
+    cloud_file, cloud_lets = Path("cloud", "_http.py"), ("http.client", "ssl")
+
+    def cloud(path: Path, name: str) -> bool:
+        return path == cloud_file and any(name == let or name.startswith(let + ".") for let in cloud_lets)
+
+    assert (top / cloud_file).is_file(), "the package holds no client for a cloud address"
     offending = []
     for source in sources:
         parts = source.relative_to(top).parts
@@ -188,7 +197,7 @@ def test_f6_6_the_labs_source_imports_no_http_client_but_its_api_client() -> Non
                 names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
             for name in names:
                 if (name.split(".")[0] in module.NETWORK_MODULES or any(name == bad or name.startswith(bad + ".") for bad in module.NETWORK_NAMES)) \
-                        and not lets(folder, name) and not hub(source.relative_to(top), name):
+                        and not lets(folder, name) and not hub(source.relative_to(top), name) and not cloud(source.relative_to(top), name):
                     offending.append((str(source.relative_to(top)), name))
     assert offending == []
     # The GitHub check's one file and its three modules, held here so that a change to them is seen.
@@ -197,6 +206,11 @@ def test_f6_6_the_labs_source_imports_no_http_client_but_its_api_client() -> Non
     elsewhere = (Path("github", "_lab.py"), Path("github", "x.py"), Path("github", "deep", "_hub.py"), Path("_hub.py"),
                  Path("github_hub.py"), Path("chat", "github", "_hub.py"), Path("github.py"))
     assert [str(p) for p in elsewhere if hub(p, "http.client") or hub(p, "ssl")] == []
+    # The cloud address's one file and its two modules, the same.
+    assert [n for n in ("http.client", "http.client.HTTPSConnection", "ssl") if not cloud(cloud_file, n)] == []
+    assert [n for n in ("httpx", "requests", "urllib3", "aiohttp", "socket", "http.server", "http", "urllib.request", "urllib.error") if cloud(cloud_file, n)] == []
+    elsewhere = (Path("cloud", "_keep.py"), Path("cloud", "deep", "_http.py"), Path("_http.py"), Path("cloud.py"), Path("chat", "cloud", "_http.py"))
+    assert [str(p) for p in elsewhere if cloud(p, "http.client") or cloud(p, "ssl")] == []
     # The open folders' lists, held here so that a change to them is seen.
     assert [n for n in ("socket", "http.client", "urllib.request", "ssl", "httpx", "requests.adapters") if not lets("harness", n)] == []
     assert [n for n in ("socket", "http.server", "urllib.error", "xmlrpc.client") if not lets("tape", n)] == []
