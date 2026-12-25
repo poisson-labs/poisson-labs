@@ -107,7 +107,11 @@ class Files:
         return [value for value in (self._environ.get(name, "") for name in names) if value]
 
     def holds_key(self, line: str) -> bool:
-        return any(secret in line for secret in self._secrets())
+        """Whether the line holds a key, or anything with the form of a terminal's token of Poisson
+        Cloud. The token kept on this machine is not looked up for it."""
+        from poisson_labs.cloud._clean import holds_a_token
+
+        return holds_a_token(line) or any(secret in line for secret in self._secrets())
 
     def kept(self, line: str) -> str:
         """A line as it may be written: itself, or the fixed words when it holds a key."""

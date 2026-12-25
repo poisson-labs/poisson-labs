@@ -58,6 +58,8 @@ MAX_IDS = 1000
 MAX_PROJECTS = 200
 KEY_LIFE = timedelta(hours=24)
 CODE_LIFE_S = 300
+#: How long a value that gave its tokens is still known, in seconds: polled again in that time, both are ended.
+USED_LIFE_S = 300
 INTERVAL_S = 5
 TOKEN_LIFE = timedelta(days=30)
 MACHINE_LIFE = timedelta(days=90)
@@ -326,11 +328,15 @@ class Cloud:
 
     now     the instant its clock starts at; the real one by default. `advance(seconds)` moves it.
     port    the port to listen on; a free one by default.
-    tls     serve `https` with a certificate made for this run, which nothing trusts.
+    tls     serve `https` with a certificate made for this run, which nothing trusts unless it is
+            given `certificate`, the certificate's file.
+    names   whom that certificate is for, as OpenSSL writes them (`DNS:cloud.example.test`): this
+            machine's own address by default.
     serve   False makes the object without a server: `handle` is then the only way in.
     """
 
-    def __init__(self, *, now: datetime | None = None, port: int = 0, tls: bool = False, serve: bool = True):
+    def __init__(self, *, now: datetime | None = None, port: int = 0, tls: bool = False, serve: bool = True,
+                 names: Iterable[str] = ("IP:127.0.0.1",)):
         self._start, self._began, self._advanced = now or datetime.now(timezone.utc), time.monotonic(), 0.0
         self._lock = threading.RLock()
         self.requests: list[Request] = []
@@ -364,7 +370,7 @@ class Cloud:
         self.issued: dict[str, Token] = {}
         self.sessions: dict[str, Member] = {}
         self._keys: dict[tuple[str, str], tuple[bytes, str, datetime]] = {}
-        self._tls, self._tls_folder = tls, None
+        self._tls, self._tls_folder, self._names = tls, None, tuple(names)
         self._server: http.server.ThreadingHTTPServer | None = None
         self._port = port
         self.origin = "http://cloud.invalid"
@@ -401,13 +407,23 @@ class Cloud:
     def stamp(self) -> str:
         return _utc(self.now())
 
+    @property
+    def port(self) -> int:
+        return self._port
+
+    @property
+    def certificate(self) -> Path:
+        """The file of the certificate served on `tls`, for a client's test to name as one it trusts."""
+        assert self._tls_folder is not None, "this stand-in serves no TLS"
+        return self._tls_folder / "own-certificate"
+
     def _context(self) -> ssl.SSLContext:
-        """A certificate for 127.0.0.1 made for this run and signed by itself. Its key is in a folder of
-        this run's own, removed at `close`."""
+        """A certificate made for this run and signed by itself, for 127.0.0.1 or for `names`. Its key is
+        in a folder of this run's own, removed at `close`."""
         if self._tls_folder is None:
             self._tls_folder = Path(tempfile.mkdtemp(prefix="stand-in-cloud-"))
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
-                            "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(self._tls_folder / "own-key"),
+                            "-addext", f"subjectAltName={','.join(self._names)}", "-keyout", str(self._tls_folder / "own-key"),
                             "-out", str(self._tls_folder / "own-certificate")], check=True, capture_output=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(self._tls_folder / "own-certificate", self._tls_folder / "own-key")
@@ -721,7 +737,8 @@ class Cloud:
         if not isinstance(body.get("poll"), str):
             raise Refuse(error(400, "bad_request", "poll", "A poll carries the value the sign-in was started with."))
         signin = self.signins.get(body["poll"])
-        if signin is None or signin.state == "ended" or (signin.state != "used" and signin.until <= self.now()):
+        # A used value is remembered for `USED_LIFE_S` from its use, whatever was left of the code's life.
+        if signin is None or signin.state == "ended" or signin.until <= self.now():
             return error(409, "refused", "expired")
         if signin.state == "used":
             return self.replayed(signin)
@@ -738,6 +755,7 @@ class Cloud:
                 more = {"teams": ["fixture-team", "other-team"]}
             return error(409, "refused", reason, **more)
         signin.state = "used"
+        signin.until = self.now() + timedelta(seconds=USED_LIFE_S)
         assert signin.member is not None
         cli, mcp = self.issue(signin.member, signin.team, signin.poll)
         return Answer(201, {"schema": "poisson.api.device_token/1", "cli_token": cli.text, "mcp_token": mcp.text,

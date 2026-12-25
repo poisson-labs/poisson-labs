@@ -1,4 +1,4 @@
-"""A stand-in for the macOS keychain: a `security` command put first on a test's PATH, which
+"""A stand-in for the macOS keychain: a `security` command in a folder of the test's own, which
 keeps its items in one file of the test's own folder and writes nowhere else.
 
 An item is known by its service **and** its account, as in the real keychain: two items may share
