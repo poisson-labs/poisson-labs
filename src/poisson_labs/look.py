@@ -932,8 +932,9 @@ class _Look:
     @staticmethod
     def _own_result(lab: Any, system: str, applied: str, side: str | None) -> tuple[str | None, bool]:
         """The newest comparison that measured the demo's edit, by its name, and whether another
-        was made after it; `(None, False)` when there is none. One an earlier version made does
-        not say which of the demo's versions it ran: it is the demo's where the folder still
+        was made after it; `(None, False)` when there is none. One that was not played on the
+        demo's recorded replies says so, and is never the demo's. One an earlier version made
+        does not say which of the demo's versions it ran: it is the demo's where the folder still
         holds the demo's edit, or where it is the first made since the edit."""
         from poisson_labs import demo_story as story
 
@@ -1014,17 +1015,20 @@ class _Host:
 
     @staticmethod
     def plan_sentences(plan: Mapping[str, Any], *, compare: bool) -> list[str]:
-        return _plan_sentences(plan, compare=compare)
+        return [_for_a_person(line) for line in _plan_sentences(plan, compare=compare)]
 
-    @staticmethod
-    def is_the_demos(folder: Path) -> bool:
-        """Whether the folder is the installed demo's, on one of its two recorded sides: its
-        record names that demo at that version, and its tree is the demo's with or without the
-        demo's one edit."""
+    def is_the_demos(self, folder: Path) -> bool:
+        """Whether the folder is the demo this lab laid, as it laid it, so that a run of it may
+        start unasked: the lab's own home says the installed demo was laid there, and the folder
+        holds that demo's files, with or without its one edit, and nothing else. What the folder
+        says of itself is no part of the answer. The compiled files an earlier run left there
+        are removed first."""
         from poisson_labs import demo as demos
+        from poisson_labs.server import _setup as setups
 
         found = demos.of(folder)
-        return found is not None and demos.side_of(folder, found) in ("base", "change")
+        return (found is not None and setups.demo_laid(self.lab.home, folder) == found.version
+                and demos.as_laid(folder, found) and demos.drop_compiled(folder))
 
     def edit(self, folder: Path) -> dict[str, Any] | None:
         """The demo's edit, when the folder holds it: its label and its file."""

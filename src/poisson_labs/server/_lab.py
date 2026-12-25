@@ -86,6 +86,9 @@ class Lab:
         self._created: dict[str, str | None] = {}
         self._captured: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         self._rows_kept: dict[tuple[str, str], tuple[str, list[dict[str, Any]]]] = {}
+        #: Held only while the kept rows are looked in or changed, never while a store is read:
+        #: requests are answered side by side.
+        self._rows_lock = threading.Lock()
         #: The pairs of a comparison that `GET /comparisons/{comparison}/rows` pages through, by
         #: (comparison, scenario), with the state of its two runs' folders they were read from:
         #: kept between pages while neither folder changes.
@@ -948,16 +951,18 @@ class Lab:
             return tools.rows(folder, run_id)
         key = (tools.store_of(folder), run_id)
         listed_as = (wire.dumps(entry), run_state(folder, run_id))
-        kept = self._rows_kept.get(key)
-        if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
-            return kept[1]
-        self._rows_kept.pop(key, None)
+        with self._rows_lock:
+            kept = self._rows_kept.get(key)
+            if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
+                return kept[1]
+            self._rows_kept.pop(key, None)
         rows = tools.rows(folder, run_id)
         if listed_as[1] is None or run_state(folder, run_id) != listed_as[1]:
             return rows                     # read while its files could not be told unchanged: not kept
-        self._rows_kept[key] = (listed_as, rows)
-        while len(self._rows_kept) > self.ROWS_KEPT:
-            self._rows_kept.pop(next(iter(self._rows_kept)), None)
+        with self._rows_lock:
+            self._rows_kept[key] = (listed_as, rows)
+            while len(self._rows_kept) > self.ROWS_KEPT:
+                del self._rows_kept[next(iter(self._rows_kept))]
         return rows
 
 

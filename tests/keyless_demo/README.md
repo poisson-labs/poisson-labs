@@ -38,8 +38,10 @@ repo or the wheel on PyPI are here too, marked as waiting.
 - `poisson demo` and `poisson look --demo` are one command. On the demo's free replay it asks
   nothing: the server still starts no plan by itself (KD.16), and the command asks for both
   starts itself, only while the plan it was given replays recorded replies, lists no key, is
-  estimated at $0, and the folder is the demo as laid (KD.62). Anything else is asked about as
-  before, and with nobody at a terminal is not started.
+  estimated at $0, and the folder is the demo as laid (KD.62): the lab's home on this machine says
+  it laid the folder, and the folder holds the shipped files, `poisson.toml` among them, with or
+  without the demo's one edit, and nothing else. Anything else is asked about as before, and is
+  not started unless both the input and the output are a terminal.
 - The verdict word the command prints is Prove's own word in capitals (`worse`, `safer`,
   `unchanged`). The command prints no detection limit and no figure in points (KD.60); the limit
   sentence is the chat's, the MCP result's and the page's (KD.19).
@@ -226,6 +228,8 @@ A test reaches the lab through these alone.
 | `test_kd_demo_flow.py` | KD.52 to KD.57: the six steps in order, the `Look:` lines, what steps 2, 3, 5 and 6 print against the reader, the setup file, the plan and Prove |
 | `test_kd_demo_screen.py` | KD.58 to KD.61: 92 columns, no home folder or user name, no figure, under 120 seconds |
 | `test_kd_demo_yes.py` | KD.62 to KD.66: where the command starts a run itself and where it still asks, no key looked for, no terminal, the MCP client, a deleted demo's waiting plans |
+| `test_kd_only_what_was_laid.py` | the folders `poisson demo` starts a run in without asking, those it asks about, and whose acceptance the lay keeps |
+| `test_kd_not_the_demos_result.py` | which comparison `poisson demo` shows again when others were made after the demo's |
 | `test_kd_demo_browser.py` | KD.67, KD.72: when the browser is opened, and the command run from uv's cache |
 | `test_kd_demo_export.py` | KD.71: the export script's five pieces |
 | `test_kd_fresh.py` | KD.50 (waits) |

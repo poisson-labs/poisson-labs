@@ -324,8 +324,13 @@ def keep_store(folder: Path, store: Path) -> None:
 def store_of(folder: Path) -> str:
     """The system's Prove store: where Prove itself would look when run in the system's folder,
     or, for a system the `action` client registered, its store under the home folder. The
-    server always names it outright, with `--store`."""
-    return os.environ.get("POISSON_PROVE_STORE") or _STORES.get(os.path.realpath(folder)) or str(folder / "prove-runs")
+    server always names it outright, with `--store`. A relative `POISSON_PROVE_STORE` is a path
+    from the system's folder, as it is to Prove, and never from where the server was started:
+    it is given joined to that folder, so that Prove and every reader here mean one store."""
+    named = os.environ.get("POISSON_PROVE_STORE")
+    if named:
+        return os.path.join(folder, named)
+    return _STORES.get(os.path.realpath(folder)) or str(folder / "prove-runs")
 
 
 def prove(folder: Path, *args: str) -> list[str]:

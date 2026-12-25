@@ -4,11 +4,13 @@ by the contract tests, which run on it (`harness/proof_cloud.py`)."""
 from __future__ import annotations
 
 import http.client
+import itertools
 import json
 import ssl
 import urllib.parse
 from pathlib import Path
 
+import proof_cloud
 import pytest
 
 from poisson_contract_tests import cloud as cloud_module
@@ -121,6 +123,19 @@ def test_every_reason_a_poll_can_be_refused_with_has_its_sentence(cloud):
         assert cloud_module.SENTENCES[reason], reason
 
 
+@pytest.mark.parametrize(("later", "reason"), [(0, "replayed"), (299, "replayed"), (301, "expired")])
+def test_a_used_value_is_remembered_for_five_minutes_from_its_use(cloud, later, reason):
+    """Polled again in that time, both tokens are ended, also after the code's own life; later it is not known."""
+    api = client(cloud)
+    started = api.post("/auth/device", {}, token=None).must_be(200).json
+    cloud.advance(290)
+    cloud.approve(started["user_code"])
+    given = api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be(201).json
+    cloud.advance(later)
+    api.post("/auth/device/token", {"poll": started["poll"]}, token=None).must_be_error(409, "refused", reason)
+    assert {cloud.issued[given[name]].ended for name in ("cli_token", "mcp_token")} == {reason == "replayed"}
+
+
 def test_the_clock_health_restart_and_an_ended_token(cloud):
     api = client(cloud)
     api.get("/whoami").must_be(200)
@@ -161,3 +176,18 @@ def test_every_secret_it_gives_carries_the_mark(cloud):
     machine = cloud.machine_token(cloud.project(SYSTEM, SYSTEM, True))
     for secret in (started["poll"], tokens["cli_token"], tokens["mcp_token"], machine):
         assert cloud_module.MARK in secret
+
+
+def test_the_sweep_asks_the_served_calls_that_swept_names(tmp_path):
+    """OT8 wants an answer of each call `swept` names, so it names what `sweep` asks, whichever of its calls are served.
+    The stand-in serves them all; the document says which are."""
+    fx = fixture_module.Fixture(fixture_module.build("base", tmp_path / "fixture"))
+    backend = proof_cloud.records.start(fx.folder, tmp_path / "work", {})
+    api, every = Api(backend.address, backend.token, TEST_INSTALL), sorted(id for ids in C.SWEPT.values() for id in ids)
+    try:
+        for some in itertools.chain.from_iterable(itertools.combinations(every, n) for n in range(len(every) + 1)):
+            document = {"calls": [{"id": id, "served": id in some} for id in every], "limits": {"checkout": False}}
+            asked = {call.id for call, _ in C.sweep(api, fx, backend, document)} - {"O3"}
+            assert asked <= set(every) and asked & set(some) == C.swept(document), some
+    finally:
+        backend.close()

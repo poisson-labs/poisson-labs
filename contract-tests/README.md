@@ -95,6 +95,7 @@ lists). On the local server, where none is served, they hold what they always di
 | `plugin.py` | the pytest plugin: options, groups, skips, fixtures |
 | `wire.py` | how the tests talk HTTP |
 | `cloud.py` | a stand-in for a cloud backend on loopback, for a client's tests: it signs a person in and out, holds projects and switches, and stores results |
+| `proxy.py` | a stand-in for the proxy a person's own network may ask for: it opens tunnels to the places a test chose, and keeps what it was sent before one |
 | `fixture.py`, `fixture/`, `fixture_1_2/`, `fixture_1_3/` | the fixture folder and how one test's copy is built; what 1.2's and 1.3's tests add to it, laid over every built folder |
 | `clients.py`, `fake.py` | the client driver interface and the fake backend, for group K |
 | `tests/` | the tests; `support.py`, `product.py`, `result_files.py` and `at_cloud.py` are what they share |
@@ -117,7 +118,8 @@ for the client's way in, `proofs_local_server.py` for the local server's fixes o
 mistakes for contract 1.2 itself were run outside the repo, one at a time, as edits of a copy of
 the throwaway backends. `proof_new_calls.py` is the throwaway backend's part for O47 to O67.
 `proof_cloud.py` makes the stand-in cloud a backend that can be told to do one thing wrong, and
-`proofs_cloud.py` is the table for contract 1.3.
+`proofs_cloud.py` is the table for contract 1.3. `proofs_answers.py` is the table for what a replay
+may answer, an answer sent before the body is read, and the calls OT8's sweep must have an answer of.
 
 ```bash
 python harness/prove.py --old <a checkout before the change>/contract-tests   # both sides
@@ -484,3 +486,29 @@ C37), and adds to three calls a local server answers already.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.5.3 and poisson-prove
 0.7.4, the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.4)
 and `trace.version` (0.5.3); no other key or value moved.
+
+**Version 1.3.2 (2026-12-23) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.0 and poisson-prove
+0.7.4, the versions the lab is now tested with. One value moved in each, `trace.version` (0.6.0);
+no other key or value moved.
+
+**Version 1.3.3 (2026-12-24) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.1 and poisson-prove
+0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.1), and the
+command under `next` gained `--max-mde-hr 1.5` or `--max-mde 0.2` at its end in two of the
+three; no other key or value moved.
+
+**Version 1.3.4 (2026-12-25) is contract 1.3 still, with five tests changed.** None is added,
+removed or renamed.
+
+- **Changed, 5:** OT74, OT94, FT103a and FT130 let a creating call sent again with its key answer
+  the status its first call had, or 200; the replay header, the same record and no second one are
+  held as before. OT8 asks for at least one answer of each call `GET /contract` says is served and
+  its sweep has a request for, on every backend, and still for more than 100 where there is a
+  checkout.
+- **The client in `wire.py`** reads an answer sent before the whole body was taken, such as a 413.
+- **The stand-in cloud** (`cloud.py`) remembers a sign-in's used value for five minutes from its
+  use, whatever was left of the code's life: polled again in that time, both tokens are ended, and
+  after it the answer is `expired`. With `tls` it can serve a certificate for the names a test
+  gives (`names`), and says where that certificate is (`certificate`).
+- **New in the package:** `proxy.py`, a stand-in for the proxy a person's own network may ask for.

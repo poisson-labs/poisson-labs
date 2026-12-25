@@ -99,7 +99,7 @@ def target_outside(sweep: dict[str, Any], export: Path) -> bool:
     return True
 
 
-def trace_line(err: bytes, worker: Any, setup: setups.Setup) -> str:
+def trace_line(err: bytes, worker: Any, setup: setups.Setup, *, folder: Path | None = None, names: Any = ()) -> str:
     """Trace's own sentence for a refusal, for the job's last log line: the last line it wrote
     that starts `error:`, else its last line. A line that holds a key's value is never kept."""
     text = err.decode("utf-8", "replace")
@@ -107,7 +107,7 @@ def trace_line(err: bytes, worker: Any, setup: setups.Setup) -> str:
     fixed = "Trace's fix-check stopped with an error."
     if said is None:
         return fixed
-    kept = worker._last_line(said.encode("utf-8"), setup, fixed)
+    kept = worker._last_line(said.encode("utf-8"), setup, fixed, folder=folder, names=names)
     return kept if kept == fixed else f"Trace refused the fix check: {said}"
 
 
@@ -343,7 +343,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         return status, fields, line
 
     comparison = {"name": name, "before": base["name"], "after": f"{name}-new", "label": None,
-                  "files": [one["path"] for one in edit], "arm": dict(plans.ARM), "left_out": [], edits.FIELD: edit}
+                  "files": [one["path"] for one in edit], "arm": dict(plans.ARM), "left_out": [], edits.FIELD: edit,
+                  "demo_side": None}
 
     # The old side runs the old code or nothing runs: the entry point is looked for in the
     # export before anything is spent.
@@ -395,11 +396,11 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         files.write_atomic(job_folder / FIX_CHECK_NAME, done.stdout)
         lab.log(name, "Trace's fix-check finished.")
     elif done is not None:
-        refused = trace_line(done.stderr, worker, setup)
+        refused = trace_line(done.stderr, worker, setup, folder=folder, names=names)
 
     # 5. Prove's comparison of the baseline against the new side: made whether Trace answered or
     #    refused, since the new side ran.
-    failed = worker._diff_and_check(name, held, folder, doc, str(base["prove_run"]), str(new_id), comparison, setup)
+    failed = worker._diff_and_check(name, held, folder, doc, str(base["prove_run"]), str(new_id), comparison, setup, names=names)
     if failed is not None:
         return failed  # type: ignore[no-any-return]
     with lab.lock:

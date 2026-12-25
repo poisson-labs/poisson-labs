@@ -211,6 +211,8 @@ def test_a_parts_drawer_counts_the_conversations_that_used_it(real: Ran, browser
     page = at(real, browser, f"/{system}/map?part=tool:{tool}", "P9")
     sheet = page.locator("[data-sheet]")
     sheet.wait_for()
+    # The drawer opens at once, saying it is asking; what it was told is put in its place.
+    sheet.get_by_text("Asking the change library").wait_for(state="detached")
     said = d.words(sheet.inner_text())
     partial = 0
     for row in map_doc["map"]["scenarios"]:

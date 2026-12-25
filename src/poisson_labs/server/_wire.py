@@ -3,13 +3,16 @@ error document.
 
 A tool's document is carried as printed: the same keys in the same order, every number written
 with the same characters. So a document is parsed with every number kept as its own text (`Num`)
-and written back out by `dumps`, which never reformats one.
+and written back out by `dumps`, which never reformats one. `NaN` and the infinities are no JSON:
+each is written `null`.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import math
 import os
 import re
 from datetime import UTC, datetime
@@ -52,14 +55,31 @@ def loads_exact(text: str | bytes) -> Any:
     return json.loads(text, parse_float=Num, parse_int=Num, parse_constant=Num)
 
 
+#: What Python prints for a float that is no number. JSON has no such words.
+_NOT_JSON = ("NaN", "Infinity", "-Infinity")
+
+
+def finite(value: Any) -> Any:
+    """`value`, or `None` where it is a float, a decimal or a tool's word that is no number."""
+    if isinstance(value, Num):
+        return None if value in _NOT_JSON else value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, Decimal):
+        return value if value.is_finite() else None
+    return value
+
+
 def dumps(value: Any) -> str:
-    """One JSON document on one line. Keys keep their order and a `Num` its characters."""
+    """One JSON document on one line. Keys keep their order and a `Num` its characters. What is
+    no number is `null`."""
     out: list[str] = []
     _write(value, out)
     return "".join(out)
 
 
 def _write(value: Any, out: list[str]) -> None:
+    value = finite(value)
     if isinstance(value, Num):
         out.append(str(value))
     elif isinstance(value, str):
@@ -99,8 +119,19 @@ def _write(value: Any, out: list[str]) -> None:
 
 
 def plain(value: Any) -> Any:
-    """A value parsed by `loads_exact`, with its numbers as Python's own."""
-    return json.loads(dumps(value))
+    """A value parsed by `loads_exact`, with its numbers as Python's own. `NaN` stays `NaN`: a
+    request that sends one is refused for it, and is not read as one that sent nothing."""
+    if isinstance(value, dict):
+        return {str(key): plain(held) for key, held in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(held) for held in value]
+    if isinstance(value, Num):
+        return json.loads(value)
+    if isinstance(value, Decimal):
+        return json.loads(format(value, "f"))
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    raise TypeError(f"not JSON: {type(value).__name__}")
 
 
 def pretty(value: Any) -> str:
@@ -184,6 +215,13 @@ def derived_id(install: str, kind: str, own: str) -> str:
     install's id, the kind and the tool's own id, joined by line breaks."""
     digest = hashlib.sha256("\n".join((install, kind, own)).encode("utf-8")).digest()
     return f"{kind}_{_base32(int.from_bytes(digest[:16], 'big'))}"
+
+
+def keyed_id(key: bytes, own: str) -> str:
+    """An id of the same kind and the same form as `own`, made from it under a key: the same each
+    time, and nothing to whoever does not hold the key."""
+    digest = hmac.new(key, own.encode("utf-8"), hashlib.sha256).digest()
+    return f"{own.partition('_')[0]}_{_base32(int.from_bytes(digest[:16], 'big'))}"
 
 
 def new_id(kind: str, moment: datetime) -> str:

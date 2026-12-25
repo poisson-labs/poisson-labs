@@ -547,6 +547,34 @@ def hub_lets(module: str, file: str) -> bool:
     return file == HUB and any(under(module, let) for let in HUB_NETWORK)
 
 
+#: Poisson Cloud's address: the one file that calls it, and the two standard-library modules it may
+#: import for that, and no other. `urllib.request` is not one of them: it follows redirects and
+#: reads proxy variables of its own accord. The file is the file: the rest of `cloud/`, a file
+#: beside it and another folder's `_http.py` are not it, and no third-party client is on its list.
+CLOUD = f"{PACKAGE}/cloud/"
+CLOUD_CLIENT = f"{CLOUD}_http.py"
+CLOUD_NETWORK = ("http.client", "ssl")
+
+
+def cloud_lets(module: str, file: str) -> bool:
+    """Whether `file` is `cloud/_http.py` and `module` one of the two it may import."""
+    return file == CLOUD_CLIENT and any(under(module, let) for let in CLOUD_NETWORK)
+
+
+def the_cloud_clients_place(found: Iterable[tuple[str, str]]) -> None:
+    """`cloud/_http.py` is in the package and imports an HTTP client, so leaving it out of a rule is
+    leaving out a file that is there. Its list is held here, so that a change to it is seen.
+    `found` is each file of the package with a module it imports."""
+    assert any(name == CLOUD_CLIENT and under(module, "http.client") for name, module in found), f"{CLOUD_CLIENT} imports no HTTP client"
+    assert CLOUD_CLIENT == f"{PACKAGE}/cloud/_http.py" and CLOUD_NETWORK == ("http.client", "ssl")
+    lets = ("http.client", "http.client.HTTPSConnection", "ssl", "ssl.SSLContext")
+    assert [m for m in lets if not cloud_lets(m, CLOUD_CLIENT)] == []
+    barred = ("http", "http.server", "socket", "socketserver", "xmlrpc.client", "urllib.request", "urllib.error", "httpx", "requests")
+    assert [m for m in barred if cloud_lets(m, CLOUD_CLIENT)] == []
+    beside = ("cloud/_keep.py", "cloud/__init__.py", "cloud/deep/_http.py", "_http.py", "cloud_http.py", "server/cloud/_http.py", "cloud.py")
+    assert [f for f in beside if cloud_lets("http.client", f"{PACKAGE}/{f}") or cloud_lets("ssl", f"{PACKAGE}/{f}")] == []
+
+
 def third_party(module: str, file: str | None = None) -> bool:
     """A module outside the standard library, the lab, the MCP SDK and poisson-graph's two.
     In a file of the server's, Prove's and Trace's packages are not third parties either.

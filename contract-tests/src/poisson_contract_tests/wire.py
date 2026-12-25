@@ -6,6 +6,7 @@ headers the contract names, and reads every answer as a `Reply`.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
@@ -190,6 +191,15 @@ class Reply:
         assert self.status == status, f"{self.method} {self.url} answered {self.status}, not {status}: {self.raw[:400]!r}"
         return self
 
+    def must_replay(self, first: "Reply") -> "Reply":
+        """The answer to a key sent again: `Idempotent-Replayed: true` says that it is one, and its status is the
+        first answer's or 200."""
+        marked = self.header("Idempotent-Replayed")
+        assert marked == "true", f"{self.method} {self.url} replayed answered {self.status} with Idempotent-Replayed {marked!r}"
+        assert self.status in (first.status, 200), \
+            f"{self.method} {self.url} replayed answered {self.status}, not {first.status} or 200: {self.raw[:400]!r}"
+        return self
+
     def must_be_error(self, status: int, error: str, reason: str | None = None) -> "Reply":
         """The answer is the contract's error document with this status, word and reason."""
         assert self.status == status, f"{self.method} {self.url} answered {self.status}, not {status}: {self.raw[:400]!r}"
@@ -209,10 +219,43 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
+class _Connection(http.client.HTTPConnection):
+    """A connection that looks for an answer when its write breaks.
+
+    A backend may answer before it has read the whole body, and close: a body over its limit, 413. The rest
+    of the write then fails, with the answer already here to be read. Where there is none, the write's own
+    error is raised.
+    """
+
+    _early: http.client.HTTPResponse | None = None
+
+    def endheaders(self, message_body: Any = None, *, encode_chunked: bool = False) -> None:
+        if self.sock is None:
+            self.connect()  # outside the `try`: a connection never made has no answer to look for
+        try:
+            super().endheaders(message_body, encode_chunked=encode_chunked)
+        except ConnectionError as broken:
+            try:
+                self._early = super().getresponse()
+            except (OSError, http.client.HTTPException):
+                raise broken from None
+
+    def getresponse(self) -> http.client.HTTPResponse:
+        early, self._early = self._early, None
+        return super().getresponse() if early is None else early
+
+
+class _Handler(urllib.request.HTTPHandler):
+    def http_open(self, request: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_Connection, request)
+
+
+_opener = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}), _Handler)
 
 
 def send(method: str, url: str, headers: Mapping[str, str], body: bytes | None, timeout: float = 30.0) -> Reply:
+    """One request and its answer, an answer sent before the body was all read among them (`_Connection`).
+    With no answer it raises, as `urllib` does."""
     request = urllib.request.Request(url, data=body, method=method, headers=dict(headers))
     try:
         with _opener.open(request, timeout=timeout) as r:

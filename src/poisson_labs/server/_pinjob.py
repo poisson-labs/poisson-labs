@@ -126,8 +126,8 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
     """How a conversation that did not resolve ended, when the folder still holds the code it ran
     on: a recording of it made now has nothing to pin. `None` when it resolved, when the code has
     changed since (a failure is pinned after its fix), and whenever either is not known: a run
-    whose record does not say all of what it measured (`_measured.stands`), one of another model,
-    or one whose rows cannot be read."""
+    whose record does not say all of what it measured (`_measured.stands`), one of another model, on
+    this machine or not, or one whose rows cannot be read."""
     from . import _fixes as fixes
     from . import _pins as pins
 
@@ -137,7 +137,7 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
         run = next((r for r in made.values() if r.get("role") == "new" and key in (r["held"]["job"]["name"], r["held"]["job"].get("id"))), None)
     else:
         run = made.get(selecting_run(lab, slug, kind, key)["prove_run"])
-    if run is None or run.get("arm") == "model" or not measured.stands(run, folder):
+    if run is None or run.get("arm") in ("model", "local") or not measured.stands(run, folder):
         return None
     good = pins.resolved_outcomes(setups.read(folder))
     for (_, held), row in fixes.conversation_rows(folder, run["prove_run"]).items():
@@ -654,6 +654,9 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
     recorder = engines.recorder
     if recorder is None:
         return "failed", {}, "This system's calls cannot be recorded on this machine."
+    lost = runs.lost_recording(plan, folder)
+    if lost is not None:
+        return worker._failed(held, "no_recording", lost)  # type: ignore[no-any-return]
     job_folder = lab.job_folder(name)
     job_folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     scenario, seed, cap = does.get("scenario"), does.get("seed"), str(plan["cap_usd"])

@@ -793,6 +793,9 @@ class Worker:
         lab = self.lab
         job = held["job"]
         job_folder = lab.job_folder(name)
+        lost = runs.lost_recording(plan, folder, arm.get("kind"))
+        if lost is not None:
+            return self._failed(held, "no_recording", lost)
         doc = specs.read(folder / files.SETUP_NAME) or {}
         changed = tools.changed_files(folder) if tools.is_checkout(folder) else None
         # The change itself, read before anything runs: what the folder holds later is not it.
@@ -1024,13 +1027,14 @@ class Worker:
                           "label": arm.get("model") if arm_kind == "model" else None,
                           "files": [one["path"] for one in edit or []],
                           "arm": plan.get("arm"), "left_out": []}
-            if demo_side is not None:
-                comparison["demo_side"] = demo_side
+            # Always kept, `None` for a run that was not on the demo's recorded replies: one an
+            # earlier version made holds no such key.
+            comparison["demo_side"] = demo_side
             if edit is not None:
                 comparison[edits.FIELD] = edit
             if status == "done":
                 failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup,
-                                              replay=replay)
+                                              names=names, replay=replay)
                 if failed is not None:
                     status, fields, line = failed
             if status != "failed":
@@ -1090,7 +1094,8 @@ class Worker:
         return len(errored) or len(missed)
 
     def _diff_and_check(self, name: str, held: dict[str, Any], folder: Path, doc: dict[str, Any], before: str, after: str,
-                        comparison: dict[str, Any], setup: setups.Setup, *, replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
+                        comparison: dict[str, Any], setup: setups.Setup, *, names: Any = (),
+                        replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
         """Prove's `diff` and `check` of the baseline's run and the arm's, once each, each kept
         as printed. `check` is asked about the failures the setup declares that a conversation
         of either run ended with, one `--event` each, in the setup's order:
@@ -1105,7 +1110,8 @@ class Worker:
                 return self._failed(held, "tool_failed", f"poisson-prove {verb} could not be run.")
             if ran.code == 1 or ran.code not in fine:
                 return self._failed(held, "prove_failed" if ran.code == 1 else "tool_failed",
-                                    self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error.", replay=replay))
+                                    self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error.",
+                                                    folder=folder, names=names, replay=replay))
             try:
                 printed = wire.loads_exact(ran.out)
             except ValueError:
