@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from poisson_labs._terminal import at_terminal, typed_line
 from poisson_labs.server import client as lab_client
 from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
 
@@ -142,30 +143,10 @@ def _say(text: str = "") -> None:
     sys.stdout.flush()
 
 
-def at_terminal() -> bool:
-    try:
-        return os.isatty(sys.stdin.fileno()) and os.isatty(sys.stdout.fileno())
-    except (OSError, ValueError):
-        return False
-
-
 def plain_lines() -> bool:
     """At a terminal that says it draws nothing (`TERM=dumb`), a question is a line and its
     answer is a line, typed and ended with Enter. Anywhere else a key is read as it is typed."""
     return os.environ.get("TERM") == "dumb"
-
-
-def _typed_line() -> str | None:
-    """One line typed at the terminal, as it was typed but for its Enter; `None` at the end of
-    input. It is read a byte at a time, so a line typed ahead stays for the next question."""
-    data = b""
-    fd = sys.stdin.fileno()
-    while not data.endswith(b"\n"):
-        got = os.read(fd, 1)
-        if not got or got == b"\x04":
-            return None if not data else data.decode("utf-8", "replace").rstrip("\r\n")
-        data += got
-    return data.decode("utf-8", "replace").rstrip("\r\n")
 
 
 def key(allowed: str | None, *, again: str | None = None) -> str:
@@ -176,7 +157,7 @@ def key(allowed: str | None, *, again: str | None = None) -> str:
     question `again` asked again."""
     if plain_lines():
         while True:
-            typed = _typed_line()
+            typed = typed_line()
             if typed is None:
                 return ""
             if typed == "":
@@ -1296,7 +1277,38 @@ def approve(name: str, cap: str | None = None) -> int:
                 _say(f"next  {started.body['next']}")
             return 1
         _say(f"started  {started.body.get('name')} · it runs on the lab's local server")
-        return _follow(lab, started.body.get("name"))
+        code = _follow(lab, started.body.get("name"))
+        _send_results(lab, plan.get("system"), started.body.get("name"))
+        return code
+
+
+def _send_results(lab: lab_client.Lab, system: Any, job: Any) -> None:
+    """Send what waits of the plan's own system to Poisson Cloud, once the run this command followed has
+    ended: where the person signed in, turned sending on and said yes for that system's folder, whatever
+    folder this was typed in. It changes nothing of what the command said or of its exit code."""
+    from urllib.parse import quote
+
+    from poisson_labs import cli
+    from poisson_labs.chat import _run as runs
+
+    if lab_client.in_team_container() or not cli._cloud_is_open():
+        return
+    from poisson_labs.cloud import _send, _system
+
+    try:
+        folder = lab.folders().get(system) if isinstance(system, str) else None
+        its = None if folder is None else _system.of(Path(os.path.realpath(folder)))
+        if its is None or its.name != system or not _send.said_yes(its):
+            return
+        ended = lab.get(f"/jobs/{quote(str(job), safe='')}", timeout=runs.READ_SECONDS)
+        if ended.ok and isinstance(ended.body, dict) and ended.body.get("status") in runs.ENDED:
+            _send.send_waiting(_send.Here(its, lab, _send.Voice("cli", _say, lambda question: None)))
+    except KeyboardInterrupt:
+        _say()                          # the run has ended and was said: only the sending is left
+    except OSError:
+        pass                            # the local server went away: what waits is sent another time
+    except Exception:  # noqa: BLE001 - the run's own answer and exit code stand
+        sys.stderr.write(cli.UNEXPECTED)
 
 
 def _start(lab: lab_client.Lab, name: str) -> Any:

@@ -87,24 +87,27 @@ def _connection(address: str, method: str, path: str) -> http.client.HTTPConnect
     return tunnel
 
 
-def call(address: str, method: str, path: str, *, client: str, token: str | None = None, body: Any = None) -> Answer:
-    """One call, and its answer, whatever its status. Raises `CallFailed` where none came."""
+def call(address: str, method: str, path: str, *, client: str, token: str | None = None, body: Any = None,
+         more: dict[str, str] | None = None) -> Answer:
+    """One call, and its answer, whatever its status. Raises `CallFailed` where none came. A `body` of
+    bytes is posted as it is, and any other as JSON; `more` are the headers a call adds of its own."""
     if token is not None and not is_token(token):
         raise CallFailed(method, path)
     headers = {"X-Poisson-Client": client, "X-Poisson-Contract": CONTRACT, "Accept": "application/json"}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
+    headers.update(more or {})
     raw = None
     if method == "POST":
         headers["Content-Type"] = "application/json"
-        raw = json.dumps({} if body is None else body).encode("utf-8")
+        raw = body if isinstance(body, bytes) else json.dumps({} if body is None else body).encode("utf-8")
     answer, sent = None, False
     try:
         connection = _connection(address, method, path)
         try:
             connection.connect()
             sent = True
-            connection.request(method, _address.PATH + path, body=raw, headers=headers)
+            _write(connection, method, _address.PATH + path, raw, headers)
             reply = connection.getresponse()
             answer = Answer(reply.status, _document(reply.read(ANSWER_BYTES)))
         finally:
@@ -114,6 +117,17 @@ def call(address: str, method: str, path: str, *, client: str, token: str | None
     if answer is None:          # raised here, out of the `except`, so that it carries no other error
         raise CallFailed(method, path, sent=sent)
     return answer
+
+
+def _write(connection: http.client.HTTPConnection, method: str, path: str, raw: bytes | None, headers: dict[str, str]) -> None:
+    """Write a request out. A large one can be answered at its first bytes and the rest refused, which
+    breaks the write: the answer is there all the same, and is looked for."""
+    try:
+        connection.request(method, path, body=raw, headers=headers)
+    except TimeoutError:
+        raise
+    except OSError:
+        pass
 
 
 def _document(raw: bytes) -> Any:

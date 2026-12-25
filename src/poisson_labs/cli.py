@@ -310,7 +310,9 @@ def _own(args: list[str]) -> int:
         if os.environ.get(TEAM_VARIABLE):
             raise _WrongLine(NEVER_SIGNED_IN)
         from poisson_labs.cloud import _commands
+        from poisson_labs.server import client as lab_client
 
+        _commands.find_server = lab_client.find
         try:
             return _commands.main(word, rest, _say)
         except _commands.WrongLine as wrong:

@@ -45,6 +45,11 @@ GRACE = 5.0
 _EDGES = "?.,;:!\"'()[]{}<>`"
 
 
+def _lines(said: str) -> list[Item]:
+    """A text of one line or more, as the chat prints it."""
+    return [Item(text=line) if line else BLANK for line in said.split("\n")]
+
+
 class Refused(ValueError):
     """`/downstream` was typed, or chosen, in a form it does not have."""
 
@@ -238,6 +243,7 @@ class Session:
             self._ask_repo(text.setup_header("the repo", ("the repo",)))
         if found:
             self._setup_look()
+        self.send_results(opening=True)
         self._choose()
         if self.out.script:
             # In script mode the first line asks, so a line that reads one thing by name asks
@@ -247,6 +253,63 @@ class Session:
             self.results.probe()
             # A job of this folder's system already going is followed from the first prompt on.
             self.runs.look()
+
+    # --- sending results to Poisson Cloud -------------------------------------------------------------
+
+    @staticmethod
+    def _sending_is_open() -> bool:
+        """Whether this version sends results from here at all. Nothing is sent from a team container."""
+        from poisson_labs import cli
+        from poisson_labs.server import client as lab_client
+
+        return cli._cloud_is_open() and not lab_client.in_team_container()
+
+    def _person_here(self) -> bool:
+        from poisson_labs._terminal import at_terminal
+
+        return not self.out.script and at_terminal()
+
+    def _sender(self, lab: Any, emit: Callable[[Sequence[Item]], Any]) -> Any:
+        """This folder's system as sending takes it, speaking through the chat; `None` where the folder
+        holds no system that sends."""
+        from poisson_labs.cloud import _send, _system
+
+        system = _system.here(self.folder)
+        if system is None:
+            return None
+        return _send.Here(system, lab, _send.Voice("chat", lambda said: emit(_lines(said)), self.out.read_line))
+
+    def send_results(self, *, opening: bool = False) -> None:
+        """Send what waits, after a run the chat showed ending and where the chat opens; there the one
+        question comes first. It is done for a person at a terminal, and never for a script. Nothing it
+        meets stops the chat or changes what was shown of a run."""
+        if not self._sending_is_open() or not self._person_here():
+            return
+        from poisson_labs.cloud import _ask, _send
+        from poisson_labs.server import client as lab_client
+
+        spoke: list[bool] = []
+
+        def emit(items: Sequence[Item]) -> None:
+            spoke.append(True)
+            self.out.emit(items)
+
+        try:
+            lab = lab_client.find("chat")
+            here = None if lab is None else self._sender(lab, emit)
+            if here is None:
+                return
+            if opening:
+                _ask.ask_once(here)
+            _send.send_waiting(here)
+        except Leave:
+            raise
+        except KeyboardInterrupt:
+            pass                        # plain lines: Ctrl-C leaves the sending, and not the chat
+        except Exception as failure:  # noqa: BLE001 - one line, and the chat goes on
+            emit([self._failure(failure)])
+        if spoke:
+            self.out.emit([BLANK])
 
     def _ask_repo(self, header: str) -> None:
         """The repo step: its two choices and its question. The next line typed answers it."""
@@ -453,13 +516,16 @@ class Session:
 
     def _failed(self, failure: Exception) -> None:
         self.next = None
+        self.emit([self._failure(failure)])
+
+    def _failure(self, failure: Exception) -> Item:
         try:
             self.files.log_error("".join(traceback.format_exception(type(failure), failure, failure.__traceback__)))
         except OSError:
             pass
         said = text.failure(type(failure).__name__, clean(_shown(str(self.files.log))))
         # one line, with the log's path whole on it
-        self.emit([Item(prefix="error: ", text=said, value=True, whole=True, lead="red")])
+        return Item(prefix="error: ", text=said, value=True, whole=True, lead="red")
 
     # --- the first run's repo choice ------------------------------------------------------------------
 
@@ -909,11 +975,20 @@ class Session:
         if args and (not writes or question is not None):
             self.emit([Item(text=text.takes(text.CLOUD_FORMS))])
             return
+        opened = self._sending_is_open()
+        if opened and writes and not self._person_here():
+            from poisson_labs.cloud import _ask
+
+            self.emit([Item(text=_ask.by_a_person(f"/cloud send {args[1]}"))])
+            return
         lab = lab_client.find("chat") if self.system else None
         if lab is None:
             self.emit([Item(prefix=text.REFUSED.ljust(10) + "  ",
                             text="The lab's local server could not be reached, so the send setting was not "
                                  + ("written." if writes else "read."))])
+            return
+        if opened and writes:
+            self._cloud_turn(lab, args[1] == "on")
             return
         path = f"/systems/{quote(str(self.system), safe='')}/send"
         held = lab.get(path, timeout=30.0)
@@ -933,8 +1008,38 @@ class Session:
             first = word("send", text.CLOUD_IS.format(state="on" if held.body["send"] else "off"))
         else:
             first = word("send", text.CLOUD_NOT_SET)
-        self.emit([first, under(text.CLOUD_WHOSE), under(text.CLOUD_NOTHING_SENT)])
+        self.emit([first, under(text.CLOUD_WHOSE), under(self._cloud_sends(held.body["send"]) if opened else text.CLOUD_NOTHING_SENT)])
         self.last = self.f8.LastAnswer(kind="lab", label="/cloud", names=())
+
+    def _cloud_turn(self, lab: Any, on: bool) -> None:
+        """A typed `send on` or `send off`, where results can be sent: the person's own yes or no for this
+        machine is written with the repo's setting."""
+        from poisson_labs.cloud import _ask, _send
+
+        here = self._sender(lab, self.emit)
+        if here is None:
+            self.emit([Item(text=_send.NO_SYSTEM)])
+            return
+        if on:
+            _ask.turn_on(here)
+        else:
+            _ask.turn(here, False)
+        self.last = self.f8.LastAnswer(kind="lab", label="/cloud", names=())
+
+    def _cloud_sends(self, on: bool) -> str:
+        """Whether this machine sends this repo's results, by the first thing that is missing."""
+        from poisson_labs.cloud import _send, _system
+        from poisson_labs.cloud._clean import slug
+
+        who = _send.signed_in()
+        if who is None:
+            return text.CLOUD_NOT_SIGNED_IN
+        if not on:
+            return text.CLOUD_OFF
+        system = _system.here(self.folder)
+        if system is None or not _send.said_yes(system):
+            return text.CLOUD_NO_YES
+        return text.CLOUD_SENDS.format(team=slug(who[0]["team"]))
 
     def _cloud_set(self) -> bool:
         """Whether this folder's `poisson.toml` holds `[cloud] send` at all; the server reads a

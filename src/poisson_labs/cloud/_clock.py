@@ -20,3 +20,19 @@ def now() -> datetime:
 
 def sleep(seconds: float) -> None:
     time.sleep(seconds)
+
+
+def stamp() -> str:
+    """Now, in UTC and cut to the whole second: the form every time of the lab's own is kept in."""
+    return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def when(text: object) -> datetime | None:
+    """A kept time, to be compared as a time; `None` for a text that is none, or that names no zone."""
+    if not isinstance(text, str):
+        return None
+    try:
+        at = datetime.fromisoformat(text)
+        return None if at.tzinfo is None else at.astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
