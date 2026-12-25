@@ -19,7 +19,7 @@ from poisson_labs import __version__
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
-from ._names import Names, hunted
+from ._names import Names, hunted, receipt
 
 SCHEMA = "poisson.api.result/1"
 
@@ -51,11 +51,11 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].tally", "object", "counts: `rows`, `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`", "Prove"),
     ("runs[].capture", "object", "`active`, `reason`, `instrument`, `instrumented`. No captured content", "the runtime"),
     ("runs[].rows", "list", "one entry for each conversation, with no text", "Prove's rows"),
-    ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters", "the server"),
-    ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values", "Prove"),
+    ("runs[].rows[].row", "id", "the conversation's id, `row_` and 26 characters. Under `tool_names: keyed`, a Break hunt's rows each have an id of the same form made under your own key, and stand in the order of those ids", "the server"),
+    ("runs[].rows[].config_hash", "string", "the hash of the conversation's axis values. Under `tool_names: keyed`, a Break hunt's is written in its keyed form, 64 characters, because it is made from the condition's name", "Prove"),
     ("runs[].rows[].config", "map", "the conversation's axis values: its scenario's id, never its input, and each other axis the setup declares, and nothing else. A row of a Break hunt has its case under `scenario`; the condition it ran under is not in it", "Prove"),
     ("runs[].rows[].replicate_index", "whole number", "which repeat of its configuration this is", "Prove"),
-    ("runs[].rows[].seed", "whole number or null", "the conversation's seed", "Prove's stored row"),
+    ("runs[].rows[].seed", "whole number or null", "the conversation's seed. Null for a Break hunt's row under `tool_names: keyed`, because it is made from that hash", "Prove's stored row"),
     ("runs[].rows[].outcome", "name or null", "the declared outcome", "the outcome rules"),
     ("runs[].rows[].t", "number or null", "where the conversation ended, in `t_unit`", "Prove"),
     ("runs[].rows[].horizon", "number or null", "the horizon", "Prove"),
@@ -86,16 +86,22 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("comparison.trace_compare", "document or null", "Trace's `poisson-trace.compare/1` document, whole, with the store named as in `runs[].where`. Null under `tool_names: keyed`, and when no hazard ratio was asked for; a record asks for none", "Trace"),
     ("comparison.trace_compare_not_read", "object or null", "`reason` and `found`, when `trace_compare` is null: `not_asked` (a record asks Trace for no comparison) or `keyed`. Null when `trace_compare` holds the document", "the server"),
     ("setup", "object", "`schema`; `entry` (`kind`, `input_kind`, `result_kind`); `model` (`client`, `requested`); `capture` (`instrument`); `outcomes` (`success`, `failure`, `default`); `rules` (`outcome`, `when`); `axes`; `sweep` (`t_unit`, `horizon`, `replicates`); `scenario_ids`. Ids only, never inputs, personas or facts", "the setup file"),
-    ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
+    ("receipt", "document or null", "the `poisson.walk_receipt/1` of a downstream answer, whole but for what is taken out of an address in it. For a downstream answer it is the only field beside `schema`, `id`, `kind`, `name`, `install` and `created_at`", "the change library"),
     ("consent", "list", "each `poisson.consent/1` line for the send switch, with these eight keys and no other: `schema`, `install`, `system_ids`, `switch`, `value`, `at`, `format`, `by`. `by` is the name given with the change, 200 characters at most, or null when none was given", "the system's registration"),
 )
 
 #: How a name is written, under a heading of its own in the format.
 NAMES = (
-    "A name is written as its source holds it, with two things taken out. A path of the machine that made the record (its home "
+    "A name is written as its source holds it, with three things taken out. A path of the machine that made the record (its home "
     "folder, the system's folder, the lab's, or any other folder of a computer) is written `[path]`, with the user's name in it. "
     "A control character, an escape sequence and a character that changes the direction of text are each written U+FFFD. "
+    "What may be secret in an address is left out, as the next paragraph says. "
     "The names in Prove's and Trace's documents are written the same way. A name that holds none of these is there byte for byte.",
+    "An address is anything with `://` in it. It is written without its user name and password, and without `?` or `#` and what follows "
+    "them, in every name, in Prove's and Trace's documents and in a downstream answer's `receipt`. Where a password holds a character that "
+    "hides which part is the host, only the scheme is written. A secret in an address's path cannot be told from the rest of the path, "
+    "and stays. Two names that would be written alike because of this are kept apart: the second has ` (2)` after it, the next ` (3)`, "
+    "in the order the record meets them, and a name with nothing left out keeps its own text. The numbers hold within one record only.",
     "Under `tool_names: keyed`, a tool's name is written in its keyed form wherever it stands as a word of its own in another name: "
     "a branch, a scenario's id, an outcome, a model, a version, and those names in Prove's document. The tools are the ones the "
     "record's runs called, asked for or changed, and the ones the setup file names. The system's own name and id, and the names of "
@@ -118,7 +124,7 @@ def format_markdown() -> str:
              "and Trace's documents are left out.", "",
              "| Field | Type | What it is | From |", "|---|---|---|---|"]
     lines += [f"| `{name}` | {kind} | {what} | {source} |" for name, kind, what, source in FIELDS]
-    lines += ["", "## How a name is written", "", NAMES[0], "", NAMES[1]]
+    lines += ["", "## How a name is written", "", *[line for one in NAMES for line in (one, "")][:-1]]
     lines += ["", "## Never in it", ""] + [f"- {one}" for one in NEVER]
     return "\n".join(lines) + "\n"
 
@@ -227,11 +233,18 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
     if stored is None:
         stored = tools.rows(folder, entry["run_id"])
         names.learn(stored)
+    # The hash of a hunt's cell is made from its condition's name, and the row's id, its seed and
+    # the order Prove's reader gives the rows in are made from the hash. Under keyed names the ids
+    # are keyed, the seed is null and the rows are in the order of their keyed ids.
+    hidden = names.hunts(stored)
+    ids = [(names.row if hidden else str)(lab.row_id(entry["run_id"], row)) for row in stored]
+    if hidden:
+        ids, stored = map(list, zip(*sorted(zip(ids, stored, strict=True), key=lambda one: one[0]), strict=True))
     declared = (setup.table or {}).get("axes")
     axes = set(declared) if isinstance(declared, dict) else set()
     step_names: list[str] = []
     rows = []
-    for row in stored:
+    for row_id, row in zip(ids, stored, strict=True):
         spans = tools.spans_of(row)
         for name in tools.step_names(spans, tools.steps_of(spans) or []):
             if name not in step_names:
@@ -243,10 +256,10 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
                 kind = names.text(str(span.get("kind")))
                 kinds[kind] = kinds.get(kind, 0) + 1
         rows.append({
-            "row": lab.row_id(entry["run_id"], row), "config_hash": row.get("config_hash"), "config": config_part(row, axes, names),
-            "replicate_index": row.get("replicate_index"), "seed": row.get("seed"),
+            "row": row_id, "config_hash": names.cell(row.get("config_hash")) if hidden else row.get("config_hash"), "config": config_part(row, axes, names),
+            "replicate_index": wire.finite(row.get("replicate_index")), "seed": None if hidden else wire.finite(row.get("seed")),
             "outcome": names.name(row.get("outcome")) if isinstance(row.get("outcome"), str) else None,
-            "t": row.get("t"), "horizon": row.get("horizon"),
+            "t": wire.finite(row.get("t")), "horizon": wire.finite(row.get("horizon")),
             "tools_called": None if spans is None else [names.tool(str(s.get("name"))) for s in stores.tool_calls(spans)],
             "span_kinds": kinds, "rule": None, "error_type": names.error(tools.error_type(row.get("error"))), "cost_usd": None,
             "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None,
@@ -338,7 +351,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
     held = lab.answers.get(key) if only is None else None
     if held is not None:
         return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
-                "install": lab.install, "created_at": held["created_at"], "receipt": held["receipt"]}
+                "install": lab.install, "created_at": held["created_at"], "receipt": receipt(held["receipt"])}
     try:
         slug, made = lab.comparison(key, only, every=True)
         folder = lab.folders()[slug]
@@ -402,4 +415,4 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
             "trace_compare": compare,
             "trace_compare_not_read": {"reason": "keyed" if names.keyed else "not_asked", "found": None},
         }
-    return record
+    return names.settle(record)

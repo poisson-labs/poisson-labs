@@ -4,6 +4,20 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **Every number the local server writes is a JSON number, or `null` where there is none.** In a
+  result record, a conversation with no outcome has `null` for `t` and `horizon`.
+- **With `tool_names = "keyed"`, a Break hunt's rows in a result record are keyed too.** `row` and
+  `config_hash` are made under your own key, the rows stand in the order of their keyed ids, and
+  `seed` is `null`. The same row has the same id in every record made with that key.
+- **An address in a result record is written without its user name and password, and without `?` or
+  `#` and what follows them.** A secret in an address's path cannot be told from the path, and
+  stays. Two names that would be written alike because of this are kept apart by ` (2)`, ` (3)` at
+  the end. `poisson results format` states the rule.
+
 ## 0.1.3 — 2026-12-25
 
 The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or
