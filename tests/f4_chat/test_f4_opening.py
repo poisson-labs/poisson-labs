@@ -5,9 +5,6 @@ loads."""
 from __future__ import annotations
 
 import subprocess
-import sys
-from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -413,20 +410,6 @@ def test_f4_4_on_a_first_run_too(new: Box) -> None:
         term.submit("/doctor")
         assert term.leave() == 0
     assert away(new) == []
-
-
-@pytest.fixture
-def signed_in_machine(tmp_path: Path) -> Iterator[Any]:
-    """A machine of the tests of signing in (`tests/f3_login`): a keychain, a cloud and a clock of its own,
-    and a guard that notes every address tried and refuses each that is not this machine's."""
-    sys.path.append(str(Path(__file__).resolve().parents[1] / "f3_login"))
-    import f3_support
-
-    made = f3_support.Box(tmp_path / "machine")
-    try:
-        yield made
-    finally:
-        made.close()
 
 
 @pytest.mark.parametrize("yes", [True, False], ids=["with a yes for this folder", "with none"])

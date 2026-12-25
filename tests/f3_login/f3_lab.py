@@ -99,7 +99,7 @@ class LabStand:
                              json.loads(raw) if raw else None, dict(self.headers.items()))
                 with outer.lock:
                     outer.seen.append(asked)
-                    if self.headers.get("Authorization") != f"Bearer {outer.token}":
+                    if asked.path != "/health" and self.headers.get("Authorization") != f"Bearer {outer.token}":
                         status, held = refusal(401, "unauthorized", "no_token", "This call needs the lab's token.")
                     else:
                         status, held = outer.answer(asked)
@@ -243,7 +243,9 @@ class LabStand:
         return other(asked, usual) if callable(other) else other
 
     def _O1(self, asked: Seen) -> tuple[int, Any]:
-        return 200, {"schema": "poisson.api.health/1", "ok": True, "started_at": utc(self.box.clock.now())}
+        # A client takes a server for this home's where it started before its address file was written,
+        # which is the machine's own time and not the tests'.
+        return 200, {"schema": "poisson.api.health/1", "ok": True, "started_at": "2026-01-01T00:00:00Z"}
 
     def _named(self, text: str | None) -> str | None:
         return text if text in self.folders else None

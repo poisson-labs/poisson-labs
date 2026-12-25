@@ -4,6 +4,7 @@ server's own tests have for it (`tests/f0_server`)."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,9 +30,12 @@ class Real:
         self.id = setup.get("system_id") or self.setup_id()
 
     def found(self) -> None:
-        """What `poisson up` writes for its clients to find it by."""
+        """What `poisson up` writes for its clients to find it by. The address file is as old as the tests'
+        clock says: a client takes the server for this home's where it started before that."""
         for name, text in {"service.address": self.lab.backend.address, "service.token": self.lab.backend.token, "install": self.install}.items():
             (self.lab.home / name).write_text(text + "\n", encoding="utf-8")
+        written = self.box.clock.now().timestamp() + 1
+        os.utime(self.lab.home / "service.address", (written, written))
 
     @property
     def install(self) -> str:
