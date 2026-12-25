@@ -39,6 +39,7 @@ from typing import Any
 from urllib.parse import quote
 
 from poisson_labs import _git as gits
+from poisson_labs.demo_story import START_OVER, STILL_UP, UP_AGAIN
 
 USAGE = "poisson look [--work FOLDER] [DIR] | poisson look --demo [--work FOLDER] [--no-open]"
 DEMO_USAGE = "poisson demo [--work FOLDER] [--no-open]"
@@ -105,10 +106,8 @@ HOW_SURE_THROWAWAY = "How sure this is, in numbers: run `poisson demo` without -
 NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Run poisson demo in your own terminal."
 #: The demo that stays: what is said of a folder found there already, and how the command ends.
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
-NOT_THE_DEMOS = ("This folder holds changes that are not the demo's, so its recorded replies do not cover it. Delete the folder and run "
-                 "this again to start from the beginning.")
-EDIT_UNDONE = ("The demo's edit was undone before it was measured, so there is no result to show. Delete the folder and run this again to start "
-               "from the beginning.")
+NOT_THE_DEMOS = f"This folder holds changes that are not the demo's, so its recorded replies do not cover it. {START_OVER}"
+EDIT_UNDONE = f"The demo's edit was undone before it was measured, so there is no result to show. {START_OVER}"
 NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. No sample folder was made."
 #: How long a read of the lab's server that got no answer is asked again, in seconds.
 PATIENCE = 10.0
@@ -399,7 +398,6 @@ class _Look:
         self.closed = False
         self.stop_server = False
         self.port_moved: str | None = None
-        self.ran_in: Path | None = None
         self.result: str | None = None          # the comparison that measured the demo's edit, when there is one
         self.newer = False                      # whether another was made after it
 
@@ -437,12 +435,18 @@ class _Look:
             elif self.kept is not None and not self.closed:
                 # Ended before its closing lines (stopped, or refused): the folder stays, and
                 # the command says so.
-                sys.stdout.write(_stays(self.kept))
+                sys.stdout.write(_stays(self.kept, running=not self.stop_server and self._server_up()))
                 sys.stdout.flush()
             if self.stop_server:
                 _down_quietly()
         finally:
             signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    @staticmethod
+    def _server_up() -> bool:
+        from poisson_labs.server import client
+
+        return client.find("cli") is not None
 
     # ---- git
 
@@ -807,7 +811,7 @@ class _Look:
         cwd = Path(os.path.abspath(os.getcwd()))
         if work_given is None:
             lab, system, folder, begin, fresh = self._lay_to_stay(cwd, installed)
-            shown = story.relative(folder, self.ran_in or cwd, system)
+            shown = story.relative(folder, cwd, system)
             if self.port_moved:
                 screen.say()
                 screen.para(self.port_moved, indent=0)
@@ -902,7 +906,6 @@ class _Look:
         here = cwd
         if demos.of(here) is not None and (here / demos.SETUP_NAME).is_file():
             here = here.parent                  # run again from inside the demo's own folder
-        self.ran_in = here
         found = demos.installed()
         there = found is not None and os.path.lexists(here / found.system)
         lab = self._serve_home(installed)
@@ -1045,11 +1048,17 @@ class _Host:
         said = (shown.body.get("demo") or {}) if shown.ok and isinstance(shown.body, dict) else {}
         return said["edited"] if isinstance(said.get("edited"), dict) else None
 
+    def can_edit(self, folder: Path) -> bool:
+        """Whether the demo's one edit can be made once the first run is done: git sees no change
+        in the folder."""
+        from poisson_labs import demo as demos
+
+        return demos.clean(folder)
+
     def edit_not_made(self, folder: Path) -> str:
         from poisson_labs import demo as demos
 
-        found = demos.of(folder) or demos.installed()
-        return demos.NOT_MADE.format(command=found.apply_command()) if found is not None else ""
+        return f"{demos.EDIT_NOT_MADE} {START_OVER}"
 
 
 def _for_a_person(line: str) -> str:
@@ -1109,9 +1118,9 @@ def _handoff(installed: bool | None = None) -> str:
     return text.replace(_INSTALL_AND, OWN_AGENT).replace(_INSTALL_LINE, "")
 
 
-def _stays(folder: Path, installed: bool | None = None) -> str:
-    """How a demo that stays ends: where it is, that it is the person's to delete, and the next
-    commands, each as it is typed."""
+def _stays(folder: Path, installed: bool | None = None, *, running: bool = False) -> str:
+    """How a demo that stays ends: where it is, that it is the person's to delete, that the
+    server is `running` and how to stop it, and the next commands, each as it is typed."""
     import shlex
 
     from poisson_labs import _tools
@@ -1121,6 +1130,8 @@ def _stays(folder: Path, installed: bool | None = None) -> str:
     lines = ["", STAYS, f"  {'demo':<9} {folder}", ""]
     if not installed:
         lines += [INSTALL_FIRST, "", "    pip install poisson-labs", ""]
+    elif running:
+        lines += [f"{STILL_UP} {UP_AGAIN}", ""]
     lines += [SEE_IT, "", f"    cd {shlex.quote(str(folder))}", "    poisson up", "    poisson mcp install --for claude-code", "",
               OWN_AGENT, "", "    poisson init", ""]
     return "\n".join(lines) + "\n"
