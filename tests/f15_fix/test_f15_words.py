@@ -517,14 +517,14 @@ def test_fp_39_fixed_is_in_no_line_even_when_trace_s_document_says_it() -> None:
 # ---------------------------------------------------------------- FP.40: what Trace cannot say
 
 @pytest.mark.parametrize("document", ["different_less.json", "too_small.json", "no_difference.json"])
-def test_fp_40_the_six_sentences_are_whole_under_stats_and_in_no_first_line(document: str) -> None:
+def test_fp_40_the_seven_sentences_are_whole_under_stats_and_in_no_first_line(document: str) -> None:
     w = words()
     fix = docs.fix_record(document)
-    assert tuple(fix["trace"]["cannot_say"]) == CANNOT_SAY and len(CANNOT_SAY) == 6
+    assert tuple(fix["trace"]["cannot_say"]) == CANNOT_SAY and len(CANNOT_SAY) == 7
     stats = texts(w.fix_stats(fix, docs.plan_record()))
     for sentence in CANNOT_SAY:
         assert sentence in stats, f"Trace's sentence is not whole under /stats: {sentence[:50]}"
-    assert [s for s in stats if s in CANNOT_SAY] == list(CANNOT_SAY), "the six are not in Trace's order"
+    assert [s for s in stats if s in CANNOT_SAY] == list(CANNOT_SAY), "the seven are not in Trace's order"
     first = " ".join(texts(w.fix_check(fix, comparison())))
     for sentence in CANNOT_SAY:
         assert sentence not in first
