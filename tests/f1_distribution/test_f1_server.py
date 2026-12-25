@@ -49,17 +49,20 @@ def test_f1_s3_the_sdist_holds_the_same_server_files(lab: Lab) -> None:
 
 
 def test_f1_s3_outside_the_server_no_file_imports_a_network_module(lab: Lab) -> None:
-    """The open lab's one outbound connection, the pull request's status on GitHub's API, is in
-    `github/_hub.py`. That one file, and no other, may import the standard library's
-    `http.client`, `ssl` and `urllib`, and no other network module (`s.HUB`, `s.HUB_NETWORK`).
-    The rest of `github/`, a file beside it and another folder's `_hub.py` stay in the rule."""
+    """Two files of the open lab connect to another machine. The pull request's status on
+    GitHub's API is in `github/_hub.py`, which may import the standard library's `http.client`,
+    `ssl` and `urllib` (`s.HUB`, `s.HUB_NETWORK`); the calls to a Poisson Cloud address are in
+    `cloud/_http.py`, which may import `http.client` and `ssl` (`s.CLOUD_CLIENT`,
+    `s.CLOUD_NETWORK`). Neither may import another network module. The rest of both folders, a file
+    beside them and another folder's `_hub.py` or `_http.py` stay in the rule."""
     # The model access is the other folder that may; what it may import is held by
     # test_f1_extras.py. The harness, the tape and the lab's API client may too, `runs/` may not;
     # what each may import is held by test_f1_open_harness.py.
     found = [f"{name}:{line} {module}" for name, line, module in imports(lab)
              if not name.startswith((SERVER, s.MODEL, *s.OPEN_NETWORK)) and name != s.CLIENT and s.network(module)
-             and not s.hub_lets(module, name)]
+             and not s.hub_lets(module, name) and not s.cloud_lets(module, name)]
     assert found == []
+    s.the_cloud_clients_place((name, module) for name, _, module in imports(lab))
     assert s.HUB == f"{s.PACKAGE}/github/_hub.py" and s.HUB_NETWORK == ("http.client", "ssl", "urllib")
     assert [m for m in ("http.server", "socket", "httpx", "requests") if s.hub_lets(m, s.HUB)] == []
     assert not s.hub_lets("http.client", f"{s.PACKAGE}/github/_lab.py") and not s.hub_lets("ssl", f"{s.PACKAGE}/github_hub.py")
@@ -87,6 +90,31 @@ def test_f1_s3_the_server_does_not_import_the_mcp_server_or_its_installer(lab: L
     found = [f"{name}:{line} {module}" for name, line, module in imports(lab)
              if name.startswith(SERVER) and module.startswith((f"{s.PACKAGE}.mcp", f"{s.PACKAGE}.chat"))]
     assert found == []
+
+
+def _named(file: str, source: str) -> list[str]:
+    """Every module a file of the package imports, one named from where the file stands included."""
+    named = [module for _, module in s.imported(source)]
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            top = file.split("/")[: -node.level]
+            base = ".".join([*top, *([node.module] if node.module else [])])
+            named += [base, *(f"{base}.{alias.name}" for alias in node.names)]
+    return named
+
+
+def test_f1_s3_the_server_and_the_cloud_package_import_nothing_of_each_other(lab: Lab) -> None:
+    """The server holds no cloud address and no token of a person's, and signing in needs no server."""
+    sources = lab.wheel.sources()
+    cloud = {name: source for name, source in sources.items() if name.startswith(s.CLOUD)}
+    assert s.CLOUD_CLIENT in cloud, "the wheel holds no cloud package"
+    assert [f"{name} {m}" for name, source in cloud.items() for m in _named(name, source) if s.under(m, f"{s.PACKAGE}.server")] == []
+    server = {name: source for name, source in sources.items() if name.startswith(SERVER)}
+    assert [f"{name} {m}" for name, source in server.items() for m in _named(name, source) if s.under(m, f"{s.PACKAGE}.cloud")] == []
+    # The reading sees each way of naming the other.
+    for text in ("import poisson_labs.cloud", "from poisson_labs import cloud", "from ..cloud import _keep", "from .. import cloud",
+                 "import importlib\nimportlib.import_module('poisson_labs.cloud._keep')"):
+        assert any(s.under(m, f"{s.PACKAGE}.cloud") for m in _named(f"{SERVER}x.py", text)), text
 
 
 def test_f1_s3_the_two_rules_can_still_fail(lab: Lab) -> None:

@@ -134,9 +134,14 @@ what poisson-trace 0.6.0 prints, with poisson-prove 0.7.4, for the same rows. On
 what poisson-trace 0.6.1 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
 moved in each (0.6.1), and in two of the three the command under `next` names the smallest
 change it looks for at its end; no other key or value moved.
+1.3.4 is the same contract with five tests changed and none added, removed or renamed. A creating
+call sent again with its key may answer its first call's status or 200 (OT74, OT94, FT103a, FT130),
+and OT8 asks for one answer of each call the backend serves in place of a fixed number. The
+stand-in cloud remembers a sign-in's used value for five minutes from its use, and can serve TLS
+for a name a test gives. `proxy.py` is new: a stand-in for a company's proxy.
 """
 
-__version__ = "1.3.3"
+__version__ = "1.3.4"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

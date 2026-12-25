@@ -10,6 +10,9 @@ import ast
 import importlib.util
 import json
 import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -451,6 +454,14 @@ def _open_folder_lets(folder: str | None, name: str) -> bool:
     return name.split(".")[0] in OPEN_FOLDERS[folder] or any(name == let or name.startswith(let + ".") for let in NETWORK_NAMES)
 
 
+#: The one file that calls a Poisson Cloud address, and what it may import of this test's list.
+CLOUD_CLIENT = ("cloud", "_http.py")
+
+
+def _cloud_client_lets(parts: tuple[str, ...], name: str) -> bool:
+    return parts == CLOUD_CLIENT and any(name == let or name.startswith(let + ".") for let in ("http.client", "ssl"))
+
+
 def test_f6_6_the_labs_source_imports_no_http_client_and_no_network_module() -> None:
     found = importlib.util.find_spec("poisson_labs")
     assert found is not None and found.submodule_search_locations
@@ -462,6 +473,9 @@ def test_f6_6_the_labs_source_imports_no_http_client_and_no_network_module() -> 
     # asked, to a provider. tests/f1_distribution/test_f1_extras.py holds it.
     sources = [p for p in sources if "model" not in p.relative_to(Path(found.submodule_search_locations[0])).parts[:1]]
     assert sources
+    # Calls to a Poisson Cloud address a person signed in at are in one file, `cloud/_http.py`, which
+    # may import the standard library's `http.client` and `ssl` and nothing else on this list.
+    assert [p for p in sources if p.relative_to(Path(found.submodule_search_locations[0])).parts == CLOUD_CLIENT], "no client for a cloud address"
     offending = []
     for source in sources:
         parts = source.relative_to(Path(found.submodule_search_locations[0])).parts
@@ -475,9 +489,14 @@ def test_f6_6_the_labs_source_imports_no_http_client_and_no_network_module() -> 
             for name in names:
                 if (name.split(".")[0] in NETWORK_MODULES or any(
                     name == bad or name.startswith(bad + ".") for bad in NETWORK_NAMES
-                )) and not _open_folder_lets(folder, name):
+                )) and not _open_folder_lets(folder, name) and not _cloud_client_lets(parts, name):
                     offending.append((source.name, name))
     assert offending == []
+    # The cloud client's two modules and its one place, held here so that a change to them is seen.
+    assert [n for n in ("http.client", "http.client.HTTPSConnection", "ssl") if not _cloud_client_lets(CLOUD_CLIENT, n)] == []
+    assert [n for n in ("http", "http.server", "socket", "urllib.request", "httpx", "requests") if _cloud_client_lets(CLOUD_CLIENT, n)] == []
+    places = (("cloud", "_keep.py"), ("cloud", "deep", "_http.py"), ("_http.py",), ("cloud.py",), ("chat", "cloud", "_http.py"))
+    assert [p for p in places if _cloud_client_lets(p, "http.client")] == []
     # The open folders' lists, held here so that a change to them is seen.
     assert [n for n in ("socket", "http.client", "urllib.request", "ssl", "httpx", "requests.adapters") if not _open_folder_lets("harness", n)] == []
     assert [n for n in ("socket", "http.server", "urllib.error", "xmlrpc.client") if not _open_folder_lets("tape", n)] == []
@@ -487,6 +506,29 @@ def test_f6_6_the_labs_source_imports_no_http_client_and_no_network_module() -> 
     beside = ("harness.py", "tape.py", "tapes/x.py", "harness_extra/x.py", "chat/harness/x.py", "words/tape/x.py", "runs/x.py", "x.py")
     assert [p for p in beside if _open_folder_lets(_folder_of(tuple(p.split("/"))), "socket")] == []
     assert [_folder_of(tuple(p.split("/"))) for p in ("harness/x.py", "harness/deep/x.py", "tape/x.py")] == ["harness", "harness", "tape"]
+
+
+LOADED = """
+import sys, poisson_labs.mcp_server, poisson_labs.mcp_read, poisson_labs.mcp_plan, poisson_labs.mcp_fix, poisson_labs.mcp_pin
+print(sorted(name for name in sys.modules if name == "poisson_labs.cloud" or name.startswith("poisson_labs.cloud.")))
+"""
+
+
+def test_f6_6_the_coding_agents_server_imports_nothing_of_the_cloud_package() -> None:
+    """It holds no sign-in of a person's and makes no call to a cloud address, so no file of it names
+    the package that does, and starting it loads none."""
+    found = importlib.util.find_spec("poisson_labs")
+    assert found is not None and found.submodule_search_locations
+    top = Path(found.submodule_search_locations[0])
+    assert top.joinpath(*CLOUD_CLIENT).is_file(), "the package holds no client for a cloud address"
+    files = sorted(top.glob("mcp*.py"))
+    assert {"mcp_server.py", "mcp_read.py", "mcp_plan.py"} <= {file.name for file in files}
+    naming = re.compile(r"poisson_labs\.cloud\b|from \.+cloud\b|from (?:\.+|poisson_labs) import [^\n]*\bcloud\b")
+    assert [file.name for file in files if naming.search(file.read_text(encoding="utf-8"))] == []
+    for text in ("import poisson_labs.cloud", "from .cloud import _keep", "from . import cli, cloud", "import_module('poisson_labs.cloud._keep')"):
+        assert naming.search(text), text
+    loaded = subprocess.run([sys.executable, "-c", LOADED], capture_output=True, text=True, timeout=60)
+    assert (loaded.returncode, loaded.stdout.strip()) == (0, "[]"), loaded.stderr
 
 
 # --- F6.7 -----------------------------------------------------------------------------------------
