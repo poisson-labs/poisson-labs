@@ -4,6 +4,25 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- The one-time link opens the page you asked for on every kind of page: one that names a system by
+  its id, a run that is planned or going, and either side of a fix check or an experiment. A page
+  another web site asks for is not remembered.
+- The one-time link is used only when you open it. A browser that asks for the page ahead of time
+  leaves it as it was.
+- `poisson up`, `poisson down` and the other commands check that the lab's own server for this home
+  is the one answering before they use it. After a server ended without stopping cleanly, `poisson
+  up` starts a new one and `poisson down` clears what it left, whatever else has the port.
+- `poisson demo` moves to a free port when any other program has the usual one, on either loopback
+  address.
+- A `poisson up` that gives up leaves no server behind, and a demo that stops leaves no run going.
+- Ctrl-C stops `poisson up --foreground` when it is pressed as the server starts, too.
+- `poisson down` says that the server is stopped, and how many jobs it stopped, on a busy machine
+  too: the server sends its answer before it closes.
+
 ## 0.1.3 — 2026-12-25
 
 The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or
