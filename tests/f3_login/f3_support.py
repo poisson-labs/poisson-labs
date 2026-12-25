@@ -105,11 +105,12 @@ class Clock:
 
 
 class StandIn(Cloud):
-    """The stand-in cloud, telling the time by the tests' clock."""
+    """The stand-in cloud, telling the time by the tests' clock. It gives a second token with each sign-in, so that
+    a test can look for one in every place it must not be."""
 
     def __init__(self, clock: Clock, **how: Any) -> None:
         self.clock = clock
-        super().__init__(now=START, **how)
+        super().__init__(now=START, **{"second_token": True, **how})
 
     def now(self) -> datetime:
         return self.clock.now()

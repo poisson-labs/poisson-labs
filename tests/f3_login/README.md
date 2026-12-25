@@ -24,7 +24,8 @@ Each has tests of its own, and none lets a test reach a network, a real keychain
   look for a token among the first; and it can be told to refuse.
 - **The stand-in cloud** (`poisson_contract_tests.cloud`, in `contract-tests/`): a loopback server
   that answers the calls contract 1.3 makes at a cloud address, over TLS where a test asks for it,
-  with a certificate for the names the test gives.
+  with a certificate for the names the test gives. Here it gives a second token with each sign-in, so that a
+  test can look for one in every place it must not be.
 - **The stand-in proxy** (`poisson_contract_tests.proxy`): opens the tunnels it is asked for to
   places the test chose, and keeps everything it was sent before one.
 - **The stand-in local server** (`f3_lab.py`): the lab's own server as a client of it sees it: a system's setting and

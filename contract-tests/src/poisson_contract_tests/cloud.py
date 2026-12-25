@@ -344,10 +344,14 @@ class Cloud:
     names   whom that certificate is for, as OpenSSL writes them (`DNS:cloud.example.test`): this
             machine's own address by default.
     serve   False makes the object without a server: `handle` is then the only way in.
+    second_token    give a second token with each sign-in, for the MCP server, as `mcp_token`. A sign-in
+            gives one token and `mcp_token` is null, so this is for a client's test that looks for the
+            second where it must not be.
     """
 
     def __init__(self, *, now: datetime | None = None, port: int = 0, tls: bool = False, serve: bool = True,
-                 names: Iterable[str] = ("IP:127.0.0.1",)):
+                 names: Iterable[str] = ("IP:127.0.0.1",), second_token: bool = False):
+        self.second_token = second_token
         self._start, self._began, self._advanced = now or datetime.now(timezone.utc), time.monotonic(), 0.0
         self._lock = threading.RLock()
         self.requests: list[Request] = []
@@ -526,10 +530,10 @@ class Cloud:
             self.record_consent(who, admin, "send_records", project, send)
         return project
 
-    def sign_in(self, member: str = "member") -> tuple[str, str]:
-        """The two tokens of a finished sign-in: the terminal's and the MCP server's."""
+    def sign_in(self, member: str = "member") -> tuple[str, str | None]:
+        """The tokens of a finished sign-in as C26 names them: the terminal's, and the MCP server's or None."""
         cli, mcp = self.issue(self.people[member])
-        return cli.text, mcp.text
+        return cli.text, mcp and mcp.text
 
     def machine_token(self, project: Project) -> str:
         """A machine's token: `send` alone, for one project, under the word `action`."""
@@ -780,11 +784,11 @@ class Cloud:
         signin.until = self.now() + timedelta(seconds=USED_LIFE_S)
         assert signin.member is not None
         cli, mcp = self.issue(signin.member, signin.team, signin.poll)
-        return Answer(201, {"schema": "poisson.api.device_token/1", "cli_token": cli.text, "mcp_token": mcp.text,
+        return Answer(201, {"schema": "poisson.api.device_token/1", "cli_token": cli.text, "mcp_token": mcp and mcp.text,
                             "expires_at": _utc(cli.expires), "team": cli.tenant.team, "by": {"id": signin.member.id, "name": signin.member.name}})
 
     def replayed(self, signin: SignIn) -> Answer:
-        """A used value polled again: both of its tokens are ended."""
+        """A used value polled again: what that sign-in gave is ended."""
         for token in self.issued.values():
             if token.pair == signin.poll:
                 token.ended = True
@@ -804,17 +808,17 @@ class Cloud:
             return "password_not_allowed", {}
         return None, {}
 
-    def issue(self, member: Member, team: str | None = None, pair: str | None = None) -> tuple[Token, Token]:
-        """The terminal's token and the MCP server's, of one sign-in."""
+    def issue(self, member: Member, team: str | None = None, pair: str | None = None) -> tuple[Token, Token | None]:
+        """The terminal's token of one sign-in, and the MCP server's where this server gives a second."""
         tenant = next((t for t in self.tenants.values() if t.team == (team or member.teams[0])), member.tenant)
         assert tenant is not None
         pair, until = pair or secrets.token_hex(8), self.now() + TOKEN_LIFE
         made = []
-        for kind, words in (("cli", ("cli", "chat")), ("mcp", ("mcp",))):
+        for kind, words in (("cli", ("cli", "chat")), ("mcp", ("mcp",)))[:2 if self.second_token else 1]:
             text = f"pc_{kind}_{MARK}{secrets.token_hex(16)}"
             self.issued[text] = Token(text, kind, tenant, member, ("read", "send"), words, until, pair)
             made.append(self.issued[text])
-        return made[0], made[1]
+        return made[0], made[1] if self.second_token else None
 
     def _C27(self, request: Request, caller: Caller) -> Answer:
         if request.raw:
@@ -825,7 +829,7 @@ class Cloud:
         return Answer(200, {"schema": "poisson.api.logout/1", "ended": True})
 
     def ended_with(self, token: Token) -> list[Token]:
-        """What signing out with this token ends: itself, and beside the terminal's the MCP token of the same sign-in."""
+        """What signing out with this token ends: itself, and with the terminal's a second token of the same sign-in."""
         pair = [t for t in self.issued.values() if t.pair == token.pair and t.pair is not None] if token.kind == "cli" else []
         return [token] + [t for t in pair if t is not token]
 

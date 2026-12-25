@@ -532,3 +532,16 @@ every run of the fixture. A run the reference backend makes says all but `repos`
 - **The harness:** `proof_sender.py`, a throwaway client that signs in and sends, and
   `proofs_sending.py`, the mistakes planted in it. `proof_client.py` sends nothing for a downstream
   answer.
+
+**Version 1.3.7 (2026-12-25) is contract 1.3 still, with one token at a sign-in.** C26 names
+`mcp_token` as before, and it is null.
+
+- **Restated, 5, and none renamed:** FT118 holds that C26 gives one token and a null `mcp_token`, and
+  that the token answers under `cli` and `chat` for 30 days. FT119 holds that a second poll ends it.
+  FT121 holds that it answers under no other client word. FT122 holds that signing out ends it and
+  leaves the same member's other sign-in alone. FT124 asks each session-only call with a member's
+  token, a machine's and a bad one.
+- **No longer held, since no such token is given:** that the MCP server's token is refused under `cli`
+  and `chat`, that signing out with it leaves the terminal's, and that it makes no session-only call.
+- **The stand-in cloud** gives one token. `Cloud(second_token=True)` gives a second as well, for a
+  client's test that looks for it where it must not be.
