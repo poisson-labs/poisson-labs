@@ -3,11 +3,11 @@
   "verdict": "ok",
   "sentence": "10 of 12 tries failed; their last steps: 3 at find_order, 2 at greet, 3 at policy_check and 2 at refund (not necessarily the cause)",
   "prove": {
-    "version": "0.7.3",
+    "version": "0.7.4",
     "store": "store"
   },
   "trace": {
-    "version": "0.5.2"
+    "version": "0.6.1"
   },
   "run": {
     "run_id": "prove-run-base-1",

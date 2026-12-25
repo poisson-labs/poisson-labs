@@ -58,6 +58,10 @@ class Asked:
         return api.call(self.call.method, self.path, json_body=body, **kw)
 
 
+#: The calls with a path of their own that `requests` leaves to their own tests.
+LEFT_OUT = ("C22.26", "C22.32")
+
+
 def requests(api: Api, fx: Fixture, backend: Any, document: dict, report: str | None = None) -> list[Asked]:
     """One good request of every served C22 call with a path of its own, in an order that works.
     `report` names a comparison whose report, memo and comment are asked for; by default the

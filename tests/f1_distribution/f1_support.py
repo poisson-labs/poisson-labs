@@ -60,7 +60,7 @@ PACKAGE = "poisson_labs"
 #: F1.1. Each release changes this line and adds its row to `f1_releases.json`. The letter L of
 #: `f1_versions.json` is not read here: it is the newest release already final on PyPI, so while
 #: a release is being made it is still the one before it.
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 SCRIPT = "poisson"
 ENTRY_POINT = "poisson_labs.cli:main"
 PYTHONS = ("3.11", "3.12", "3.13")
@@ -75,10 +75,10 @@ SDK = "mcp"
 SDK_BOUND = ">=2.3,<3"
 #: The two requirement names the lab started with. A name outside these was added later (F1.19).
 STAGE_1 = frozenset({UPSTREAM, SDK})
-#: The twelve the plain install requires, and the two that carry the Python marker.
+#: The twelve the plain install requires, and the one that carries the Python marker.
 STAGE_5 = frozenset({UPSTREAM, SDK, "opentelemetry-api", "opentelemetry-sdk", "httpx", "requests", "openai",
                      "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-labs-demo"})
-MARKED = frozenset({"poisson-trace", "poisson-tasks"})
+MARKED = frozenset({"poisson-tasks"})
 MARKER = 'python_version < "3.14"'
 #: F1.16: the names that may carry an upper bound.
 CAPPED = frozenset({SDK})
@@ -441,10 +441,21 @@ def table_rows(text: str) -> list[list[str]]:
     return rows
 
 
+def tested_section(text: str) -> str:
+    """The README's "Tested with" section, which holds the tested-with table: the README has one,
+    and its other sections may hold tables of their own. A text with no section heading is read
+    whole."""
+    if not re.search(r"^## ", text, re.MULTILINE):
+        return text
+    parts = re.split(r"^## Tested with[ \t]*$", text, flags=re.MULTILINE)
+    assert len(parts) == 2, "the README does not have one section named Tested with"
+    return re.split(r"^## ", parts[1], maxsplit=1, flags=re.MULTILINE)[0]
+
+
 def tested_with(text: str) -> dict[str, str]:
     """The tested-with table as name to value: one row per requirement and
     one for Python, cells split by `|`."""
-    rows = table_rows(text)
+    rows = table_rows(tested_section(text))
     assert rows, "the README holds no table of `|` rows"
     table: dict[str, str] = {}
     for cells in rows:

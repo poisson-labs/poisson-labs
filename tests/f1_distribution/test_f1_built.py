@@ -175,7 +175,7 @@ def test_f1_4_no_requirement_has_a_condition_an_extra_or_an_address(lab: Lab) ->
         if s.for_an_extra(required):
             continue
         if canonicalize_name(required.name) in s.MARKED:
-            # The one condition, on Trace and Tasks.
+            # The one condition, on Tasks.
             assert str(required.marker) == s.MARKER and not required.extras and required.url is None, str(required)
             continue
         assert required.marker is None and not required.extras and required.url is None, str(required)

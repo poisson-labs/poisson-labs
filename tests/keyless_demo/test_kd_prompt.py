@@ -175,12 +175,12 @@ def test_kd_30_both_commands_keep_uv_inside_the_temporary_folder() -> None:
 
 def test_kd_30_the_demo_is_handed_over_and_not_run() -> None:
     """KD.30: "Do not run this yourself." comes before the demo's command, in step 2, and the
-    step tells the person they type `y` twice."""
+    step says the demo asks nothing for its own two runs."""
     s.lab(s.DEMO)
     text = prompt()
     step = text[text.index("Step 2."): text.index("Step 3.")]
     assert step.index("Do not run this yourself.") < step.index("poisson look --demo")
-    assert "paste into my own terminal" in step and "type y twice" in step
+    assert "paste into my own terminal" in step and "It asks me nothing for its own two runs" in step and "type y" not in step
     first = text[text.index("Step 1."): text.index("Step 2.")]
     assert "--demo" not in first and "Do not run this yourself" not in first
 

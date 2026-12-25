@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import f14_support as s
 import pytest
+from packaging.requirements import Requirement
 
 LANES = s.REPO / ".github" / "lanes"
 PATHS = LANES / "team_image_paths.py"
@@ -94,3 +96,26 @@ def test_the_wait_grows_with_each_attempt(tmp_path: Path) -> None:
     done = retry("3", "sh", "-c", "exit 1", wait="1")
     assert [line.split("; ")[1] for line in done.stderr.splitlines()] == ["waiting 1 seconds, then again: sh -c exit 1", "waiting 2 seconds, then again: sh -c exit 1",
                                                                          "no attempt is left: sh -c exit 1"]
+
+
+# ---------------------------------------------------------------- the floors lane's versions
+
+@pytest.mark.parametrize("python", ["3.11", "3.12", "3.13", "3.14"])
+def test_the_floors_lane_holds_each_requirement_to_one_version_on_each_python(python: str) -> None:
+    """The distribution tests' folder is downloaded for the job's Python and for 3.14. A floor
+    with no build for 3.14 would leave that folder with nothing to download, and the job with no
+    test run: such a requirement is held there to a release at or above its floor."""
+    done = subprocess.run([sys.executable, str(LANES / "tested_with.py"), "--floors"], capture_output=True, text=True, check=True)
+    at = {"python_version": python, "python_full_version": f"{python}.0"}
+    lines = [Requirement(line) for line in done.stdout.splitlines()]
+    here = [one for one in lines if one.marker is None or one.marker.evaluate(at)]
+    names = [one.name for one in here]
+    assert len(names) == len(set(names)), names
+    project = tomllib.loads((s.REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    wanted = {one.name: one for one in map(Requirement, project["dependencies"]) if one.marker is None or one.marker.evaluate(at)}
+    assert set(names) == set(wanted)
+    for one in here:
+        (held,) = one.specifier
+        assert held.operator == "==" and wanted[one.name].specifier.contains(held.version), (python, str(one))
+    trace = next(one for one in here if one.name == "poisson-trace")
+    assert str(trace.specifier) == ("==0.5.1" if python == "3.14" else "==0.4.0")

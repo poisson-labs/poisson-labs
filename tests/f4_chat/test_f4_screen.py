@@ -25,6 +25,7 @@ from f4_support import (
     cube,
     fish_left,
     in_order,
+    not_running,
     refused,
     squeeze,
 )
@@ -449,7 +450,7 @@ def test_f4_13_after_exit_every_answer_is_still_in_the_scrollback(box: Box) -> N
                 "coding agents",
                 "words no model",
                 "I have no model to read that with. Closest command: /help.",
-                'no command "/verdict" in this version.',
+                squeeze(not_running("/verdict")),
             ],
         )
         assert term.screen.cleared == [], "the window or the scrollback was erased"

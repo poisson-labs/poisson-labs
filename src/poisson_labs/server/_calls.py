@@ -31,6 +31,7 @@ from typing import Any
 from poisson_labs import __version__
 
 from . import _contract as contract
+from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
 from . import _jobs as jobs
@@ -414,17 +415,21 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
     """`POST /systems` with `{demo: true}`: the installed demo's repo is copied into a new folder
     named for its system inside `dir`, the folder the command runs in, made a git checkout with
     one commit, and registered as a system whose setup file is accepted as shipped. A folder
-    already there that is this demo is used as it is; anything else there is refused, and
-    nothing is written."""
+    already there that is this demo is used as it is, accepted only if the lab's home already
+    says so; anything else there is refused, and nothing is written."""
     demos = importlib.import_module("poisson_labs.demo")
-    if demos.installed() is None:
+    installed = demos.installed()
+    if installed is None:
         raise wire.Refuse("unavailable", "demo_missing")
     if not isinstance(where, str) or not os.path.isabs(where) or "\x00" in where:
         raise wire.Refuse("bad_request", "dir")
 
     def registration(folder: Path) -> None:
         setup = lab.setup_of(folder)
-        lab.keep_registration(folder, None, setup_sha256=setup.sha256, accepted=lab.stamp())
+        at = lab.stamp()
+        lab.keep_registration(folder, None, setup_sha256=setup.sha256, accepted=at)
+        # And that this lab laid the folder: `poisson demo` starts a run unasked in no other.
+        setups.write_setup_accepted(lab.home, folder, setup.sha256, at, demo=installed.version)
         # The demo's file is accepted as shipped, so the lay keeps what an accept keeps: the
         # text as accepted, and the evidence each decision was accepted on. Without that basis
         # every value the file's author chose reads as never accepted, and counts as a change
@@ -462,6 +467,10 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
         if made:
             shutil.rmtree(folder, ignore_errors=True)
         raise wire.Refuse("refused", "name_taken")
+    # A folder that was there already and that the home holds nothing about was laid somewhere
+    # else: its own record of an acceptance is not read, as for any folder registered here.
+    if not made and setups.read_setup_accepted(lab.home, folder) is setups.NOT_KEPT:
+        setups.write_setup_accepted(lab.home, folder, None, None)
     # A name whose folder is gone was an earlier copy of the demo, since deleted: the name goes
     # to the copy laid now.
     files.write_pointer(lab.home, name, folder, lab.now().timestamp())
@@ -1707,7 +1716,11 @@ def comparison_record(lab: labs.Lab, slug: str, folder: Path, held: dict[str, An
     # holds, for the line that says what size of change its design was let through at.
     demo = importlib.import_module("poisson_labs.demo").of(folder)
     if demo is not None:
-        record["demo"] = {"replicates": demo.replicates}
+        # And which of the demo's two versions its run was of: only the comparison that measured
+        # the demo's edit is said to be of an edit the demo made. One that was not played on the
+        # demo's recorded replies is `other`; one an earlier version made kept nothing, and gives
+        # `None`.
+        record["demo"] = {"replicates": demo.replicates, "side": (comparison["demo_side"] or "other") if "demo_side" in comparison else None}
     return record
 
 
@@ -1759,17 +1772,19 @@ def o33(lab: labs.Lab, req: Request, comparison: str) -> Any:
 
 def o34(lab: labs.Lab, req: Request, comparison: str) -> Any:
     slug, held = lab.comparison(comparison)
+    kept = edits.kept(held["comparison"])
+    if kept is not None:
+        return 200, {"schema": "poisson.api.diff_text/1", "files": kept}
+    # A comparison an earlier version made kept no edit. Between two commits the diff is what it
+    # was; an uncommitted edit is gone or changed since, and what the folder holds now is not it.
     folder = lab.folders()[slug]
     commits = {run["name"]: run.get("commit") for run in lab.run_names(slug).values()}
     before, after = commits.get(held["comparison"]["before"]), commits.get(held["comparison"]["after"])
+    committed = isinstance(before, dict) and isinstance(after, dict) and after.get("dirty") is False and before.get("sha") != after.get("sha")
     out = []
     for path in held["comparison"].get("files") or []:
-        text = None
-        if isinstance(before, dict) and isinstance(after, dict) and isinstance(path, str):
-            if before.get("sha") == after.get("sha") and after.get("dirty"):
-                text = tools.git(folder, "diff", "HEAD", "--", path)
-            else:
-                text = tools.git(folder, "diff", str(before.get("sha")), str(after.get("sha")), "--", path)
+        text = tools.git(folder, "diff", str(before.get("sha")), str(after.get("sha")), "--", path) \
+            if committed and isinstance(before, dict) and isinstance(after, dict) and isinstance(path, str) else None
         out.append({"path": path, "text": text})
     return 200, {"schema": "poisson.api.diff_text/1", "files": out}
 

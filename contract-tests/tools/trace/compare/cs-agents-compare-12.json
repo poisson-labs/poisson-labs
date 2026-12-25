@@ -3,11 +3,11 @@
   "verdict": "too small to tell",
   "sentence": "too few failures to see a 1.5-fold change",
   "prove": {
-    "version": "0.7.3",
+    "version": "0.7.4",
     "store": "store"
   },
   "trace": {
-    "version": "0.5.2"
+    "version": "0.6.1"
   },
   "runs": {
     "a": {
@@ -418,5 +418,5 @@
       }
     ]
   },
-  "next": "poisson-trace fix-check cs-agents-base-1 cs-agents-arm-12 --store store --event wrong_refund --event escalated --inputs all"
+  "next": "poisson-trace fix-check cs-agents-base-1 cs-agents-arm-12 --store store --event wrong_refund --event escalated --inputs all --max-mde 0.2"
 }

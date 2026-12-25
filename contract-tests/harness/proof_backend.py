@@ -435,7 +435,7 @@ class ProofBackend(NewCalls, FakeBackend):
                 where = self.keys[key][2] if len(self.keys[key]) > 2 else (seen.method, seen.path)
                 if first_raw != seen.raw or where != (seen.method, seen.path):
                     return self.refused("key_reused", "That key was used with another call or another body.")
-                return (*self.as_it_stands(call, first)[:3], {"Idempotent-Replayed": "true"})
+                return self.replay(self.as_it_stands(call, first)[:3], lambda: getattr(self, "_" + call.id)(seen, match.groupdict(), body))
         if seen.tenant != "local" and not planted("tenant_leak"):
             return self.other_tenant(seen, match)
         handler = getattr(self, "_" + call.id.replace(".", "_"), None)
@@ -451,6 +451,16 @@ class ProofBackend(NewCalls, FakeBackend):
         if (call.id in CREATING or call.id == "O45") and h.get("idempotency-key") and answer[0] < 400:
             self.keys[h["idempotency-key"]] = (seen.raw, answer, (seen.method, seen.path))
         return answer
+
+    def replay(self, answer: tuple, again: Any) -> tuple:
+        """A replay's whole answer. `again` makes the call's record once more, which a replay never does."""
+        status, ctype, body = answer
+        if planted("replay_makes_a_second"):
+            again()
+        if planted("replay_answers_409"):
+            status, ctype, body = self.refused("already_made", "That call was already made.")[:3]
+        status = 200 if planted("replay_answers_200") else 203 if planted("replay_answers_another_status") else status
+        return status, ctype, body, {} if planted("replay_unmarked") else {"Idempotent-Replayed": "true"}
 
     def as_it_stands(self, call: calls.Call, first: tuple) -> tuple:
         """A replay answers the record the first call made as it stands now."""

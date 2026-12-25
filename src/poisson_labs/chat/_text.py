@@ -162,6 +162,10 @@ def production_listed() -> bool:
 # --- a line that is no command --------------------------------------------------------------------
 
 NO_SUCH = "no such command. type / for the commands."
+#: The commands the lab's local server answers, listed or not. While none is running they are not
+#: listed, and one that is typed says what to start: it is a command of this version all the same.
+SERVED: tuple[str, ...] = tuple(name for name, _ in (*RESULTS, *PLANS, *SETUPS, *KEYS_LISTED, *FIXES, *PINS, *CLOUD))
+NOT_RUNNING = "{word} needs the lab's local server, which is not running. run poisson up, then type it again."
 #: `/production` is not a command of this version. It answers the line the server's production
 #: paths and `poisson production` give (`server._production.NOT_YET`), and is not listed.
 PRODUCTION_NOT_YET = "Reading production traces is not available yet."

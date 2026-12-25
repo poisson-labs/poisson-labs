@@ -4,8 +4,8 @@ the five tools and the demo.
 - **The letters.** The versions U, P, T, K, B, D and L are held in `f1_versions.json`, each
   `null` until that release is final on PyPI. A test that needs one fails and says which it
   waits on.
-- **What is fixed without a letter**: the twelve names, the form of each bound, the two
-  markers, the four extras.
+- **What is fixed without a letter**: the twelve names, the form of each bound, the one
+  marker, the four extras.
 - **Stand-in wheels.** Until each tool has the release the one install needs and the demo
   wheel exists, the install and end-to-end tests are shown passing on an index of stand-ins,
   made here: one small wheel for each tool and the demo, each saying in its summary that it is
@@ -55,8 +55,8 @@ HARNESS = {"opentelemetry-api": ">=1.45", "opentelemetry-sdk": ">=1.45", "httpx"
 TWELVE = (UPSTREAM, SDK, *HARNESS, PROVE, TRACE, TASKS, BREAK, DEMO)
 TOOLS = (PROVE, TRACE, TASKS, BREAK, UPSTREAM)
 LETTER_OF = {UPSTREAM: "U", PROVE: "P", TRACE: "T", TASKS: "K", BREAK: "B", DEMO: "D"}
-#: The two that carry the marker: on Python 3.14 the plain install leaves them out.
-MARKED = (TRACE, TASKS)
+#: The one that carries the marker: on Python 3.14 the plain install leaves it out.
+MARKED = (TASKS,)
 MARKER = 'python_version < "3.14"'
 #: The four extras, each bringing one package at a floor.
 EXTRAS = {"anthropic": ("anthropic", ">=2.14.0"), "openai": ("openai", ">=3.59.0"), "deepeval": ("deepeval", ">=4.3"),
@@ -111,7 +111,7 @@ def wanted_lines() -> list[str]:
         "mcp>=2.3,<3",
         *(f"{name}{bound}" for name, bound in HARNESS.items()),
         f"{PROVE}>={letter('P')}",
-        f"{TRACE}>={letter('T')}; {MARKER}",
+        f"{TRACE}>={letter('T')}",
         f"{TASKS}>={letter('K')}; {MARKER}",
         f"{BREAK}>={letter('B')}",
         f"{DEMO}=={letter('D')}",
@@ -278,7 +278,7 @@ def demo_wheel(folder: Path, version: str, *, a_side: int = 4) -> Path:
 def stand_in_index(out: Path, base: Path, versions: Mapping[str, str], *, more: tuple[Path, ...] = ()) -> Path:
     """A folder of wheels to install from: everything in `base` (F1's folder of wheels) and in
     `more` but the real poisson-graph, and a stand-in for each tool and for the demo at the
-    versions given. Break's own requirement on Trace carries the same marker as Trace's."""
+    versions given. Of the stand-ins only Tasks' leaves Python 3.14 out."""
     out.mkdir(parents=True, exist_ok=True)
     real = None
     for folder in (base, *more):
@@ -291,9 +291,9 @@ def stand_in_index(out: Path, base: Path, versions: Mapping[str, str], *, more: 
     assert real is not None, f"{base} holds no poisson-graph wheel to make the stand-in from"
     prove, trace = versions[PROVE], versions[TRACE]
     tool_wheel(out, PROVE, prove)
-    tool_wheel(out, TRACE, trace, requires=(f"{PROVE}>={prove}",), requires_python=">=3.11,<3.14")
+    tool_wheel(out, TRACE, trace, requires=(f"{PROVE}>={prove}",))
     tool_wheel(out, TASKS, versions[TASKS], requires_python=">=3.11,<3.14")
-    tool_wheel(out, BREAK, versions[BREAK], requires=(f"{PROVE}>={prove}", f"{TRACE}>={trace}; {MARKER}"))
+    tool_wheel(out, BREAK, versions[BREAK], requires=(f"{PROVE}>={prove}", f"{TRACE}>={trace}"))
     upstream_wheel(out, real, versions[UPSTREAM])
     demo_wheel(out, versions[DEMO])
     return out

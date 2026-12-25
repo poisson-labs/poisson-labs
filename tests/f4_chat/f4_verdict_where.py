@@ -20,7 +20,7 @@ earlier tests run the chat:
 file takes out of a run, as `tests/f2_front_door/f2_chat.py` does for F2. It is empty, on
 purpose. F4.50 lists the three commands "the moment the local server answers their calls on
 this machine", and every earlier frozen test runs in a box with no local server: there the three
-are still not listed, `/verdict` is still answered as no command, `/learn` still lists one item
+are still not listed, `/verdict` is answered with what to start, `/learn` still lists one item
 and counts `1 of 1`. So each frozen test still holds of the chat with these commands, and none
 is taken out. `CHANGED` names each frozen test whose rule these commands widen, with the test
 that holds the wider rule.
@@ -60,7 +60,7 @@ CHANGED: dict[str, str] = {
     "test_f4_loop.py::test_f4_16_help_lists_exactly_the_six": "test_f4_50_help_lists_them_once_the_server_answers",
     "test_f4_loop.py::test_f4_16_no_line_of_a_session_names_anything_unlisted": "test_f4_50_no_other_command_joins_the_list",
     "test_f4_loop.py::test_f4_16_nor_in_plain_lines": "test_f4_50_no_other_command_joins_the_list",
-    # `/verdict` answered as no command
+    # `/verdict` answered with what to start
     "test_f4_loop.py::test_f4_20_with_no_next_an_empty_line_does_nothing": "test_f4_60_after_a_verdict_in_which_a_scenario_moved_enter_runs_where_echoed_first",
     "test_f4_history.py::test_f4_33_a_transcript_is_one_json_object_a_turn": "test_f4_51_verdict_asks_o32_and_then_o33_of_the_newest_change",
     "test_f4_screen.py::test_f4_13_after_exit_every_answer_is_still_in_the_scrollback": "test_f4_52_an_answered_verdict_prints_f5s_lines_and_its_rows",

@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 from f4_keychain import Keychain, install
 from f4_run_server import API, Stand, env_for, home_for
-from f4_support import Box, after_home, no_command
+from f4_support import Box, after_home, not_running
 
 OPENAI, ANTHROPIC, OWN = "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CS_AGENTS_MODEL_KEY"
 #: The planted keys. A typed one travels to the keychain hex-encoded.
@@ -151,8 +151,8 @@ def test_kc_keys_is_not_listed_while_no_server_answers(box: Box) -> None:
     box.setup()
     ran = box.script("/help", "/keys", env=env_for(box))
     text = after_home(ran.out)
-    assert "/keys " not in text.split(no_command("/keys"))[0], text
-    assert no_command("/keys") in text, text
+    assert "/keys " not in text.split(not_running("/keys"))[0], text
+    assert not_running("/keys") in text, text
 
 
 def test_kc_a_model_may_name_the_bare_form_once_it_is_listed() -> None:

@@ -418,7 +418,7 @@ def step_13(lab: Lab) -> Journey:
         assert made.code == 0, str(made)
         journey.sh("13a", "pip install --pre poisson-labs")
         journey.both("13b", "poisson doctor")
-        journey.both("13c", "poisson trace")
+        journey.both("13c", "poisson trace --version")
         journey.both("13d", "poisson tasks --version")
         journey.both("13e", "poisson prove --version")
         return journey
@@ -426,38 +426,39 @@ def step_13(lab: Lab) -> Journey:
     return lab.once("journey-314", make)
 
 
-def test_f1_36_step_13_on_3_14_this_release_installs_without_trace_and_tasks(lab: Lab) -> None:
+def test_f1_36_step_13_on_3_14_this_release_installs_with_trace_and_without_tasks(lab: Lab) -> None:
     journey = step_13(lab)
     assert journey.kept["13a"].code == 0, str(journey.kept["13a"])
     held = journey.env.versions()
     assert held[s.NAME] == lab.wheel.version, "an older release was installed"
-    assert s5.TRACE not in held and s5.TASKS not in held
+    assert s5.TRACE in held and s5.TASKS not in held
 
 
-def test_f1_36_step_13_doctor_shows_the_two_as_needing_3_11_to_3_13_and_exits_1(lab: Lab) -> None:
+def test_f1_36_step_13_doctor_shows_tasks_as_needing_3_11_to_3_13_and_exits_1(lab: Lab) -> None:
     journey = step_13(lab)
     ran = journey.kept["13b"]
     python = journey.env.py("-c", "import platform; print(platform.python_version())").out.strip()
     assert ran.code == 1, str(ran)
-    assert line_of(ran.out, s5.TRACE) == f"not installed · Trace needs Python 3.11 to 3.13, and this is {python}"
     assert line_of(ran.out, s5.TASKS) == f"not installed · Tasks needs Python 3.11 to 3.13, and this is {python}"
     # `--pre` is in the command while the lab's own version is a pre-release.
     pre = "" if s.is_final(lab.wheel.version) else " --pre"
-    assert last(ran.out) == (f"{NOT_READY}  poisson-trace and poisson-tasks need Python 3.11 to 3.13. run: python3.13 -m venv "
+    assert last(ran.out) == (f"{NOT_READY}  poisson-tasks needs Python 3.11 to 3.13. run: python3.13 -m venv "
                              f".venv-poisson && .venv-poisson/bin/pip install{pre} poisson-labs")  # fmt: skip
     held = journey.env.versions()
-    assert line_of(ran.out, s5.PROVE) == held[s5.PROVE] and line_of(ran.out, s5.BREAK) == held[s5.BREAK]
+    for name in (s5.PROVE, s5.TRACE, s5.BREAK):
+        assert line_of(ran.out, name) == held[name]
 
 
-def test_f1_36_step_13_poisson_trace_gives_section_5_3s_line(lab: Lab) -> None:
+def test_f1_36_step_13_poisson_trace_runs_and_poisson_tasks_says_which_python_it_needs(lab: Lab) -> None:
     journey = step_13(lab)
     python = journey.env.py("-c", "import platform; print(platform.python_version())").out.strip()
     pre = "" if s.is_final(lab.wheel.version) else " --pre"
-    for key, word in (("13c", "trace"), ("13d", "tasks")):
-        ran = journey.kept[key]
-        assert (ran.code, ran.out) == (1, ""), str(ran)
-        assert ran.err == (f"poisson: {word} needs Python 3.11 to 3.13, and this is {python}. run: python3.13 -m venv "
-                           f".venv-poisson && .venv-poisson/bin/pip install{pre} poisson-labs\n")  # fmt: skip
+    ran = journey.kept["13d"]
+    assert (ran.code, ran.out) == (1, ""), str(ran)
+    assert ran.err == (f"poisson: tasks needs Python 3.11 to 3.13, and this is {python}. run: python3.13 -m venv "
+                       f".venv-poisson && .venv-poisson/bin/pip install{pre} poisson-labs\n")  # fmt: skip
+    trace = journey.kept["13c"]
+    assert trace.code == 0 and trace.out.split()[:2] == [s5.TRACE, journey.env.versions()[s5.TRACE]], str(trace)
     assert journey.kept["13e"].code == 0, "Prove does not run on 3.14"
 
 
