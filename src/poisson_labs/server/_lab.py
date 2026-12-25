@@ -80,7 +80,6 @@ class Lab:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.logs: dict[str, list[dict[str, Any]]] = {}
         self.codes: dict[str, datetime] = {}
-        self.asked_page: tuple[str, datetime] | None = None
         self.keys: dict[str, dict[str, Any]] = {}
         self.answers: dict[str, dict[str, Any]] = {}
         self._created: dict[str, str | None] = {}
@@ -363,24 +362,6 @@ class Lab:
             code = secrets.token_urlsafe(24)
             self.codes[code] = now
             return code, now
-
-    def remember_page(self, where: str) -> None:
-        """A browser with no session asked for this page. It is told to open from the terminal,
-        and the next one-time link that names no page of its own lands here: so the address a
-        person was given opens what it names, with no code in it. Kept in memory only, one
-        address at a time, for ten minutes. It lets nobody in: a session is still made only by
-        a one-time code."""
-        if 1 < len(where) <= PAGE_LONGEST:
-            with self.lock:
-                self.asked_page = (where, self.clock())
-
-    def take_page(self) -> str | None:
-        """The page remembered, once: it is forgotten as it is given."""
-        with self.lock:
-            held, self.asked_page = self.asked_page, None
-        if held is None or (self.clock() - held[1]).total_seconds() > PAGE_SECONDS:
-            return None
-        return held[0]
 
     def use_code(self, code: str) -> bool:
         with self.lock:
