@@ -87,7 +87,7 @@ def test_OT93_checks_come_in_order(api, fx):
 
 
 def test_OT94_replayed_key_answers_the_record_as_it_stands(api, fx):
-    """O24 sent again with its first `Idempotency-Key` and body after the job it started has ended answers that job as it is now (its status, end, result and progress as O26 gives them), with `Idempotent-Replayed: true`, and the jobs list holds no second job; the same key on another call (O20) answers 409 `refused`, `key_reused`, and makes no plan. Since 1.2.3, its comparison is planned after a baseline of the `slow` plan's scenario has run (`baseline_for`), so it covers only scenarios its baseline ran."""
+    """O24 sent again with its first `Idempotency-Key` and body after the job it started has ended answers that job as it is now (its status, end, result and progress as O26 gives them), with `Idempotent-Replayed: true` and the first answer's HTTP status or 200, and the jobs list holds no second job; the same key on another call (O20) answers 409 `refused`, `key_reused`, and makes no plan. Since 1.2.3, its comparison is planned after a baseline of the `slow` plan's scenario has run (`baseline_for`), so it covers only scenarios its baseline ran."""
     key = "contract-tests-ot94-key"
     baseline_for(api, fx, "slow")
     p = plan(api, fx, "slow")
@@ -95,8 +95,7 @@ def test_OT94_replayed_key_answers_the_record_as_it_stands(api, fx):
     assert first.json["status"] in ("queued", "running"), first.json["status"]
     jobs = names(api, "/jobs")
     ended = wait(api, first.json["name"])
-    again = start(api, p["name"], key=key).must_be(202)
-    assert again.header("Idempotent-Replayed") == "true", again.headers
+    again = start(api, p["name"], key=key).must_replay(first)
     now = job_of(api, first.json["name"])
     assert again.json["id"] == first.json["id"] and again.json["name"] == first.json["name"]
     for k in ("status", "ended_at", "stop_reason", "result", "progress"):

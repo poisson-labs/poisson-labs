@@ -449,7 +449,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         if code_ == 130:
             raise _Stop(("stopped", {"stop_reason": "person"}, "Stopped. What had finished is sealed."))
         if code_ != 0 or run_id is None:
-            raise failed("prove_failed" if code_ in (1, 3) else "tool_failed", worker._last_line(err, setup))
+            raise failed("prove_failed" if code_ in (1, 3) else "tool_failed", worker._last_line(err, setup, folder=folder, names=names))
         if printed.get("schema") != runs.SWEEP_SCHEMA:
             raise failed("schema", "Prove printed a sweep document this version of the lab does not know.")
         # One salt: the base run's is the plan's, the change run's is the base run's.
@@ -530,7 +530,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             raise failed("tape_miss", f"{count_missed} conversation{'s' if count_missed != 1 else ''} asked for a reply that is not on the tape.",
                          count_missed)
         if code_ != 0 or run_id is None:
-            raise failed("prove_failed" if code_ in (1, 3) else "tool_failed", worker._last_line(err, setup, "Prove's replay stopped with an error."))
+            raise failed("prove_failed" if code_ in (1, 3) else "tool_failed",
+                         worker._last_line(err, setup, "Prove's replay stopped with an error.", folder=folder, names=names, replay=True))
         lab.log(name, f"The replay {side_word} finished.")
         return run_id
 
@@ -542,7 +543,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             raise failed("tool_failed", "poisson-prove diff could not be run.") from error
         if done.code != 0:
             raise failed("prove_failed" if done.code == 1 else "tool_failed",
-                         worker._last_line(done.err.encode("utf-8"), setup, "Prove's diff stopped with an error."))
+                         worker._last_line(done.err.encode("utf-8"), setup, "Prove's diff stopped with an error.", folder=folder, names=names))
         files.write_atomic(job_folder / kept_as, done.out.encode("utf-8"))
         try:
             printed = wire.plain(wire.loads_exact(done.out))

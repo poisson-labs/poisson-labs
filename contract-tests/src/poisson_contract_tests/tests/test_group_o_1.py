@@ -46,6 +46,14 @@ def _made(api: Api, fx: Fixture, backend: Any, document: dict) -> Session | None
     return None if at_cloud.no_checkout(document) else Session(api, fx, backend).run()
 
 
+def _sweepable(document: dict) -> list[calls.Call]:
+    """The calls `GET /contract` says are served that `_made`, or `bare` where there is no checkout, and `_swept` ask."""
+    have = at_cloud.served(document)
+    cloud = [c for c in calls.CLOUD + calls.SIGN_IN if c.id in at_cloud.swept(document) and c.state == "address"]
+    product_ = [c for c in calls.PRODUCT if c.id not in product.LEFT_OUT]
+    return [c for c in [*calls.OPEN, *cloud, *product_] if c.id in have]
+
+
 def _open_served(document: dict) -> tuple[list[calls.Call], list[calls.Call]]:
     """The open calls this backend serves, and those it does not (1.3: a backend with no checkout)."""
     have = at_cloud.served(document)
@@ -286,11 +294,15 @@ def test_OT7_error_document_shape(api, fx, backend, contract_document):
 
 @pytest.mark.scene("setup_pending")
 def test_OT8_response_names_contract_version(api, fx, backend, contract_document):
-    """Every response, success or error, carries `X-Poisson-Contract` with the version `GET /contract` gives."""
+    """Every response, success or error, carries `X-Poisson-Contract` with the version `GET /contract` gives. Among them is at least one answer for each open call of 1.1 and each cloud call the sweep has a request for that `GET /contract` says is served (C2 where C1 is served too, C26 and C27 where C25 is); on a backend with a checkout there are more than 100."""
     session = _made(api, fx, backend, contract_document)
-    _swept(api, fx, backend, contract_document)
+    made = session.made if session else [(c, bare(api, c, fx, **({} if c.token else {"token": None})))
+                                         for c in _open_served(contract_document)[0]]
+    answered = {call.key for call, _ in made + _swept(api, fx, backend, contract_document)}
     _errors(api, fx, contract_document)
-    assert len(api.seen) > (100 if session else 15)
+    missing = [" ".join(call.key) for call in _sweepable(contract_document) if call.key not in answered]
+    assert not missing, f"`GET /contract` says these are served, and the sweep has no answer of them: {missing}"
+    assert not session or len(api.seen) > 100
     for reply in api.seen:
         assert reply.header("X-Poisson-Contract") == contract_document["contract"], \
             f"{reply}: X-Poisson-Contract is {reply.header('X-Poisson-Contract')!r}"

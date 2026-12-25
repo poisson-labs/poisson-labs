@@ -152,3 +152,36 @@ def test_a_live_run_reads_its_key_from_the_first_place_that_holds_one(world: Any
     sent = {got.headers.get("authorization") for got in world.provider.got[since:]}
     assert sent == {f"Bearer {WORDS[first]}"}, f"{len(sent)} different keys were sent, not the one from {first}"
     assert bool(value_asks(world)) is (first == "keychain"), value_asks(world)
+
+
+@pytest.mark.parametrize("verb", ["diff", "check"])
+def test_a_live_comparisons_failed_reading_keeps_no_line_with_the_env_files_key(world: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                                          verb: str) -> None:
+    """The model's key is in the system's `.env` alone, and Prove's reading of the two runs ends
+    with a line: one that holds the key is not kept, one that holds none is, and the keychain is
+    not asked, as the key was found before it. It is looked for under every name the plan lists."""
+    from poisson_labs.server import _jobs as jobs
+
+    looked: list[tuple[Any, list[str]]] = []
+    look = jobs.key_values
+
+    def looking(setup: Any, folder: Any = None, more: Any = (), **named: Any) -> list[str]:
+        looked.append((folder, list(more or ())))
+        return look(setup, folder, more, **named)
+
+    monkeypatch.setattr(jobs, "key_values", looking)
+    world.baseline(scenarios=ONE)
+    lay(world, tmp_path, "env_file")
+    word = WORDS["env_file"]
+    for said, kept in ((f"error: {verb} was refused {word}", False), (f"error: {verb} could not read the two runs", True)):
+        world.how()
+        plan = world.planned(kind="compare", scenarios=ONE)
+        assert plan["ready"] is True, plan["not_ready"]
+        world.how(exit={verb: 1}, stderr=said)
+        job = ended(world, plan)
+        assert job["status"] == "failed", (job["status"], world.log(job["name"]))
+        log = world.log(job["name"])
+        assert word not in json.dumps([log, world.job(job["name"])])
+        assert any(said in line for line in log) is kept, log
+        assert looked and all(names == [key["name"] for key in plan["keys"]] != [] for _, names in looked), looked
+    assert value_asks(world) == []
