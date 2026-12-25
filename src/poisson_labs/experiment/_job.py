@@ -304,7 +304,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
 
     # 3. Prove's comparison of the two sides, side `a` first. It is no comparison against the
     #    baseline, so the job holds none: what `diff` left out is read from its document.
-    failed = worker._diff_and_check(name, held, folder, doc, str(a_id), str(b_id), {}, setup)
+    failed = worker._diff_and_check(name, held, folder, doc, str(a_id), str(b_id), {}, setup, names=names)
     if failed is not None:
         return failed  # type: ignore[no-any-return]
 

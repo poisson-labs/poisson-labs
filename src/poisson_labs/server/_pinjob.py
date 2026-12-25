@@ -125,7 +125,8 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
     """How a conversation that did not resolve ended, when the folder still holds the code it ran
     on: a recording of it made now has nothing to pin. `None` when it resolved, when the code has
     changed since (a failure is pinned after its fix), and whenever either is not known: a run
-    that kept no digest of its tree, one of another model, or one whose rows cannot be read."""
+    that kept no digest of its tree, one of another model, on this machine or not, or one whose
+    rows cannot be read."""
     from . import _fixes as fixes
     from . import _pins as pins
 
@@ -136,7 +137,7 @@ def still_fails(lab: Any, slug: str, folder: Path, kind: str, key: str, scenario
     else:
         run = made.get(selecting_run(lab, slug, kind, key)["prove_run"])
     then = run.get("commit") if run is not None else None
-    if run is None or run.get("arm") == "model" or not isinstance(then, dict) or not isinstance(run.get("tree"), str):
+    if run is None or run.get("arm") in ("model", "local") or not isinstance(then, dict) or not isinstance(run.get("tree"), str):
         return None
     now = tools.commit(folder)
     if now is None or now["sha"] != then.get("sha") or tools.tree_digest(folder) != run["tree"]:

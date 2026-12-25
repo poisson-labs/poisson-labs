@@ -1034,7 +1034,7 @@ class Worker:
                 comparison[edits.FIELD] = edit
             if status == "done":
                 failed = self._diff_and_check(name, held, folder, doc, baseline["runs"][0]["prove_run"], str(run_id), comparison, setup,
-                                              replay=replay)
+                                              names=names, replay=replay)
                 if failed is not None:
                     status, fields, line = failed
             if status != "failed":
@@ -1094,7 +1094,8 @@ class Worker:
         return len(errored) or len(missed)
 
     def _diff_and_check(self, name: str, held: dict[str, Any], folder: Path, doc: dict[str, Any], before: str, after: str,
-                        comparison: dict[str, Any], setup: setups.Setup, *, replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
+                        comparison: dict[str, Any], setup: setups.Setup, *, names: Any = (),
+                        replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
         """Prove's `diff` and `check` of the baseline's run and the arm's, once each, each kept
         as printed. `check` is asked about the failures the setup declares that a conversation
         of either run ended with, one `--event` each, in the setup's order:
@@ -1109,7 +1110,8 @@ class Worker:
                 return self._failed(held, "tool_failed", f"poisson-prove {verb} could not be run.")
             if ran.code == 1 or ran.code not in fine:
                 return self._failed(held, "prove_failed" if ran.code == 1 else "tool_failed",
-                                    self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error.", replay=replay))
+                                    self._last_line(ran.err.encode("utf-8"), setup, f"Prove's {verb} stopped with an error.",
+                                                    folder=folder, names=names, replay=replay))
             try:
                 printed = wire.loads_exact(ran.out)
             except ValueError:

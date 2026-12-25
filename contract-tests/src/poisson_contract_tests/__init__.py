@@ -130,9 +130,13 @@ what poisson-trace 0.5.3 prints, with poisson-prove 0.7.4, for the same rows. Tw
 1.3.2 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
 what poisson-trace 0.6.0 prints, with poisson-prove 0.7.4, for the same rows. One value moved,
 `trace.version` (0.6.0); no other key or value moved.
+1.3.3 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.6.1 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
+moved in each (0.6.1), and in two of the three the command under `next` names the smallest
+change it looks for at its end; no other key or value moved.
 """
 
-__version__ = "1.3.2"
+__version__ = "1.3.3"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

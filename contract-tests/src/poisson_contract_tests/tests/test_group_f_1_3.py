@@ -182,15 +182,15 @@ def test_FT100a_project_name_outside_the_pattern_refused(api, fx, backend):
 
 @pytest.mark.needs("C22.1", "C22.3")
 def test_FT103a_new_project_needs_a_key(api, fx, backend):
-    """C22.3, a good request but for its missing `Idempotency-Key`, answers 400 `bad_request` and makes nothing; with a key it is made, 201; and the same key and body again answers the same project and makes no second."""
+    """C22.3, a good request but for its missing `Idempotency-Key`, answers 400 `bad_request` and makes nothing; with a key it is made, 201; and the same key and body again answers the same project, 201 or 200, with `Idempotent-Replayed: true`, and makes no second."""
     admin = C.signed_in(api, backend)
     before = slugs(admin)
     C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM, key=None).must_be_error(400, "bad_request")
     assert slugs(admin) == before
     key = secrets.token_hex(16)
-    made = C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM, key=key).must_be(201).json
-    again = C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM, key=key).must_be(201)
-    assert again.header("Idempotent-Replayed") == "true" and again.json["id"] == made["id"]
+    made = C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM, key=key).must_be(201)
+    again = C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM, key=key).must_replay(made)
+    assert again.json["id"] == made.json["id"]
     assert sorted(slugs(admin)) == sorted([*before, C.OTHER_SYSTEM])
 
 
@@ -528,12 +528,12 @@ def test_FT129_replay_of_a_removed_record_is_record_gone(api, fx, backend):
 
 @pytest.mark.needs("C22.3", "C33")
 def test_FT130_replayed_token_post_shows_no_token(api, fx, backend):
-    """`POST /tokens` answers a machine's token once; the same key and body again answer that record with `token: null`, and the token's text is nowhere in it."""
+    """`POST /tokens` answers a machine's token once; the same key and body again answer that record, 201 or 200, with `Idempotent-Replayed: true` and `token: null`, and the token's text is nowhere in it."""
     admin, key = C.signed_in(api, backend), secrets.token_hex(16)
     project = C.new_project(admin, C.OTHER_SYSTEM, C.OTHER_SYSTEM).must_be(201).json
     body = {"project": project["id"], "days": 30, "by": admin.member}
-    first = admin.post("/tokens", body, key=key).must_be(201).json
+    made = admin.post("/tokens", body, key=key).must_be(201)
+    first = made.json
     assert isinstance(first["token"], str) and first["token"]
-    again = admin.post("/tokens", body, key=key).must_be(201)
-    assert again.header("Idempotent-Replayed") == "true"
+    again = admin.post("/tokens", body, key=key).must_replay(made)
     assert again.json["id"] == first["id"] and again.json["token"] is None and not holds(again.raw, first["token"])

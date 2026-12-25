@@ -767,13 +767,13 @@ def test_OT73_by_kept_or_refused(api, fx, backend):
 
 
 def test_OT74_idempotency_key_replays_or_refuses(api, fx, backend, contract_document):
-    """O20 again with the same key and body answers the first plan with `Idempotent-Replayed: true` and makes no second plan; the same key with another body answers 409 `refused`, `key_reused`, and makes none; with no `Idempotency-Key` at all it answers 400 `bad_request` and makes none, and so does each other open `POST` that makes a record (O8, O11, O23, O24, O42): no system, plan or job is made and the plan is not revised. Restated at 1.3: run on the creating `POST`s that take a key: where C22.3 is served it is held to the same, and C25 and C26, which take none, answer with no key; a backend with no checkout is asked that alone."""
+    """O20 again with the same key and body answers the first plan with `Idempotent-Replayed: true`, its status the first answer's or 200, and makes no second plan; the same key with another body answers 409 `refused`, `key_reused`, and makes none; with no `Idempotency-Key` at all it answers 400 `bad_request` and makes none, and so does each other open `POST` that makes a record (O8, O11, O23, O24, O42): no system, plan or job is made and the plan is not revised. Restated at 1.3: run on the creating `POST`s that take a key: where C22.3 is served it is held to the same, and C25 and C26, which take none, answer with no key; a backend with no checkout is asked that alone."""
     if "C22.3" in at_cloud.served(contract_document):
         admin, system = at_cloud.signed_in(api, backend), at_cloud.OTHER_SYSTEM
         held = [p["name"] for p in admin.items("/projects")]
         one = at_cloud.new_project(admin, system, system, key="contract-tests-ot74-project").must_be(201)
-        two = at_cloud.new_project(admin, system, system, key="contract-tests-ot74-project").must_be(201)
-        assert one.header("Idempotent-Replayed") in (None, "false") and two.header("Idempotent-Replayed") == "true" and two.json == one.json
+        two = at_cloud.new_project(admin, system, system, key="contract-tests-ot74-project").must_replay(one)
+        assert one.header("Idempotent-Replayed") in (None, "false") and two.json == one.json
         at_cloud.new_project(admin, "cs-third", "cs-third", key="contract-tests-ot74-project").must_be_error(409, "refused", "key_reused")
         at_cloud.new_project(admin, "cs-third", "cs-third", key=None).must_be_error(400, "bad_request")
         assert sorted(p["name"] for p in admin.items("/projects")) == sorted([*held, system])
@@ -786,8 +786,7 @@ def test_OT74_idempotency_key_replays_or_refuses(api, fx, backend, contract_docu
     key = "contract-tests-ot74-key"
     first = api.post(path, fx.plans["compare"], key=key).must_be(201)
     assert first.header("Idempotent-Replayed") in (None, "false")
-    again = api.post(path, fx.plans["compare"], key=key).must_be(201)
-    assert again.header("Idempotent-Replayed") == "true"
+    again = api.post(path, fx.plans["compare"], key=key).must_replay(first)
     assert again.json == first.json
     api.post(path, {**fx.plans["compare"], "cap_usd": "4.00"}, key=key).must_be_error(409, "refused", "key_reused")
     api.post(path, fx.plans["compare"], key=None).must_be_error(400, "bad_request")

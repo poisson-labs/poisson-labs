@@ -4,7 +4,7 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.1.3 — 2026-12-23
+## 0.1.3 — 2026-12-25
 
 The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or
 two, with no key and at $0: it runs the agent, makes one edit to a prompt, runs the same requests
@@ -15,7 +15,7 @@ poisson-labs`. Then restart the local server, with `poisson down` and `poisson u
 running from an earlier version answers as that version does. A team server takes this version with
 `upgrade`, run with this version's image.
 
-Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.0, poisson-tasks 0.5.0,
+Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.1, poisson-tasks 0.5.0,
 poisson-break 0.3.6, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
 3.11 to 3.13.
 
