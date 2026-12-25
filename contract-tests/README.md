@@ -117,7 +117,8 @@ for the client's way in, `proofs_local_server.py` for the local server's fixes o
 mistakes for contract 1.2 itself were run outside the repo, one at a time, as edits of a copy of
 the throwaway backends. `proof_new_calls.py` is the throwaway backend's part for O47 to O67.
 `proof_cloud.py` makes the stand-in cloud a backend that can be told to do one thing wrong, and
-`proofs_cloud.py` is the table for contract 1.3.
+`proofs_cloud.py` is the table for contract 1.3. `proofs_answers.py` is the table for what a replay
+may answer, an answer sent before the body is read, and the calls OT8's sweep must have an answer of.
 
 ```bash
 python harness/prove.py --old <a checkout before the change>/contract-tests   # both sides

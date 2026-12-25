@@ -15,11 +15,12 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import secrets
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
-from poisson_contract_tests import calls
+from poisson_contract_tests import CONTRACT, calls
 from poisson_contract_tests import cloud as cloud_module
 from poisson_contract_tests.cloud import Answer, Caller, Cloud, Project, Refuse, Request, SignIn, Tenant, Token, error
 from poisson_contract_tests.fixture import parse_utc
@@ -27,6 +28,41 @@ from poisson_contract_tests.fixture import parse_utc
 
 def planted(name: str) -> bool:
     return name in os.environ.get("PCT_PLANT", "").split(",")
+
+
+def _wrong(usual: Any) -> Any:
+    """The stand-in cloud's own handler, with what a plant changes below the answer: a header, or when the body is read."""
+
+    class Handler(usual):
+        disable_nagle_algorithm = True          # an early answer's second part is sent before the close, and not lost with it
+
+        def send_header(self, name: str, value: str) -> None:
+            if name == "X-Poisson-Contract" and (planted("no_contract_header_on_the_format") and "/results/format" in self.path
+                                                 or planted("no_contract_header_on_a_refusal") and self.refusing):
+                return
+            super().send_header(name, value)
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self.refusing = code >= 400
+            super().send_response(code, message)
+
+        def do_POST(self) -> None:
+            over = int(self.headers.get("Content-Length") or 0) > cloud_module.MAX_BYTES
+            if over and planted("oversize_body_unanswered"):
+                self.close_connection = True
+            elif over and planted("oversize_body_answered_unread"):
+                self.close_connection = True
+                body = error(413, "too_large", sentence="A result record is at most 32 MB.").raw()
+                self.send_response(413)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Poisson-Contract", CONTRACT)
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                super().do_POST()
+
+    return Handler
 
 
 class WrongCloud(Cloud):
@@ -39,7 +75,29 @@ class WrongCloud(Cloud):
             return error(402, "not_allowed", sentence="Members are a Poisson Cloud feature.")
         if call is not None and call.id == "O8" and planted("open_call_not_found_with_no_checkout"):
             return error(404, "not_found", sentence="No system of that name.")
-        return super().answer(call, request)
+        answer = super().answer(call, request)
+        return self.replay(answer) if answer.headers.get("Idempotent-Replayed") == "true" else answer
+
+    def replay(self, answer: Answer) -> Answer:
+        """A replay's answer, with what a plant makes wrong of it."""
+        if planted("replay_makes_a_second"):
+            first = self.projects[-1]
+            self.make_project(first.tenant, first.name + "-again", first.system + "-again", first.by)
+        if planted("replay_answers_a_second"):
+            answer.body["id"] = f"{answer.body['id'].split('_')[0]}_{secrets.token_hex(16)}"
+        if planted("replay_answers_409"):
+            answer = dataclasses.replace(error(409, "refused", "already_made", "That call was already made."), headers=answer.headers)
+        status = 200 if planted("replay_answers_200") else 203 if planted("replay_answers_another_status") else answer.status
+        return Answer(status, answer.body, {} if planted("replay_unmarked") else answer.headers)
+
+    def is_served(self, call: calls.Call) -> bool:
+        return (super().is_served(call) and not (planted("serves_results_alone") and call.id not in ("O1", "O2", "O3", "O46", "C1", "C2"))
+                and not (planted("signs_out_and_not_in") and call.id in ("C25", "C26")) and not (planted("serves_c2_and_not_c1") and call.id == "C1"))
+
+    def _listen(self) -> None:
+        super()._listen()
+        assert self._server is not None
+        self._server.RequestHandlerClass = _wrong(self._server.RequestHandlerClass)
 
     def _O1(self, request: Request, caller: None) -> Answer:
         if not self._healthy and planted("health_says_not_ok"):
@@ -320,6 +378,27 @@ class WrongCloud(Cloud):
         return super().not_turned_on(tenant, switch, body)
 
 
+class TokensCloud(WrongCloud):
+    """The stand-in cloud, serving one call more: C33's `POST`, by which an admin makes a machine's token (FT130)."""
+
+    def is_served(self, call: calls.Call) -> bool:
+        return super().is_served(call) or (call.id, call.method) == ("C33", "POST")
+
+    def who(self, call: calls.Call, request: Request) -> Caller | None:
+        return self.session_caller(call, request) if call.id == "C33" else super().who(call, request)
+
+    def _C33(self, request: Request, caller: Caller) -> Answer:
+        key, body = (caller.tenant.id, self.key_of(request)), self.body(request)
+        self.only(body, ("project", "days", "by"))
+        if key in self._keys:
+            replayed = {**self._keys[key][1], **({} if planted("replay_shows_the_token") else {"token": None})}
+            return Answer(201, replayed, {"Idempotent-Replayed": "true"})
+        (project,) = [p for p in self.of(caller.tenant) if p.id == body["project"]]
+        made = {"schema": "poisson.api.token/1", "id": f"tok_{secrets.token_hex(16)}", "token": self.machine_token(project)}
+        self._keys[key] = (request.raw, made, self.now() + cloud_module.KEY_LIFE)
+        return Answer(201, dict(made))
+
+
 class CloudBackend:
     kind = "full"
     cloud_class = WrongCloud
@@ -380,4 +459,13 @@ class CloudLoader:
         return self.backend_class(fixture, work, self.limits)
 
 
+class TokensBackend(CloudBackend):
+    cloud_class = TokensCloud
+
+
+class TokensLoader(CloudLoader):
+    backend_class = TokensBackend
+
+
 records = CloudLoader()
+tokens = TokensLoader()
