@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from poisson_labs._terminal import at_terminal, typed_line
@@ -70,40 +71,39 @@ class WrongLine(Exception):
     """The command line is wrong: exit 2. The message is the one line said."""
 
 
+def _out(say: Callable[[str], None], line: str) -> None:
+    say(line + "\n")
+    sys.stdout.flush()
+
+
+def _asked(say: Callable[[str], None], question: str) -> str | None:
+    """What was typed at a question; `None` where it was left, by Ctrl-C or the end of input."""
+    say(question + " ")
+    sys.stdout.flush()
+    try:
+        typed = typed_line()
+    except KeyboardInterrupt:
+        _ctrl_c.open_for_another()
+        typed = None
+    if typed is None:
+        _out(say, "")
+    return typed
+
+
 def main(word: str, rest: list[str], say: Callable[[str], None]) -> int:
-    """One of the three commands. `say` writes a text to standard output."""
-    def out(line: str) -> None:
-        say(line + "\n")
-        sys.stdout.flush()
-
-    def ask(question: str) -> str | None:
-        """What was typed at a question; `None` where it was left, by Ctrl-C or the end of input."""
-        say(question + " ")
-        sys.stdout.flush()
-        try:
-            typed = typed_line()
-        except KeyboardInterrupt:
-            _ctrl_c.open_for_another()
-            typed = None
-        if typed is None:
-            out("")
-        return typed
-
+    """One of the three commands. `say` writes a text to standard output. Ctrl-C before a command has
+    begun ends it with nothing said, so what stands before it here is kept short."""
     if any(one in ("--help", "-h") for one in rest):
         say(HELPS[word])
         return 0
     with _ctrl_c.guarded():
         try:
-            if word == "login":
-                return _login(rest, Voice("cli", out, ask))
-            if word == "logout":
-                return _logout(rest, out)
-            return _send_words(rest[1:], Voice("cli", out, ask)) if rest[:1] == ["send"] else _status(rest, out)
+            return {"login": _login, "logout": _logout, "cloud": _cloud}[word](rest, Voice("cli", partial(_out, say), partial(_asked, say)))
         except Stop as stop:
-            out(stop.line)
+            _out(say, stop.line)
             return stop.code
         except _keep.Busy:
-            out(BUSY)
+            _out(say, BUSY)
             return 1
 
 
@@ -224,12 +224,12 @@ def _clear(out: Callable[[str], None], line: Callable[[_keep.Left], str]) -> Non
 # --- logout ---------------------------------------------------------------------------------------
 
 
-def _logout(rest: list[str], out: Callable[[str], None]) -> int:
+def _logout(rest: list[str], voice: Voice) -> int:
     if rest:
         raise WrongLine(_WRONG["logout"])
     try:
         with _keep.held():
-            return _sign_out(out)
+            return _sign_out(voice.say)
     except KeyboardInterrupt:
         raise Stop("Stopped. Nothing was changed.", 130) from None
 
@@ -274,6 +274,10 @@ def _unread_and(left: _keep.Left) -> str:
 
 
 # --- cloud ----------------------------------------------------------------------------------------
+
+
+def _cloud(rest: list[str], voice: Voice) -> int:
+    return _send_words(rest[1:], voice) if rest[:1] == ["send"] else _status(rest, voice.say)
 
 
 def _status(rest: list[str], out: Callable[[str], None]) -> int:
