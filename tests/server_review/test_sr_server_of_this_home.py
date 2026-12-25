@@ -276,18 +276,24 @@ def test_another_homes_server_on_the_old_port_is_left_alone(homes: Any) -> None:
     assert not listens(wanted) and listens(port)
 
 
-def test_a_server_that_takes_no_lock_is_still_this_homes(home: Home) -> None:
-    """The lab before 0.1.3 served a home with no lock. After an upgrade, with that server still
-    running, `up` finds it and starts no second, and `down` stops it."""
+@pytest.mark.parametrize("locks", [False, True], ids=["0.1.2, which takes no lock", "0.1.3, which takes the lock"])
+def test_a_server_an_earlier_version_started_is_still_this_homes(home: Home, locks: bool) -> None:
+    """An upgrade leaves the server that was running as it was. The address it wrote keeps the
+    time its disk gave it, and before 0.1.3 no lock was taken. `up` finds that server and starts
+    no second, `doctor` and the other commands find it, and `down` stops it."""
     code = ("import sys, threading\nfrom datetime import UTC, datetime\nfrom pathlib import Path\nfrom poisson_labs import server\n"
             "from poisson_labs.server import _files as files\n"
-            "home = Path(sys.argv[1])\nrunning = server.serve(home=home, port=0, clock=lambda: datetime.now(UTC))\n"
-            "files.write_address(home, running.port)\nprint(running.port, flush=True)\nrunning.stopped.wait(60)\n")
-    older = subprocess.Popen([sys.executable, "-c", code, str(home.folder)], env=home.env, stdout=subprocess.PIPE, text=True)
+            "home = Path(sys.argv[1])\nheld = files.take_home(home) if sys.argv[2] == 'True' else None\n"
+            "running = server.serve(home=home, port=0, clock=lambda: datetime.now(UTC))\n"
+            "files.write_atomic(home / 'service.address', f'http://127.0.0.1:{running.port}/api/v1\\n'.encode(), mode=0o600)\n"
+            "print(running.port, flush=True)\nrunning.stopped.wait(60)\n")
+    older = subprocess.Popen([sys.executable, "-c", code, str(home.folder), str(locks)], env=home.env, stdout=subprocess.PIPE, text=True)
     try:
         port = int(older.stdout.readline())  # type: ignore[union-attr]
         up = home.poisson("up", "--port", str(free_port()))
         assert up.returncode == 0 and f"http://127.0.0.1:{port}/api/v1" in up.stdout, (up.stdout, up.stderr)
+        assert f"running at localhost:{port}" in home.poisson("doctor").stdout
+        assert home.python(FIND) == home.python(RUNNING) == "True"
         down = home.poisson("down")
         assert down.returncode == 0 and "is stopped" in down.stdout, (down.stdout, down.stderr)
         assert older.wait(20) == 0 and home.address is None
