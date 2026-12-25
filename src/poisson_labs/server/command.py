@@ -274,6 +274,13 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
     served by another process nothing is started, and `ALREADY_SERVED_CODE` is given back."""
     from . import serve
 
+    asked = threading.Event()
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        # An interrupt is noted, as a request to end is, and never raised: raised while Python
+        # throws an answer away, it would be dropped. One this process was started to ignore, as
+        # a script's `&` starts it, stays ignored.
+        if hasattr(signal, name) and not (name == "SIGINT" and signal.getsignal(signal.SIGINT) is signal.SIG_IGN):
+            signal.signal(getattr(signal, name), lambda *_: asked.set())
     bind_engines()
     background = os.environ.get("POISSON_LAB_BACKGROUND") == "1"
     held = files.take_home(home)
@@ -285,20 +292,14 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
         files.release_home(held)
         return _taken(port)
     files.write_address(home, port)
-    asked = threading.Event()
-    for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: asked.set())
     by_down = False
     try:
-        if not background:
+        if not background and not asked.is_set():
             _report(home, port, folder, notes)
         while not asked.is_set():
             if running.stopped.wait(0.2):
                 by_down = True      # `poisson down` stopped it, and removes the address file itself
                 break
-    except KeyboardInterrupt:
-        pass
     finally:
         running.close()
         if not by_down:

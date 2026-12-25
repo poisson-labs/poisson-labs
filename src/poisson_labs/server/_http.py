@@ -299,9 +299,13 @@ class App:
         if headers.get("X-Poisson-Client") != "cli":
             raise wire.Refuse("not_allowed")
         stopped = self.lab.worker.close()
-        if self.on_stop is not None:
-            threading.Thread(target=self.on_stop, name="poisson-lab-stop-server", daemon=True).start()
         return _json(200, {"schema": STOP_SCHEMA, "stopped": True, "jobs_stopped": stopped})
+
+    def answered(self, status: int, target: str) -> None:
+        """An answer has been sent. When it was the stop call's, the server closes now and not
+        before: its process ends as soon as it has closed, sent answer or not."""
+        if status == 200 and self.on_stop is not None and urllib.parse.urlsplit(target).path == STOP_PATH:
+            threading.Thread(target=self.on_stop, name="poisson-lab-stop-server", daemon=True).start()
 
     # ---- the dashboard's addresses
 
@@ -468,7 +472,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return
             raw = self.rfile.read(int(length))
         status, headers, body = app.answer(self.command, self.path, self.headers, raw)
-        self._send(status, headers, body)
+        try:
+            self._send(status, headers, body)
+        finally:
+            app.answered(status, self.path)
 
     def _head(self, status: int, headers: dict[str, str], length: int) -> None:
         """The status line and the headers, held until `end_headers`. A header that holds a line
