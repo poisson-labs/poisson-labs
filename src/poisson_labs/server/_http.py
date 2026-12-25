@@ -138,6 +138,9 @@ class App:
     def __init__(self, lab: labs.Lab) -> None:
         self.lab = lab
         self.on_stop: Callable[[], None] | None = None
+        #: The addresses asked for with no session, the newest last, each with when.
+        self.asked: list[tuple[str, datetime]] = []
+        self._asking = threading.Lock()
 
     def hosts(self) -> tuple[str, str]:
         return f"127.0.0.1:{self.lab.port}", f"localhost:{self.lab.port}"
@@ -146,6 +149,7 @@ class App:
         try:
             if headers.get("Host") not in self.hosts():
                 raise wire.Refuse("bad_request", "host")
+            asked = method
             method = "GET" if method == "HEAD" else method     # the same answer, sent without its body
             # The target as the request wrote it, and its path once an address in front of it
             # is taken off: neither may name another host. This is checked here, whatever the
@@ -160,7 +164,7 @@ class App:
                 return self.api(method, split.path[len(API):], query, headers, raw)
             if split.path.startswith("/_server"):
                 return self.stop(method, split.path, headers)
-            return self.page(method, split.path, split.query, headers)
+            return self.page(asked, split.path, split.query, headers)
         except wire.Refuse as refused:
             return _refused(refused)
         except wire.CloudFeature as paid:
@@ -295,42 +299,72 @@ class App:
         if headers.get("X-Poisson-Client") != "cli":
             raise wire.Refuse("not_allowed")
         stopped = self.lab.worker.close()
-        if self.on_stop is not None:
-            threading.Thread(target=self.on_stop, name="poisson-lab-stop-server", daemon=True).start()
         return _json(200, {"schema": STOP_SCHEMA, "stopped": True, "jobs_stopped": stopped})
+
+    def answered(self, status: int, target: str) -> None:
+        """An answer has been sent. When it was the stop call's, the server closes now and not
+        before: its process ends as soon as it has closed, sent answer or not."""
+        if status == 200 and self.on_stop is not None and urllib.parse.urlsplit(target).path == STOP_PATH:
+            threading.Thread(target=self.on_stop, name="poisson-lab-stop-server", daemon=True).start()
 
     # ---- the dashboard's addresses
 
+    def remember_page(self, where: str) -> None:
+        """A browser with no session asked for this address, which has the form of a page. It is
+        told to open from the terminal, and the next one-time link that names no page of its own
+        lands on the newest such address that is a page here. Kept in memory only, a few at a
+        time, each for ten minutes. It lets nobody in: a session is still made only by a
+        one-time code."""
+        if 1 < len(where) <= labs.PAGE_LONGEST:
+            with self._asking:
+                self.asked = [*(one for one in self.asked if one[0] != where), (where, self.lab.clock())][-PAGES_KEPT:]
+
+    def take_page(self) -> str | None:
+        """The newest page asked for that is on this machine, once: every address kept is
+        forgotten as it is given. This is where the machine is looked at, for a person whose
+        one-time link has just been used."""
+        with self._asking:
+            asked, self.asked = self.asked, []
+        now = self.lab.clock()
+        return next((where for where, at in reversed(asked)
+                     if (now - at).total_seconds() <= labs.PAGE_SECONDS and self.is_a_page(where.partition("?")[0])), None)
+
     def is_a_page(self, path: str) -> bool:
         """Whether an address of this server is a page a person can open: one of the dashboard's
-        own, of a system, a change, a run, a plan or a scenario that is on this machine. Not an
-        icon, a file, a data call, or an address that names nothing here."""
-        parts = [urllib.parse.unquote(part) for part in path.strip("/").split("/")]
+        own, of a system, by its name or its id, or of a change, a run, a plan or a scenario that
+        is on this machine. A look that cannot be made found no page."""
+        parts = _page_parts(path)
+        if parts is None:
+            return False
         if parts in (["systems"], ["cloud"]):
             return True
-        slug, rest = parts[0], parts[1:]
-        if slug not in self.lab.folders():
-            return False
-        if not rest or rest in (["changes"], ["runs"], ["scenarios"], ["map"], ["setup"]):
-            return True
         try:
-            if rest[0] == "changes" and len(rest) == 2:
-                name = f"{slug}-compare-{rest[1]}" if rest[1].isascii() and rest[1].isdigit() else rest[1]
-                return self.lab.comparison(name)[0] == slug
-            if rest[0] == "scenarios" and len(rest) == 2:
-                return rest[1] in self.lab.setup_of(self.lab.folders()[slug]).scenarios
-            if rest[0] == "runs" and len(rest) == 2 and self.of_system(rest[1], slug):
+            slug, folder = self.lab.system(parts[0])
+            if len(parts) < 3:
                 return True
-            if (rest[0] in ("runs", "baselines") and len(rest) == 2) or (rest[0] == "runs" and len(rest) == 4 and rest[2] == "conversations"):
-                return self.lab.run(rest[1])[0] == slug
-        except wire.Refuse:
-            pass
-        return False
+            kind, name = parts[1], parts[2]
+            if kind == "changes":
+                return self.lab.comparison(f"{slug}-compare-{name}" if name.isascii() and name.isdigit() else name)[0] == slug
+            if kind == "scenarios":
+                return name in self.lab.setup_of(folder).scenarios
+            return self.of_a_job(name, slug) or self.lab.run(name, slug)[0] == slug
+        except Exception:  # noqa: BLE001 - the link has opened the dashboard by now, whatever is wrong with the page
+            return False
 
-    def of_system(self, name: str, slug: str) -> bool:
-        """Whether a plan or a job of this system has this name: a run's page is theirs too."""
-        plan, job = self.lab.plans.get(name), self.lab.jobs.get(name)
-        return (plan is not None and plan["plan"].get("system") == slug) or (job is not None and job["job"].get("system") == slug)
+    def of_a_job(self, name: str, slug: str) -> bool:
+        """Whether a run's name is one a plan or a job of this system gives its run, made or still
+        to come: the plan's own name, `-arm-N` for a comparison's `-compare-N`, and the plan's
+        name and the side's for a job of two runs."""
+        stem, _, last = name.rpartition("-")
+        made = [(name, None), *((stem, kind) for kind, sides in labs.TWO_SIDES.items() if last in sides)]
+        if stem == f"{slug}-arm":
+            made.append((f"{slug}-compare-{last}", "compare"))
+        for one, kind in made:
+            plan, job = self.lab.plans.get(one), self.lab.jobs.get(one)
+            for held in (plan["plan"] if plan is not None else None, job["job"] if job is not None else None):
+                if held is not None and held.get("system") == slug and kind in (None, held.get("kind")):
+                    return True
+        return False
 
     def page(self, method: str, path: str, query_text: str, headers: Any) -> Answer:
         lab = self.lab
@@ -347,6 +381,12 @@ class App:
         pairs = urllib.parse.parse_qsl(query_text, keep_blank_values=True)
         codes = [value for name, value in pairs if name == "code"]
         has_session = lab.good_cookie(_cookie(headers))
+        ahead = _made_ahead(headers)
+        if ahead and (codes or not has_session) or codes and method == "HEAD":
+            # No person has opened this yet, so nothing is used and nothing remembered. A browser
+            # that asked ahead drops an answer that is no success, and asks again when the
+            # person opens the page.
+            return _html(pages.ASKED_AHEAD, 503 if ahead else 200)
         if codes:
             rest = urllib.parse.urlencode([(name, value) for name, value in pairs if name != "code"])
             where = _own_path(path) + ("?" + rest if rest else "")
@@ -354,15 +394,17 @@ class App:
                 cookie = f"{labs.COOKIE_NAME}={lab.new_cookie()}; Path=/; Max-Age={labs.SESSION_SECONDS}; HttpOnly; SameSite=Strict"
                 # A link that names no page of its own (the one `poisson up` prints) lands on the
                 # page a browser with no session last asked for, when one did.
-                kept = lab.take_page() if where == "/" else None
+                kept = self.take_page() if where == "/" else None
                 return _html(b"", 302, {"Location": kept or where, "Set-Cookie": cookie})
             if has_session:
                 return _html(b"", 302, {"Location": where})
             return _html(pages.USED_OR_OLD)
         if not has_session:
-            if method == "GET" and path.strip("/") and _a_person_asked(headers) and self.is_a_page(path):
+            # By the address's form alone: nothing on this machine is looked at here, so the
+            # answer, and the time it takes, are the same whatever the address names.
+            if method == "GET" and _a_person_asked(headers) and _page_parts(path) is not None:
                 rest = urllib.parse.urlencode(pairs)
-                lab.remember_page(_own_path(path) + ("?" + rest if rest else ""))
+                self.remember_page(_own_path(path) + ("?" + rest if rest else ""))
             return _html(pages.OPENS_FROM_TERMINAL)
         systems = lab.folders()
         if path == "/":
@@ -374,9 +416,41 @@ class App:
 
 
 def _a_person_asked(headers: Any) -> bool:
-    """Whether a request may be a page a person opened. Most browsers say what a request is for,
-    and mark one made ahead of time; they are taken at their word."""
-    return (headers.get("Sec-Fetch-Dest") or "document") == "document" and "prefetch" not in (headers.get("Sec-Purpose") or "")
+    """Whether a request may be a page a person opened, from the address bar, another program or
+    this server's own pages. Most browsers say what a request is for and where it came from;
+    they are taken at their word. A page another web site asks for is not the person's."""
+    return ((headers.get("Sec-Fetch-Dest") or "document") == "document"
+            and (headers.get("Sec-Fetch-Site") or "none") in ("none", "same-origin"))
+
+
+def _made_ahead(headers: Any) -> bool:
+    """Whether a browser marks a request as made ahead of time, before the person opens the page."""
+    said = " ".join(headers.get(name) or "" for name in ("Sec-Purpose", "Purpose", "X-Purpose", "X-Moz")).lower()
+    return any(word in said for word in ("prefetch", "prerender", "preview"))
+
+
+#: How many addresses asked for with no session are kept: an address that names nothing here is
+#: passed over for the one asked for before it.
+PAGES_KEPT = 8
+#: The dashboard's pages under a system: those with no name after them, and those with one.
+SYSTEM_PAGES = ("changes", "runs", "scenarios", "map", "setup")
+NAMED_PAGES = ("changes", "runs", "baselines", "scenarios")
+
+
+def _page_parts(path: str) -> list[str] | None:
+    """An address's parts when it has the form of one of the dashboard's pages, else `None`. It
+    is the form alone: nothing on this machine is looked at. An icon, a file and a data call
+    have another form."""
+    parts = [urllib.parse.unquote(part) for part in path.strip("/").split("/")]
+    if parts in (["systems"], ["cloud"]):
+        return parts
+    system, rest = parts[0], parts[1:]
+    if system in ("systems", "cloud", "api") or not (wire.SLUG.fullmatch(system) or system.startswith("sys_") and wire.ID.fullmatch(system)):
+        return None
+    if (not rest or len(rest) == 1 and rest[0] in SYSTEM_PAGES or len(rest) == 2 and rest[0] in NAMED_PAGES and rest[1]
+            or len(rest) == 4 and rest[0] == "runs" and rest[1] and rest[2] == "conversations" and rest[3]):
+        return parts
+    return None
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -398,7 +472,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return
             raw = self.rfile.read(int(length))
         status, headers, body = app.answer(self.command, self.path, self.headers, raw)
-        self._send(status, headers, body)
+        try:
+            self._send(status, headers, body)
+        finally:
+            app.answered(status, self.path)
 
     def _head(self, status: int, headers: dict[str, str], length: int) -> None:
         """The status line and the headers, held until `end_headers`. A header that holds a line

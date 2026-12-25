@@ -18,6 +18,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   stays. Two names that would be written alike because of this are kept apart by ` (2)`, ` (3)` at
   the end. `poisson results format` states the rule.
 
+### Fixed
+
+- The one-time link opens the page you asked for on every kind of page: one that names a system by
+  its id, a run that is planned or going, and either side of a fix check or an experiment. A page
+  another web site asks for is not remembered.
+- The one-time link is used only when you open it. A browser that asks for the page ahead of time
+  leaves it as it was.
+- `poisson up`, `poisson down` and the other commands check that the lab's own server for this home
+  is the one answering before they use it. After a server ended without stopping cleanly, `poisson
+  up` starts a new one and `poisson down` clears what it left, whatever else has the port.
+- `poisson demo` moves to a free port when any other program has the usual one, on either loopback
+  address.
+- A `poisson up` that gives up leaves no server behind, and a demo that stops leaves no run going.
+- Ctrl-C stops `poisson up --foreground` when it is pressed as the server starts, too.
+- `poisson down` says that the server is stopped, and how many jobs it stopped, on a busy machine
+  too: the server sends its answer before it closes.
+- `poisson demo`, stopped or refused, says that the dashboard is still running and how to stop it.
+- With a file of your own in the demo's folder, `poisson demo` says before its first run that it
+  cannot make its edit there and what to do. A `.DS_Store` that Finder writes is no such file.
+- `poisson demo` refuses a folder copied from elsewhere with what to do next.
+- `poisson demo` waits for its plans for as long as the local server is there, and says so when it
+  takes long. On a busy machine it used to give up after two minutes.
+- Run inside its own folder, `poisson demo` calls it "this folder", and the commands it prints work
+  there.
+
 ## 0.1.3 — 2026-12-25
 
 The demo release. `poisson demo` shows what Poisson Labs does on a sample agent, in a minute or

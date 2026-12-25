@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import textwrap
+import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -62,6 +63,15 @@ CLOSING = "Check it, then try your own"
 ALREADY_RUN = "This demo has already run in {folder}. Here is its result again."
 ALREADY_DONE = "Already done."
 STOPPED_AT = "The demo stopped at step {n}. Nothing after it ran."
+#: The one thing to do about a folder the demo cannot go on in.
+START_OVER = "Delete the folder and run this again to start from the beginning."
+#: Said above the question of the first run, when the folder holds what git sees as a change.
+CANNOT_EDIT = f"The demo's one edit cannot be made here: the folder holds changes of your own. The demo stops after this run. {START_OVER}"
+#: Said once, when a plan is not made within `STILL_SECONDS`.
+STILL_PLANNING = "Still making the plan. On a busy machine this can take a few minutes."
+STILL_SECONDS = 30.0
+#: What the demo's folder is called by a command run inside it.
+THIS_FOLDER = "this folder"
 
 LAID = "Its code, as a git repo with one commit. It is yours to read, edit or delete."
 LAID_BEFORE = "Already done. The sample agent is in:"
@@ -523,12 +533,14 @@ def changed_lines(diff: str) -> list[tuple[str | None, str, str]]:
 
 def relative(folder: Path, here: Path, name: str) -> str:
     """The demo's folder as it is printed: from the folder the command ran in, never from the
-    home folder."""
+    home folder, and `THIS_FOLDER` where that is the demo's own."""
     try:
         inside = os.path.relpath(os.path.realpath(folder), os.path.realpath(here))
     except ValueError:
         inside = name
-    if inside == "." or inside.startswith(".."):
+    if inside == ".":
+        return THIS_FOLDER
+    if inside.startswith(".."):
         inside = name
     return "./" + inside
 
@@ -543,6 +555,30 @@ def _things(n: int, one: str, many: str) -> str:
 
 def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def waited_for(screen: Screen, ask: Callable[[], Any]) -> Any:
+    """What a call gives, however long it takes, with the wait said once. The first plan on a
+    fresh install starts Prove for the first time, which takes minutes on a busy machine. The
+    call ends when the server answers or is gone, and Ctrl-C ends the wait."""
+    held: dict[str, Any] = {}
+    ended = threading.Event()
+
+    def call() -> None:
+        try:
+            held["given"] = ask()
+        except BaseException as error:  # noqa: BLE001 - raised again below, where the command can say it
+            held["raised"] = error
+        finally:
+            ended.set()
+
+    threading.Thread(target=call, name="poisson-demo-plan", daemon=True).start()
+    if not ended.wait(STILL_SECONDS):
+        screen.para(STILL_PLANNING)
+        ended.wait()
+    if "raised" in held:
+        raise held["raised"]
+    return held["given"]
 
 
 # --- the steps ------------------------------------------------------------------------------------
@@ -584,6 +620,8 @@ class Story:
         """The folder as a command names it."""
         import shlex
 
+        if self.shown == THIS_FOLDER:
+            return "."
         return shlex.quote(self.shown[2:] if self.shown.startswith("./") else self.shown)
 
     # ---- the opening
@@ -693,7 +731,7 @@ class Story:
         """One of the demo's two runs, waited for to its end: `{plan, job, result, seconds}`.
         `None` when the plan had to be asked about and nobody said yes."""
         s, lab = self.screen, self.lab
-        made = lab.post(f"/systems/{self.name}/plans", {"kind": kind, "where": "this_machine"})
+        made = waited_for(s, lambda: lab.post(f"/systems/{self.name}/plans", {"kind": kind, "where": "this_machine"}, timeout=None))
         if made.status != 201 or not isinstance(made.body, dict):
             raise Stop(made.sentence(), STOPPED_AT.format(n=step))
         plan = made.body
@@ -703,8 +741,12 @@ class Story:
         if before_start is not None:
             before_start(plan)
         began = time.monotonic()
+        # The job has its plan's name. It is said before the start is asked for, so that a run
+        # whose start was not answered is stopped with the command.
+        self.host.running(str(plan.get("name")))
         started = lab.post(f"/plans/{quote(str(plan.get('name')), safe='')}/start", lab.decided_by())
         if started.status != 202 or not isinstance(started.body, dict):
+            self.host.running(None)
             raise Stop(started.sentence(), STOPPED_AT.format(n=step))
         job = str(started.body["name"])
         self.host.running(job)
@@ -738,7 +780,10 @@ class Story:
             s.para(line, indent=0)
         if not plan.get("ready"):
             not_ready = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
-            raise Stop(str(not_ready.get("sentence") or ""), STOPPED_AT.format(n=step))
+            over = START_OVER if not_ready.get("reason") == "setup_unaccepted" else ""
+            raise Stop(str(not_ready.get("sentence") or ""), over, STOPPED_AT.format(n=step))
+        if kind == "baseline" and not self.host.can_edit(self.folder):
+            s.para(CANNOT_EDIT, indent=0)
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             # The question is asked where it can be read: with the output in a file it would go there.
             s.say(self.host.NEEDS_A_TERMINAL)

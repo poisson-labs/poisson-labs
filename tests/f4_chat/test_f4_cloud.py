@@ -42,10 +42,10 @@ class Stand:
                 path = self.path.split("?", 1)[0]
                 outer.seen.append((self.command, path, body))
                 status, document = 404, {"error": "not_found", "reason": None, "sentence": "There is no such thing here."}
-                if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                if path == "/api/v1/health" and self.command == "GET":
+                    status, document = 200, {"schema": "poisson.api.health/1", "ok": True, "started_at": "2026-01-01T00:00:00Z"}
+                elif self.headers.get("Authorization") != f"Bearer {TOKEN}":
                     status, document = 401, {"error": "unauthorized", "reason": None, "sentence": "No token."}
-                elif path == "/api/v1/health" and self.command == "GET":
-                    status, document = 200, {"status": "ok"}
                 elif path == SEND and answers_send and self.command == "GET":
                     status, document = 200, dict(outer.document)
                 elif path == SEND and answers_send and self.command == "PUT" and isinstance(body, dict):

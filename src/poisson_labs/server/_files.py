@@ -26,6 +26,7 @@ import secrets
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -214,7 +215,7 @@ def take_home(home: Path) -> Any:
     """Take the home's lock for a process about to serve the home, without waiting. The open
     file to keep for as long as it serves, `HELD_ELSEWHERE` when another process serves the
     home, or `None` where there is no file lock to take (the platform has none, or the home
-    cannot be written)."""
+    cannot be written). There nothing keeps a second server off the home but its address."""
     try:
         import fcntl
     except ImportError:
@@ -245,7 +246,12 @@ def release_home(held: Any) -> None:
 
 
 def write_address(home: Path, port: int) -> None:
+    """Say where this home's server answers, stamped with this machine's own time: a client
+    compares it with when the server that answers there started, and a shared disk's clock may
+    not be this machine's."""
     write_atomic(home / ADDRESS_NAME, f"http://127.0.0.1:{port}/api/v1\n".encode("ascii"), mode=0o600)
+    now = time.time()
+    os.utime(home / ADDRESS_NAME, (now, now))
 
 
 def remove_address(home: Path) -> None:

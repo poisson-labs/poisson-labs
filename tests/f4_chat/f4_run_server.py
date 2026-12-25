@@ -98,7 +98,7 @@ class Stand:
                 path, _, query = self.path.partition("?")
                 with outer.lock:
                     outer.seen.append(Seen(time.monotonic(), self.command, path, query, body))
-                    if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                    if path != API + "/health" and self.headers.get("Authorization") != f"Bearer {TOKEN}":
                         status, document = 401, {"error": "unauthorized", "reason": None, "sentence": "No token."}
                     else:
                         status, document = outer.route(self.command, path, query, body)
@@ -186,7 +186,7 @@ class Stand:
         parts = path.strip("/").split("/")
         system = f"/systems/{SYSTEM}"
         if path == "/health" and method == "GET":
-            return 200, {"status": "ok"}
+            return 200, {"schema": "poisson.api.health/1", "ok": True, "started_at": "2026-01-01T00:00:00Z"}
         if path == f"{system}/comparisons" and method == "GET":
             if self.slow_comparisons:
                 time.sleep(self.slow_comparisons)
