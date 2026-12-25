@@ -1,6 +1,6 @@
 # The client driver
 
-Group K (KT1 to KT15, since 1.2 KT16, and since 1.3.5 twelve of KT17 to KT30) holds what a client does that no backend test
+Group K (KT1 to KT15, since 1.2 KT16, and since 1.3.6 twelve of KT17 to KT30) holds what a client does that no backend test
 can see: where it sends each call, what it never sends, and what it shows. A client
 plugs in through one driver. The interface is `poisson_contract_tests.clients`.
 
@@ -18,7 +18,7 @@ pytest --pyargs poisson_contract_tests.tests --contract-client=my_client.contrac
 | `word` | the client word it sends in `X-Poisson-Client`: `chat`, `cli`, `mcp`, `dashboard` or `action` |
 | `scripts` | the scripts this client's surface must have: names from the table below, `everything` among them. Since 1.1.1; a driver without it is refused before any test runs |
 | `session(world, script) -> str` | run one named script against the addresses in `world`, keeping nothing from an earlier session, and give back everything the client showed, as text. For the MCP server: the text of its tool results. Only a script the driver states is asked for |
-| `machine(scratch)` | since 1.3.5, from a driver that states `sends`: a new made-up machine in this empty folder ("Signing in and sending", below) |
+| `machine(scratch)` | since 1.3.6, from a driver that states `sends`: a new made-up machine in this empty folder ("Signing in and sending", below) |
 | `tools()` | the tools the MCP server lists; any other client gives an empty list |
 | `source()` | the client's own source files, as paths |
 
@@ -120,12 +120,12 @@ and O3 out: they go to the address being asked about.
 
 ## At 1.3 (1.3.0)
 
-Nothing a driver gives changed, and no test of group K was new until 1.3.5. The fake backend answers contract 1.3,
+Nothing a driver gives changed, and no test of group K was new until 1.3.6. The fake backend answers contract 1.3,
 with `limits.checkout` true, and lists the calls 1.3 adds with `served` false. A client that signs in
 and sends is tested against the stand-in cloud, `poisson_contract_tests.cloud.Cloud`
 ([LOADER.md](LOADER.md), "Added at 1.3").
 
-## Signing in and sending (1.3.5)
+## Signing in and sending (1.3.6)
 
 What KT17 to KT30 hold takes more than two addresses and a token: a sign-in, a yes given at a question,
 a setting in the repository's file, jobs that end, and time. A driver that states `sends` gives

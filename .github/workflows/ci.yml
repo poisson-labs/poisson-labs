@@ -143,6 +143,7 @@ jobs:
           - f15_fix
           - f16_experiment
           - f17_pinned
+          - f22_workflows
           - journeys
           - keyless_demo
           - money_paths

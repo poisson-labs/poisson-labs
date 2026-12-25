@@ -76,7 +76,7 @@ TRACE_VERDICTS = ("different", "no significant difference", "too small to tell")
 TRACE_DIRECTIONS = ("failed less in new", "failed more in new", "no direction")
 
 #: The git commands the lab may run in the developer's folder, by their first word.
-GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files")
+GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files", "ls-tree", "cat-file")
 GIT_NEVER = ("checkout", "switch", "restore", "stash", "worktree", "branch", "tag", "commit", "add", "rm", "reset",
              "apply", "merge", "rebase", "cherry-pick", "clean", "config", "gc", "fetch", "pull")
 

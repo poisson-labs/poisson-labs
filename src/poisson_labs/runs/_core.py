@@ -56,8 +56,9 @@ def _own(relative: str, folder: str = "") -> bool:
     return relative.split("/", 1)[0] in OWN
 
 
-def _walk(tree: Path, paths: Sequence[str] | None) -> list[str]:
-    """Every file of a tree that is no checkout (an export) under the paths, or all of it."""
+def _walk(tree: Path, paths: Sequence[str] | None, folder: str = "") -> list[str]:
+    """Every file of a tree that is no checkout (an export) under the paths, or all of it.
+    `folder` is where the system's own is in it, `""` for its top."""
     found: set[str] = set()
     for start in [tree] if paths is None else [tree / p for p in paths]:
         try:
@@ -69,7 +70,7 @@ def _walk(tree: Path, paths: Sequence[str] | None) -> list[str]:
         elif start.is_dir():
             for top, _, names in os.walk(start):
                 found.update((Path(top) / name).relative_to(tree).as_posix() for name in names)
-    return sorted(f for f in found if not _own(f))
+    return sorted(f for f in found if not _own(f, folder))
 
 
 def _top(tree: Path) -> Path | None:
@@ -79,36 +80,44 @@ def _top(tree: Path) -> Path | None:
     return Path(top) if top and os.path.isdir(top) else None
 
 
-def _listed(tree: Path, setup: str | bytes, repo: str | None, export: bool) -> tuple[Path, list[str]]:
+def _under(tree: Path, top: Path) -> str:
+    """Where a folder is under a top, as the start of its files' paths: `""`, or `folder/`."""
+    try:
+        folder = tree.resolve().relative_to(top.resolve()).as_posix()
+    except ValueError:
+        folder = ""
+    return "" if folder in ("", ".") else folder + "/"
+
+
+def _listed(tree: Path, setup: str | bytes, repo: str | None, export: bool, within: Path | None) -> tuple[Path, list[str]]:
     """Where the core files are read from, and their paths from there. In a checkout that is its
     top, the tree itself or the one above it (Graph's paths are relative to the checkout's top,
     never to the folder that holds the setup file), and the files are what git lists under the
-    core paths, tracked or not yet, less what it ignores. In an export, or a tree in no checkout,
-    it is the tree, and the files are those there. An export is never asked of git: the lab's
+    core paths, tracked or not yet, less what it ignores. In an export it is the export's top
+    (`within`, the tree itself when not given), and in no checkout the tree, and the files are
+    those there. An export is never asked of git: the lab's
     home, where exports are made, may sit inside some other checkout."""
     paths = core_paths(setup, repo=repo)
     top = None if export else _top(tree)
     if top is not None:
-        try:
-            folder = tree.resolve().relative_to(top.resolve()).as_posix()
-        except ValueError:
-            folder = ""
-        folder = "" if folder in ("", ".") else folder + "/"
+        folder = _under(tree, top)
         listed = git.ask(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *(paths if paths is not None else ["."]))
         return top, sorted({name for name in (listed or "").split("\0") if name and not _own(name, folder)})
-    return tree, _walk(tree, paths)
+    base = within if export and within is not None else tree
+    return base, _walk(base, paths, _under(tree, base))
 
 
 def core_files(tree: Path, setup: str | bytes, *, store: Path | None = None, repo: str | None = None,
-               export: bool = False) -> list[str]:
-    """The core files of a tree, as paths from the top of its checkout (from the tree itself for
-    an export, or a tree in no checkout). `setup` is the setup file's text as the job reads it;
+               export: bool = False, top: Path | None = None) -> list[str]:
+    """The core files of a tree, as paths from the top of its checkout (from `top`, the export's
+    top, for an export, and from the tree itself with none given or in no checkout). `setup` is the setup file's text as the job reads it;
     `repo` is the declared repo the checkout is, `None` for the agent's."""
-    return _core_files(tree, setup, store=store, repo=repo, export=export)[1]
+    return _core_files(tree, setup, store=store, repo=repo, export=export, top=top)[1]
 
 
-def _core_files(tree: Path, setup: str | bytes, *, store: Path | None, repo: str | None, export: bool) -> tuple[Path, list[str]]:
-    base, names = _listed(tree, setup, repo, export)
+def _core_files(tree: Path, setup: str | bytes, *, store: Path | None, repo: str | None, export: bool,
+                top: Path | None) -> tuple[Path, list[str]]:
+    base, names = _listed(tree, setup, repo, export, top)
     if store is not None:
         try:
             inside = store.resolve().relative_to(base.resolve()).as_posix() + "/"
@@ -119,11 +128,13 @@ def _core_files(tree: Path, setup: str | bytes, *, store: Path | None, repo: str
     return base, names
 
 
-def digest(tree: Path, setup: str | bytes, *, store: Path | None = None, repo: str | None = None, export: bool = False) -> str:
+def digest(tree: Path, setup: str | bytes, *, store: Path | None = None, repo: str | None = None, export: bool = False,
+           top: Path | None = None) -> str:
     """The core digest: SHA-256 over the sorted list of each core file's path and the digest of
-    its bytes as they are in this tree. A listed file that is not there has no bytes to count."""
+    its bytes as they are in this tree. A listed file that is not there has no bytes to count.
+    For an export, `top` is the export's own top, of which the tree may be a folder."""
     whole = hashlib.sha256()
-    base, names = _core_files(tree, setup, store=store, repo=repo, export=export)
+    base, names = _core_files(tree, setup, store=store, repo=repo, export=export, top=top)
     for name in names:
         try:
             data = (base / name).read_bytes()

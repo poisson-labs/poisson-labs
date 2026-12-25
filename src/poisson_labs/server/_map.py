@@ -95,6 +95,8 @@ class Asked:
                     if part.has_any():
                         self.parts[node["id"]] = part
         self.checkout = tools.is_checkout(folder)
+        #: Where git names a file from, and where a declared path begins: the checkout's top.
+        self.top = (tools.checkout_top(folder) or folder) if self.checkout else folder
 
     def nodes(self) -> list[dict[str, Any]]:
         return [n for n in self.plain.get("nodes") or [] if isinstance(n, dict) and isinstance(n.get("id"), str)]
@@ -129,11 +131,11 @@ class Asked:
         sha = commit.get("sha") if isinstance(commit, dict) else None
         if not self.checkout or not isinstance(sha, str) or not sha or not self.parts:
             return None
-        if tools.git(self.folder, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+        if tools.git(self.top, "cat-file", "-e", f"{sha}^{{commit}}") is None:
             return None
         asked = self.asked_of_git()
-        committed = tools.git(self.folder, *EXACT, "diff", "-z", "--name-only", "--no-renames", sha, "HEAD", *asked)
-        standing = tools.git(self.folder, *EXACT, "status", "-z", "--porcelain=v1", "--untracked-files=all", "--no-renames", *asked)
+        committed = tools.git(self.top, *EXACT, "diff", "-z", "--name-only", "--no-renames", sha, "HEAD", *asked)
+        standing = tools.git(self.top, *EXACT, "status", "-z", "--porcelain=v1", "--untracked-files=all", "--no-renames", *asked)
         if committed is None or standing is None:
             return None
         since = {path for path in committed.split("\0") if path}
@@ -146,11 +148,11 @@ class Asked:
     def stands_as_at(self, sha: str, path: str) -> bool:
         """Whether the working tree's file is, byte for byte as git would store it, the one the
         commit holds at that path; or neither holds one. Asked without writing an object."""
-        held = tools.git(self.folder, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{sha}:{path}")
-        file = self.folder / path
+        held = tools.git(self.top, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{sha}:{path}")
+        file = self.top / path
         if not file.is_file() or file.is_symlink():
             return held is None and not file.is_symlink() and not file.exists()
-        standing = tools.git(self.folder, "hash-object", "--", path)
+        standing = tools.git(self.top, "hash-object", "--", path)
         return held is not None and standing is not None and held.strip() == standing.strip()
 
     # ---- commits
@@ -165,7 +167,7 @@ class Asked:
         found: dict[str, list[int]] = {node_id: [] for node_id in self.parts}
         if self.parts:
             # `-c` lists, for a merge, only the files that differ from every parent.
-            printed = tools.git(self.folder, *EXACT, "log", "--full-history", "-c", "--name-only", "--no-renames",
+            printed = tools.git(self.top, *EXACT, "log", "--full-history", "-c", "--name-only", "--no-renames",
                                 "--format=%x01%H%x09%ct", "HEAD", *self.asked_of_git())
             since, until = (now - timedelta(days=WINDOW_DAYS)).timestamp(), now.timestamp()
             for chunk in (printed or "").split("\x01")[1:]:
@@ -189,7 +191,7 @@ class Asked:
         `ask: "files"`. The map's edges are
         never walked here. Empty when the library refuses."""
         try:
-            ask = self.dwn1.AskFiles(paths=tuple(str(self.folder / f) for f in changed_files), repo_paths=())
+            ask = self.dwn1.AskFiles(paths=tuple(str(self.top / f) for f in changed_files), repo_paths=())
             answer = tools.ask_downstream(tools.downstream_call(self.folder, self.record, ask, None))
             doc = wire.plain(wire.loads_exact(self.dwn1.to_json(answer)))
         except wire.Refuse:

@@ -32,7 +32,7 @@ import lab_hosts  # noqa: E402 - beside the loader (tests/contract), on the path
 import measured as measure  # noqa: E402 - the shared support's laid conversations (tests/contract, on the path once f0_support is)
 
 EXTRA_KEYS = {system.ANTHROPIC_ENV: s.KEYS[system.ANTHROPIC_ENV], system.ORDERS_ENV: s.KEYS[system.ORDERS_ENV]}
-GIT_ALLOWED = ("archive", "rev-parse", "ls-files", "status", "diff")        # a job's git commands
+GIT_ALLOWED = ("archive", "rev-parse", "ls-files", "status", "diff", "ls-tree", "cat-file")        # a job's git commands
 
 
 class World:

@@ -1,12 +1,12 @@
 """The planted checks of the client tests of signing in and sending, KT17 to KT30: a throwaway client
 (`proof_sender`) that does one thing wrong. See `proofs.py` for what a row states. There is no older side:
-none of these tests was there before contract tests 1.3.5."""
+none of these tests was there before contract tests 1.3.6."""
 
 from __future__ import annotations
 
 from proofs import Proof
 
-F = "1.3.5"
+F = "1.3.6"
 
 
 def P(test: str, plant: str, what: str, client: str = "cli") -> Proof:

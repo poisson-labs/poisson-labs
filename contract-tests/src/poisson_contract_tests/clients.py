@@ -147,7 +147,7 @@ class Client(Protocol):
         the driver states in `scripts` is ever asked for."""
 
     def machine(self, scratch: Path) -> Machine:
-        """A new machine in this empty folder. Only a driver that states `sends` gives it (since 1.3.5)."""
+        """A new machine in this empty folder. Only a driver that states `sends` gives it (since 1.3.6)."""
 
     def tools(self) -> Sequence[str]:
         """The tools the MCP server lists. Any other client gives an empty list."""

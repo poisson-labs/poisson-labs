@@ -70,7 +70,7 @@ TARGET = {"module": "agent.sim", "function": "converse"}
 ENTRY_TARGET = {"module": "agent.app", "function": "answer"}
 
 #: The git commands the lab may run in the developer's folder, by their first word.
-GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files")
+GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files", "ls-tree", "cat-file")
 
 #: Markers planted where a recording must never keep them.
 HEADER_MARKER = "PLANTED-HEADER-MARKER-51c7"

@@ -65,6 +65,12 @@ BASELINE_RUNNING = "simulating a baseline: {conversations}, capped at ${cap}"
 #: A runner's first baseline is not measured: the smoke that measures it runs first, once.
 MEASURING_FIRST = "measuring first: simulating {conversations}, capped at ${cap}"
 MEASURED_FIRST = "measured first, then "
+#: A first baseline that is not run after the smoke that measured it: money was spent, so its line
+#: does not end as the lines above do. Its cap is what the smoke left of the workflow's own.
+NOTHING_SPENT = "Nothing was spent."
+MEASURING_SPENT = "Measuring first spent ${spent}."
+OVER_CAP_LEFT = "not run: estimated at ${estimate}, over the ${left} left of the ${cap} cap in poisson.yml. "
+NO_CAP_LEFT = "not run: nothing is left of the ${cap} cap in poisson.yml. "
 
 _MONEY = re.compile(r"[0-9]+(\.[0-9]+)?")
 _SLOTS = ("conversations", "scenarios", "done", "cap", "spent", "estimate", "left", "month_cap", "variable")
@@ -155,6 +161,18 @@ def measured_first(line: str) -> str:
     """A baseline's green line after the step measured first: the baseline's own line after
     the words that say so, or those words alone when there is no line."""
     return cut(MEASURED_FIRST + line) if line else "measured first."
+
+
+def after_measuring(reason: str, *, spent: Any, estimate: Any = None, left: Any = None, cap: Any = None) -> str:
+    """The line for a first baseline that is not run after the smoke that measured it: `reason` is
+    `over_cap`, `over_month_cap` or `no_estimate`, `spent` what the smoke spent. For `over_cap`,
+    `cap` is the workflow's cap and `left` what the smoke left of it, `None` for nothing."""
+    end = MEASURING_SPENT.format(spent=_money(spent))
+    if reason != "over_cap":
+        return status_note(reason).removesuffix(NOTHING_SPENT) + end
+    if left is None:
+        return NO_CAP_LEFT.format(cap=_money(cap)) + end
+    return OVER_CAP_LEFT.format(estimate=_money(estimate), left=_money(left), cap=_money(cap)) + end
 
 
 def cut(line: str) -> str:
