@@ -18,7 +18,7 @@ import hashlib
 import json
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,10 +171,15 @@ def _there(file: Path) -> bool | None:
 def read_file(file: Path) -> bytes:
     """A file of this person's own that nobody else can write; `OSError` for any other."""
     with file.open("rb") as held:
-        about = os.fstat(held.fileno())
-        if about.st_uid != os.geteuid() or about.st_mode & 0o022:
+        if not trusted(held.fileno()):
             raise PermissionError(file.name)
         return held.read()
+
+
+def trusted(at: int) -> bool:
+    """Whether an open file is this person's own and nobody else can write it."""
+    about = os.fstat(at)
+    return about.st_uid == os.geteuid() and not about.st_mode & 0o022
 
 
 def kept() -> bool:
@@ -247,14 +252,24 @@ def left_over() -> bool:
 
 def write_file(file: Path, raw: bytes) -> None:
     """Write a file whole or not at all, never readable by anybody else, not even for a moment."""
+    with to_write(file, raw) as put:
+        put()
+
+
+@contextmanager
+def to_write(file: Path, raw: bytes) -> Iterator[Callable[[], None]]:
+    """The file, written whole beside its place, and what puts it there. Where it could not be put
+    there that is known now, by `OSError`; where nobody puts it there, nothing of it is left."""
+    if file.is_dir():
+        raise IsADirectoryError(file.name)
     temporary = file.with_name(f".{file.name}.{secrets.token_hex(4)}")
     try:
         with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
             out.write(raw)
-        os.replace(temporary, file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+        yield lambda: os.replace(temporary, file)
+    finally:
+        if temporary.exists():
+            temporary.unlink(missing_ok=True)
 
 
 def make_folder() -> None:
@@ -295,19 +310,30 @@ def keep(text: str, about: dict[str, Any]) -> tuple[str, bool]:
         raise NotKept(REFUSED) from None
 
 
-def note_ended(about: dict[str, Any]) -> None:
+def note_ended(about: dict[str, Any]) -> bool:
     """Note that Poisson Cloud says this sign-in has ended: its token is never sent again. Another
-    sign-in that is kept here by now is left as it is, and a note that cannot be written is let go:
-    the next call with that token is told the same."""
-    with suppress(OSError), held():
-        kept_now = account()
-        if kept_now is not None and kept_now["token_check"] == about["token_check"]:
-            _write_account({**kept_now, "cli_ended_at": _clock.stamp()})
+    sign-in that is kept here by now is left as it is. `False` where the note could not be written:
+    the next call with that token is then told the same."""
+    try:
+        with held():
+            kept_now = account()
+            if kept_now is not None and kept_now["token_check"] == about["token_check"]:
+                _write_account({**kept_now, "cli_ended_at": _clock.stamp()})
+    except OSError:
+        return False
+    return True
 
 
 def has_ended(about: dict[str, Any]) -> bool:
     """Whether that was noted of this account."""
     return about.get("cli_ended_at") is not None
+
+
+def still(about: dict[str, Any]) -> bool:
+    """Whether the sign-in kept here now is this very one. The keychain is not asked: the account
+    holds a digest of its token, and no two sign-ins have the same."""
+    kept_now = account()
+    return kept_now is not None and kept_now["token_check"] == about["token_check"]
 
 
 def _go_on() -> None:

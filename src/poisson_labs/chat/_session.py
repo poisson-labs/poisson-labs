@@ -277,13 +277,13 @@ class Session:
         system = _system.here(self.folder)
         if system is None:
             return None
-        return _send.Here(system, lab, _send.Voice("chat", lambda said: emit(_lines(said)), self.out.read_line))
+        return _send.Here(system, lab, _send.Voice("chat", lambda said: emit(_lines(said)), self.out.read_line, self.out.struck))
 
     def send_results(self, *, opening: bool = False) -> None:
         """Send what waits, after a run the chat showed ending and where the chat opens; there the one
         question comes first. It is done for a person at a terminal, and never for a script. Nothing it
         meets stops the chat or changes what was shown of a run."""
-        if not self._sending_is_open() or not self._person_here():
+        if not self._person_here() or not self._sending_is_open():
             return
         from poisson_labs.cloud import _ask, _send
         from poisson_labs.server import client as lab_client
@@ -305,7 +305,7 @@ class Session:
         except Leave:
             raise
         except KeyboardInterrupt:
-            pass                        # plain lines: Ctrl-C leaves the sending, and not the chat
+            pass                        # Ctrl-C leaves the sending, and not the chat
         except Exception as failure:  # noqa: BLE001 - one line, and the chat goes on
             emit([self._failure(failure)])
         if spoke:

@@ -22,9 +22,9 @@ def sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def stamp() -> str:
-    """Now, in UTC and cut to the whole second: the form every time of the lab's own is kept in."""
-    return now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+def stamp(at: datetime | None = None) -> str:
+    """A moment, or now, in UTC and cut to the whole second: the form every time of the lab's own is kept in."""
+    return (at or now()).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def when(text: object) -> datetime | None:

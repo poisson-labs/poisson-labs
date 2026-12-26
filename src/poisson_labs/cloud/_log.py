@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable
-from contextlib import suppress
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from poisson_labs.cloud import _clock, _keep
 SENT, REFUSED, FAILED, WAITING = "sent", "refused", "failed", "waiting"
 #: The reasons a record waits for that are the connection's. Each such try is written, so that the next
 #: pass can begin with another record.
-CONNECTION = ("unavailable", "unreachable")
+CONNECTION = ("unavailable", "unreachable", "no_answer")
 _TEXTS = ("at", "address", "team", "system_id", "record", "name", "outcome")
 
 Line = dict[str, Any]
@@ -26,19 +27,6 @@ Line = dict[str, Any]
 
 def file() -> Path:
     return _keep.folder() / "sent.jsonl"
-
-
-def _open() -> int:
-    return os.open(file(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-
-
-def takes_lines() -> bool:
-    """Whether a line can be written at all. It is asked before a record leaves."""
-    try:
-        os.close(_open())
-    except OSError:
-        return False
-    return True
 
 
 def lines(account: dict[str, Any]) -> list[Line]:
@@ -83,16 +71,33 @@ class Tried:
         return self._last[record][0]
 
 
-def add(account: dict[str, Any], line: Line) -> None:
-    """Write what became of a try. A record that waits again for what it waited for is written once,
-    but where the reason is the connection. A log that takes no line changes nothing of what is said:
-    the record is tried again, and the answer to that is the same."""
-    if line["outcome"] == WAITING and line["reason"] not in CONNECTION and Tried(lines(account)).waits_for(line["record"]) == line["reason"]:
+@contextmanager
+def opened() -> Iterator[Callable[[dict[str, Any], Line], bool] | None]:
+    """The log, opened once for one try, as what writes a line to it: `None` where it cannot be opened or
+    the reader would not take what is in it, so that a record leaves only where what becomes of it can
+    be written down, and through the handle that was looked at."""
+    try:
+        at = os.open(file(), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+    except OSError:
+        yield None
         return
-    whole = {"at": _clock.stamp(), "address": account["address"], "team": account["team"], **line}
-    with suppress(OSError):
-        at = _open()
-        try:
-            os.write(at, (json.dumps(whole) + "\n").encode("utf-8"))
-        finally:
-            os.close(at)
+    try:
+        yield partial(_add, at) if _keep.trusted(at) else None
+    finally:
+        os.close(at)
+
+
+def _add(at: int, account: dict[str, Any], line: Line) -> bool:
+    """Write what became of a try, on a line of its own whatever was left before it, and say whether it
+    is there. A record that waits again for what it waited for is written once, but where the reason is
+    the connection."""
+    if line["outcome"] == WAITING and line["reason"] not in CONNECTION and Tried(lines(account)).waits_for(line["record"]) == line["reason"]:
+        return True
+    whole = (json.dumps({"at": _clock.stamp(), "address": account["address"], "team": account["team"], **line}) + "\n").encode("utf-8")
+    try:
+        size = os.lseek(at, 0, os.SEEK_END)
+        if size and os.pread(at, 1, size - 1) != b"\n":
+            whole = b"\n" + whole
+        return os.write(at, whole) == len(whole)
+    except OSError:
+        return False

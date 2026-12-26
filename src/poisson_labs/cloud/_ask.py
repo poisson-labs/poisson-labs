@@ -1,20 +1,25 @@
 """A person's yes and no: `send on`, `send off`, and the one question.
 
 Each writes two things: this machine's answer, which is the person's own, and the repo's `[cloud] send`,
-which is their team's and goes through the local server. Both are written or neither is. The question is
-asked once for a folder, a team and a machine, at a terminal, and an answer nobody gave is not kept."""
+which is their team's and goes through the local server. Turning on writes the setting first and the yes
+last; turning off takes the yes back first. So whatever stops it half way, nothing is sent that was not
+before, and what is said is what the files hold then. The question is asked once for a folder, a team and
+a machine, at a terminal, and an answer nobody gave is not kept."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from poisson_labs.cloud import _answers, _ctrl_c, _keep, _send, _system
+from poisson_labs.cloud import _answers, _clock, _ctrl_c, _keep, _send, _system
 from poisson_labs.cloud._clean import clean, slug
 from poisson_labs.cloud._send import Here, LabSaid
 from poisson_labs.cloud._system import CANNOT_TAKE
 
 NOT_WRITTEN = "This machine's answer could not be written to ~/.poisson/cloud. Nothing was changed."
 NOTHING_CHANGED = "Nothing was changed."
+AS_IT_WAS = "This machine's answer is as it was."
+YES_NOT_WRITTEN = f"This machine's answer could not be written to ~/.poisson/cloud. {AS_IT_WAS}"
+CHANGED = "The sign-in on this machine changed meanwhile, so your answer was not kept and nothing is sent. To turn sending on, run poisson cloud send on."
 STAYS_OFF = "Sending stays off. Turn it on later with poisson cloud send on."
 #: The longest folder that is shown whole.
 _FOLDER = 200
@@ -45,16 +50,17 @@ def by_a_person(command: str) -> str:
 # --- on and off -----------------------------------------------------------------------------------
 
 
-def turn(here: Here, on: bool) -> bool:
-    """`send on` or `send off`, typed by a person. Whether it was done, and it says so either way."""
+def turn(here: Here, on: bool, *, asked: dict[str, Any] | None = None) -> bool:
+    """`send on` or `send off`, typed by a person, or the yes to the question that was `asked` of this
+    sign-in. Whether it was done, and it says so either way."""
     system, say = here.system, here.voice.say
     if on and _cannot_take(system):
         say(f"{system.two_lines()}\n{CANNOT_TAKE}\nSending was not turned on.")
         return False
-    who = _send.signed_in()
-    account = None if who is None else who[0]
+    who = None if asked is not None else _send.signed_in()
+    account = asked if who is None else who[0]
     with _ctrl_c.guarded():
-        stopped = _write_both(here, account, on)
+        stopped = _on(here, account) if on else _off(here, account)
         # Ctrl-C is only noted from the first write to the line that says what is so now.
         say(stopped if stopped is not None else _done(here, account, on))
         _ctrl_c.open_again()
@@ -74,36 +80,57 @@ def _cannot_take(system: _system.System) -> bool:
     return system.file is not None and not system.taken
 
 
-def _write_both(here: Here, account: dict[str, Any] | None, on: bool) -> str | None:
-    """The answer, then the setting. Where the setting is not written the answer is put back as it was,
-    and the line that says why is given."""
+def _on(here: Here, account: dict[str, Any] | None) -> str | None:
+    """The setting, and then the yes. What stopped it, where something did."""
+    before = _system.of(here.system.folder)
     try:
+        counts_from = _clock.stamp(max([_clock.now(), *(job.ended for job in _send.jobs(here) if job.ended is not None)]))
         _keep.make_folder()
         with _keep.held():
+            if account is not None and not _keep.still(account):
+                return CHANGED
             _ctrl_c.shut()
-            before = _answers.raw()
-            if on:
-                _answers.give(account, here.system, _answers.YES)
-            else:
-                _answers.take_back(account, here.system)
-            try:
-                _set(here, on)
-            except LabSaid as said:
-                return f"{said.line}\n{NOTHING_CHANGED}" if _put_back(before) else said.line
-            except BaseException:
-                _put_back(before)
-                raise
+            with _answers.yes(account, here.system, counts_from) as write:
+                _set(here, True)
+                try:
+                    write()
+                except OSError:
+                    return f"{_setting_is(here)}\n{YES_NOT_WRITTEN}"
+    except LabSaid as said:
+        same = _in_file(here) == (None if before is None else before.file)
+        return f"{said.line}\n{NOTHING_CHANGED if same else f'{_setting_is(here)} {AS_IT_WAS}'}"
     except OSError:
         return NOT_WRITTEN
     return None
 
 
-def _put_back(before: bytes | None) -> bool:
+def _off(here: Here, account: dict[str, Any] | None) -> str | None:
+    """The yes is taken back, which alone ends the sending from here, and then the setting."""
     try:
-        _answers.put_back(before)
+        _keep.make_folder()
+        with _keep.held():
+            _ctrl_c.shut()
+            _answers.take_back(account, here.system)
+            try:
+                _set(here, False)
+            except LabSaid as said:
+                return f"{said.line}\n{_nothing_more(here)} {_setting_is(here)}"
     except OSError:
-        return False
-    return True
+        return NOT_WRITTEN
+    return None
+
+
+def _in_file(here: Here) -> dict[str, Any] | None:
+    now = _system.of(here.system.folder)
+    return None if now is None else now.file
+
+
+def _setting_is(here: Here) -> str:
+    """The repo's setting as its file has it at this moment."""
+    now = _system.of(here.system.folder)
+    if now is None or now.file is None:
+        return "poisson.toml cannot be read now, so look at [cloud] send in it."
+    return f"[cloud] send is {'on' if now.send else 'off'} in poisson.toml."
 
 
 def _set(here: Here, on: bool) -> None:
@@ -124,10 +151,14 @@ def _set(here: Here, on: bool) -> None:
 def _done(here: Here, account: dict[str, Any] | None, on: bool) -> str:
     now = f"[cloud] send is now {'on' if on else 'off'} in poisson.toml. This is this repo's setting, so it is your team's."
     if not on:
-        return f"{now}\nNothing more of {here.system.shown} is sent from this machine."
+        return f"{now}\n{_nothing_more(here)}"
     if account is None:
         return f"{now}\nNot signed in, so nothing is sent yet. Run poisson login."
     return f"{now}\n{_FROM_NOW_ON.format(whose=here.system.whose, team=slug(account['team']))}"
+
+
+def _nothing_more(here: Here) -> str:
+    return f"Nothing more of {here.system.shown} is sent from this machine."
 
 
 # --- the question ---------------------------------------------------------------------------------
@@ -158,16 +189,19 @@ def ask_once(here: Here) -> None:
     if typed is None:
         return
     if not _send.is_yes(typed):
-        _keep_no(account, system)
-        say(STAYS_OFF)
-    elif turn(here, True):
+        say(STAYS_OFF if _keep_no(account, system) else CHANGED)
+    elif turn(here, True, asked=account):
         say(_send.an_admin_adds(system))
         _send.offer_earlier(here)
 
 
-def _keep_no(account: dict[str, Any], system: _system.System) -> None:
+def _keep_no(account: dict[str, Any], system: _system.System) -> bool:
+    """Write the no, for the sign-in the question named. `False` where that one is not here any more."""
     try:
         with _keep.held():
-            _answers.give(account, system, _answers.NO)
+            if not _keep.still(account):
+                return False
+            _answers.no(account, system)
     except OSError:
         pass                    # sending is off without it, and the question comes again
+    return True

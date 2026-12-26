@@ -344,9 +344,10 @@ def _sending_lines(sending: dict[str, Any]) -> list[str]:
                                    else f"you said no on {day(answer['at'])}. poisson cloud send on"),
              "  last sent     " + ("nothing yet" if sent is None else f"{sent['name']}, {_minute(sent['at'])}")]
     if last is not None:
-        # What waits is tried by the next pass; what was refused is tried again only by its name.
+        # What waits is tried by the next pass; what was refused is tried again only by its name. Where the
+        # answer was lost, nobody here knows whether it was sent.
         then = "poisson cloud send now says why" if last["outcome"] == _log.WAITING else f"poisson cloud send {last['name']} tries it again"
-        lines.append(f"  last try      not sent ({last['reason']}), {_minute(last['at'])}. {then}.")
+        lines.append(f"  last try      not {'known' if last['reason'] == 'no_answer' else 'sent'} ({last['reason']}), {_minute(last['at'])}. {then}.")
     return lines
 
 

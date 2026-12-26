@@ -235,6 +235,10 @@ class Plain:
             self._lines = iter(source.readline, b"") if source is not None else iter(lambda: sys.stdin.readline().encode("utf-8", "replace"), b"")
         return next(self._lines, None)
 
+    def struck(self) -> bool:
+        """Whether Ctrl-C was typed while the chat did something else: never here, where it is a signal."""
+        return False
+
     def prompt(self, hint: Callable[[], str], status: Callable[[], str], recall: Sequence[str], idle: Callable[[], None]) -> str:
         """The next line typed. Raises `Leave` at the end of input, and on a second Ctrl-C
         within two seconds of the first. Before each prompt, a run's line is printed again when
@@ -655,6 +659,15 @@ class Drawn:
         typed = bytes(self._held[:size]).decode("utf-8", "replace")
         del self._held[:size]
         return clean(typed)
+
+    def struck(self) -> bool:
+        """Whether Ctrl-C was typed while the chat did something else. It is taken, with what was typed
+        before it; what was typed after it stays for the next question or prompt."""
+        while self._fill(0.0):
+            pass
+        at = self._held.rfind(b"\x03")
+        del self._held[: at + 1]
+        return at >= 0
 
     # the input area
 

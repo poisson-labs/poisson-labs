@@ -189,7 +189,7 @@ MISSING = {"signed out": "not signed in. Run poisson login", "off": "[cloud] sen
 
 def missing(which: str) -> str:
     """Which of the three is missing, the first of them, where a person typed a form that sends."""
-    return f"not sent: {MISSING[which]}. poisson cloud send on turns sending on.\n"
+    return f"not sent: {MISSING[which]}.{'' if which == 'signed out' else ' poisson cloud send on turns sending on.'}\n"
 
 
 def no_result(name: str) -> str:

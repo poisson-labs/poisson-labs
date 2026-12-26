@@ -21,8 +21,9 @@ _THE_TERMINALS = re.compile(r"pc_cli_[!-~]{13,193}")
 
 
 def clean(text: str, length: int = NAME) -> str:
-    """The text with `?` for each character that is not printed, cut to `length` and then ending
-    in `…`."""
+    """The text with `?` for each character that is not printed and for anything with the form of a
+    terminal's token, whoever put it there, cut to `length` and then ending in `…`."""
+    text = _THE_TERMINALS.sub("?", text)
     shown = "".join("?" if unicodedata.category(one) in _NOT_PRINTED else one for one in text[: length + 1])
     return shown if len(shown) <= length else shown[:length] + "…"
 

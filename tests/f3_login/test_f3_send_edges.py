@@ -99,7 +99,8 @@ def test_a_pass_that_was_stopped_does_not_count_what_is_left(box: Box, cloud: St
     for at in range(27):
         lab.made(f"result-{at:02}", ended=at)
     cloud.script("C1", hang_up())
-    assert now(box) == (1, lines.unreachable())
+    code, said = now(box)
+    assert code == 1 and said.startswith("not known result-00: ") and said.count("\n") == 1
 
 
 # --- an approval typed in another folder ----------------------------------------------------------------------

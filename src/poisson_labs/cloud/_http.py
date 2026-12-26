@@ -8,6 +8,8 @@
 - `HTTPS_PROXY`, but for the hosts in `NO_PROXY`, is asked for a tunnel, and TLS is spoken to the
   cloud inside it: the proxy learns the host's name and the port. No other proxy variable is read.
 - A plain http address is this machine's own: it uses no proxy, and `localhost` is never looked up.
+- A call has one limit, for all of it together: the name looked up, the connection, every byte written
+  and every byte read. When it is up the connection is closed and the call got no answer.
 - A call that gets no answer raises `CallFailed`, which holds its method and its path and nothing of
   what was sent. An error of `http.client`'s can hold a header, so none is carried or chained."""
 
@@ -18,6 +20,8 @@ import json
 import os
 import re
 import ssl
+import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,8 +30,10 @@ from poisson_labs.cloud._clean import is_token
 
 #: The contract this client speaks.
 CONTRACT = "1.3"
-#: The longest a connection, or any one read of an answer, is waited for.
+#: The longest a call takes, whole.
 TIMEOUT_S = 30
+#: What a socket is told so that nothing more is written to it or read from it.
+_BOTH_WAYS = 2
 #: The most of an answer that is read. Every document it asks for is far smaller.
 ANSWER_BYTES = 1 << 20
 _PROXY = re.compile(r"http://([^/@:\s\[\]]+|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})/?")
@@ -101,22 +107,62 @@ def call(address: str, method: str, path: str, *, client: str, token: str | None
     if method == "POST":
         headers["Content-Type"] = "application/json"
         raw = body if isinstance(body, bytes) else json.dumps({} if body is None else body).encode("utf-8")
-    answer, sent = None, False
     try:
-        connection = _connection(address, method, path)
+        going = _Going(_connection(address, method, path), method, _address.PATH + path, raw, headers)
+    except (OSError, ValueError):       # certificates that cannot be read
+        going = None
+    if going is not None:
+        going.wait()
+    if going is None or going.answer is None:   # raised here, out of any `except`, so that it carries no other error
+        raise CallFailed(method, path, sent=going is not None and going.sent)
+    return going.answer
+
+
+class _Going:
+    """One request, made on a thread of its own so that nothing it does can outlast the limit. Once
+    it is left, by the limit or by Ctrl-C, nothing more of it is written: a request that had not begun
+    to leave never does."""
+
+    def __init__(self, connection: http.client.HTTPConnection, *request: Any) -> None:
+        self.answer: Answer | None = None
+        self.sent = False
+        self._connection, self._request = connection, request
+        self._left, self._turn = False, threading.Lock()
+
+    def wait(self) -> None:
+        thread = threading.Thread(target=self._make, daemon=True)
         try:
-            connection.connect()
-            sent = True
-            _write(connection, method, _address.PATH + path, raw, headers)
-            reply = connection.getresponse()
-            answer = Answer(reply.status, _document(reply.read(ANSWER_BYTES)))
+            thread.start()
+            thread.join(TIMEOUT_S)
         finally:
-            connection.close()
-    except (OSError, http.client.HTTPException, ValueError):
-        pass
-    if answer is None:          # raised here, out of the `except`, so that it carries no other error
-        raise CallFailed(method, path, sent=sent)
-    return answer
+            self._leave()
+
+    def _make(self) -> None:
+        # Whatever a connection closed under it raises, there is no answer.
+        with suppress(Exception):
+            try:
+                self._connection.connect()
+                with self._turn:
+                    if self._left:
+                        return
+                    self.sent = True
+                _write(self._connection, *self._request)
+                reply = self._connection.getresponse()
+                answer = Answer(reply.status, _document(reply.read(ANSWER_BYTES)))
+                with self._turn:
+                    if not self._left:
+                        self.answer = answer
+            finally:
+                self._connection.close()
+
+    def _leave(self) -> None:
+        with self._turn:
+            self._left = True
+        at = self._connection.sock
+        if at is not None:
+            with suppress(OSError):
+                # The socket's own, and not TLS's, which would leave the rest to go out in the clear.
+                (super(ssl.SSLSocket, at) if isinstance(at, ssl.SSLSocket) else at).shutdown(_BOTH_WAYS)
 
 
 def _write(connection: http.client.HTTPConnection, method: str, path: str, raw: bytes | None, headers: dict[str, str]) -> None:

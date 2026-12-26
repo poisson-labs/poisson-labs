@@ -8,6 +8,8 @@ is sent on it, and the next answer replaces it. The callers that write hold the 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -27,22 +29,8 @@ def file() -> Path:
     return _keep.folder() / "answers.json"
 
 
-def raw() -> bytes | None:
-    """The file as it is, to be put back; `None` where there is none."""
-    try:
-        return file().read_bytes()
-    except FileNotFoundError:
-        return None
-
-
-def put_back(before: bytes | None) -> None:
-    if before is None:
-        file().unlink(missing_ok=True)
-    else:
-        _keep.write_file(file(), before)
-
-
 def every() -> list[Answer]:
+    """Every answer that can be read. One that is damaged is passed over, and takes no other with it."""
     try:
         held = json.loads(_keep.read_file(file()).decode("utf-8"))
     except (OSError, ValueError, RecursionError):
@@ -52,12 +40,16 @@ def every() -> list[Answer]:
 
 
 def _whole(one: Any) -> bool:
-    return (isinstance(one, dict) and all(isinstance(one.get(key), str) for key in _TEXTS) and all(isinstance(one.get(key), str | None) for key in _OR_NONE)
+    return (isinstance(one, dict) and all(isinstance(one.get(key), str) for key in _TEXTS) and all(key in one and isinstance(one[key], str | None) for key in _OR_NONE)
             and one.get("send") in (YES, NO) and one.get("earlier") in (YES, NO, None) and _clock.when(one["at"]) is not None)
 
 
+def _document(answers: list[Answer]) -> bytes:
+    return (json.dumps({"schema": SCHEMA, "answers": answers}, indent=2) + "\n").encode("utf-8")
+
+
 def _write(answers: list[Answer]) -> None:
-    _keep.write_file(file(), (json.dumps({"schema": SCHEMA, "answers": answers}, indent=2) + "\n").encode("utf-8"))
+    _keep.write_file(file(), _document(answers))
 
 
 def _is(one: Answer, account: dict[str, Any] | None, system: System) -> bool:
@@ -73,9 +65,15 @@ def of(account: dict[str, Any], system: System) -> Answer | None:
     return next((one for one in every() if _is(one, account, system)), None)
 
 
-def give(account: dict[str, Any] | None, system: System, send: str) -> None:
-    """Write an answer, in place of the one before it."""
-    _write(_with(every(), account, system, send, _clock.stamp()))
+def yes(account: dict[str, Any] | None, system: System, at: str) -> AbstractContextManager[Callable[[], None]]:
+    """A yes that counts from `at`, ready to be written in place of the answer before it, and what writes
+    it. `OSError` where it could not be written, before anything that rests on it is done."""
+    return _keep.to_write(file(), _document(_with(every(), account, system, YES, at)))
+
+
+def no(account: dict[str, Any], system: System) -> None:
+    """Write a no, in place of the answer before it."""
+    _write(_with(every(), account, system, NO, _clock.stamp()))
 
 
 def take_back(account: dict[str, Any] | None, system: System) -> None:

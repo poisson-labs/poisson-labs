@@ -98,12 +98,21 @@ def here(start: str | None = None) -> System | None:
         return None
 
 
+def home() -> Path:
+    """The lab's home, by its absolute path: the one folder that the local server, the names it registered
+    and so the system of a folder are all looked for under, also where the variable gives it relative."""
+    from poisson_labs import client
+
+    given = os.environ.get(client.HOME_VARIABLE)
+    return Path(os.path.abspath(given)) if given else client.home_folder()
+
+
 def of(folder: Path) -> System | None:
     """The system this very folder is, by its real path."""
-    from poisson_labs import client, demo
+    from poisson_labs import demo
 
     try:
-        name = _registered(client.home_folder(), folder)
+        name = _registered(home(), folder)
         if name is None or demo.record_path(folder).is_file():
             return None
         number = str(os.stat(folder).st_ino)
