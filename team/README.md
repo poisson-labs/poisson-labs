@@ -117,7 +117,7 @@ Docker Hub while it builds. Leave `DOCKER_HOST` out when the machine's own Docke
 engine. It writes one file, `poisson-team-<lab version>-t1-linux-<cpu>.tar.gz`, for that engine's
 CPU type, with its `.sha256`. Build on a machine of the server's CPU type, or name the type:
 `--cpus amd64`, `--cpus arm64` or both (the other type builds under emulation, and needs QEMU
-on the engine). `--tags 0.1.3-t1,0.1.3-t2` names the tags, and `--wheels FOLDER` gives the build a
+on the engine). `--tags 0.1.4-t1,0.1.4-t2` names the tags, and `--wheels FOLDER` gives the build a
 folder of wheels to use in place of the one it downloads (hatchling, poisson-graph at its pin, and
 each row of the main README's tested-with table).
 

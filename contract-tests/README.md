@@ -518,3 +518,9 @@ fake backend (`fake.py`) and the reference backend the tests are proved on
 (`harness/proof_backend.py`), give every run five optional keys that say what it measured: `tree`,
 `setup_sha256`, `pinned_date`, `repos` and `repeats`. Each is `null` where it is not known, as on
 every run of the fixture. A run the reference backend makes says all but `repos`, which is `null`.
+
+**Version 1.3.6 (2026-12-25) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.2 and poisson-prove
+0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.2), and Trace
+words the first two sentences of `cannot_say` anew: a run *failed* where it said *died*, and what
+a capped run is. No other key or value moved.

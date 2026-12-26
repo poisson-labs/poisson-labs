@@ -3,6 +3,7 @@
     python .github/release/release_check.py tag TAG
     python .github/release/release_check.py dist DIR
     python .github/release/release_check.py index INDEX DIR VERSION
+    python .github/release/release_check.py pip INDEX VERSION COMMAND [ARGUMENT...]
 
 ``tag``: the tag ``vVERSION`` (a final ``X.Y.Z`` or a pre-release such as ``0.1.0a1``) names the
 version ``poisson_labs.__version__`` carries, which ``pyproject.toml`` reads as the version, and ``CHANGELOG.md`` has an
@@ -19,19 +20,25 @@ or anything shaped like an API key.
 ``index``: the files INDEX (``pypi`` or ``testpypi``) serves for VERSION are DIR's files, byte
 for byte (sha256), no more and no fewer; it waits up to ten minutes for the index to list them.
 
+``pip``: run COMMAND, a pip command that asks INDEX for this package at VERSION, and run it again
+while pip answers that there is no such version, for up to fifteen minutes. The page pip reads can
+list an upload some minutes after the index's JSON does. A command that fails for any other
+reason is not run again, and its exit code is this one's.
+
 Prints each problem; exits 1 if there is any.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
+import subprocess
 import sys
 import tarfile
 import time
 import tomllib
-import urllib.error
 import urllib.request
 import zipfile
 from email.parser import Parser
@@ -43,6 +50,11 @@ NAME, MODULE = "poisson-labs", "poisson_labs"
 CAPPED, EXACT = "mcp", "poisson-labs-demo"
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?")
 INDEXES = {"pypi": "https://pypi.org", "testpypi": "https://test.pypi.org"}
+#: How long to wait before an index is asked again, and for how long in all: for its JSON to list
+#: an upload, and then for the page pip reads. A copy of that page may be served for ten minutes.
+PAUSE_SECONDS: float = 15
+INDEX_LIMIT_SECONDS: float = 10 * 60
+PIP_LIMIT_SECONDS: float = 15 * 60
 # An absolute path on a machine, and the shapes API keys take. Each pattern is joined from parts
 # so that this file, which ships in the sdist, does not match itself.
 SLASH = rb"/"
@@ -183,19 +195,30 @@ def check_dist(folder: Path) -> list[str]:
     return out
 
 
+def spent(since: float) -> str:
+    seconds = time.monotonic() - since
+    return f"{seconds / 60:.0f} minutes" if seconds >= 120 else f"{seconds:.0f} seconds"
+
+
 def check_index(index: str, folder: Path, version: str) -> list[str]:
     url = f"{INDEXES[index]}/pypi/{NAME}/{version}/json"
     want = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
-    got: dict[str, str] = {}
-    for _ in range(40):
+    began, asked = time.monotonic(), 0
+    while True:
+        asked += 1
+        got: dict[str, str] = {}
         try:
             with urllib.request.urlopen(url, timeout=30) as r:
                 got = {f["filename"]: f["digests"]["sha256"] for f in json.load(r)["urls"]}
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-            got = {}
-        if set(got) >= set(want):
+        except (OSError, http.client.HTTPException, ValueError):
+            pass  # no answer, half of one, or one that is not JSON: not listed yet
+        missing = sorted(set(want) - set(got))
+        if not missing:
             break
-        time.sleep(15)
+        if time.monotonic() - began + PAUSE_SECONDS > INDEX_LIMIT_SECONDS:
+            return [f"{index} still does not list {', '.join(missing)}: asked {asked} times over "
+                    f"{spent(began)}, at {url}"]
+        time.sleep(PAUSE_SECONDS)
     if got != want:
         return [f"{url} lists {got}, the files are {want}"]
     for name, digest in want.items():
@@ -203,7 +226,32 @@ def check_index(index: str, folder: Path, version: str) -> list[str]:
     return []
 
 
+def run_pip(index: str, version: str, command: list[str]) -> int:
+    """The command's exit code, once pip is shown the version or fails for a reason of its own."""
+    page = f"{INDEXES[index]}/simple/{NAME}/"
+    # pip's last line when an index's page lists no file of the version it was asked for
+    unlisted = re.compile(rf"No matching distribution found for {re.escape(NAME)}=={re.escape(version)}\s*$",
+                          re.MULTILINE)
+    began, asked = time.monotonic(), 0
+    while True:
+        asked += 1
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        print(done.stdout, end="", flush=True)
+        print(done.stderr, end="", file=sys.stderr, flush=True)
+        if done.returncode == 0 or not unlisted.search(done.stderr):
+            return done.returncode
+        if time.monotonic() - began + PAUSE_SECONDS > PIP_LIMIT_SECONDS:
+            print(f"::error::{index} still does not show pip {NAME} {version}: asked {asked} times over "
+                  f"{spent(began)}, at {page}. This job uploads nothing and can be run again.")
+            return 1
+        print(f"{index} does not show pip {NAME} {version} yet, after {spent(began)}; asking again "
+              f"in {PAUSE_SECONDS:g} seconds", flush=True)
+        time.sleep(PAUSE_SECONDS)
+
+
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["pip"] and len(argv) >= 4 and argv[1] in INDEXES:
+        return run_pip(argv[1], argv[2], argv[3:])
     if argv[:1] == ["tag"] and len(argv) == 2:
         wrong = check_tag(argv[1])
         ok = f"{argv[1]}: the version and the CHANGELOG entry agree"
