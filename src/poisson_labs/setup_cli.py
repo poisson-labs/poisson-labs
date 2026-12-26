@@ -827,7 +827,8 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
         if answer.ran:
             out.append(f"           ran       {answer.ran}")
         return out
-    covers = plan.get("scenarios")
+    # A smoke that names no scenario runs one, and says which it is.
+    covers = plan.get("scenarios") or (plan.get("covers") if plan.get("kind") == "smoke" else None)
     # A comparison that names no scenario covers the ones the change reaches, and says what it leaves out.
     reach = plan.get("kind") == "compare" and not covers and plan.get("from_node") is None and bool(plan.get("leaves_out"))
     out.append(f" plan      {plan.get('name')} · {plan.get('kind')} of {plan.get('system')} · "

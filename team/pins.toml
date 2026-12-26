@@ -18,7 +18,7 @@ schema = "poisson.team.pins/1"
 
 [[pin]]
 name = "poisson-labs"
-version = "0.1.3"
+version = "0.1.4"
 env = "/opt/poisson/lab"
 tool = false
 mark = "from-commit"

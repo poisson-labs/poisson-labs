@@ -306,6 +306,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         env["POISSON_PROVE_STORE"] = str(store)
         env.pop(PACKAGES_VARIABLE, None)
         env.pop(FIRST_VARIABLE, None)
+        env.pop(jobs.AGENT_MODEL_VARIABLE, None)
         return env
 
     def watch_the_first(path: Path, ended: threading.Event) -> None:

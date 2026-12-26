@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -107,6 +108,47 @@ def test_a_copied_folder_is_refused_with_what_to_do_and_doing_it_works(stages: A
     shutil.rmtree(folder)
     code, shown = stage.run("--no-open")
     assert code == 0 and sorted(shown.steps) == [1, 2, 3, 4, 5, 6] and s.RUN_IT not in shown.text, shown.text[-2500:]
+
+
+def in_another_home(stage: Any) -> dict[str, str]:
+    """What the command is given to run on a lab home that has laid nothing."""
+    home = stage.tmp / "another-home"
+    home.mkdir(mode=0o700)
+    return {"POISSON_LAB_HOME": str(home)}
+
+
+@pytest.mark.parametrize("inside", [False, True], ids=["beside_the_folder", "in_the_folder"])
+def test_a_finished_demo_copied_to_another_home_is_refused_before_a_step_is_said(stages: Any, story_demo: Any, inside: bool) -> None:
+    """The copy holds the demo's edit, its records and its runs. On a home that did not lay it
+    nothing is said to be done, no step is printed, and the next step is the one that works."""
+    stage = stages(story_demo)
+    code, _ = stage.run("--no-open")
+    assert code == 0
+    stage.down()
+    there = stage.tmp / "there"
+    there.mkdir()
+    copy = there / story_demo.manifest["system"]
+    shutil.copytree(stage.cwd / story_demo.manifest["system"], copy)
+    more = in_another_home(stage)
+
+    def demo(at: Path) -> Any:
+        return subprocess.run([sys.executable, "-m", "poisson_labs", "demo", "--no-open"], cwd=at, env=stage.env(**more), stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=300)
+
+    try:
+        done = demo(copy if inside else there)
+        flat = " ".join((done.stdout + done.stderr).split())
+        assert done.returncode == 1, flat
+        assert f"has not been accepted by a person as it stands. {START_OVER}" in flat and str(copy) in flat, flat
+        assert "Already done" not in flat and " of 6" not in flat and "stopped at step" not in flat, flat
+        assert "The demo stays in its folder" not in flat and "To see its runs" not in flat, flat
+        assert kd.STILL_UP in flat, "the server it started is left running and nothing says so"
+        shutil.rmtree(copy)
+        done = demo(there)
+        assert done.returncode == 0 and copy.is_dir(), done.stdout[-2500:] + done.stderr
+    finally:
+        subprocess.run([sys.executable, "-m", "poisson_labs", "down"], cwd=there, env=stage.env(**more), stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=60)
 
 
 # ---------------------------------------------------------------- a plan that takes long

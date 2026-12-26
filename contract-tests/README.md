@@ -519,7 +519,14 @@ fake backend (`fake.py`) and the reference backend the tests are proved on
 `setup_sha256`, `pinned_date`, `repos` and `repeats`. Each is `null` where it is not known, as on
 every run of the fixture. A run the reference backend makes says all but `repos`, which is `null`.
 
-**Version 1.3.6 (2026-12-25) is contract 1.3 still, with the clients' tests of signing in and sending.**
+**Version 1.3.6 (2026-12-25) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.6.2 and poisson-prove
+0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.2), and Trace
+words the first two sentences of `cannot_say` anew: a run *failed* where it said *died*, and what
+a capped run is. No other key or value moved.
+
+**Version 1.3.7 (2026-12-26) is contract 1.3 still, with the clients' tests of signing in and sending,
+and one token at a sign-in.**
 
 - **Added, 12:** KT17 to KT21, KT23 to KT25 and KT27 to KT30. They run against the stand-in cloud, on a
   machine the client's driver makes ([CLIENTS.md](CLIENTS.md), "Signing in and sending"). KT22 and KT26,
@@ -533,8 +540,7 @@ every run of the fixture. A run the reference backend makes says all but `repos`
   `proofs_sending.py`, the mistakes planted in it. `proof_client.py` sends nothing for a downstream
   answer.
 
-**Version 1.3.7 (2026-12-25) is contract 1.3 still, with one token at a sign-in.** C26 names
-`mcp_token` as before, and it is null.
+One token at a sign-in: C26 names `mcp_token` as before, and it is null.
 
 - **Restated, 5, and none renamed:** FT118 holds that C26 gives one token and a null `mcp_token`, and
   that the token answers under `cli` and `chat` for 30 days. FT119 holds that a second poll ends it.

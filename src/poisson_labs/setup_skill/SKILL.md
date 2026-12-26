@@ -50,7 +50,8 @@ system's `id`, `t_unit`, `horizon`, `replicates`). Keep each one.
 
 The agent's own `[depends]` table carries `paths`: the folders that hold the agent's code. Every
 `[depends]` table carries a `cited` list, each entry `repo:path:line`, where the repo is the
-system's name. A tool the agent serves is in its `tools` list, with a `cites` table that cites the
+system's name. Each path in a `[depends]` table is from the top of the git checkout, also when
+`poisson.toml` is in a folder below it. A tool the agent serves is in its `tools` list, with a `cites` table that cites the
 line that defines it. Write no finding you cannot cite.
 
 Mark the two decisions that decide what results mean, the scenarios and what counts as not
