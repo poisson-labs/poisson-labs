@@ -272,6 +272,26 @@ def test_a_yes_to_the_offer_sends_to_the_team_it_named_or_to_none(box: Box, clou
     assert cloud.received("C1") == [] and [one["earlier"] for one in box.answers()] == [None, None]
 
 
+@pytest.mark.parametrize("word", ["on", "off"])
+def test_how_names_are_written_stays_as_another_terminal_left_it(box: Box, cloud: StandIn, lab: f3_lab.LabStand, word: str) -> None:
+    """A teammate's edit lands between anything the command reads and what it writes."""
+    box.sends(cloud)
+    file = box.project / "poisson.toml"
+
+    def answer(asked: f3_lab.Seen, usual: Any) -> Any:
+        text = file.read_text(encoding="utf-8")
+        file.write_text(text.replace("[cloud]\n", '[cloud]\ntool_names = "keyed"\nkey_env = "DESK_KEY"\n'), encoding="utf-8")
+        if "tool_names" in asked.body:          # what is given is written, over what is there
+            now = file.read_text(encoding="utf-8")
+            file.write_text(now.replace('tool_names = "keyed"\nkey_env = "DESK_KEY"', f'tool_names = "{asked.body["tool_names"]}"'), encoding="utf-8")
+        lab.set_send(asked.body["send"])
+        return 200, lab.send_setting()
+
+    lab.instead["O17"] = answer
+    assert send(box, word)[0] == 0
+    assert {**lab.send_setting(), "send": None} == {"schema": "poisson.api.send/1", "send": None, "tool_names": "keyed", "key_env": "DESK_KEY"}
+
+
 # --- half way is the safe half ---------------------------------------------------------------------------------------------
 
 

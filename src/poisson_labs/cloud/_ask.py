@@ -134,11 +134,11 @@ def _setting_is(here: Here) -> str:
 
 
 def _set(here: Here, on: bool) -> None:
-    """Write the repo's setting through the local server, and keep how names are written as it is."""
-    held = _send.setting(here)
+    """Write the repo's setting through the local server, which has to be able to read it first. How names
+    are written is not said, so it stays as the file has it by then, whoever changed it meanwhile."""
+    _send.setting(here)
     try:
-        wrote = here.lab.put(here.path("/send"), {"send": on, "tool_names": held.get("tool_names") or "clear", "key_env": held.get("key_env"),
-                                                  **here.lab.decided_by()}, timeout=_send.SETTING_S)
+        wrote = here.lab.put(here.path("/send"), {"send": on, **here.lab.decided_by()}, timeout=_send.SETTING_S)
     except OSError:
         now = _system.of(here.system.folder)
         if now is not None and now.file is not None and now.send is on:

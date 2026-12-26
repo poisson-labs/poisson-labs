@@ -740,11 +740,15 @@ def o16(lab: labs.Lab, req: Request, system: str) -> Any:
 
 
 def o17(lab: labs.Lab, req: Request, system: str) -> Any:
-    data = req.fields(("send", "tool_names", "key_env", "by"), ("send", "tool_names"))
+    data = req.fields(("send", "tool_names", "key_env", "by"), ("send",))
+    if "key_env" in data and "tool_names" not in data:
+        raise wire.Refuse("bad_request", "missing_field")
     slug, folder = lab.system(system)
-    send, names, key_env = data["send"], data["tool_names"], data.get("key_env")
-    if not isinstance(send, bool) or names not in ("clear", "keyed") or not (key_env is None or setups.is_variable(key_env)):
+    send, key_env = data["send"], data.get("key_env")
+    if not isinstance(send, bool) or data.get("tool_names", "clear") not in ("clear", "keyed") or not (key_env is None or setups.is_variable(key_env)):
         raise wire.Refuse("bad_request", "bad_value")
+    # A body that says nothing of how names are written leaves that as the file has it at this moment.
+    wanted = {"send": send} | ({"tool_names": data["tool_names"], "key_env": key_env} if "tool_names" in data else {})
     by = by_name(data)
     if by is not None and len(by) > setups.CONSENT_TEXT_LIMIT:
         raise wire.Refuse("bad_request", "bad_value")       # its consent line would be in no record
@@ -752,7 +756,7 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
     if setup.text is None or setup.table is None:
         raise wire.Refuse("bad_request", "invalid_setup")
     changed = setup.cloud["send"] != send
-    text = setups.edit_cloud(setup.text, send, names, key_env)
+    text = setups.edit_cloud(setup.text, wanted)
     if text is None:
         raise wire.Refuse("refused", "not_placed", sentence=SETTING_NOT_PLACED)
     # The registration's digest follows this write, and never the accept time, so a

@@ -865,7 +865,7 @@ def read(folder: Path) -> Setup | None:
         return None
 
 
-# --- the three keys of [cloud] --------------------------------------------------------------------
+# --- the keys of [cloud] --------------------------------------------------------------------------
 
 
 def _toml(value: Any) -> str:
@@ -874,12 +874,11 @@ def _toml(value: Any) -> str:
     return json.dumps(value)
 
 
-def edit_cloud(text: str, send: bool, tool_names: str, key_env: str | None) -> str | None:
-    """The setup text with `[cloud]`'s three keys set, and every other byte as it was. A key
+def edit_cloud(text: str, wanted: dict[str, Any]) -> str | None:
+    """The setup text with these keys of `[cloud]` set, and every other byte as it was. A key
     that is `null` has no line: TOML has no such value. The new text is read back before it is
-    given: `None` where the three do not read as wanted there, or anything else reads otherwise
+    given: `None` where they do not read as wanted there, or anything else reads otherwise
     than before, as where the file writes these keys in another of TOML's forms."""
-    wanted: dict[str, Any] = {"send": send, "tool_names": tool_names, "key_env": key_env}
     after = _with_cloud(text, wanted)
     try:
         now, rest = _apart(after, wanted)

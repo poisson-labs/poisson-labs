@@ -71,7 +71,8 @@ def test_f3_27_the_setting_is_written_through_the_local_server_and_keeps_how_nam
     box.signed_in(cloud)
     assert box.at_terminal("cloud", "send", "on").code == 0
     (put,) = lab.asked("O17")
-    assert (put.body["send"], put.body["tool_names"], put.body["key_env"]) == (True, "keyed", "DESK_KEY")
+    assert put.body["send"] is True and not {"tool_names", "key_env"} & set(put.body)
+    assert lab.send_setting() | {"send": True, "tool_names": "keyed", "key_env": "DESK_KEY"} == lab.send_setting()
 
 
 def test_f3_27_a_folder_can_be_named(box: Box, cloud: StandIn, lab: f3_lab.LabStand) -> None:

@@ -69,3 +69,12 @@ def test_a_setting_that_is_placed_moves_nothing_else(lab: Lab, form: str) -> Non
     before.pop("cloud", None)
     assert after == before
     assert lab.api.get(f"/systems/{lab.s}/send").must_be(200).json["send"] is True
+
+
+def test_a_body_that_says_nothing_of_names_leaves_them_as_the_file_has_them(lab: Lab) -> None:
+    file = with_cloud(lab, '[cloud]\nsend = false\ntool_names = "keyed" # agreed\nkey_env = "DESK_KEY"\n')
+    before = file.read_text(encoding="utf-8")
+    reply = lab.api.put(f"/systems/{lab.s}/send", {"send": True, "by": "Sam Tester"}).must_be(200)
+    assert {key: reply.json[key] for key in SETTING} == {"send": True, "tool_names": "keyed", "key_env": "DESK_KEY"}
+    assert file.read_text(encoding="utf-8") == before.replace("send = false", "send = true")
+    lab.api.put(f"/systems/{lab.s}/send", {"send": True, "key_env": "DESK_KEY"}).must_be_error(400, "bad_request", "missing_field")
