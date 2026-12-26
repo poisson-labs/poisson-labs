@@ -18,7 +18,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 BASELINE_SALT = "salt-of-the-baseline"
 
-#: Trace's six sentences, verbatim (`poisson_trace/paired.py`, `CANNOT_SAY`).
+#: Trace's seven sentences, verbatim (`poisson_trace/paired.py`, `CANNOT_SAY`).
 CANNOT_SAY = (
     "A difference between two stored runs is a difference between the runs. The version, the provider and the hour "
     "changed together unless the two were run side by side, and this test cannot separate them.",
@@ -32,6 +32,8 @@ CANNOT_SAY = (
     "of several runs was handed over, the confidence printed does not hold.",
     "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They "
     "are a guide to the next design, not a promise about it.",
+    "The fix check's verdict is about the total over all the inputs. Prove's comparison judges each input on its own, "
+    "so the two can give different words on the same two runs.",
 )
 
 #: The developer's draft: `agent/app.py` as the coding agent left it, uncommitted.

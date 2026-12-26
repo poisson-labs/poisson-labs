@@ -1,3 +1,3 @@
 """The lab: the `poisson` command and what stands behind it."""
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"

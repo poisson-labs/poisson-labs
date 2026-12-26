@@ -163,7 +163,8 @@
       "If repeat runs of one input are near copies of one another, the run-level test overstates its confidence. The by-input line does not depend on that.",
       "Rows with no outcome are left out of both arms and counted in the header. A new version that times out where the old one failed does not show as a failure here.",
       "Trace reads the runs it is given. If the inputs were chosen by the old arm's own outcomes, or the more favourable of several runs was handed over, the confidence printed does not hold.",
-      "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it."
+      "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it.",
+      "The fix check's verdict is about the total over all the inputs. Prove's comparison judges each input on its own, so the two can give different words on the same two runs."
     ]
   },
   "cannot_say": [
@@ -172,7 +173,8 @@
     "If repeat runs of one input are near copies of one another, the run-level test overstates its confidence. The by-input line does not depend on that.",
     "Rows with no outcome are left out of both arms and counted in the header. A new version that times out where the old one failed does not show as a failure here.",
     "Trace reads the runs it is given. If the inputs were chosen by the old arm's own outcomes, or the more favourable of several runs was handed over, the confidence printed does not hold.",
-    "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it."
+    "The detection limit and the run counts are computed from these runs' own failure rates, which are estimates. They are a guide to the next design, not a promise about it.",
+    "The fix check's verdict is about the total over all the inputs. Prove's comparison judges each input on its own, so the two can give different words on the same two runs."
   ],
   "failure_taxonomy_diff": {
     "taxonomy_sha256": {

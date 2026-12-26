@@ -30,6 +30,10 @@
 # - pypi: uploads that `dist` to PyPI by trusted publishing; pypi-check then checks PyPI
 #   serves those files and that they install and run.
 #
+# An index does not list an upload everywhere at once: its JSON has it first, and the page pip
+# reads some minutes later. testpypi-check and pypi-check wait for both, up to ten minutes and
+# then up to fifteen, and fail with a line that says what was not listed and how long they waited.
+#
 # Only testpypi and pypi may ask for an OIDC token, and only in the environment `pypi`. No
 # password or API token is stored anywhere. Every action is pinned to a full commit SHA.
 
@@ -157,7 +161,7 @@ jobs:
     if: github.event_name == 'push'
     needs: testpypi
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,8 +178,10 @@ jobs:
           set -o pipefail
           version="${GITHUB_REF_NAME#v}"
           python .github/release/release_check.py index testpypi dist "$version" | tee -a "$GITHUB_STEP_SUMMARY"
-          # the lab from TestPyPI alone; what it requires from PyPI
-          python -m pip download --quiet --no-deps --only-binary :all: --dest "$RUNNER_TEMP/from-test" \
+          # the lab from TestPyPI alone, once its index shows pip this version; what it requires
+          # from PyPI
+          python .github/release/release_check.py pip testpypi "$version" \
+            python -m pip download --quiet --no-deps --only-binary :all: --dest "$RUNNER_TEMP/from-test" \
             --index-url https://test.pypi.org/simple/ "poisson-labs==$version"
           python -m venv "$RUNNER_TEMP/clean"
           "$RUNNER_TEMP/clean/bin/python" -m pip install --quiet "$RUNNER_TEMP"/from-test/*.whl
@@ -255,7 +261,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     needs: [pypi-ready, pypi]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -278,6 +284,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           python .github/release/release_check.py index pypi dist "$version" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m venv "$RUNNER_TEMP/clean"
-          "$RUNNER_TEMP/clean/bin/python" -m pip install --quiet "poisson-labs==$version"
+          python .github/release/release_check.py pip pypi "$version" \
+            "$RUNNER_TEMP/clean/bin/python" -m pip install --quiet "poisson-labs==$version"
           "$RUNNER_TEMP/clean/bin/python" -m pip check
           cd "$RUNNER_TEMP" && "$RUNNER_TEMP/clean/bin/poisson" --version | tee -a "$GITHUB_STEP_SUMMARY"
