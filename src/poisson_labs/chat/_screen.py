@@ -216,18 +216,17 @@ class Plain:
     # reading
 
     def _read(self) -> str | None:
-        """One line of standard input, without its line break; `None` at its end."""
+        """One line of standard input, without its line break; `None` at its end, whatever was typed
+        there with no Enter after it. A script's last line needs none."""
         raw = self._next()
-        return None if raw is None else raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
+        return None if raw is None or not (self.script or raw.endswith(b"\n")) else raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
 
     def _answered(self) -> str | None:
-        """One line typed at a question; `None` where Ctrl-C or the end of input came before its
-        Enter, whatever was typed until then."""
+        """One line typed at a question; `None` where Ctrl-C or the end of input came before its Enter."""
         try:
-            raw = self._next()
+            return self._read()
         except KeyboardInterrupt:
             return None
-        return raw.decode("utf-8", "replace").rstrip("\r\n") if raw is not None and raw.endswith(b"\n") else None
 
     def _next(self) -> bytes | None:
         if self._lines is None:
@@ -353,9 +352,7 @@ class Plain:
             return None
         self.writer.write(clean(question) + " ")
         try:
-            return self._read()
-        except KeyboardInterrupt:
-            return None
+            return self._answered()
         finally:
             try:
                 termios.tcsetattr(handle, termios.TCSADRAIN, saved)
@@ -662,12 +659,13 @@ class Drawn:
 
     def struck(self) -> bool:
         """Whether Ctrl-C was typed while the chat did something else. It is taken, with what was typed
-        before it; what was typed after it stays for the next question or prompt."""
+        of its line before it; every line that Enter had ended, and what was typed after it, stays for
+        the next question or prompt."""
         while self._fill(0.0):
             pass
-        at = self._held.rfind(b"\x03")
-        del self._held[: at + 1]
-        return at >= 0
+        typed = re.split(rb"(?<=[\r\n])", bytes(self._held))
+        self._held[:] = b"".join(line[line.rfind(b"\x03") + 1 :] for line in typed)
+        return any(b"\x03" in line for line in typed)
 
     # the input area
 
