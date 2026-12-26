@@ -159,7 +159,8 @@ def _and_sending(voice: Voice) -> None:
         if lab is None:
             return say("Sending results is off for this repo. To turn it on, run poisson cloud send on here.")
         say("Sending results is off for this repo until you turn it on.\n")
-        return _ask.ask_once(Here(system, lab, voice))
+        _ask.ask_once(Here(system, lab, voice))
+        return
     if answer["send"] == _answers.NO:
         return say(f"Sending results is off for {system.shown} on this machine: you said no on {day(answer['at'])}. poisson cloud send on turns it on.")
     if not system.send:
@@ -277,11 +278,12 @@ def _unread_and(left: _keep.Left) -> str:
 
 
 def _cloud(rest: list[str], voice: Voice) -> int:
-    return _send_words(rest[1:], voice) if rest[:1] == ["send"] else _status(rest, voice.say)
+    return _send_words(rest[1:], voice) if rest[:1] == ["send"] else _status(rest, voice)
 
 
-def _status(rest: list[str], out: Callable[[str], None]) -> int:
+def _status(rest: list[str], voice: Voice) -> int:
     """Where things stand. It writes nothing."""
+    out = voice.say
     if rest not in ([], ["--json"]):
         raise WrongLine(_WRONG["cloud"])
     found = _keep.found()
@@ -298,7 +300,7 @@ def _status(rest: list[str], out: Callable[[str], None]) -> int:
         out(json.dumps(_document(state, held, system, _sending(held, system)), indent=2))
         return 0
     lines = [] if held is None else [f"Poisson Cloud   {_address.shown(held['address'])}"]
-    out("\n".join([*lines, line, *([] if system is None else _system_lines(system, _sending(held, system)))]))
+    out("\n".join([*lines, line, *([] if system is None else _system_lines(system, _sending_lines(_sending(held, system), partial(_pass_takes, held, system, voice))))]))
     return 0
 
 
@@ -325,8 +327,7 @@ def _sending(held: dict[str, Any] | None, system: _system.System | None) -> dict
     last, and the last try where that was not sent. Each is `None` where there is none."""
     if held is None or system is None:
         return {"answer": None, "last_sent": None, "last_try": None}
-    answer = _answers.of(held, system)
-    tries = [one for one in _log.lines(held) if one["system_id"] == system.id]
+    answer, tries = _answers.of(held, system), _tries(held, system)
     sent = next((one for one in reversed(tries) if one["outcome"] == _log.SENT), None)
     last = tries[-1] if tries and tries[-1]["outcome"] != _log.SENT else None
     return {
@@ -337,17 +338,36 @@ def _sending(held: dict[str, Any] | None, system: _system.System | None) -> dict
     }
 
 
-def _sending_lines(sending: dict[str, Any]) -> list[str]:
+def _tries(held: dict[str, Any], system: _system.System) -> list[_log.Line]:
+    return [one for one in _log.lines(held) if one["system_id"] == system.id]
+
+
+def _pass_takes(held: dict[str, Any], system: _system.System, voice: Voice) -> bool:
+    """Whether `poisson cloud send now` has to do with the last try: a pass takes that result again, or it
+    says what is missing. What ended before the yes no pass takes, which the local server's list of jobs says;
+    where that cannot be read, the result is named, since by its name it is tried either way."""
+    answer = _answers.of(held, system)
+    if answer is None or answer["send"] != _answers.YES:
+        return True
+    lab = find_server("cli")
+    try:
+        return lab is not None and _send.takes(Here(system, lab, voice), held, answer, _tries(held, system)[-1]["record"])
+    except _send.LabSaid:
+        return False
+
+
+def _sending_lines(sending: dict[str, Any], pass_takes: Callable[[], bool]) -> list[str]:
     answer, sent, last = sending["answer"], sending["last_sent"], sending["last_try"]
     lines = ["  this machine  " + ("not asked yet. poisson cloud send on" if answer is None
                                    else f"you said yes on {day(answer['at'])}" if answer["send"] == _answers.YES
                                    else f"you said no on {day(answer['at'])}. poisson cloud send on"),
              "  last sent     " + ("nothing yet" if sent is None else f"{sent['name']}, {_minute(sent['at'])}")]
     if last is not None:
-        # What waits is tried by the next pass; what was refused is tried again only by its name. Where the
-        # answer was lost, nobody here knows whether it was sent.
-        then = "poisson cloud send now says why" if last["outcome"] == _log.WAITING else f"poisson cloud send {last['name']} tries it again"
-        lines.append(f"  last try      not {'known' if last['reason'] == 'no_answer' else 'sent'} ({last['reason']}), {_minute(last['at'])}. {then}.")
+        # What waits is tried by the next pass, where a pass takes it; anything else is tried again only by its
+        # name. Where the answer was lost, nobody here knows whether it was sent.
+        waits = last["outcome"] == _log.WAITING
+        then = "poisson cloud send now says why" if waits and pass_takes() else f"poisson cloud send {last['name']} tries it again"
+        lines.append(f"  last try      not {'known' if waits and last['reason'] == 'no_answer' else 'sent'} ({last['reason']}), {_minute(last['at'])}. {then}.")
     return lines
 
 
@@ -357,10 +377,10 @@ def _minute(stamp: str) -> str:
     return "?" if at is None else at.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def _system_lines(system: _system.System, sending: dict[str, Any]) -> list[str]:
+def _system_lines(system: _system.System, sending: list[str]) -> list[str]:
     name = clean(str(system.title))
     lines = ["", f"this folder     {name}", f"  system id     {system.shown_id}", f"  name          {name}",
-             f"  the setting   [cloud] send is {'on' if system.send else 'off'} in poisson.toml", *_sending_lines(sending), ""]
+             f"  the setting   [cloud] send is {'on' if system.send else 'off'} in poisson.toml", *sending, ""]
     if system.taken:
         return [*lines, "An admin adds this system as a project in Poisson Cloud with the system id and name above,",
                 "and turns sending on for it there."]

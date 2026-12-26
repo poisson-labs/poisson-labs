@@ -3,8 +3,9 @@
 A client sends a system's result only while three things hold: it is signed in, the repo's
 `[cloud] send` is on, and this machine's answer for this folder is yes. Every request that carries
 anything of a system's goes through one gate (`_ask_cloud`), which reads all three again straight
-before it, and the folder with them. What was given when a send began is what it goes on under: a no,
-another sign-in, another folder at the same path or a yes given again stops it.
+before it, and the folder with them: first what the local server has to be waited for, and last this
+machine's own files. What was given when a send began is what it goes on under: a no, another sign-in,
+another folder at the same path, names written another way or a yes given again stops it.
 
 A pass takes by itself only what ended while all of that held: the job's own record says that the
 setting was on and which system id the file named when it ended, and it ended in a later second than
@@ -17,7 +18,8 @@ where the answer was lost after the request had left, that is what is said."""
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, NoReturn
@@ -51,6 +53,7 @@ NO_YES = "not sent: you have not said yes on this machine. poisson cloud send on
 #: And where it holds again, but is not what the send began with.
 ANOTHER_SIGN_IN = "not sent: the sign-in on this machine changed meanwhile."
 ANOTHER_YES = "not sent: sending was turned on again meanwhile."
+OTHER_NAMES = "not sent: how tool names are written was changed in poisson.toml meanwhile."
 
 
 class Missing(Exception):
@@ -101,12 +104,13 @@ class Here:
 
 @dataclass(frozen=True)
 class Ready:
-    """All three hold: the sign-in, the yes, and the variable that keyed names need."""
+    """All three hold: the sign-in, the yes, and how the setup file says names are written, with the
+    variable that keyed names need."""
 
     account: dict[str, Any]
     token: str
     answer: dict[str, Any]
-    key_env: str | None
+    names: tuple[str, Any]
 
 
 @dataclass(frozen=True)
@@ -148,11 +152,12 @@ def ready(here: Here) -> Ready:
     who = signed_in()
     if who is None:
         raise Missing(NOT_SIGNED_IN)
-    held = setting(here)
-    if held["send"] is not True:
+    if setting(here)["send"] is not True:
         raise Missing(SETTING_OFF)
-    answer = _yes(who[0], here.system)
-    return Ready(*who, answer, held.get("key_env") if isinstance(held.get("key_env"), str) else None)
+    answer, its = _yes(who[0], here.system), _system.of(here.system.folder)
+    if its is None:
+        raise Missing(NO_YES)
+    return Ready(*who, answer, its.names)
 
 
 def _yes(account: dict[str, Any], system: System) -> dict[str, Any]:
@@ -163,28 +168,33 @@ def _yes(account: dict[str, Any], system: System) -> dict[str, Any]:
 
 
 def _gate(here: Here, now: Ready) -> None:
-    """Everything a send rests on, read again: the sign-in and its team, the setting, the folder by its
-    path, its number on disk, the name it is registered under and its system id, and the yes. Each has
-    to be the one the send began with; `Missing` says the first that is not."""
-    account = _keep.account()
+    """Everything a send rests on, read again: the setting, the folder by its path, its number on disk,
+    the name it is registered under, its system id and how it writes names, the sign-in and its team, and
+    the yes. The local server is asked first, since it is waited for, and the files here are read last.
+    Each has to be the one the send began with; `Missing` says the first that is not."""
+    on = setting(here)["send"] is True
+    system, account = _system.of(here.system.folder), _keep.account()
     if account is None or _keep.has_ended(account):
         raise Missing(NOT_SIGNED_IN)
     if account["token_check"] != now.account["token_check"]:
         raise Missing(ANOTHER_SIGN_IN)
-    if setting(here)["send"] is not True:
+    if not on or (system is not None and not system.send):
         raise Missing(SETTING_OFF)
-    system = _system.of(here.system.folder)
     if system is None or (system.name, system.folder_id) != (here.system.name, here.system.folder_id):
         raise Missing(NO_YES)
     if system.id != now.answer["system_id"]:
         raise Missing(OTHER_ID)
-    if _yes(account, system)["at"] != now.answer["at"]:
+    if not _answers.same(_yes(account, system), now.answer):
         raise Missing(ANOTHER_YES)
+    if system.names != now.names:
+        raise Missing(OTHER_NAMES)
 
 
 def _ask_cloud(here: Here, now: Ready, path: str, **what: Any) -> _http.Answer:
-    """The one way to Poisson Cloud for anything of a system's: the gate, and then the request."""
+    """The one way to Poisson Cloud for anything of a system's: the gate, and then the request, where no
+    Ctrl-C came before it."""
     _gate(here, now)
+    _or_stop(here)
     return _http.call(now.account["address"], "POST", path, client=here.voice.client, token=now.token, **what)
 
 
@@ -266,16 +276,16 @@ def _one(here: Here, now: Ready, job: Job, *, again: bool) -> Outcome:
     """Send one result, write down what became of it, and say so."""
     name = clean(job.name)
     raw, kind, outcome = _record(here, now, job, name)
-    with _log.opened() as add:
+    with _whole(here), _log.opened() as add:
         if outcome is None:
             outcome = Outcome(NO_LOG, None) if add is None else _post(here, now, raw, name, again=again)
         if outcome.word is not None:
             line = {"system_id": now.answer["system_id"], "record": job.record, "name": job.name, "kind": kind,
                     "sha256": hashlib.sha256(raw).hexdigest() if raw else None, "outcome": outcome.word, "reason": outcome.reason,
                     "received_at": outcome.received_at, "client": here.voice.client}
-            if not (add is not None and add(now.account, line)) and outcome.sent:
+            if not (add is not None and add(now.account, line)) and (outcome.sent or outcome.reason == "no_answer"):
                 outcome = replace(outcome, line=f"{outcome.line}\n{NOT_IN_LOG}", logged=False)
-    here.voice.say(outcome.line)
+        here.voice.say(outcome.line)
     return outcome
 
 
@@ -287,7 +297,7 @@ def _record(here: Here, now: Ready, job: Job, name: str) -> tuple[bytes, str | N
         return b"", None, Outcome(f"not sent  {name}: this result is no longer on this machine.", _log.REFUSED, "not_here")
     body = got.body if isinstance(got.body, dict) else {}
     if not got.ok and body.get("reason") == "no_names_key":
-        needs = clean(now.key_env) if now.key_env else "the variable that holds their key"
+        needs = clean(now.names[1]) if isinstance(now.names[1], str) else "the variable that holds their key"
         return b"", None, Outcome(f"not sent: tool names are keyed and {needs} is not set.", _log.WAITING, "no_names_key")
     if not got.ok or not isinstance(body.get("system"), dict):
         refused(got)
@@ -385,20 +395,15 @@ def an_admin_adds(system: System) -> str:
 
 def _send(here: Here, now: Ready, todo: Iterable[Job], *, again: bool, quiet: bool = False) -> tuple[int, bool]:
     """Send these one after another, and say what stopped it. How many were sent, and whether every one
-    had its turn. With `quiet` nothing is said where the person turned it off or signed out meanwhile.
-    A result is one thing to Ctrl-C, from its reading to its line in the log: the next is not begun."""
+    had its turn. With `quiet` nothing is said where the person turned it off or signed out meanwhile."""
     done = 0
     try:
         with _ctrl_c.guarded():
             for job in todo:
-                _or_stop(here)
-                _ctrl_c.shut()
                 outcome = _one(here, now, job, again=again)
-                _ctrl_c.open_again()
                 done += outcome.sent
                 if outcome.stops:
                     return done, False
-            _or_stop(here)
     except Missing as missing:
         if not quiet:
             here.voice.say(missing.line)
@@ -409,8 +414,22 @@ def _send(here: Here, now: Ready, todo: Iterable[Job], *, again: bool, quiet: bo
     return done, True
 
 
+@contextmanager
+def _whole(here: Here) -> Iterator[None]:
+    """What is one thing to Ctrl-C: from the last look before a request to what is written down and said
+    of its answer. One that comes meanwhile is taken before the request, or else at the end, whatever
+    became of it."""
+    _ctrl_c.shut()
+    try:
+        yield
+    finally:
+        _or_stop(here)
+        _ctrl_c.open_again()
+
+
 def _or_stop(here: Here) -> None:
-    if here.voice.struck():
+    """Take the Ctrl-C that came until now: a signal that was noted, or a key."""
+    if here.voice.struck() or _ctrl_c.struck():
         raise KeyboardInterrupt
 
 
@@ -425,6 +444,7 @@ def send_waiting(here: Here, *, typed: bool = False) -> bool:
     try:
         now = ready(here)
         waiting = _waiting(here, now)
+        _or_stop(here)
         if not waiting:
             if typed:
                 here.voice.say(f"Nothing is waiting to be sent for {here.system.shown}. For older results, run poisson cloud send earlier.")
@@ -457,6 +477,12 @@ def _waiting(here: Here, now: Ready) -> list[Job]:
     todo = [job for job in _own(jobs(here), now) if _by_itself(job, now) and tried.outcome(job.record) in (None, _log.WAITING)]
     behind = [job for job in todo if tried.waits_for(job.record) in _log.CONNECTION]
     return [job for job in todo if job not in behind] + sorted(behind, key=lambda job: tried.place(job.record))
+
+
+def takes(here: Here, account: dict[str, Any], answer: dict[str, Any], record: str) -> bool:
+    """Whether a pass would try this record under this yes, by what the local server lists."""
+    now = Ready(account, "", answer, here.system.names)
+    return any(job.record == record for job in _waiting(here, now))
 
 
 def _own(held: list[Job], now: Ready) -> list[Job]:
@@ -507,6 +533,7 @@ def offer_earlier(here: Here, *, typed: bool = False) -> bool:
             otherwise(f"This machine holds no earlier results of {name} to send.")
             return True
         held = _held(here, now, found)
+        _or_stop(here)
         if isinstance(held, str):
             otherwise(held)
             return False
@@ -516,7 +543,7 @@ def offer_earlier(here: Here, *, typed: bool = False) -> bool:
             return True
         say(f"\n{_how_many(name, len(found), len(todo))}\nSee what one would send: poisson results preview NAME\n")
         if not is_yes(here.voice.ask(_send_them(len(found), len(todo)) + ("" if typed else " This is asked once.") + " [y/N]")):
-            _note_offered(here, now, _answers.NO)
+            _note_offered(now, _answers.NO)
             say("Earlier results stay on this machine. Send them later with poisson cloud send earlier.")
             return True
         return _send_earlier(here, now, todo)
@@ -557,7 +584,7 @@ def _held(here: Here, now: Ready, found: list[Job]) -> set[str] | str:
         try:
             answer = _ask_cloud(here, now, "/results/have", body={"ids": ids[at:at + IDS]})
         except _http.CallFailed as failed:
-            return not_reached(failed)
+            return UNAVAILABLE if failed.sent else not_reached(failed)
         if answer.status == 401:
             return _ended(now)
         have = answer.doc.get("have") if answer.status == 200 and isinstance(answer.doc, dict) and answer.doc.get("schema") == _HAVE else None
@@ -567,11 +594,11 @@ def _held(here: Here, now: Ready, found: list[Job]) -> set[str] | str:
     return held
 
 
-def _note_offered(here: Here, now: Ready, answer: str) -> None:
+def _note_offered(now: Ready, answer: str) -> None:
     try:
         with _keep.held():
             if _keep.still(now.account):
-                _answers.offered(now.account, here.system, answer)
+                _answers.offered(now.answer, answer)
     except OSError:
         pass            # nothing is decided by it: the offer is made after a yes, or typed
 
@@ -583,7 +610,7 @@ def _send_earlier(here: Here, now: Ready, todo: list[Job]) -> bool:
     except Missing as missing:
         here.voice.say(missing.line)
         return False
-    _note_offered(here, now, _answers.YES)
+    _note_offered(now, _answers.YES)
     done, _ = _send(here, now, todo, again=False)
     here.voice.say(f"sent {done} of {len(todo)}.")
     return done == len(todo)

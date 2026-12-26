@@ -8,6 +8,7 @@ is sent on it, and the next answer replaces it. The callers that write hold the 
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -88,12 +89,17 @@ def _with(answers: list[Answer], account: dict[str, Any] | None, system: System,
     about = account or {}
     return [*(one for one in answers if not _is(one, account, system)),
             {"address": about.get("address"), "team": about.get("team"), "folder": str(system.folder), "folder_id": system.folder_id,
-             "system_id": system.id, "send": send, "at": at, "earlier": None}]
+             "system_id": system.id, "send": send, "at": at, "earlier": None, "id": secrets.token_hex(8)}]
 
 
-def offered(account: dict[str, Any], system: System, answer: str) -> None:
-    """Note what was said to the offer of earlier results."""
-    _write([one | {"earlier": answer} if _is(one, account, system) else one for one in every()])
+def same(one: Answer, other: Answer) -> bool:
+    """Whether these are one answer and not one given again, which its second alone does not tell."""
+    return (one.get("id"), one["at"]) == (other.get("id"), other["at"])
+
+
+def offered(to: Answer, answer: str) -> None:
+    """Note what was said to the offer of earlier results that was made under this very yes."""
+    _write([one | {"earlier": answer} if one["send"] == YES and same(one, to) else one for one in every()])
 
 
 def yes_elsewhere(account: dict[str, Any], system: System) -> Answer | None:

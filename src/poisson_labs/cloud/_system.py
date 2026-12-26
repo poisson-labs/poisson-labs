@@ -64,9 +64,17 @@ class System:
 
     @property
     def send(self) -> bool:
-        """Whether the file's `[cloud] send` is on. A send asks the local server, and not this."""
+        """Whether the file's `[cloud] send` is on. A send asks the local server too."""
+        return self._cloud().get("send") is True
+
+    @property
+    def names(self) -> tuple[str, Any]:
+        """How the file says tool names are written: `clear`, or `keyed` and the variable their key is in."""
+        return ("keyed", self._cloud().get("key_env")) if self._cloud().get("tool_names") == "keyed" else ("clear", None)
+
+    def _cloud(self) -> dict[str, Any]:
         cloud = (self.file or {}).get("cloud")
-        return isinstance(cloud, dict) and cloud.get("send") is True
+        return cloud if isinstance(cloud, dict) else {}
 
     @property
     def shown(self) -> str:
@@ -99,12 +107,11 @@ def here(start: str | None = None) -> System | None:
 
 
 def home() -> Path:
-    """The lab's home, by its absolute path: the one folder that the local server, the names it registered
-    and so the system of a folder are all looked for under, also where the variable gives it relative."""
-    from poisson_labs import client
+    """The lab's home: the very path the local server is found under, so that the names it registered, and
+    the system of a folder with them, are looked for nowhere else."""
+    from poisson_labs.server import client
 
-    given = os.environ.get(client.HOME_VARIABLE)
-    return Path(os.path.abspath(given)) if given else client.home_folder()
+    return client.home_folder()
 
 
 def of(folder: Path) -> System | None:

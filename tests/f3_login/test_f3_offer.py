@@ -175,7 +175,7 @@ def test_f3_33_where_poisson_cloud_does_not_say_what_it_holds_nothing_is_offered
     assert lines.offer(2, typed=True) in earlier(box, "n\n")
 
 
-@pytest.mark.parametrize(("how", "line"), [(broken(), lines.unavailable(again=False)), (hang_up(), lines.unreachable(again=False)),
+@pytest.mark.parametrize(("how", "line"), [(broken(), lines.unavailable(again=False)), (hang_up(), lines.unavailable(again=False)),
                                            (says(401, "no_token"), lines.SIGNED_OUT)], ids=["500", "no answer", "401"])
 def test_typed_it_says_why_nothing_was_offered(box: Box, cloud: StandIn, lab: f3_lab.LabStand, how: Callable[..., Answer], line: str) -> None:
     ready(box, cloud)

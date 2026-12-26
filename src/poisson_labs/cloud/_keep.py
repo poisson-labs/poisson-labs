@@ -330,10 +330,10 @@ def has_ended(about: dict[str, Any]) -> bool:
 
 
 def still(about: dict[str, Any]) -> bool:
-    """Whether the sign-in kept here now is this very one. The keychain is not asked: the account
-    holds a digest of its token, and no two sign-ins have the same."""
+    """Whether the sign-in kept here now is this very one, and has not ended. The keychain is not asked:
+    the account holds a digest of its token, and no two sign-ins have the same."""
     kept_now = account()
-    return kept_now is not None and kept_now["token_check"] == about["token_check"]
+    return kept_now is not None and not has_ended(kept_now) and kept_now["token_check"] == about["token_check"]
 
 
 def _go_on() -> None:

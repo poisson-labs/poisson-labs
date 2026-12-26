@@ -299,9 +299,8 @@ class Session:
             here = None if lab is None else self._sender(lab, emit)
             if here is None:
                 return
-            if opening:
-                _ask.ask_once(here)
-            _send.send_waiting(here)
+            if not opening or _ask.ask_once(here):
+                _send.send_waiting(here)
         except Leave:
             raise
         except KeyboardInterrupt:
@@ -1020,10 +1019,13 @@ class Session:
         if here is None:
             self.emit([Item(text=_send.NO_SYSTEM)])
             return
-        if on:
-            _ask.turn_on(here)
-        else:
-            _ask.turn(here, False)
+        try:
+            if on:
+                _ask.turn_on(here)
+            else:
+                _ask.turn(here, False)
+        except KeyboardInterrupt:
+            pass                        # Ctrl-C leaves the sending, and not the chat
         self.last = self.f8.LastAnswer(kind="lab", label="/cloud", names=())
 
     def _cloud_sends(self, on: bool) -> str:

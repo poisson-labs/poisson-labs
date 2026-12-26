@@ -11,7 +11,7 @@ import f3_support as s
 import pytest
 from f3_support import Box, StandIn
 
-KEYS = {"address", "team", "folder", "folder_id", "system_id", "send", "at", "earlier"}
+KEYS = {"address", "team", "folder", "folder_id", "system_id", "send", "at", "earlier", "id"}
 WORDS = ("on", "off")
 
 
@@ -37,7 +37,7 @@ def test_f3_27_on_writes_the_answer_and_the_setting_and_says_so(box: Box, cloud:
     assert lab.send_setting()["send"] is True
     (answer,) = box.answers()
     assert answer == {"address": cloud.address, "team": lines.TEAM, "folder": str(box.project), "folder_id": str(box.project.stat().st_ino),
-                      "system_id": "cs-agents-prod", "send": "yes", "at": "2026-12-28T12:00:03Z", "earlier": None}
+                      "system_id": "cs-agents-prod", "send": "yes", "at": "2026-12-28T12:00:03Z", "earlier": None, "id": answer["id"]}
     assert stat.S_IMODE(box.answers_file.stat().st_mode) == 0o600 and stat.S_IMODE(box.cloud_folder.stat().st_mode) == 0o700
     assert cloud.received("C1") == [], "turning it on sent something"
     assert box.marked_files() == [], "a token is in a file"

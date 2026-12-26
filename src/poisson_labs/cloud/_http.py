@@ -10,6 +10,7 @@
 - A plain http address is this machine's own: it uses no proxy, and `localhost` is never looked up.
 - A call has one limit, for all of it together: the name looked up, the connection, every byte written
   and every byte read. When it is up the connection is closed and the call got no answer.
+- An answer whose body was cut short is no answer, but where its status says all there is to know.
 - A call that gets no answer raises `CallFailed`, which holds its method and its path and nothing of
   what was sent. An error of `http.client`'s can hold a header, so none is carried or chained."""
 
@@ -36,6 +37,8 @@ TIMEOUT_S = 30
 _BOTH_WAYS = 2
 #: The most of an answer that is read. Every document it asks for is far smaller.
 ANSWER_BYTES = 1 << 20
+#: The statuses that say what became of a call by themselves, whatever their body adds.
+_SAY_ALL = (*range(300, 400), 401, 403, 413, 429, *range(500, 600))
 _PROXY = re.compile(r"http://([^/@:\s\[\]]+|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})/?")
 
 
@@ -53,7 +56,7 @@ class CallFailed(Exception):
 
 @dataclass(frozen=True)
 class Answer:
-    """An answer's status, and its document: `None` where the body is no JSON."""
+    """An answer's status, and its document: `None` where the body is no JSON, or did not come whole."""
 
     status: int
     doc: Any
@@ -148,12 +151,18 @@ class _Going:
                     self.sent = True
                 _write(self._connection, *self._request)
                 reply = self._connection.getresponse()
-                answer = Answer(reply.status, _document(reply.read(ANSWER_BYTES)))
-                with self._turn:
-                    if not self._left:
-                        self.answer = answer
+                if reply.status in _SAY_ALL:
+                    self._came(Answer(reply.status, None))
+                raw = reply.read(ANSWER_BYTES)
+                if not reply.length or len(raw) == ANSWER_BYTES:    # else more was to come
+                    self._came(Answer(reply.status, _document(raw)))
             finally:
                 self._connection.close()
+
+    def _came(self, answer: Answer) -> None:
+        with self._turn:
+            if not self._left:
+                self.answer = answer
 
     def _leave(self) -> None:
         with self._turn:
