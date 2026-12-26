@@ -9,6 +9,7 @@ format. Nothing is sent by either.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,64 @@ def test_preview_of_a_name_the_lab_does_not_hold_says_so_and_exits_1(lab: Lab, c
     code, out, err = run(capsys, "results", "preview", "no-such-result")
     assert code == 1 and out == ""
     assert err.startswith("poisson results: ") and err.count("\n") == 1
+
+
+# ---------------------------------------------------------------- this folder's own result
+
+
+def copied(lab: Lab, *, registered: bool = True) -> Path:
+    """The system's folder copied beside it under another name and id: two folders that hold the
+    same runs."""
+    folder = lab.root / "copy"
+    shutil.copytree(lab.folder, folder, symlinks=True)
+    file = folder / "poisson.toml"
+    text = file.read_text(encoding="utf-8")
+    assert text.count('id = "cs-agents"\nname = "cs-agents"\n') == 1
+    file.write_text(text.replace('id = "cs-agents"\nname = "cs-agents"\n', 'id = "cs-copy-prod"\nname = "cs-copy"\n'), encoding="utf-8")
+    if registered:
+        lab.api.post("/systems", {"dir": str(folder)}).must_be(201)
+    return folder
+
+
+def run_id(lab: Lab) -> str:
+    (held,) = [r for r in lab.api.items(f"/systems/{lab.s}/runs") if r["name"] == lab.captured]
+    return str(held["id"])
+
+
+def test_preview_shows_this_folders_own_result(lab: Lab, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two folders hold one run. In each, and in a folder inside it, the command prints the record
+    built from that folder's own poisson.toml."""
+    reachable(lab)
+    folders = {"cs-agents": lab.folder, "cs-copy-prod": copied(lab)}
+    for system, folder in folders.items():
+        inside = folder / "notes" / "deep"
+        inside.mkdir(parents=True)
+        (folder / ".git").mkdir(exist_ok=True)
+        for at in (folder, inside):
+            monkeypatch.chdir(at)
+            code, out, err = run(capsys, "results", "preview", run_id(lab))
+            assert (code, err) == (0, "") and json.loads(out)["system"]["id"] == system, at
+
+
+def test_preview_of_a_result_this_folder_does_not_hold_is_not_found(lab: Lab, capsys: pytest.CaptureFixture[str],
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    reachable(lab)
+    folder = copied(lab)
+    monkeypatch.chdir(lab.folder)
+    assert run(capsys, "results", "preview", SWAP)[0] == 0
+    monkeypatch.chdir(folder)
+    absent = run(capsys, "results", "preview", "no-such-result")
+    assert run(capsys, "results", "preview", SWAP) == absent
+    assert absent[:2] == (1, "") and absent[2].count("\n") == 1
+
+
+def test_preview_in_a_folder_the_lab_does_not_know_says_so_and_prints_no_record(lab: Lab, capsys: pytest.CaptureFixture[str],
+                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    reachable(lab)
+    monkeypatch.chdir(copied(lab, registered=False))
+    code, out, err = run(capsys, "results", "preview", run_id(lab))
+    assert (code, out) == (1, "")
+    assert err == "poisson results: This folder's system is not on the local server yet. Run poisson setup, then try again.\n"
 
 
 def test_format_prints_what_the_format_call_serves_and_needs_no_server(lab: Lab, capsys: pytest.CaptureFixture[str], tmp_path: Path,
