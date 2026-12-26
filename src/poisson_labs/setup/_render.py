@@ -5,7 +5,9 @@ one block: `[system]`, `[entry]`, `[model]`, `[capture]`, `[[hosts]]`, `[sweep]`
 `[depends]` tables in the first; `[[scenarios]]` and `[axes.scenario]` in the second; `[outcomes]`
 and `[[rule]]` in the third; a bare `[cap]` in the fourth. Citations are written only
 in the `[depends]` tables' `cited` lists and `cites` tables, as `repo:path:line`, so a line that
-only moved changes nothing but a citation.
+only moved changes nothing but a citation. Every path of those tables is from the top of the git
+checkout, where the change library and the lab read it from, whatever folder of it the setup is
+in; every other path of the file is from the setup's own folder.
 
 A value the repo gives no evidence for is never written as if it were read, with the keys the
 loader requires and the repo cannot answer (`[sweep]`'s `t_unit`, `horizon`, `replicates`; a host
@@ -104,7 +106,7 @@ def join_path(*parts: str) -> str:
 
 
 def citation(found: reads.Read, text: str) -> str:
-    return f"{found.name}:{text}"
+    return f"{found.name}:{found.from_top(text)}"
 
 
 # ---- the sections, from one read
@@ -175,7 +177,8 @@ def depends_sections(found: reads.Read) -> list[Section]:
     services = [reads.part_name(host) for host, _ in found.services]
     calls = sorted({p for p, _ in found.providers} | set(services))
     agent = Section(join_path("depends", found.agent), "system", lines=[
-        ("kind", "agent", None), ("repo", found.name, None), ("version_from", "git", None), ("paths", found.paths, None)])
+        ("kind", "agent", None), ("repo", found.name, None), ("version_from", "git", None),
+        ("paths", [found.from_top(one) for one in found.paths], None)])
     if calls:
         agent.lines.append(("calls", calls, None))
     if found.tools:

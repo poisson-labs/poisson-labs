@@ -94,6 +94,9 @@ class Read:
     name: str
     whole: bool
     stopped: str | None
+    #: Where the folder is in its git checkout, from the top. Everything read is named from the
+    #: folder; the `[depends]` tables name it from the checkout's top (`from_top`).
+    place: str = ""
     entries: list[python.Function] = field(default_factory=list)
     entry: python.Function | None = None
     #: How the harness calls the entry: `call` with the scenario's input alone, `conversation`
@@ -130,6 +133,10 @@ class Read:
     def agent(self) -> str:
         return self.name
 
+    def from_top(self, named: str) -> str:
+        """A path, or a `path:line`, of the folder as it is named from the checkout's top."""
+        return f"{self.place}/{named}" if self.place else named
+
     @property
     def conversation(self) -> bool:
         return self.entry is not None and self.entry_kind == "conversation"
@@ -143,7 +150,7 @@ def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
     as `module:function`; a name that is none of them chooses nothing."""
     files = listing.listing(folder)
     root = files.folder
-    found = Read(root, named(root), files.whole, files.stopped)
+    found = Read(root, named(root), files.whole, files.stopped, place=listing.place(root))
     texts: dict[str, str] = {}
     scenario_files: list[tuple[str, str]] = []
     env_files: list[str] = []

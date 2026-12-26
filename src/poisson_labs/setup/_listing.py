@@ -53,6 +53,19 @@ def _in_checkout(folder: Path) -> bool:
         at = at.parent
 
 
+def place(folder: str | os.PathLike[str]) -> str:
+    """Where the folder is in its git checkout, as a path from the checkout's top: `""` for the
+    top itself and for a folder in no checkout, where no program is started."""
+    root = Path(os.path.realpath(folder))
+    if not _in_checkout(root) or os.path.lexists(root / ".git"):
+        return ""
+    try:
+        done = gits.run(["-C", str(root), "rev-parse", "--show-prefix"], timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return os.fsdecode(done.stdout).rstrip("\r\n").rstrip("/") if done.returncode == 0 else ""
+
+
 def _from_git(folder: Path) -> list[str] | None:
     try:
         # Listing files runs no program a person's git settings name: no fsmonitor hook.
