@@ -9,7 +9,8 @@ project, and keeps the lab's record of the checkout through the downstream layer
   entry changes not one byte, a differing one is refused unless `--repair` is given, and a file
   that cannot be read is refused and none of it is shown.
 - Codex's file is only ever appended to. The lab ships no TOML writer.
-- Every write is a temporary file and one rename in the same folder.
+- Every write is a temporary file and one rename in the same folder. A new file's rename fails
+  where a file has appeared since install looked, and that file is left as it is.
 - It runs no program, commits nothing and adds nothing to an ignore list.
 
 The downstream layer is reached only through the public names of `poisson_labs.downstream`.
@@ -17,6 +18,8 @@ The downstream layer is reached only through the public names of `poisson_labs.d
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -29,6 +32,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 from poisson_labs import __version__
@@ -326,9 +330,21 @@ def _plan_json(client: Client, path: str, entry: dict[str, Any], repair: bool) -
         return _Plan("created", path, text.encode("utf-8"))
     except OSError:
         raise _not_readable(client, "could not be read") from None
+    rounded: list[str] = []
+
+    def number(word: str) -> float:
+        value = float(word)
+        try:
+            exact = Decimal(word) == Decimal(repr(value))
+        except ArithmeticError:
+            exact = False
+        if not exact:
+            rounded.append(word)
+        return value
+
     try:
         held = json.loads(
-            old.decode("utf-8-sig"), object_pairs_hook=_no_duplicates, parse_constant=_no_constants
+            old.decode("utf-8-sig"), object_pairs_hook=_no_duplicates, parse_constant=_no_constants, parse_float=number
         )
     except (ValueError, RecursionError):
         raise _not_readable(client, "could not be read as JSON") from None
@@ -355,13 +371,17 @@ def _plan_json(client: Client, path: str, entry: dict[str, Any], repair: bool) -
     written = b""
     try:
         text = json.dumps(held, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-        same = json.loads(text) == held
+        same = not rounded and json.loads(text) == held
         written = text.encode("utf-8")
     except (ValueError, RecursionError):
         same = False
     if not same:
         # Writing it again would not give back what it holds.
-        raise _not_readable(client, "holds a value install cannot write again unchanged")
+        raise _Refusal(
+            f"{client.shown} holds a value install cannot write again unchanged, so it was left as it is. "
+            f"nothing was changed.\nto add it by hand, put this in {client.shown}:\n\n"
+            + "".join(f"    {line}\n" for line in json_snippet(entry).splitlines())
+        )
     return _Plan(did, path, written, mode)
 
 
@@ -431,23 +451,72 @@ def _plan(client: Client, top: str, entry: dict[str, Any], repair: bool) -> _Pla
     return _plan_json(client, path, entry, repair)
 
 
+class _Appeared(OSError):
+    """A file is there now where install was to make a new one."""
+
+
+#: What the exclusive rename answers on a disk or a system that has none.
+_NO_SUCH_RENAME = (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOSYS)
+
+
+def _rename_new(source: str, target: str) -> None:
+    """Rename a file to a name nothing has. Where anything has it, a link to nothing too, this
+    fails and changes nothing. Python's own rename replaces what is there."""
+    sys.audit("os.rename", source, target, -1, -1)          # as `os.rename` does: this is one
+    library, old, new = ctypes.CDLL(None, use_errno=True), os.fsencode(source), os.fsencode(target)
+    try:
+        if sys.platform == "darwin":
+            failed = library.renamex_np(old, new, ctypes.c_uint(4))                 # RENAME_EXCL
+        else:
+            failed = library.renameat2(-100, old, -100, new, ctypes.c_uint(1))      # AT_FDCWD, RENAME_NOREPLACE
+    except AttributeError:
+        raise OSError(errno.ENOSYS, "the system has no such rename") from None
+    if failed:
+        raise OSError(ctypes.get_errno(), "not renamed")
+
+
+def _make_new(path: str, text: bytes) -> None:
+    """A new file written in place, for a disk with no exclusive rename. It fails where anything
+    is, and a file only partly written is removed."""
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        with open(handle, "wb") as file:
+            file.write(text)
+    except BaseException:
+        os.unlink(path)
+        raise
+
+
 def _write(plan: _Plan) -> None:
     """The whole file through a temporary file and one rename in the same folder, so a stopped
-    install leaves the old file whole."""
+    install leaves the old file whole. A new file is made only where nothing is: `_Appeared` when
+    something is there by now. Only a temporary file made here is removed."""
     assert plan.text is not None
     folder, name = os.path.split(plan.path)
     if not os.path.isdir(folder):
         os.mkdir(folder)
     temporary = os.path.join(folder, f".{name}.{os.getpid()}.tmp")
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
-        handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         try:
             os.write(handle, plan.text)
         finally:
             os.close(handle)
         if plan.mode is not None:
             os.chmod(temporary, plan.mode)
-        os.replace(temporary, plan.path)
+        if plan.did != "created":
+            os.replace(temporary, plan.path)
+            return
+        try:
+            try:
+                _rename_new(temporary, plan.path)
+            except OSError as error:
+                if error.errno not in _NO_SUCH_RENAME:
+                    raise
+                _make_new(plan.path, plan.text)
+                os.unlink(temporary)
+        except FileExistsError:
+            raise _Appeared from None
     except BaseException:
         try:
             os.unlink(temporary)
@@ -611,6 +680,10 @@ def _run(asked: _Asked) -> int:
     if plan is not None and plan.text is not None:
         try:
             _write(plan)
+        except _Appeared:
+            assert client is not None
+            raise _Refusal(f"{client.shown} appeared while this ran, so it was left as it is. "
+                           "run this again to add the server to it.") from None
         except OSError:
             assert client is not None
             raise _Refusal(f"{client.shown} could not be written. it is as it was.") from None
