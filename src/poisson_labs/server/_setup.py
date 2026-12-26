@@ -30,6 +30,7 @@ import json
 import os
 import re
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -873,10 +874,30 @@ def _toml(value: Any) -> str:
     return json.dumps(value)
 
 
-def edit_cloud(text: str, send: bool, tool_names: str, key_env: str | None) -> str:
+def edit_cloud(text: str, send: bool, tool_names: str, key_env: str | None) -> str | None:
     """The setup text with `[cloud]`'s three keys set, and every other byte as it was. A key
-    that is `null` has no line: TOML has no such value."""
+    that is `null` has no line: TOML has no such value. The new text is read back before it is
+    given: `None` where the three do not read as wanted there, or anything else reads otherwise
+    than before, as where the file writes these keys in another of TOML's forms."""
     wanted: dict[str, Any] = {"send": send, "tool_names": tool_names, "key_env": key_env}
+    after = _with_cloud(text, wanted)
+    try:
+        now, rest = _apart(after, wanted)
+        return after if now == {key: value for key, value in wanted.items() if value is not None} and rest == _apart(text, wanted)[1] else None
+    except (ValueError, RecursionError):
+        return None
+
+
+def _apart(text: str, keys: Iterable[str]) -> tuple[dict[str, Any], str]:
+    """These keys of `[cloud]` as the text holds them, and everything else it holds, to be compared."""
+    table = tomllib.loads(text)
+    cloud = table.pop("cloud", {})
+    if not isinstance(cloud, dict):
+        raise ValueError("cloud is no table")
+    return {key: cloud.pop(key) for key in keys if key in cloud}, repr((table, cloud))
+
+
+def _with_cloud(text: str, wanted: dict[str, Any]) -> str:
     lines = text.splitlines(keepends=True)
     start = next((i for i, line in enumerate(lines) if re.match(r"^\s*\[\s*cloud\s*\]\s*(#.*)?$", line)), None)
     ending = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"

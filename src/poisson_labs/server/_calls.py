@@ -660,6 +660,9 @@ CHANGE_FILE_MOVED = "poisson.toml has changed since this change was shown. Look 
 #: What it says when no person has accepted the file the change would be written into.
 CHANGE_FILE_UNACCEPTED = ("poisson.toml has not been accepted by a person as it stands, so a change to it cannot be accepted on "
                           "its own. Accept the file first, with poisson approve.")
+#: What it says when the send setting cannot be written into the file with the rest of it left as it reads.
+SETTING_NOT_PLACED = ("Poisson could not write this setting into poisson.toml as the file stands, so nothing was written. "
+                      "Set send under [cloud] in the file by hand.")
 
 
 def waiting_approve(lab: labs.Lab, slug: str) -> str | None:
@@ -750,6 +753,8 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
         raise wire.Refuse("bad_request", "invalid_setup")
     changed = setup.cloud["send"] != send
     text = setups.edit_cloud(setup.text, send, names, key_env)
+    if text is None:
+        raise wire.Refuse("refused", "not_placed", sentence=SETTING_NOT_PLACED)
     # The registration's digest follows this write, and never the accept time, so a
     # send toggle does not make the file read as changed since it was accepted. It follows only
     # a file that was as accepted before the write: an edit nobody accepted is never taken in.
