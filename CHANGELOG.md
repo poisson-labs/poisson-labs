@@ -4,7 +4,7 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## 0.1.4 — 2026-12-25
+## 0.1.4 — 2026-12-26
 
 A release of fixes, most of them to `poisson demo` and the local server. The demo waits for a busy
 machine, starts on a free port when another program has the usual one, and says what to do about a
