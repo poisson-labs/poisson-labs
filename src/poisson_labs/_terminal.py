@@ -14,13 +14,14 @@ def at_terminal() -> bool:
 
 
 def typed_line() -> str | None:
-    """One line typed at the terminal, as it was typed but for its Enter; `None` at the end of
-    input. It is read a byte at a time, so a line typed ahead stays for the next question."""
+    """One line typed at the terminal, as it was typed but for its Enter. `None` at the end of input,
+    also where something was typed before it: what no Enter ended is no answer. It is read a byte at a
+    time, so a line typed ahead stays for the next question."""
     data = b""
     fd = sys.stdin.fileno()
     while not data.endswith(b"\n"):
         got = os.read(fd, 1)
         if not got or got == b"\x04":
-            return None if not data else data.decode("utf-8", "replace").rstrip("\r\n")
+            return None
         data += got
     return data.decode("utf-8", "replace").rstrip("\r\n")

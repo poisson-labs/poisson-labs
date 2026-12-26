@@ -217,13 +217,23 @@ class Plain:
 
     def _read(self) -> str | None:
         """One line of standard input, without its line break; `None` at its end."""
+        raw = self._next()
+        return None if raw is None else raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
+
+    def _answered(self) -> str | None:
+        """One line typed at a question; `None` where Ctrl-C or the end of input came before its
+        Enter, whatever was typed until then."""
+        try:
+            raw = self._next()
+        except KeyboardInterrupt:
+            return None
+        return raw.decode("utf-8", "replace").rstrip("\r\n") if raw is not None and raw.endswith(b"\n") else None
+
+    def _next(self) -> bytes | None:
         if self._lines is None:
             source = getattr(sys.stdin, "buffer", None)
             self._lines = iter(source.readline, b"") if source is not None else iter(lambda: sys.stdin.readline().encode("utf-8", "replace"), b"")
-        raw = next(self._lines, None)
-        if raw is None:
-            return None
-        return raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
+        return next(self._lines, None)
 
     def prompt(self, hint: Callable[[], str], status: Callable[[], str], recall: Sequence[str], idle: Callable[[], None]) -> str:
         """The next line typed. Raises `Leave` at the end of input, and on a second Ctrl-C
@@ -295,10 +305,7 @@ class Plain:
         if self.script:
             return ""
         self.writer.write(clean(question) + " ")
-        try:
-            answer = self._read()
-        except KeyboardInterrupt:
-            answer = None
+        answer = self._answered()
         if not _is_terminal(sys.stdout) or answer is None:
             self.writer.write("\n")
         return answer.strip() if answer is not None else ""
@@ -309,10 +316,7 @@ class Plain:
         if self.script:
             return ""
         self.writer.write(clean(question))
-        try:
-            answer = self._read()
-        except KeyboardInterrupt:
-            answer = None
+        answer = self._answered()
         if not _is_terminal(sys.stdout) or answer is None:
             self.writer.write("\n")
         return answer if answer is not None and len(answer) == 1 and answer in allowed else ""
@@ -323,10 +327,7 @@ class Plain:
         if self.script:
             return None
         self.writer.write(clean(question) + " ")
-        try:
-            return self._read()
-        except KeyboardInterrupt:
-            return None
+        return self._answered()
 
     def secret(self, question: str) -> str | None:
         """A line typed after the question with the terminal's echo off, so nothing typed is
