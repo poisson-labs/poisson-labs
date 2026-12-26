@@ -276,6 +276,36 @@ def test_another_homes_server_on_the_old_port_is_left_alone(homes: Any) -> None:
     assert not listens(wanted) and listens(port)
 
 
+def test_doctor_says_another_homes_server_is_another_program(homes: Any) -> None:
+    """The first's server was killed, and the second's took its port. `doctor` for the first says another program answers there, in words and as JSON, and for the second that its own
+    server runs. Doctor changes neither."""
+    first, second = homes(), homes()
+    port = free_port()
+    first.left(port)
+    old = time.time() - 3600
+    os.utime(first.folder / "service.address", (old, old))
+    assert second.poisson("up", "--port", str(port)).returncode == 0
+
+    said = first.poisson("doctor")
+    assert said.returncode == 0 and f"another program answers at localhost:{port} · poisson up --port N" in said.stdout, said.stdout
+    assert "running at" not in said.stdout
+    server = json.loads(first.poisson("doctor", "--json").stdout)["server"]
+    assert server == {"state": "other_program", "address": f"http://127.0.0.1:{port}/api/v1", "started_at": None, "contract": None, "version": None}
+
+    assert f"running at localhost:{port}" in second.poisson("doctor").stdout
+    server = json.loads(second.poisson("doctor", "--json").stdout)["server"]
+    assert server["state"] == "running" and server["started_at"]
+    assert first.address == second.address == f"http://127.0.0.1:{port}/api/v1" and listens(port)
+
+
+@pytest.mark.parametrize("what", OTHERS)
+def test_doctor_takes_no_other_program_for_the_server_and_gives_it_no_token(home: Home, programs: Any, what: str) -> None:
+    other = programs(**OTHERS[what])
+    home.left(other.port)
+    assert json.loads(home.poisson("doctor", "--json").stdout)["server"]["state"] == "other_program"
+    assert [path for _, path, _ in other.seen] == ["/api/v1/health"] and TOKEN not in other.given()
+
+
 @pytest.mark.parametrize("locks", [False, True], ids=["0.1.2, which takes no lock", "0.1.3, which takes the lock"])
 def test_a_server_an_earlier_version_started_is_still_this_homes(home: Home, locks: bool) -> None:
     """An upgrade leaves the server that was running as it was. The address it wrote keeps the
