@@ -906,6 +906,8 @@ def _with_cloud(text: str, wanted: dict[str, Any]) -> str:
         added = ([ending] if lines and lines[-1].strip() else []) + [f"[cloud]{ending}"]
         added += [f"{key} = {_toml(value)}{ending}" for key, value in wanted.items() if value is not None]
         return "".join(lines + added)
+    if not lines[start].endswith(("\n", "\r")):
+        lines[start] += ending
     end = next((i for i in range(start + 1, len(lines)) if re.match(r"^\s*\[", lines[i])), len(lines))
     body = lines[start + 1 : end]
     for key, value in wanted.items():

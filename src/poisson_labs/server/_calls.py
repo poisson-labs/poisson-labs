@@ -770,6 +770,8 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
     if (changed or follows) and not files.lab_folder_is_own(folder):
         raise wire.Refuse("refused", "lab_folder_not_own")
     if text != setup.text:
+        if setup_digest(folder) != setup.sha256:
+            return o17(lab, req, system)        # an editor or a checkout wrote the file since it was read
         written = text.encode("utf-8")
         files.write_atomic(folder / files.SETUP_NAME, written)
         if follows:

@@ -122,16 +122,14 @@ def home_folder(environ: Any = None) -> Path:
 
 def write_atomic(path: str | os.PathLike[str], data: bytes, *, mode: int | None = None) -> None:
     """Write a file whole: a temporary file in the same folder, then one rename. A write that
-    fails leaves the old file as it was and no temporary file behind."""
+    fails, or that puts down a part, leaves the old file as it was and no temporary file behind."""
     target = os.fspath(path)
     folder, name = os.path.split(target)
     temporary = os.path.join(folder, f".{name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if mode is None else mode)
-        try:
-            os.write(handle, data)
-        finally:
-            os.close(handle)
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
         if mode is None:
             try:
                 os.chmod(temporary, stat.S_IMODE(os.stat(target).st_mode))
