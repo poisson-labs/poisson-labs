@@ -277,8 +277,9 @@ def test_another_homes_server_on_the_old_port_is_left_alone(homes: Any) -> None:
 
 
 def test_doctor_says_another_homes_server_is_another_program(homes: Any) -> None:
-    """The first's server was killed, and the second's took its port. `doctor` for the first says another program answers there, in words and as JSON, and for the second that its own
-    server runs. Doctor changes neither."""
+    """The first's server was killed, and the second's took its port. `doctor` for the first says
+    another program answers there, in words and as JSON, and for the second that its own server
+    runs. Doctor changes neither. Its exit code is of the whole install, and is not read here."""
     first, second = homes(), homes()
     port = free_port()
     first.left(port)
@@ -287,7 +288,7 @@ def test_doctor_says_another_homes_server_is_another_program(homes: Any) -> None
     assert second.poisson("up", "--port", str(port)).returncode == 0
 
     said = first.poisson("doctor")
-    assert said.returncode == 0 and f"another program answers at localhost:{port} · poisson up --port N" in said.stdout, said.stdout
+    assert f"another program answers at localhost:{port} · poisson up --port N" in said.stdout, said.stdout
     assert "running at" not in said.stdout
     server = json.loads(first.poisson("doctor", "--json").stdout)["server"]
     assert server == {"state": "other_program", "address": f"http://127.0.0.1:{port}/api/v1", "started_at": None, "contract": None, "version": None}
