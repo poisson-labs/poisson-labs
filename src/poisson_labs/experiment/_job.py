@@ -147,6 +147,9 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
         env = worker._environment(folder, setup, names)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)
+        arm_model = arm.get("model") if kind in ("model", "local") else None
+        if arm_model:
+            env[jobs.AGENT_MODEL_VARIABLE] = str(arm_model)
         # Each side's first conversation is looked at, in a file of its own: both sides are paid
         # for, and they run other code or another model, either of which may lose the capture.
         first = job_folder / (jobs.FIRST_NAME if side == "a" else jobs.first_name(side))
@@ -165,7 +168,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             session = tape.gateway(
                 mode="live", folder=job_folder, side=side, environ=env, cap_usd=cap_text,
                 commit=start.commit["sha"] if start.commit is not None else None,
-                model=arm.get("model") if kind in ("model", "local") else None,
+                model=arm_model,
                 local=tape.local_address(os.environ) if kind == "local" else None, pinned_date=pinned,
                 # Each conversation's line says what scenario it ran, as the code it ran on had it.
                 scenario_sha256=runs.digests(code, setup_file),

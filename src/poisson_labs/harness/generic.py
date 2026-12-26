@@ -384,6 +384,9 @@ PACKAGES_SCHEMA = "poisson.lab.demo_packages/1"
 
 #: The variable that names where the first conversation's captured steps are written down.
 FIRST_VARIABLE = "POISSON_LABS_FIRST_CONVERSATION"
+#: The model a run on another model than the setup's puts the agent on, as the job names it: the
+#: agent's code is imported under it. A run on the setup's own model names none.
+AGENT_MODEL_VARIABLE = "POISSON_LABS_AGENT_MODEL"
 FIRST_SCHEMA = "poisson.lab.first_conversation/1"
 #: The attribute the simulated customer's turn span carries, and the name it carried before,
 #: which is written beside it and read as the same thing.
@@ -552,8 +555,11 @@ class GenericApp(AppWrapper):
 
     def prepare_process(self) -> None:
         """Guard, keys, variables, redirects, the framework hook, then the entry import. The
-        gateway's address is read here, when a conversation is about to run, and not before."""
+        gateway's address is read here, when a conversation is about to run, and not before.
+        The model variables carry the run's model before anything of the agent's is imported: a
+        module that picks its options by the name picks them for the model that answers."""
         setup, framework = self.setup, self.framework
+        model = os.environ.get(AGENT_MODEL_VARIABLE) or setup.model.requested
         gateway = gateway_url()
         session = Session(
             gateway=gateway,
@@ -566,9 +572,9 @@ class GenericApp(AppWrapper):
         variables: dict[str, str] = dict(setup.env)
         variables.update(framework.env)
         if setup.model.model_env:
-            variables[setup.model.model_env] = setup.model.requested
+            variables[setup.model.model_env] = model
         for name in framework.model_env:
-            variables[name] = setup.model.requested
+            variables[name] = model
         self.ENV = variables  # type: ignore[misc]
         _export(variables)
         self._route(session)
