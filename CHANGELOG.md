@@ -4,6 +4,33 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **A run on another model gives the agent that model's name before its code is loaded**, so what a
+  module picks by the name as it is imported is picked for the model that answers.
+- **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing
+  of a file marked `assume-unchanged` or `skip-worktree`, which is every file a sparse checkout
+  leaves out. A run with one edited, or not there, records a commit with changes, and does not
+  stand as a run of that commit. In a sparse checkout that is every run.
+- **`poisson init` names the files of `[depends]` from the top of the git checkout**, as the map and
+  Poisson Graph read them. In a folder of a larger repository, `poisson setup` shows a
+  `poisson.toml` that names them from its own folder what to change.
+- `poisson results preview` shows this folder's own result: that of the system of the folder it is
+  run in, or of the nearest `poisson.toml` above.
+
+### Fixed
+
+- `poisson mcp install` leaves a config file that appears while it runs as it is, removes only the
+  temporary file it made, and refuses a JSON file with a number it would write back rounded. It
+  then prints the entry to add by hand.
+- `poisson doctor` says that another program answers when another home's server has the port this
+  home's server had, in words and in `--json`.
+- The heading of a smoke's plan names the scenario it runs.
+- `poisson demo` refuses a folder that was copied from another machine or home before its first
+  step, with the folder's path and what to do.
+
 ## 0.1.4 — 2026-12-26
 
 A release of fixes, most of them to `poisson demo` and the local server. The demo waits for a busy

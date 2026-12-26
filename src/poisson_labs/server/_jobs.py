@@ -55,6 +55,9 @@ STOPPED_BY_COST = "max_cost"
 #: One rule (`uncaptured`) for every kind of paid job, the demo recording among them.
 FIRST_VARIABLE = "POISSON_LABS_FIRST_CONVERSATION"
 FIRST_NAME = "first_conversation.json"
+#: The model a run on another model puts the agent on, for the rollout to import the agent under
+#: (`harness/generic.py`). The gateway puts the same model on each of the agent's calls.
+AGENT_MODEL_VARIABLE = "POISSON_LABS_AGENT_MODEL"
 NO_AGENT_STEP = "no_agent_step"
 
 
@@ -748,6 +751,8 @@ class Worker:
         # The rows a person agreed may be sent a key, for this job's gateway: it starts no run
         # that could send on a file with a row that asks and is not among them.
         env[AGREED_VARIABLE] = setups.agreed_variable(setups.read_hosts_agreed(self.lab.home, folder))
+        # Only a job on another model names one, after this: never what the server was started with.
+        env.pop(AGENT_MODEL_VARIABLE, None)
         return env
 
     def watch_the_first(self, name: str, path: Path, ended: threading.Event) -> None:
@@ -853,6 +858,9 @@ class Worker:
         env = self._environment(folder, setup, names, replay=replay)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)       # an evaluation package's home
+        arm_model = arm.get("model") if arm_kind in ("model", "local") else None
+        if arm_model:
+            env[AGENT_MODEL_VARIABLE] = str(arm_model)
         # A paid run whose setup asks for a capture looks at its first conversation. A replay
         # pays for nothing, a smoke is one conversation, and a setup that names no instrument
         # asked for no capture. A pull request's check is a compare job, and is looked at as one.
@@ -871,7 +879,7 @@ class Worker:
             session = tape.gateway(
                 mode="replay" if replay else "record" if record else "live", folder=job_folder, side=runs.SIDE, environ=env,
                 cap_usd=str(plan["cap_usd"]), tapes=tapes, commit=start.commit["sha"] if start.commit is not None else None,
-                model=arm.get("model") if arm_kind in ("model", "local") else None,
+                model=arm_model,
                 local=tape.local_address(os.environ) if arm_kind == "local" else None, pinned_date=pinned,
                 # Each conversation's line says what scenario it ran, as the setup it ran on had it.
                 scenario_sha256=runs.digests(code, setup_file),
