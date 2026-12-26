@@ -299,7 +299,7 @@ def test_f3_58_one_record_that_always_fails_holds_up_none_behind_it(box: Box, cl
     box.clock.advance(60)
     said = now(box)
     assert names(cloud)[1:] == ["one", "two", "three", "always-fails"]
-    assert said.startswith(lines.sent("one") + lines.sent("two") + lines.sent("three") + "not sent: ")
+    assert said.startswith(lines.sent("one") + lines.sent("two") + lines.sent("three") + ("not sent: " if box.sent()[-1]["reason"] == "unavailable" else "not known always-fails: "))
 
 
 def test_f3_58_of_those_that_failed_the_one_tried_longest_ago_goes_first(box: Box, cloud: StandIn, lab: f3_lab.LabStand) -> None:

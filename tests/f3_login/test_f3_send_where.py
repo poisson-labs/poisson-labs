@@ -152,7 +152,7 @@ def test_f3_51_turned_off_while_the_run_goes_and_on_again_it_is_not_sent_by_itse
 @pytest.mark.parametrize("ends", ["done", "failed"])
 @pytest.mark.parametrize(("answer", "line"), [
     (says(503, "unavailable", sentence=SAID), lines.unavailable()), (says(429, "too_many_tries", sentence=SAID), SAID + "\n"),
-    (redirect("http://127.0.0.1:9/"), lines.REDIRECT), (hang_up(), lines.unreachable()), (broken(), lines.unavailable()),
+    (redirect("http://127.0.0.1:9/"), lines.REDIRECT), (hang_up(), lines.not_known("another")), (broken(), lines.unavailable()),
 ], ids=["503", "429", "a redirect", "no answer", "a page"])
 def test_f3_34_a_send_that_fails_changes_nothing_of_the_run(box: Box, cloud: StandIn, lab: f3_lab.LabStand, ends: str,
                                                             answer: Callable[..., Answer], line: str) -> None:
@@ -184,7 +184,7 @@ def test_f3_34_the_chat_shows_the_verdict_as_with_sending_off(box: Box, cloud: S
     alone = shown("cs-agents-compare-6").partition("› ")[0]
     lab.set_send(True)
     cloud.script("C1", hang_up())
-    assert shown("cs-agents-compare-7").startswith(alone + lines.unreachable())
+    assert shown("cs-agents-compare-7").startswith(alone + lines.not_known("NAME"))
 
 
 # --- the chat's own lines --------------------------------------------------------------------------------------------------------------

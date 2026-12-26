@@ -180,6 +180,12 @@ def unreachable(note: str = "", *, again: bool = True) -> str:
     return f"not sent: Poisson Cloud could not be reached.{f' {note}' if note else ''}{AGAIN if again else ''}\n"
 
 
+def not_known(name: str = RESULT, *, again: bool = True) -> str:
+    """The request had left, and the connection ended before the answer came."""
+    then = AGAIN.removesuffix(".") + ", and only one copy is kept." if again else ""
+    return f"not known {name}: the connection ended before Poisson Cloud answered, so it may have been sent.{then}\n"
+
+
 def no_key(variable: str) -> str:
     return f"not sent: tool names are keyed and {variable} is not set.\n"
 

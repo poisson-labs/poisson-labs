@@ -62,7 +62,7 @@ def test_by_its_name_or_its_records_id_and_a_refused_one_is_tried_again(box: Box
     assert send(box, job["record"]["id"]) == (0, lines.sent())
 
 
-@pytest.mark.parametrize(("answer", "line"), [(says(503, "unavailable"), lines.unavailable(again=False)), (hang_up(), lines.unreachable(again=False)),
+@pytest.mark.parametrize(("answer", "line"), [(says(503, "unavailable"), lines.unavailable(again=False)), (hang_up(), lines.not_known(again=False)),
                                               (says(413, "too_large"), lines.too_large())], ids=["503", "no answer", "413"])
 def test_what_is_not_sent_is_said_and_ends_in_1(box: Box, cloud: StandIn, lab: f3_lab.LabStand, answer: object, line: str) -> None:
     box.sends(cloud)

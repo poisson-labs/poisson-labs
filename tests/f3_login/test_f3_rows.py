@@ -115,7 +115,7 @@ STOPS = {
     "a redirect": Row(redirect("http://127.0.0.1:9/"), lines.REDIRECT, "waiting", "redirect"),
     "503": Row(says(503, "unavailable", sentence=SAID), lines.unavailable(), "waiting", "unavailable"),
     "500 with a page": Row(broken(), lines.unavailable(), "waiting", "unavailable"),
-    "no answer": Row(hang_up(), lines.unreachable(), "waiting", "unreachable"),
+    "no answer": Row(hang_up(), lines.not_known(FIRST), "waiting", "no_answer"),
 }
 
 
@@ -129,7 +129,7 @@ def test_f3_58_what_the_next_would_meet_too_stops_the_pass(box: Box, cloud: Stan
     (line,) = box.sent()
     assert (line["name"], line["outcome"], line["reason"], line["received_at"]) == (FIRST, row.outcome, row.reason, None)
     # A later pass tries it again: first, or behind the others where it was the connection.
-    behind = row.reason in ("unavailable", "unreachable")
+    behind = row.reason in ("unavailable", "no_answer")
     assert now(box) == "".join(lines.sent(name) for name in ((*OTHERS, FIRST) if behind else (FIRST, *OTHERS)))
 
 
@@ -165,7 +165,7 @@ def test_f3_34_an_address_nobody_is_at_and_a_wait_that_is_over(box: Box, cloud: 
 
     cloud.script("C1", nothing)
     before = box.log.stat().st_size
-    assert now(box, env={"F3_TIMEOUT": "0.5"}) == lines.unreachable()
+    assert now(box, env={"F3_TIMEOUT": "0.5"}) == lines.not_known(FIRST)
     assert 30 in [event["waits"] for event in box.events(before) if event["kind"] == "connected" and event["port"] == cloud.port]
     cloud._stop()
     box.clock.advance(60)
@@ -288,15 +288,15 @@ def cloud_answers_at_once(status: int) -> Callable[..., Answer]:
 
 
 def test_a_connection_closed_before_the_record_is_written_out_and_no_answer(box: Box, cloud: StandIn, lab: f3_lab.LabStand) -> None:
-    """Only where no answer can be read is Poisson Cloud said not to have been reached."""
+    """Only where no answer can be read is it said not to be known what became of the result."""
     from poisson_contract_tests.cloud import before_the_body
 
     box.sends(cloud)
     job = lab.made(FIRST)
     lab.records["cs-agents", job["record"]["id"]] = lab.record(FIRST).rstrip() + b" " * (24 * 1024 * 1024)
     cloud.script("C1", before_the_body(0, "", hang_up=True))
-    assert now(box) == lines.unreachable()
-    assert box.sent()[0]["reason"] == "unreachable"
+    assert now(box) == lines.not_known(FIRST)
+    assert box.sent()[0]["reason"] == "no_answer"
 
 
 def test_too_many_tries_is_said_in_the_backends_words(box: Box, cloud: StandIn, lab: f3_lab.LabStand) -> None:
