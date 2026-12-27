@@ -172,6 +172,13 @@ def test_a_file_opened_by_a_name_written_out_is_named_with_its_line(tmp_path: Pa
     assert at(files, "main.py", 'refunds.md"') in cited
 
 
+def test_a_relative_name_is_counted_from_the_system_s_folder(tmp_path: Path) -> None:
+    """A run starts the agent in the system's folder, whatever folder the code is in."""
+    files = {"desk/__init__.py": "", "desk/agent.py": agent("", 'P = open("prompts/a.md").read()'), "prompts/a.md": "x\n", "desk/prompts/a.md": "x\n"}
+    folder = desk(tmp_path / "d", files).folder
+    assert paths(folder) == ["desk", "prompts/a.md"]
+
+
 def test_a_name_bound_in_a_function_a_class_or_another_module_is_followed(tmp_path: Path) -> None:
     held = ('class Desk:\n    SAID = "prompts/b.md"\n\n    def __init__(self):\n        self.rules = HERE / "prompts/c.md"\n\n'
             '    def load(self):\n        name = "prompts/a.md"\n        return open(name).read(), open(self.SAID).read(), self.rules.read_text()\n')
@@ -190,12 +197,14 @@ def test_both_lines_are_cited_when_the_name_is_written_on_another(tmp_path: Path
 @pytest.mark.parametrize("top, body", [
     ('def load(name):\n    return (HERE / f"prompts/{name}.md").read_text()\n\n\nP = load("refunds")', "pass"),
     ('def load(name):\n    return open("prompts/" + name).read()', "pass"),
+    ('name = "prompts/refunds.md"\n\n\ndef load(name):\n    return open(name).read()', "pass"),
+    ('def load(team):\n    return Path("prompts", team, "refunds.md").read_text()', "pass"),
     ('import os\nP = open(os.environ.get("SAID", "prompts/refunds.md")).read()', "pass"),
     ('P = "prompts/refunds.md"\nif client:\n    P = "prompts/other.md"\nQ = open(P).read()', "pass"),
     ('SAID = "prompts/refunds.md"', 'SAID = message\n    open(SAID)'),
     ('SAID = "prompts/refunds.md"', '[open(SAID) for SAID in message]'),
     ('P = "see prompts/refunds.md"', "pass"),
-], ids=["a formatted name", "a joined name", "a variable of the environment", "a name bound twice", "a name a function binds", "a name a loop binds", "a name nobody opens"])
+], ids=["a formatted name", "a joined name", "a parameter with a written name's name", "a folder between", "a variable of the environment", "a name bound twice", "a name a function binds", "a name a loop binds", "a name nobody opens"])
 def test_a_name_put_together_at_run_time_is_not_guessed(tmp_path: Path, top: str, body: str) -> None:
     files = {"main.py": agent(FROM_FILE, top, body), "prompts/refunds.md": "x\n", "prompts/other.md": "x\n"}
     folder = desk(tmp_path / "desk", files).folder
