@@ -45,6 +45,14 @@ def test_jn_50_f1_the_plan_block_has_per_side_compares_calls_can_see_and_where(f
         assert re.search(rf"(?m)^\s+{row}\s{{2,}}\S", screen), f"no {row} row:\n{screen[-1500:]}"
 
 
+def test_jn_50_f1_the_plan_covers_every_scenario_and_says_which_were_not_seen_in_how_many_and_when(f):
+    seen = f.at("F.1")
+    plan = seen["plan"]
+    assert plan["leaves_out"] == [] and set(plan["not_seen"]["scenarios"]) < set(plan["covers"]), (plan["covers"], plan["not_seen"])
+    said = " ".join(seen["screen"].split())
+    assert said.count(c.not_seen_line(plan) + " /plan compare --reached") == 1, seen["screen"][-2500:]
+
+
 # --- F.2 ---------------------------------------------------------------------------------------------------
 
 
@@ -155,6 +163,11 @@ def test_jn_57_f8_stop_asks_once_and_the_job_ends_stopped_by_a_person(f):
     job = seen["job"]
     assert job["status"] == "stopped" and job["stop_reason"] == "person", (job["status"], job["stop_reason"])
     assert seen["view"]["state"] == "stopped" and "stopped" in seen["view"]["text"]
+
+
+def test_jn_57_f8_run_all_instead_on_the_smaller_comparisons_page_plans_every_scenario(f):
+    plan = f.at("F.8")["all_plan"]
+    assert plan and plan["leaves_out"] == [] and sorted(plan["covers"]) == sorted(f.at("F.1")["plan"]["covers"]), plan
 
 
 def test_jn_57_f8_what_finished_is_kept_and_no_verdict_or_comparison_is_made_from_it(f):

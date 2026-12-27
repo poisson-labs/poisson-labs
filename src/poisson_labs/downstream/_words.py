@@ -8,6 +8,7 @@ poisson-graph's.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from . import _sentences as text
@@ -84,6 +85,44 @@ def _headline(doc: Mapping[str, Any]) -> str:
     return text.fill(text.H6, n=counts["changed"], Subject=subject, s="s" if single else "")
 
 
+# --- what recorded runs did not show ------------------------------------------------------------
+
+
+def _day(moment: Any) -> str | None:
+    """The UTC day of a time poisson-graph wrote."""
+    try:
+        at = datetime.fromisoformat(str(moment).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC).date().isoformat()
+
+
+def not_seen_of(doc: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The scenarios recorded runs did not show reaching the change: their ids, how many
+    conversations those runs were, and the UTC days of the first and the last. `None` when there
+    is none. The figures are of those scenarios and of no other."""
+    rows = [row for row in doc["walk"]["scenarios"] if row["outcome"] == "not_seen"]
+    if not rows:
+        return None
+    ids = {row["scenario"] for row in rows}
+    held = [row for row in doc["map"]["scenarios"] if row["scenario"] in ids]
+    first = [day for row in held if (day := _day(row["since"])) is not None]
+    last = [day for row in rows if (day := _day(row["last_at"])) is not None]
+    end = max(last, default=None)
+    return {
+        "scenarios": [row["scenario"] for row in rows],
+        "conversations": sum(row["runs"] for row in rows),
+        "first_day": min(first, default=end),
+        "last_day": end,
+    }
+
+
+def _days(seen: Mapping[str, Any]) -> str:
+    """One day, or the first and the last."""
+    first, last = seen["first_day"], seen["last_day"]
+    return last if first == last else f"{first} to {last}"
+
+
 # --- the lines ----------------------------------------------------------------------------------
 
 
@@ -124,7 +163,14 @@ def _lines(doc: Mapping[str, Any], *, setup_changed: bool) -> list[Line]:
     if counts["core"]:
         say("core")
     some("reached", counts["scenarios"]["reached"])
-    some("not_seen", counts["scenarios"]["not_seen"])
+    unseen = not_seen_of(doc)
+    if unseen is not None:
+        say(
+            "not_seen",
+            n=len(unseen["scenarios"]),
+            conversations=text.counted(unseen["conversations"], "conversations"),
+            days=_days(unseen),
+        )
     by_reason = counts["scenarios"]["unknown_by_reason"]
     for reason in _UNKNOWN_REASONS:
         some(f"unknown_{reason}", by_reason.get(reason, 0))

@@ -113,9 +113,15 @@ beyond this machine's loopback.
 | `test_f6p_counts_of_one.py` | the plan's sentences when a count is one |
 | `test_f6p_job_names.py` | the names a finished comparison's "scenario N" references stand for |
 | `test_f6p_plan_rows.py` | the plan block's rows for a comparison |
+| `test_f6p_every_scenario.py` | a comparison covers every scenario unless asked, and says how many were not seen, in how many conversations and when; the smaller comparison; an experiment on one part |
+| `test_f6p_kept.py` | plans and a comparison kept with no figures of what was not seen, opened |
+| `test_f6p_words_not_used.py` | no line of the package says a change does not reach a scenario; the server's instructions |
 | `f6p_support.py` | the fixed text, the boxed-in lab home, the MCP client |
 | `f6p_backend.py` | the stand-in local server and its documents |
 | `f6p_world.py` | the real local server, the chat, the terminal |
+| `f6p_recorded.py` | a system whose reach the change library works out from runs the lab recorded |
+| `f6p_kept.py`, `kept/0.1.4` | those files, written by the released 0.1.4, and how they are laid in a home |
+| `standins/prove_calls.py` | the stand-in Prove, with the tools each scenario's conversations called |
 | `f6p_child.py` | what runs round the command in a child |
 | `conftest.py` | looks for the lab's modules at the start of every test |
 

@@ -251,19 +251,20 @@ def test_kd_16_the_jobs_spec_declares_a_rollout_costs_nothing(world: Any) -> Non
 # ---------------------------------------------------------------- KD.17
 
 @pytest.mark.server
-def test_kd_17_the_first_comparison_is_worse_and_so_is_run_all_on_the_same_scenario(world: Any, fixture_demo: Any) -> None:
-    """KD.17: the first comparison's verdict is `worse`, and "Run all instead" gives `worse` on
-    the same scenario; each verdict, sentence and document is the one Prove printed for those
-    two runs. The first comparison covers exactly the scenarios the change reaches or whose
-    reach is not known, and the scenario the design says should move is among them."""
+def test_kd_17_the_first_comparison_is_worse_and_so_is_the_smaller_one_on_the_same_scenario(world: Any, fixture_demo: Any) -> None:
+    """KD.17: the first comparison's verdict is `worse`, and the smaller comparison gives `worse`
+    on the same scenario; each verdict, sentence and document is the one Prove printed for those
+    two runs. The first comparison covers every scenario. The smaller one covers exactly the
+    scenarios the change reaches or whose reach is not known, and the scenario the design says
+    should move is among them."""
     s.lab(s.DEMO)
     world.lay()
     ran = {"smoke": world.done("smoke"), "baseline": world.done("baseline")}
     reach = reached(world, fixture_demo)      # asked once the edit is made, before the comparison is planned
     ran["first"] = world.done("compare")
-    ran["all"] = world.done("compare", all=True)
+    ran["smaller"] = world.done("compare", all=False)
     worse: list[list[str]] = []
-    for name in ("first", "all"):
+    for name in ("first", "smaller"):
         plan, job = ran[name]
         printed = world.diff(job["name"])
         assert printed in world.printed("diff"), "the document the job kept is not one Prove printed"
@@ -281,11 +282,11 @@ def test_kd_17_the_first_comparison_is_worse_and_so_is_run_all_on_the_same_scena
             assert printed["runs"] == {"a": base_run, "b": arm_run}, "Prove was asked to compare other runs"
         worse.append(sorted(c["config"]["scenario"] for c in moved(printed) if c["verdict"] == "worse"))
     assert worse[0] and worse[0] == worse[1], worse
-    covers = ran["first"][0]["covers"]
-    assert reach and sorted(covers) == sorted(reach), f"the first comparison covers {covers}; the change reaches, or may reach, {reach}"
+    covers = ran["smaller"][0]["covers"]
+    assert reach and sorted(covers) == sorted(reach), f"the smaller comparison covers {covers}; the change reaches, or may reach, {reach}"
     assert expected_to_move(fixture_demo.manifest["design"]) <= set(covers), "the scenario the design says should move is not compared"
-    assert ran["all"][0]["covers"] == fixture_demo.manifest["scenarios"], "Run all instead does not cover every scenario"
-    assert set(ran["first"][0]["covers"]) <= set(ran["all"][0]["covers"])
+    assert ran["first"][0]["covers"] == fixture_demo.manifest["scenarios"], "the first comparison does not cover every scenario"
+    assert set(covers) <= set(ran["first"][0]["covers"])
 
 
 @pytest.mark.server

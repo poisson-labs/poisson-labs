@@ -3,10 +3,11 @@
 Each test holds one thing a first reader of the demo's dashboard was told that was untrue,
 contradicted another page, or could not be followed:
 
-- A request the change did not run is "not run", for the reason the plan has: none of its
-  recorded conversations used what the edit touches. "Why these requests?" shows that evidence,
-  one click from the count. Nothing says the edit cannot reach it, and its scenario is never
-  "steady".
+- The demo's change runs every request, and its page says of none that it was not run. The
+  smaller comparison leaves one out: its page says "not run", for the reason the plan has, with
+  how many recorded conversations did not show the edit reaching it and when. "Why these
+  requests?" shows that evidence, one click from the count. Nothing says the edit cannot reach
+  it, and its scenario is never "steady".
 - The Code tab names the parts "Where it lands" draws.
 - Setup names each rule's request and what it reads, in the file's order.
 - "How sure" says what its one limit is the limit of, and each row of its table counts its own
@@ -34,9 +35,14 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import time
 import tomllib
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 import d_support as d
 from d_support import Dash, Standin
@@ -71,30 +77,79 @@ def used(map_doc: dict, scenario: str, parts: list[str]) -> tuple[int, int]:
 
 # ================================================================ what ran, and why
 
-def test_a_request_that_was_not_run_is_said_so_for_the_plans_reason(real: Ran, browser: Any) -> None:
-    system, number, comparison = names(real)
-    left = comparison["tested"]["not_run"]
-    assert left, "the real demo's comparison ran every request"
+@pytest.fixture(scope="session")
+def smaller(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ran]:
+    """`poisson demo` run once on the real recording, and after it the smaller comparison of the
+    same edit, planned and started as the lab's own client does: it replays what the demo
+    recorded, so no model is called."""
+    import kd_wheel
+
+    d.must_be_built()
+    found = kd_wheel.real(tmp_path_factory.mktemp("smaller-demo"))
+    assert found is not None, kd_wheel.NO_REAL_DEMO
+    ran = Ran(tmp_path_factory.mktemp("smaller-page"), None if kd_wheel.real_is_installed() else found)
+    try:
+        system = ran.ok().shown.address()[2]
+        status, plan = ran.stage.ask("POST", f"/systems/{ran.kd.q(system)}/plans", {"kind": "compare", "all": False})
+        assert status == 201 and plan["ready"] is True, plan
+        status, _ = ran.stage.ask("POST", f"/plans/{ran.kd.q(plan['name'])}/start", {"by": None})
+        assert status == 202
+        deadline = time.monotonic() + 240
+        while (job := ran.stage.get(f"/jobs/{ran.kd.q(plan['name'])}"))["status"] in ("queued", "running"):
+            assert time.monotonic() < deadline, job
+            time.sleep(0.5)
+        assert job["status"] == "done", job
+        yield ran
+    finally:
+        ran.stage.close()
+
+
+def smaller_page(ran: Ran, browser: Any) -> Any:
+    """The change page of the smaller comparison, the newest on that machine."""
+    system, _, comparison = names(ran)
+    return ran.open(browser, f"/{system}/changes/{comparison['name'].rsplit('-', 1)[1]}", "P2")
+
+
+def test_the_demos_change_page_says_of_no_request_that_it_was_not_run(real: Ran, browser: Any) -> None:
+    system, _, comparison = names(real)
+    assert comparison["tested"]["not_run"] == [], "the real demo's comparison left a request out"
     page = change_page(real, browser)
     ran = d.words(d.part(page, "what-ran").inner_text())
-    for name in left:
-        assert name in ran
-    assert "recorded conversations used what the edit touches" in ran, ran
+    assert f"{len(comparison['prove']['by_event'][real.told().success]['cells'])} requests" in ran and "not run" not in ran, ran
+    assert d.part(page, "why-these").count() == 0
     whole = d.main_text(page)
-    assert "cannot reach" not in whole and "steady" not in whole
-    for name in left:
-        scenario = at(real, browser, f"/{system}/scenarios/{name}", "P7")
-        assert d.text_of(d.part(scenario, "badge").first) == f"not run in #{number}"
-        said = d.main_text(scenario)
-        assert "steady" not in said and "its funnel is below" not in said and "in every run" not in said, said[:600]
+    assert "cannot reach" not in whole and "used what the edit touches" not in whole
+    for cell in comparison["prove"]["by_event"][real.told().success]["cells"]:
+        scenario = at(real, browser, f"/{system}/scenarios/{cell['config']['scenario']}", "P7")
+        assert "not run in #" not in d.main_text(scenario)
 
 
-def test_why_these_requests_shows_the_recorded_evidence_one_click_from_the_count(real: Ran, browser: Any) -> None:
+def test_a_request_that_was_not_run_is_said_so_for_the_plans_reason(smaller: Ran, browser: Any) -> None:
+    system, _, comparison = names(smaller)
+    number = comparison["name"].rsplit("-", 1)[1]
+    (left,) = comparison["tested"]["not_run"]
+    page = smaller_page(smaller, browser)
+    ran = d.words(d.part(page, "what-ran").inner_text())
+    today = datetime.now(UTC).date().isoformat()
+    said = re.search(rf"{left} was not run, as asked\. It was not seen to reach this change, in (\d+) conversations recorded (?:\S+ to )?(\S+?)\. "
+                     r"Those runs may be of older code\.", ran)
+    assert said and said.group(2) in (today, comparison["created_at"][:10]), ran
+    map_doc = smaller.stage.get(f"/systems/{smaller.kd.q(system)}/map")
+    assert int(said.group(1)) <= next(one["runs"] for one in map_doc["map"]["scenarios"] if one["scenario"] == left)
+    whole = d.main_text(page)
+    assert "cannot reach" not in whole and "steady" not in whole and "used what the edit touches" not in whole
+    scenario = at(smaller, browser, f"/{system}/scenarios/{left}", "P7")
+    assert d.text_of(d.part(scenario, "badge").first) == f"not run in #{number}"
+    said_there = d.main_text(scenario)
+    assert "steady" not in said_there and "its funnel is below" not in said_there and "in every run" not in said_there, said_there[:600]
+
+
+def test_why_these_requests_shows_the_recorded_evidence_one_click_from_the_count(smaller: Ran, browser: Any) -> None:
     """Closed until asked for. Opened: the parts the change reaches, as the map names them, and
     for every request, run or not, how many of its recorded conversations used one of them, of
     how many. The request that was not run used none."""
-    system, _, comparison = names(real)
-    page = change_page(real, browser)
+    system, _, comparison = names(smaller)
+    page = smaller_page(smaller, browser)
     ran = d.part(page, "what-ran")
     button = d.part(page, "why-these", ran)
     assert button.count() == 1 and button.get_attribute("aria-expanded") == "false"
@@ -102,7 +157,7 @@ def test_why_these_requests_shows_the_recorded_evidence_one_click_from_the_count
     assert not body.is_visible()
     button.click()
     assert body.is_visible() and button.get_attribute("aria-expanded") == "true"
-    map_doc = real.stage.get(f"/systems/{real.kd.q(system)}/map")
+    map_doc = smaller.stage.get(f"/systems/{smaller.kd.q(system)}/map")
     parts = [key for key, fact in map_doc["nodes"].items() if not key.startswith("scenario:")
              and any(change["name"] == comparison["name"] for change in fact["changes"])]
     assert parts
@@ -110,10 +165,11 @@ def test_why_these_requests_shows_the_recorded_evidence_one_click_from_the_count
     said = d.words(body.inner_text())
     for part in parts:
         assert by_id[part] in said, part
+    assert "used a part the edit touches, or whose reach is not known." in said, said
     rows = body.locator("tr[data-why]")
     shown = dict(zip(rows.evaluate_all("rs => rs.map(r => r.dataset.why)"), [d.words(t) for t in rows.all_inner_texts()], strict=True))
     left = comparison["tested"]["not_run"]
-    cells = comparison["prove"]["by_event"][real.told().success]["cells"]
+    cells = comparison["prove"]["by_event"][smaller.told().success]["cells"]
     assert set(shown) == {cell["config"]["scenario"] for cell in cells} | set(left)
     for scenario, text in shown.items():
         k, n = used(map_doc, scenario, parts)

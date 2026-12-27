@@ -104,7 +104,7 @@ def workflow_text(*, cap: str = "2.00", month: str = "40.00", systems: str = "."
     out = t.workflow(version=version, systems=systems, cap=cap, month=month, push=push)
     for pin, n in zip(PINS, ("7", "7")):
         out = out.replace("@<SHA>  # v<N>", f"@{pin}  # v{n}", 1)
-    out = out.replace('POISSON_SCENARIOS: "reached"', f'POISSON_SCENARIOS: "{scenarios}"').replace('POISSON_RESULT_TEXT: "no"', f'POISSON_RESULT_TEXT: "{text}"')
+    out = out.replace('POISSON_SCENARIOS: "all"', f'POISSON_SCENARIOS: "{scenarios}"').replace('POISSON_RESULT_TEXT: "no"', f'POISSON_RESULT_TEXT: "{text}"')
     if push:
         out = out.replace("  workflow_dispatch:\n", "  push: {branches: [main]}\n  workflow_dispatch:\n", 1)
     return out

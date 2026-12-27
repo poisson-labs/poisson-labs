@@ -34,6 +34,7 @@ NOUNS = {
     "names": "name",
     "runs": "run",
     "changes": "change",
+    "conversations": "conversation",
 }
 
 #: The ten kinds of part in poisson-graph's order: poisson-graph's key, the noun, its plural.
@@ -131,8 +132,8 @@ LINES: dict[str, tuple[str, str | None]] = {
     ),
     "reached": ("{n scenarios} {is|are} reached.", None),
     "not_seen": (
-        "{n scenarios} had enough recorded runs and none reached this change. That is what the "
-        "runs showed, not proof that it cannot.",
+        "{n scenarios} {was|were} not seen to reach this change, in {conversations} recorded "
+        "{days}. That is what those runs showed, and they may be of older code.",
         None,
     ),
     "unknown_no_runs": ("{n scenarios}: not known. No run has been recorded.", None),

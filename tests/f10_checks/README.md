@@ -129,6 +129,7 @@ model, reads a key, spends, or reaches the network beyond this machine's loopbac
 |---|---|---|
 | `test_f10_setup.py` | PR.1 to PR.18 | W, G, U |
 | `test_f10_status.py` | PR.37 to PR.42 | U |
+| `test_f10_not_seen_dates.py` | the count and the days of what was not seen, in the status and the summary, under each setting of a file | N, U |
 | `test_f10_run.py` | PR.19 to PR.24, PR.27, PR.28, PR.30 to PR.35, PR.43 to PR.49 | N, G |
 | `test_f10_spend.py` | PR.50 to PR.54, PR.56, PR.58, PR.59 | N, G |
 | `test_f10_summary.py` | PR.60 to PR.69, and PR.73's lane N half | N, U |

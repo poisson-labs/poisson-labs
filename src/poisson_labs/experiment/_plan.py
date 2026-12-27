@@ -1,8 +1,8 @@
 """The experiment plan: a plan request (`POST /systems/{system}/plans`) with
 `kind: "experiment"`. It works out what one job would run and starts nothing.
 
-In order: the two sides; the scenarios (those named, those the change library says reach a
-part, or every one); Prove's dry run of side `a` at the setup's replicates and the size the
+In order: the two sides; the scenarios (those named, those that reach a part or whose reach is
+not known in the change library's answer, or every one); Prove's dry run of side `a` at the setup's replicates and the size the
 person asked to see; side `b`'s dry run at side `a`'s replicates, named outright; each side's
 measured cost, on its own model; the estimate, the two sides' costs added in decimal. The first
 thing found wrong is why the plan is not ready.
@@ -24,6 +24,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from poisson_labs.downstream import not_seen_of
 from poisson_labs.fix import _plan as sizing
 from poisson_labs.runs import _spec as specs
 from poisson_labs.server import _files as files
@@ -33,6 +34,8 @@ from poisson_labs.server import _setup as setups
 from poisson_labs.server import _tools as tools
 from poisson_labs.server import _wire as wire
 from poisson_labs.words import _experiment as said
+from poisson_labs.words import _plan as plan_words
+from poisson_labs.words._clean import slot
 
 KIND = "experiment"
 #: The request keys that are an experiment plan's alone.
@@ -48,7 +51,7 @@ SPEC = {"a": "spec-a", "b": "spec-b"}
 NO_MAX_MDE = "The request leaves out max_mde, the smallest change the experiment must be able to see."
 ON_THE_DEMO = ("The demo's recorded replies cover its own two versions. To run an experiment, set a key for the system's model "
                "and run it live.")
-REACHED = "reached"
+NOT_SEEN = "not_seen"
 
 
 # --- the request ----------------------------------------------------------------------------------
@@ -118,12 +121,13 @@ def checked(spec: dict[str, Any]) -> tuple[list[str] | None, str | None]:
     return (None if scenarios is None else list(dict.fromkeys(scenarios))), part
 
 
-# --- the scenarios that reach a part ----------------------------------------------------------------
+# --- which scenarios reach a part -------------------------------------------------------------------
 
 
-def reach(lab: labs.Lab, folder: Path, setup: setups.Setup, part: str) -> dict[str, str]:
-    """Each scenario's outcome in the change library's own answer for one part: its walk's word
-    for the scenario, whatever the map's edges say. A refusal of the library's is the request's."""
+def reach(lab: labs.Lab, folder: Path, setup: setups.Setup, part: str) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """Each scenario's outcome in the change library's own answer for one part, its walk's word
+    for the scenario, whatever the map's edges say; and what recorded runs did not show
+    (`not_seen_of`). A refusal of the library's is the request's."""
     dwn1, _ = tools.library()
     try:
         registration = lab.registration(folder)
@@ -138,8 +142,9 @@ def reach(lab: labs.Lab, folder: Path, setup: setups.Setup, part: str) -> dict[s
     rows = walk.get("scenarios") if isinstance(walk, dict) else None
     if not isinstance(rows, list):
         raise wire.Refuse("unavailable", "tool_failed")
-    return {str(row["scenario"]): str(row["outcome"]) for row in rows
-            if isinstance(row, dict) and isinstance(row.get("scenario"), str) and isinstance(row.get("outcome"), str)}
+    outcomes = {str(row["scenario"]): str(row["outcome"]) for row in rows
+                if isinstance(row, dict) and isinstance(row.get("scenario"), str) and isinstance(row.get("outcome"), str)}
+    return outcomes, not_seen_of(envelope)
 
 
 # --- Prove's dry run of one side --------------------------------------------------------------------
@@ -241,13 +246,14 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     if setup.table is not None and any(s not in setup.scenarios for s in given or []):
         raise wire.Refuse("bad_request", "unknown_scenario")
 
-    # The scenarios: those named, those the change library says reach the part, or every one.
+    # The scenarios: those named, those that reach the part or whose reach is not known, or every one.
     outcomes: dict[str, str] | None = None
+    not_seen: dict[str, Any] | None = None
     if given is not None:
         scenarios = sizing.in_setup_order(given, setup.scenarios)
     elif part is not None:
-        outcomes = reach(lab, folder, setup, part)
-        scenarios = [one for one in setup.scenarios if outcomes.get(one) == REACHED]
+        outcomes, not_seen = reach(lab, folder, setup, part)
+        scenarios = [one for one in setup.scenarios if outcomes.get(one) != NOT_SEEN]
     else:
         scenarios = list(setup.scenarios)
 
@@ -276,7 +282,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         # Said before anything else that holds the plan back; its sides are still sized and measured.
         held_back("no_cap", next_=calls.not_ready_next("no_cap", name))
     if not scenarios:
-        held_back("no_scenario_reaches")
+        held_back("no_scenario_reaches", None if part is None or not_seen is None else plan_words.no_scenario_reaches(not_seen, slot(part)))
     if runs.demo_of(folder, "working_tree") is not None:
         # A demo system runs on its recorded replies, which hold its own two versions and no other side.
         held_back("no_recording", ON_THE_DEMO)
@@ -394,6 +400,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran,
         made_by_name=made_by_name, setup_behind=behind, same_conversations=None,
         sides=sides, measure=measure, **({"says": lines} if (lines := calls.live_lines(lab, folder, setup, keys)) else {}),
+        not_seen=not_seen,
         experiment={"arms": arms, "scenarios": list(scenarios), "max_mde": max_mde, "question": question, "replicates": replicates,
                     "commits": commits},
     )

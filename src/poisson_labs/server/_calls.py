@@ -995,20 +995,25 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     if unknown:
         raise wire.Refuse("bad_request", "unknown_scenario")
 
-    # A comparison with none of `from_node`, `scenarios` and `all` covers the scenarios the
-    # downstream layer's answer for the working tree reaches or does not know; an
-    # answer that is not the whole answer covers every scenario, since "not known" is never
-    # "nothing". Every other plan covers what it names, else every scenario.
-    whole, outcomes = reach(lab, folder) if kind == "compare" else (False, None)
-    default = kind == "compare" and scenarios is None and from_node is None and not every
+    # A plan covers what it names, else every scenario. A comparison asked with `all` false covers
+    # the scenarios the downstream layer's answer for the working tree reaches or does not know;
+    # an answer that is not the whole answer covers every scenario, since "not known" is never
+    # "nothing". The answer is of the working tree's own edits: a comparison of a commit or of
+    # another model is of another change, whose reach was not asked.
+    whole, outcomes, not_seen = reach(lab, folder) if kind == "compare" and arm["kind"] == "working_tree" else (False, None, None)
+    smaller = kind == "compare" and scenarios is None and every is False
+    if scenarios is None and not whole:
+        # Every scenario is covered, whichever comparison was asked for: none is left out, and
+        # there is no smaller one to offer.
+        not_seen = None
     if scenarios is not None:
         covers = list(scenarios)
-    elif default and whole and outcomes is not None:
+    elif smaller and whole and outcomes is not None:
         covers = [s for s in setup.scenarios if outcomes.get(s, "unknown") != "not_seen"]
     else:
         covers = list(setup.scenarios)
     # What the sweep runs: the plan's own choice, or the comparison's reach when it chose.
-    picked = covers if default and whole else scenarios
+    picked = covers if smaller and whole else scenarios
     # A demo system's one conversation at setup is the one its manifest names.
     # A demo folder whose tree is the person's own edit is run live when its keys are found.
     live = runs.live_edit(folder, arm["kind"] if kind == "compare" or (kind == "smoke" and arm is not None) else None,
@@ -1038,9 +1043,11 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     no_price: list[str] = []
     if where == "own_cloud":
         not_ready = "where_not_here"
-    elif default and whole and not covers:
-        # The change reaches no scenario. The plan is made and can start nothing.
+    elif smaller and whole and not covers:
+        # No scenario was seen to reach the change. The plan is made and can start nothing.
         not_ready = setup_state or "reaches_none"
+        if not_ready == "reaches_none" and not_seen is not None:
+            told = {"reason": not_ready, "sentence": reaches_none_sentence(not_seen), "next": not_ready_next(not_ready, name)}
     else:
         # A comparison runs the baseline's replicates; any other run, the setup's own.
         # A smoke is one conversation of each scenario, whatever the setup's replicates.
@@ -1169,6 +1176,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # the baseline's run when there is one that holds every scenario planned.
         made_by_name=made_by_name, setup_behind=behind,
         same_conversations=(baseline is not None and not differs) if kind == "compare" else None,
+        # The scenarios recorded runs did not show reaching the change, how many conversations
+        # those runs were, and the UTC days of the first and the last. `null` when there is none
+        # or no reach was worked out.
+        not_seen=not_seen,
     )
     if kind in PLAN_KINDS:
         # The plan's fixed lines, each present only when it applies, and the
@@ -1208,6 +1219,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # Kept beside the plan, not in it: the job runs the baseline at this size, and a revised
         # plan asks for it again.
         lab.plans[name]["replicates"] = asked_replicates
+    if smaller:
+        # So is the choice of the smaller comparison: made again, it is still the smaller one.
+        lab.plans[name]["all"] = False
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock(), "call": req.call}
@@ -1236,6 +1250,12 @@ def over_cap_sentence(estimate: Any, cap: Any) -> str:
     from poisson_labs.words import _plan as said
 
     return said.OVER_CAP.format(cost=words.fmt("money", estimate), cap=cap)
+
+
+def reaches_none_sentence(not_seen: dict[str, Any]) -> str:
+    from poisson_labs.words import _plan as said
+
+    return said.reaches_none(not_seen)
 
 
 #: What a live plan says when its cap is below what the gateway holds for one call.
@@ -1294,27 +1314,27 @@ def not_ready_next(reason: str, name: str) -> str | None:
     if reason in ("no_baseline", "baseline_differs"):
         return "/plan baseline"
     if reason == "reaches_none":
-        return "/plan compare --all"
+        return "/plan compare"
     return None
 
 
-def reach(lab: labs.Lab, folder: Path) -> tuple[bool, dict[str, str] | None]:
-    """The downstream layer's answer for the working tree, as a comparison's default coverage
-    reads it: whether it is the whole answer, and each scenario's outcome. An answer the
-    downstream layer does not give is not the whole answer."""
+def reach(lab: labs.Lab, folder: Path) -> tuple[bool, dict[str, str] | None, dict[str, Any] | None]:
+    """The downstream layer's answer for the working tree, as a comparison reads it: whether it
+    is the whole answer, each scenario's outcome, and what recorded runs did not show
+    (`not_seen_of`). An answer the downstream layer does not give is not the whole answer. The
+    outcomes are the document's own: the layer's lists hold forty scenarios at most."""
     try:
         f7 = tools.f7()
         found = f7.answer(project=str(folder), setup=None, now=lab.now(),
                           question=f7.Question(ask="working_tree", node=None, change_kind=None, files=(), since=None, base=None,
                                                head=None, repo=None))
+        if not isinstance(found, f7.Answered):
+            return False, None, None
+        doc = json.loads(found.envelope)
+        outcomes = {str(row["scenario"]): str(row["outcome"]) for row in doc["walk"]["scenarios"]}
+        return bool(found.words.whole), outcomes, f7.not_seen_of(doc)
     except Exception:  # noqa: BLE001 - a reach that cannot be worked out covers every scenario
-        return False, None
-    if not isinstance(found, f7.Answered):
-        return False, None
-    held = found.lists.scenarios
-    outcomes = {str(row["scenario"]): str(row["outcome"]) for row in held.items
-                if isinstance(row, dict) and isinstance(row.get("scenario"), str) and isinstance(row.get("outcome"), str)}
-    return bool(found.words.whole) and held.left_out == 0, outcomes
+        return False, None, None
 
 
 def baseline_scenarios(lab: labs.Lab, baseline: dict[str, Any]) -> set[str] | None:
@@ -1413,12 +1433,14 @@ def plan_served(plan: dict[str, Any]) -> dict[str, Any]:
     had them, added after its own keys. The stored plan and its file are not
     changed; a plan that has the keys is answered as it is. A smoke, baseline or compare plan
     stored before plans carried what their cost was measured from is answered with `measure`
-    `null`, the same way."""
+    `null`, the same way, and so is one stored without `not_seen`."""
     if plan.get("kind") in PLAN_KINDS and "measure" not in plan:
         plan = {**plan, "measure": None}
     if plan.get("kind") in PLAN_KINDS and "hosts" not in plan:
         # A plan stored before plans listed their hosts is answered with none.
         plan = {**plan, "hosts": []}
+    if plan.get("kind") in PLAN_KINDS and "not_seen" not in plan:
+        plan = {**plan, "not_seen": None}
     if plan.get("kind") not in (*PLAN_KINDS, *LATER_PLAN_KINDS) or all(key in plan for key, _ in OLDER_PLAN_LINES):
         return plan
     return {**plan, **{key: make() for key, make in OLDER_PLAN_LINES if key not in plan}}
@@ -1466,6 +1488,9 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         # The plan had no cap, or its cap was the file's: the new one takes the file's as it
         # stands now, so a cap lowered in the file is never outlived by the one a plan carried.
         spec.pop("cap_usd", None)
+    if old.get("all") is False and "scenarios" not in data:
+        # The smaller comparison made again is the smaller one, unless the request says otherwise.
+        spec["all"] = False
     spec.update(data)
     new = plan_from_file(lab, req, slug, folder, spec)
     old["plan"]["replaced_by"] = new["name"]

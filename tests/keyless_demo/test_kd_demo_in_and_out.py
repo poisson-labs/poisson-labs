@@ -169,19 +169,18 @@ def test_the_screen_claims_what_changed_across_the_tries_and_no_more(ran: Any) -
         assert claim not in whole, claim
 
 
-def test_a_request_left_out_is_one_no_recorded_conversation_used_and_never_one_the_edit_cannot_reach(real_ran: Any) -> None:
-    """On the real recording, whose comparison leaves a request out: step 5 counts the requests
-    that run, names the one left out, and gives the reason the plan has for it."""
+def test_every_request_runs_and_one_not_seen_to_use_the_edit_is_never_one_it_cannot_reach(real_ran: Any) -> None:
+    """On the real recording every request runs, one that no recorded conversation showed using
+    what the edit touches among them: step 5 names it and says so, and says it is run."""
     shown, stage = real_ran.ok().shown, real_ran.stage
     plan = next(p for p in stage.items(f"/systems/{kd.q(shown.address()[2])}/plans") if p["kind"] == "compare")
-    left = [one["scenario"] for one in plan["leaves_out"]]
-    assert left and all(one["outcome"] == "not_seen" for one in plan["leaves_out"]), plan["leaves_out"]
+    assert plan["leaves_out"] == [] and plan["not_seen"]["scenarios"], plan
     five = shown.flat(5)
-    assert f"{len(plan['covers'])} of the {len(plan['covers']) + len(left)} requests run." in five, five
-    for name in left:
-        assert name in five
-    assert re.search(r"(is|are) skipped: none of (its|their) recorded conversations used what the edit touches\.", five), five
-    assert "cannot reach" not in shown.flat() and "could be touched" not in shown.flat()
+    assert f"All {len(plan['covers'])} requests run." in five, five
+    for name in plan["not_seen"]["scenarios"]:
+        assert name in plan["covers"] and name in five
+    assert "skipped" not in five and "requests run: none" not in five and "used what the edit touches" not in five, five
+    assert "cannot reach" not in shown.flat() and "could be touched" not in shown.flat() and "could be left out" not in shown.flat()
 
 
 def test_the_opening_names_the_fork_and_promises_what_the_steps_give(ran: Any) -> None:

@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from . import _measure as measures
+from . import _plan as plan_words
 from . import _text as text
 from ._clean import clean, slot
 from ._fix import WHERE, money, points_asked
@@ -61,7 +62,9 @@ PLAN_NOT_READY = "This experiment is not ready to run."
 NOT_PRICED = "not priced"
 ASKED_CUT = 200
 COMPARES = "{a} against {b}, side by side"
-SCENARIOS_REACH = "{n} that {reach} {part}"
+SCENARIOS_REACH = "{n} that {reach} {part}, or whose reach is not known"
+#: The same where a kept plan leaves out one whose reach is not known.
+SCENARIOS_REACH_ALONE = "{n} that {reach} {part}"
 SCENARIOS_NAMED = "{n} that you named"
 SCENARIOS_EVERY = "{n} in poisson.toml, every one"
 CAN_SEE = "a change of {points} {unit}, as you asked"
@@ -129,8 +132,8 @@ def _ran(value: Any) -> str | None:
 
 def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one name every plan's lines are asked by
     """An experiment plan's lines: the plan line, then one row for each thing the plan says, in
-    order `asked`, `compares`, `scenarios`, `can see`, `calls`, `measured`, `where`. A plan that
-    is not ready says its reason's sentence and its next step, and no figure."""
+    order `asked`, `compares`, `scenarios`, `leaves out`, `can see`, `calls`, `measured`, `where`. A
+    plan that is not ready says its reason's sentence and its next step, and none of these rows."""
     if not reads(plan, PLAN) or get(plan, "kind") != KIND:
         return newer_version()
     write = _Write(names)
@@ -147,6 +150,11 @@ def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one na
     if get(plan, "ready") is not True or isinstance(not_ready, Mapping):
         lines = [Line(text=PLAN_NOT_READY, tool=None, about="not_ready")]
         sentence = string(get(not_ready, "sentence"))
+        not_seen, part = plan_words.figures(plan), string(get(plan, "from_node"))
+        if get(not_ready, "reason") == "no_scenario_reaches" and not_seen is not None and part is not None:
+            # The server's sentence names the part. It is written again here, where a name may be a reference.
+            sentence = plan_words.no_scenario_reaches(not_seen, write.step(part))
+            held_names.append(part)
         if sentence is not None:
             lines.append(Line(text=clean(sentence), tool=None, about="reason"))
         named = [one for one in items(get(not_ready, "names")) if isinstance(one, str)]
@@ -179,12 +187,17 @@ def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one na
     n = fmt("count", len(scenarios))
     if part is not None:
         held_names.append(part)
-        said = SCENARIOS_REACH.format(n=n, reach="reaches" if len(scenarios) == 1 else "reach", part=write.step(part))
+        alone = any(get(one, "outcome") == "unknown" for one in items(get(plan, "leaves_out")))
+        said = (SCENARIOS_REACH_ALONE if alone else SCENARIOS_REACH).format(n=n, reach="reaches" if len(scenarios) == 1 else "reach",
+                                                                          part=write.step(part))
     elif items(get(plan, "scenarios")):
         said = SCENARIOS_NAMED.format(n=n)
     else:
         said = SCENARIOS_EVERY.format(n=n)
     rows.append(Row(label="scenarios", values=(said,)))
+    left_out = plan_words.reach_line(plan, plan_words.IN_CHAT, part=write.step(part)) if part is not None else None
+    if left_out is not None:
+        rows.append(Row(label="leaves out", values=(left_out,)))
     points = points_asked(get(block, "max_mde"))
     if points is not None:
         rows.append(Row(label="can see", values=(CAN_SEE.format(points=points, unit="point" if points == "1" else "points"),)))

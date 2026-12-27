@@ -186,7 +186,8 @@ def arm(kind: str, value: str | None = None) -> dict[str, Any]:
 def plan(*, a: dict[str, Any] | None = None, b: dict[str, Any] | None = None, question: str | None = QUESTION,
          scenarios: tuple[str, ...] = SCENARIOS, from_node: str | None = "prompts/refunds.md", max_mde: str | None = "0.10",
          replicates: int = 24, each: str = "0.01", cap: str = "2.50", system: str = "cs-agents", n: int = 4,
-         ready: bool = True, not_ready: dict[str, Any] | None = None, made_by: str = "cli") -> dict[str, Any]:
+         ready: bool = True, not_ready: dict[str, Any] | None = None, made_by: str = "cli",
+         leaves_out: tuple[tuple[str, str], ...] = (), not_seen: dict[str, Any] | None = None) -> dict[str, Any]:
     """An experiment's plan as O20 answers it: 1.1's plan keys, with `sides` and
     `experiment`. Made by hand, for the lanes that have no server behind them."""
     a = a or dict(WORKING_TREE)
@@ -205,7 +206,8 @@ def plan(*, a: dict[str, Any] | None = None, b: dict[str, Any] | None = None, qu
         "does": {"kind": "experiment", "against": None},
         "calls": {"client": "openai", "model": "gpt-4.1"},
         "episodes": 2 * len(scenarios) * replicates, "estimate_usd": estimate, "estimate_source": "spec", "cap_usd": cap,
-        "covers": list(scenarios), "leaves_out": [], "sweep": sides["a"], "sides": sides,
+        "covers": list(scenarios), "leaves_out": [{"scenario": one, "outcome": outcome} for one, outcome in leaves_out],
+        "not_seen": not_seen, "sweep": sides["a"], "sides": sides,
         "experiment": {"arms": {"a": a, "b": b}, "scenarios": list(scenarios), "max_mde": max_mde, "question": question,
                        "replicates": replicates},
         "keys": [], "ready": ready, "not_ready": not_ready,

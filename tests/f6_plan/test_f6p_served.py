@@ -335,31 +335,38 @@ def default_plan(world: Any) -> dict[str, Any]:
     return made.doc
 
 
+def smaller_plan(world: Any) -> dict[str, Any]:
+    (made,) = world.mcp(("plan", {"kind": "compare", "all": False}))
+    return made.doc
+
+
 def test_f6_114_a_whole_answer_covers_exactly_what_is_reached_or_not_known(worlds: Any) -> None:
-    """F6.114: with the downstream answer whole, a `compare` plan with none of `from_node`,
-    `scenarios` and `all` covers exactly the scenarios whose outcome is reached or not known, and
-    its `leaves_out` holds only scenarios "not seen in recorded runs"."""
+    """F6.114: with the downstream answer whole, a `compare` plan asked with `all: false` covers
+    exactly the scenarios whose outcome is reached or not known, and its `leaves_out` holds only
+    scenarios "not seen in recorded runs", with how many conversations those were and when."""
     world = worlds(mutate=w.envelope(SOME))
     rule, those = world.pc3()
     assert rule == "those" and sorted(those) == sorted(name for name, outcome in SOME.items() if outcome != "not_seen")
-    doc = default_plan(world)
+    doc = smaller_plan(world)
     assert doc["result"] == "planned", doc["not_ready"]
     assert sorted(set(s.names_in(doc["lists"]["covers"]["items"])) & set(EIGHT)) == sorted(those)
     left = doc["lists"]["leaves_out"]["items"]
     assert sorted(set(s.names_in(left)) & set(EIGHT)) == sorted(name for name, outcome in SOME.items() if outcome == "not_seen")
     assert all("not_seen" in json.dumps(item) or "not seen in recorded runs" in json.dumps(item) for item in left), left
-    assert s.LEFT_OUT_DEFAULT.format(n=5) in s.sentences(doc["answer"])
-    assert not any("unknown, not clear" in line for line in s.sentences(doc["answer"]))
+    assert s.sentences(doc["answer"]).count(s.left_out(5, s.recorded(195, "2026-11-03", "2026-11-15"))) == 1
+    assert not any("clear" in line for line in s.sentences(doc["answer"]))
     assert sorted(world.plan(doc["lists"]["name"])["covers"]) == sorted(those)
 
 
-def test_f6_114_an_answer_that_is_not_whole_covers_every_scenario(worlds: Any) -> None:
-    """F6.114: with the downstream answer not whole, every scenario: "not known" is never
-    "nothing"."""
+@pytest.mark.parametrize("asked", [{}, {"all": False}])
+def test_f6_114_an_answer_that_is_not_whole_covers_every_scenario(worlds: Any, asked: dict[str, Any]) -> None:
+    """F6.114: with the downstream answer not whole, every scenario, asked for the smaller
+    comparison or not: "not known" is never "nothing"."""
     world = worlds(mutate=w.envelope(NONE, whole=False))
     rule, those = world.pc3()
     assert rule == "all", "the fixture's answer was meant not to be the whole answer"
-    doc = default_plan(world)
+    (made,) = world.mcp(("plan", {"kind": "compare", **asked}))
+    doc = made.doc
     # Every scenario is more than the fixture's baseline holds, so this plan is not ready
     # (`baseline_differs`): what it covers is held here, and why it is not ready by F6.49.
     assert doc["result"] == "not_ready" and doc["not_ready"]["reason"] == "baseline_differs", doc["not_ready"]
@@ -369,16 +376,17 @@ def test_f6_114_an_answer_that_is_not_whole_covers_every_scenario(worlds: Any) -
 
 
 def test_f6_114_a_change_that_reaches_nothing_is_a_plan_that_cannot_start(worlds: Any) -> None:
-    """F6.114: with none reached or not known, the plan is made not ready, `reaches_none`, with
-    the "Run all instead" plan as `next`, and O24 on it is refused."""
+    """F6.114: with none reached or not known, the plan asked with `all: false` is made not
+    ready, `reaches_none`, with the full comparison as `next`, and O24 on it is refused."""
     world = worlds(mutate=w.envelope(NONE))
     assert world.pc3() == ("none", [])
-    doc = default_plan(world)
+    doc = smaller_plan(world)
     assert doc["result"] == "not_ready" and doc["not_ready"]["reason"] == "reaches_none"
     assert doc["plan"] is not None and doc["approve_with"] is not None
-    assert "all" in doc["not_ready"]["next"]
+    assert doc["not_ready"]["next"] == "/plan compare"
     said = s.sentences(doc["answer"])
-    assert said[0] == s.NOT_READY and said[-1] == s.APPROVAL and "reaches no scenario" in said[1]
+    assert said == [s.NOT_READY, "No scenario was seen to reach this change, in 312 conversations recorded 2026-11-03 to 2026-11-15, "
+                    "so the smaller comparison has nothing to run.", s.APPROVAL]
     assert not set(EIGHT) & set(re.findall(r"[\w-]+", "\n".join(said)))
     world.start(doc["lists"]["name"]).must_be_error(409, "refused", "not_ready")
     assert doc["lists"]["name"] not in [j["name"] for j in world.jobs()]
@@ -394,33 +402,37 @@ def test_f6_114_all_is_every_scenario_whatever_the_change_reaches(worlds: Any) -
 
 
 def test_f6_114_an_explicit_choice_can_leave_unknown_scenarios_out_and_says_so(worlds: Any) -> None:
-    """An explicit `scenarios` can still leave unknown ones out, and then
-    says how many."""
+    """An explicit `scenarios` can still leave out scenarios whose reach is not known, and then
+    says of how many. Those it leaves out that were not seen are said with their dates."""
     world = worlds(mutate=w.envelope(SOME))
     (made,) = world.mcp(("plan", {"kind": "compare", "scenarios": ["refund-simple", "address-change"]}))
     doc = made.doc
     assert doc["result"] == "planned", doc["not_ready"]
     assert sorted(world.plan(doc["lists"]["name"])["covers"]) == ["address-change", "refund-simple"]
-    assert s.LEFT_OUT_ONE_UNKNOWN.format(n=6) == "6 scenarios are left out, and 1 of those is unknown, not clear."
-    assert s.LEFT_OUT_ONE_UNKNOWN.format(n=6) in s.sentences(doc["answer"])
+    assert s.sentences(doc["answer"]).count(
+        "6 scenarios are left out, as asked. Whether the change reaches 1 of them is not known. 5 scenarios were not seen to reach "
+        "this change, in 195 conversations recorded 2026-11-03 to 2026-11-15. Those runs may be of older code.") == 1
 
 
-def test_f6_114_the_tool_the_chat_and_the_changes_page_cover_the_same(worlds: Any) -> None:
+@pytest.mark.parametrize("smaller", [False, True], ids=["every scenario", "the smaller comparison"])
+def test_f6_114_the_tool_the_chat_and_the_changes_page_cover_the_same(worlds: Any, smaller: bool) -> None:
     """F6.114: the `plan` tool, `/plan compare` and the Changes page's Run simulation give the
-    same covers for one working tree, and equal the rule for which scenarios a comparison
-    simulates, worked out on the same answer."""
+    same covers for one working tree: every scenario, or, where each is asked for the smaller
+    comparison, the rule for which scenarios that one simulates, worked out on the same answer."""
     world = worlds(mutate=w.envelope(SOME))
-    _, those = world.pc3()
+    those = world.pc3()[1] if smaller else list(EIGHT)
+    asked = {"all": False} if smaller else {}
     before, jobs = {plan["name"] for plan in world.plans()}, [j["name"] for j in world.jobs()]
-    tool = default_plan(world)
-    world.chat("/plan compare")
-    page = world.lab.as_dashboard("POST", f"/systems/{q(world.system)}/plans", world.lab.cookie(), {"kind": "compare"},
+    tool = smaller_plan(world) if smaller else default_plan(world)
+    world.chat("/plan compare --reached" if smaller else "/plan compare")
+    page = world.lab.as_dashboard("POST", f"/systems/{q(world.system)}/plans", world.lab.cookie(), {"kind": "compare", **asked},
                                   **{"Idempotency-Key": "f6p-run-simulation", "Origin": world.lab.origin, "X-Poisson-Client": "dashboard"})
     assert page.status == 201, page.text
     by = {plan["made_by"]: plan for plan in world.plans() if plan["name"] not in before}
     assert set(by) == {"mcp", "chat", "dashboard"}, f"plans were made by {sorted(by)}"
     for who, plan in by.items():
         assert sorted(plan["covers"]) == sorted(those), who
-        assert plan["ready"] is True and plan["job"] is None, who
+        # The fixture's baseline ran four of the eight, so a plan of them all waits for a new one.
+        assert plan["job"] is None and (plan["not_ready"] or {}).get("reason") == (None if smaller else "baseline_differs"), who
     assert by["mcp"]["name"] == tool["lists"]["name"]
     assert [j["name"] for j in world.jobs()] == jobs

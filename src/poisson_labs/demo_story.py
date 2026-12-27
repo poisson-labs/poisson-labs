@@ -96,9 +96,8 @@ SAME_AGAIN = ("The two versions were recorded separately, so the same request ca
               "played {times} times: the result is what changed across them.")
 SAME_AGAIN_UNCOUNTED = ("The two versions were recorded separately, so the same request can end differently by chance. That is why "
                         "each is played many times: the result is what changed across them.")
-REACHED = "{k} of the {n} requests run."
-ALL_REACHED = "All {n} requests run: none could be left out."
-SKIPPED = "{names} {verb} skipped: none of {its} recorded conversations used what the edit touches."
+ALL_RUN = "All {n} requests run."
+NOT_SEEN = "{names} {was} not seen to use what the edit touches, in {conversations}. {command} leaves {it} out."
 ONE_PAIR = "One of those {n} conversations, before and after, at the same opening message:"
 ONE_PAIR_LATER = "One of those {n} conversations, before and after, at the customer's message {turn} of each:"
 ENDED = "the whole conversation ended: {outcome}"
@@ -776,7 +775,7 @@ class Story:
         other run is. Whether a person typed `y`."""
         s = self.screen
         s.leave()
-        for line in self.host.plan_sentences(plan, compare=kind == "compare"):
+        for line in self.host.plan_sentences(plan):
             s.para(line, indent=0)
         if not plan.get("ready"):
             not_ready = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
@@ -898,6 +897,9 @@ class Story:
 
     def step_5(self) -> str | None:
         """The comparison's run. Gives the comparison's name, or `None` when it was not started."""
+        from poisson_labs.words import _plan as plan_words
+        from poisson_labs.words._refs import things
+
         s = self.screen
         s.heading(5, HEADINGS[5])
 
@@ -906,13 +908,15 @@ class Story:
             times = _count((sweep.get("plan") or {}).get("replicates")) if isinstance(sweep.get("plan"), dict) else None
             s.para(SAME_AGAIN.format(times=times) if times else SAME_AGAIN_UNCOUNTED)
             covers = plan.get("covers") if isinstance(plan.get("covers"), list) else []
-            left = [str(one.get("scenario") if isinstance(one, dict) else one) for one in plan.get("leaves_out") or []]
-            n = len(covers) + len(left)
-            if left:
-                one = len(left) == 1
-                s.para(REACHED.format(k=len(covers), n=n) + " " + SKIPPED.format(names=_and(left), verb="is" if one else "are", its="its" if one else "their"))
-            elif n:
-                s.para(ALL_REACHED.format(n=n))
+            if covers:
+                said, seen = [ALL_RUN.format(n=len(covers))], plan_words.figures(plan)
+                if seen is not None:
+                    names = [str(one) for one in seen["scenarios"]]
+                    one = len(names) == 1
+                    said.append(NOT_SEEN.format(
+                        names=_and(names), was="was" if one else "were", it="it" if one else "them", command=plan_words.IN_CHAT,
+                        conversations=things(seen["conversations"], "recorded conversation", "recorded conversations")))
+                s.para(" ".join(said))
             s.say()
 
         ended = self.run("compare", 5, before_start=reach)

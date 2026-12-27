@@ -59,8 +59,8 @@ LINES = (
     ("reached", "1 scenario is reached.", None),
     (
         "not_seen",
-        "1 scenario had enough recorded runs and none reached this change. That is what the runs showed, "
-        "not proof that it cannot.",
+        "1 scenario was not seen to reach this change, in 31 conversations recorded 2026-08-21. That is what those runs "
+        "showed, and they may be of older code.",
         None,
     ),
     ("unknown_no_runs", "1 scenario: not known. No run has been recorded.", None),

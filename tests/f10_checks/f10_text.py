@@ -120,7 +120,7 @@ jobs:
       POISSON_CAP_USD: "@CAP@"
       POISSON_MONTH_CAP_USD: "@MONTH@"
       POISSON_BASELINE_ON_PUSH: "@PUSH@"
-      POISSON_SCENARIOS: "reached"
+      POISSON_SCENARIOS: "all"
       POISSON_RESULT_TEXT: "no"
     steps:
       - uses: actions/checkout@<SHA>  # v<N>
@@ -223,6 +223,25 @@ def note(reason: str, **slots: Any) -> str:
         if slot in line:
             line = line.replace(slot, value())
     return line
+
+
+def not_seen_days(first: str, last: str) -> str:
+    return last if first == last else f"{first} to {last}"
+
+
+def none_seen(conversations: int, first: str, last: str) -> str:
+    """The status of a check that ran nothing because recorded runs showed no scenario reaching
+    the pull request: of how many conversations, and of which days."""
+    return (f"not run: no scenario was seen to reach this pull request, in {things(conversations, 'conversation')}, "
+            f"{not_seen_days(first, last)}. Nothing was spent.")
+
+
+def left_out(scenarios: int, conversations: int, first: str, last: str) -> str:
+    """The summary's line above its table of the scenarios not run."""
+    one = scenarios == 1
+    return (f"{things(scenarios, 'scenario')} {'is' if one else 'are'} left out, by this workflow's setting. {'It was' if one else 'They were'} "
+            f"not seen to reach this pull request, in {things(conversations, 'conversation')} recorded {not_seen_days(first, last)}. "
+            "Those runs may be of older code.")
 
 
 # --- the status line for a comparison -------------------------------------------------------------
