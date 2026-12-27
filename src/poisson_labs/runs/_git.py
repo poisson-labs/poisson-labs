@@ -152,8 +152,9 @@ def blobs(folder: Path, ids: Sequence[str]) -> list[bytes] | None:
 
 
 def holds(folder: Path, ids: Sequence[str]) -> bool:
-    """Whether this clone holds each of these, without reading any."""
-    said = _asked(folder, ("cat-file", "--batch-check"), "".join(f"{one}\n" for one in ids).encode("ascii"))
+    """Whether this clone holds each of these, without reading any. A git too old to be told not
+    to fetch what is missing is left no way to."""
+    said = _asked(folder, ("cat-file", "--batch-check"), "".join(f"{one}\n" for one in ids).encode("ascii"), {"GIT_ALLOW_PROTOCOL": "none"})
     return said is not None and not any(line.endswith(b" missing") for line in said.splitlines())
 
 

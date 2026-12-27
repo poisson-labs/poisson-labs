@@ -217,8 +217,9 @@ class Files:
     def beneath(self, place: str) -> dict[str, str]:
         """The files git lists in a folder: each by its path from there, as git spells it, and the
         name it is known by here."""
-        first = f"{place}/" if place else ""
-        return {file.name[len(first):]: name for name, file in self.listed.items() if name not in self._added and file.name.startswith(first)}
+        first, deep = composed(f"{place}/") if place else "", len(place.split("/")) if place else 0
+        return {file.name.split("/", deep)[deep]: name for name, file in self.listed.items()
+                if name not in self._added and composed(file.name).startswith(first)}
 
     # ---- links
 
@@ -444,6 +445,8 @@ def _as_they_are(top: Path, held: Mapping[str, str | None], under: str, by_git: 
     """Each path of a list as the disk has it: a file, or the files of the folder that is there."""
     kinds = _kinds(top, held)
     for name, mode in held.items():
+        if name in (".", "./"):
+            raise Unread(under)                 # the repository around this folder answered for it
         at, kind = os.path.join(top, _on_disk(name.rstrip("/"))), kinds.get(name)
         if kind == _FOLDER and os.path.lexists(os.path.join(at, ".git")):
             yield from _in_folder(Path(at), f"{under}{name.rstrip('/')}/", nested=True)

@@ -28,6 +28,7 @@ from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _digest as digests
 from poisson_labs.runs import _git
 from poisson_labs.runs import _identity as identities
+from poisson_labs.runs import _sources as sources
 from poisson_labs.server import _lab as labs
 from poisson_labs.server import _measured as measured
 from poisson_labs.server import _runs as runs
@@ -139,6 +140,17 @@ def test_a_folder_that_only_looks_like_a_repository_is_not_known(desks: Desks) -
     assert said(desk.folder) == "files_not_read"
 
 
+def test_such_a_folder_below_one_with_a_colon_in_its_name(tmp_path: Path) -> None:
+    """git reads a colon as the end of a folder's name in the list of folders it may not go above."""
+    top = tmp_path / "a:b"
+    repos.f22_repository(top, {"poisson.toml": "", "lib/config": "calm\n"})
+    git(top, "rm", "-q", "-r", "--cached", "lib")
+    git(top, "update-index", "--add", "--cacheinfo", f"160000,{repos.head(top)},lib")
+    (top / "lib/.git").mkdir()
+    with pytest.raises(sources.Unread):
+        sources.files_in(top)
+
+
 def test_a_repository_where_a_file_was_is_listed(desks: Desks) -> None:
     """git says nothing of a repository that stands where one of its files was."""
     desk = desks(files={"desk/part": "a file\n"})
@@ -222,6 +234,19 @@ def test_an_accent_written_two_ways_is_one_name(desks: Desks, tmp_path: Path, co
     pairs = [[path, rules.content(desk.top / path)] for path in CODE] + [[f"desk/{ONE}.py", rules.content(desk.top / f"desk/{TWO}.py")]]
     assert identity(desk.folder) == {**expected, "code": rules.digest(sorted(pairs))}
     assert ran(desk, tmp_path, f"open('desk/{TWO}.py').read()")[1] is None
+
+
+def test_a_system_in_a_folder_with_an_accent(desks: Desks, tmp_path: Path) -> None:
+    """The scenarios' own files are found below it, however the disk and git each write its name."""
+    desk = desks(place=f"apps/{TWO}")
+    git(desk.top, "-c", "core.precomposeunicode=false", "add", "-A")
+    git(desk.top, "-c", "core.precomposeunicode=false", "commit", "-q", "--allow-empty", "-m", "an accent")
+    made = []
+    for text in ("one\n", "two\n"):
+        put(desk.folder, CASES["one"], text)
+        made.append(Watched(desk, tmp_path / text.strip()).version.reading.scenarios["one"])
+        assert made[-1] == runs.digests(desk.folder)["one"]
+    assert made[0] != made[1]
 
 
 def test_a_prompt_named_with_the_accent_the_other_way(desks: Desks) -> None:
@@ -495,6 +520,13 @@ def test_a_git_that_fails_is_no_answer(desks: Desks, tmp_path: Path, monkeypatch
     answer = said(desk.folder)
     assert (answer == "files_not_read") if asked else isinstance(answer, dict)
     assert Watched(desk, tmp_path).version.reading.reason == ("files_not_read" if asked else None)
+
+
+def test_a_commits_copy_is_run_from_the_systems_folder(desks: Desks, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also where git does not say which folder of the repository that is."""
+    desk = desks(place="apps/desk")
+    monkeypatch.setattr(_git, "place", lambda folder: None)
+    assert arms.code_in(desk.folder, tmp_path / "copy") == tmp_path / "copy/apps/desk"
 
 
 def test_a_folder_in_no_checkout_is_said_to_be_none(desks: Desks, tmp_path: Path) -> None:
