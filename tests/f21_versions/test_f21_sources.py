@@ -440,6 +440,20 @@ def test_what_our_tools_write_behind_a_link_is_no_code(desks: Desks) -> None:
     assert identity(desk.folder) == before
 
 
+def test_a_file_of_a_scenario_that_was_not_simulated(desks: Desks, tmp_path: Path) -> None:
+    """Nothing says what it held, so an agent that opens it could be two agents. Named by a part it is
+    the agent's own."""
+    desk, code = desks(), f"open({CASES['two']!r}).read()"
+    assert ran(desk, tmp_path / "one", code) == unnamed(CASES["two"])
+    assert Watched(desk, tmp_path / "both", scenarios=("one", "two")).version.reading.accounted(CASES["two"])
+    desk.agent["paths"].append(CASES["two"])
+    desk.write()
+    before = ran(desk, tmp_path / "named", code)
+    assert before[1] is None
+    put(desk.top, CASES["two"], '{"order": 99}\n')
+    assert ran(desk, tmp_path / "edited", code)[0] not in (None, before[0])
+
+
 def test_a_scenarios_file_behind_a_link_costs_no_version(desks: Desks, tmp_path: Path) -> None:
     """A scenario's digest is of what its link leads to, so an agent may read it."""
     desk = desks(files={"shared/case.txt": "a case\n"})

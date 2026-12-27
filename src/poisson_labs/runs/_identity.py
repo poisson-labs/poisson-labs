@@ -179,8 +179,6 @@ class _Named:
     prompts: dict[str, str]
     #: Each judge's module: the links on the way to its file, and the file.
     judges: dict[str, list[str]]
-    #: The scenarios' own files, with where the ones that are links lead.
-    scenarios: frozenset[str]
 
 
 def _named(doc: Mapping[str, Any], place: str, files: Files, repo: str, own: tuple[str, ...], setup: Collection[str]) -> _Named:
@@ -221,7 +219,7 @@ def _named(doc: Mapping[str, Any], place: str, files: Files, repo: str, own: tup
     of_the_lab = [one for one in paths if LAB_FOLDER in one.split("/")]
     content_of = {path: files.name(path) or next(iter(files.way(path)[-1:]), path) for path in sorted(prompts)}
     not_code = {*prompts, *content_of.values(), *setup}
-    measured = _scenarios(doc, place, files)
+    measured = _scenarios(digests.tables(doc).values(), place, files)
 
     def may_be(path: str) -> bool:
         """Whether nothing but what a part names keeps this file from being code."""
@@ -240,7 +238,7 @@ def _named(doc: Mapping[str, Any], place: str, files: Files, repo: str, own: tup
 
     code = set(filter(is_code, files.listed))
     return _Named(entry[-1] if entry else None, sorted(code | _leading_to({*code, *content_of.values()}, files, may_be)), content_of,
-                  {module: way_to(module) for module in _judges(doc)}, _with_their_ends(measured, files))
+                  {module: way_to(module) for module in _judges(doc)})
 
 
 def _leading_to(held: Iterable[str], files: Files, may_be: Any) -> set[str]:
@@ -256,9 +254,9 @@ def _leading_to(held: Iterable[str], files: Files, may_be: Any) -> set[str]:
     return out
 
 
-def _scenarios(doc: Mapping[str, Any], place: str, files: Files) -> frozenset[str]:
-    """The listed files that are a scenario's own, by the setup's patterns."""
-    patterns = scenario_files.patterns(doc)
+def _scenarios(tables: Iterable[Mapping[str, Any]], place: str, files: Files) -> frozenset[str]:
+    """The listed files that are these scenarios' own, by the patterns of their tables."""
+    patterns = scenario_files.patterns({"scenarios": list(tables)})
     beneath = files.beneath(place) if patterns else {}
     return frozenset(beneath[path] for path in scenario_files.found(patterns, sorted(beneath)))
 
@@ -293,7 +291,7 @@ class Reading:
     _contents: Mapping[str, str | None] = field(default_factory=dict)
     _judges: Mapping[str, list[str]] = field(default_factory=dict)
     _own: tuple[str, ...] = ()
-    #: The files a run is measured with: its scenarios' and its judges'.
+    #: The files a run is measured with: those of the scenarios it simulates, and its judges'.
     _measured: frozenset[str] = frozenset()
 
     def as_listed(self, path: str) -> list[str]:
@@ -400,9 +398,12 @@ def _read(checkout: Checkout, here: str | None, store: Path, source: Source, set
                 "prompt_files": [{"path": path, "content": contents[held]} for path, held in named.prompts.items()]}
     asked = list(scenarios)
     rules, made = _measuring(doc, place, files, contents, named.judges, asked) if asked else (None, {})
+    # Nothing is written down of a scenario the run does not simulate, so an agent that opens such a
+    # one's file has used a file nobody named.
+    cases = _with_their_ends(_scenarios([table for one, table in digests.tables(doc).items() if one in asked], place, files), files)
     return Reading(document, None, {key: system[key] if isinstance(system.get(key), str) else None for key in ("version", "parent")},
                    rules, {one: made.get(one) for one in asked}, doc, (setup, hashlib.sha256(data or b"").hexdigest()), place, files,
-                   contents, named.judges, own, named.scenarios.union(*named.judges.values()))
+                   contents, named.judges, own, cases.union(*named.judges.values()))
 
 
 def lists_any(checkout: Checkout, reading: Reading, paths: Iterable[str]) -> bool:
