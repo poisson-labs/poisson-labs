@@ -155,9 +155,11 @@ def health(port: int, *, timeout: float = 1.0) -> dict[str, Any] | None | bool:
 
 def state(home: Path | None = None) -> dict[str, Any]:
     """The server's state as `poisson doctor` reports it: `state`, `address`, `started_at`,
-    `contract`, `version`, each `None` where it does not apply."""
+    `contract`, `version`, each `None` where it does not apply. It is `running` only for this
+    home's own server, as `poisson up` and `poisson down` find it (`is_this_homes`)."""
     out: dict[str, Any] = {"state": "stopped", "address": None, "started_at": None, "contract": None, "version": None}
-    held = read_address(home_folder() if home is None else home)
+    base = home_folder() if home is None else home
+    held = read_address(base)
     if held is None:
         return out
     address, port = held
@@ -167,13 +169,15 @@ def state(home: Path | None = None) -> dict[str, Any]:
     found = health(port)
     if found is None:
         return out
-    served = ask(port, "/api/v1/contract") if found is not False else None
+    # The lab's server of another home, on a port this home's had, is another program here.
+    own = found if isinstance(found, dict) and is_this_homes(base, found) else None
+    served = ask(port, "/api/v1/contract") if own is not None else None
     document = served[1] if served is not None and served[0] == 200 else None
     backend = document.get("backend") if document is not None else None
-    if found is False or document is None or document.get("schema") != "poisson.api.contract/1" or not isinstance(backend, dict):
+    if own is None or document is None or document.get("schema") != "poisson.api.contract/1" or not isinstance(backend, dict):
         out["state"] = "other_program"
         return out
-    out.update(state="running", started_at=found.get("started_at") if isinstance(found.get("started_at"), str) else None,
+    out.update(state="running", started_at=own.get("started_at") if isinstance(own.get("started_at"), str) else None,
                contract=document.get("contract") if isinstance(document.get("contract"), str) else None,
                version=backend.get("version") if isinstance(backend.get("version"), str) else None)
     return out

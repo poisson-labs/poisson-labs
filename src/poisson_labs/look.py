@@ -106,6 +106,8 @@ HOW_SURE_THROWAWAY = "How sure this is, in numbers: run `poisson demo` without -
 NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Run poisson demo in your own terminal."
 #: The demo that stays: what is said of a folder found there already, and how the command ends.
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
+NOT_LAID_HERE = ("This folder was not laid down by the demo on this machine, and its poisson.toml has not been accepted by a person as it "
+                 f"stands. {START_OVER}")
 NOT_THE_DEMOS = f"This folder holds changes that are not the demo's, so its recorded replies do not cover it. {START_OVER}"
 EDIT_UNDONE = f"The demo's edit was undone before it was measured, so there is no result to show. {START_OVER}"
 NO_SERVER = "The lab's local server could not be started, so the demo was not laid down. No sample folder was made."
@@ -902,6 +904,7 @@ class _Look:
         from (its baseline, its comparison, or `None` when both are recorded), and whether this
         call laid the folder."""
         from poisson_labs import demo as demos
+        from poisson_labs.server import _setup as setups
 
         here = cwd
         if demos.of(here) is not None and (here / demos.SETUP_NAME).is_file():
@@ -917,6 +920,10 @@ class _Look:
             raise _Refused(laid.sentence())
         system = str(laid.body["name"])
         folder = lab.folders().get(system) or here / system
+        # What the folder says of itself, that its runs and the edit are done, is of the home that
+        # laid it. This home did when it says so, or when a person accepted the setup file here.
+        if setups.demo_laid(lab.home, folder) is None and setups.read_setup_accepted(lab.home, folder) is None:
+            raise _Refused(NOT_LAID_HERE, f"  {'demo':<9} {folder}", *([] if self.stop_server else [STILL_UP]))
         self.kept = folder
         found, held = demos.of(folder), demos.record(folder) or {}
         side = demos.side_of(folder, found) if found is not None else None
