@@ -11,18 +11,26 @@ A change's `old` is the key's own lines in the file as it stands, found exactly 
 same lines with only that key's values set. A change whose every difference is inside a `cited`
 list or a `cites` table is citation-only. The cap is never the subject of a change.
 
+Two keys hold what a person adds by hand, and a change of them is what the evidence moved, worked
+into what the file holds: the agent's `paths` keep each path that is still there, and the outcomes
+keep each rule and name that is not one of a reply the code no longer gives. Where that would take
+out a comment a person wrote, the change is not placed.
+
 One change needs no other evidence than the file: the agent's `paths` named from the setup's own
 folder, where they are counted from the top of the git checkout, and so miss the agent's code.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
 
+from . import _listing as listing
 from . import _read as reads
 from . import _render as render
 from . import _toml_text as toml_text
@@ -33,6 +41,8 @@ BASIS_SCHEMA = "poisson.lab.basis/1"
 MEANING = ("scenarios", "outcomes", "system.entry", "system.model")
 NOT_PLACED = ("Poisson could not place this change in poisson.toml as it is now. Edit the file, or run "
               "poisson init to propose it again.")
+#: The keys whose change is never placed where it would take out a comment a person wrote.
+KEEPS_COMMENTS = ("outcomes", "agent.paths")
 NEVER_ACCEPTED = "never accepted through Poisson"
 #: `[sweep]`'s `t_unit` and `horizon` as Poisson writes them for each kind of entry (`_render`).
 SWEEP_OF = {"call": {"t_unit": "calls", "horizon": 1}, "conversation": {"t_unit": "turns", "horizon": render.HORIZON}}
@@ -62,6 +72,32 @@ def read_basis(folder: Path) -> dict[str, str]:
             if isinstance(v, dict) and isinstance(v.get("evidence_sha256"), str)}
 
 
+def _reply(rule: Any) -> str | None:
+    """The fixed reply, or the guardrail's answer, that a rule tells the way Poisson writes one;
+    `None` for any other rule."""
+    held = dict(rule) if isinstance(rule, dict) else {}
+    word, when = held.get("outcome"), held.get("when")
+    if not isinstance(word, str) or not isinstance(held.get("value"), str):
+        return None
+    if when == "result_path_equals" and set(held) == {"outcome", "when", "path", "value"} and held["value"] == word:
+        return word
+    if set(held) != {"outcome", "when", "value"}:
+        return None
+    if when == "result_regex" and held["value"] == "^" + re.escape(word) + "$":
+        return word
+    return held["value"] if when == "result_contains" and word == reads.GUARDRAIL_BLOCKED else None
+
+
+def _told(rule: Any) -> tuple[Any, Any, Any]:
+    """What a rule tells, whatever it is called."""
+    return (rule.get("when"), rule.get("path"), rule.get("value")) if isinstance(rule, dict) else (None, None, None)
+
+
+def persons_comments(text: str) -> list[str]:
+    """The comments of a piece of the file that Poisson did not write."""
+    return [one for one in toml_text.comments(text) if one not in (render.CONFIRM, render.PROVISIONAL)]
+
+
 def _setup_text(folder: Path) -> str | None:
     try:
         with open(folder / SETUP_FILE, "rb") as handle:
@@ -81,6 +117,8 @@ class _Look:
         self.lines, self.tables = toml_text.scan(text)
         #: The one line a change of the entry's kind says of a `[sweep]` it left alone, or `None`.
         self.sweep_left: str | None = None
+        #: The replies a change of the outcomes counts as failures that the file did not hold.
+        self.new_failures: list[str] = []
 
     def span(self, first: toml_text.Table, last: toml_text.Table) -> str:
         return toml_text.text_of(self.lines, first.start, last.own_end)
@@ -179,7 +217,8 @@ class _Look:
             i += 1
         if after is not None and i < len(self.tables) and self.tables[i].path == after:
             run.append(self.tables[i])
-        wanted = {id(t) for t in self.tables if t.path in (first_path, follower, after)}
+        # The keys above the first table are a table with no path, and are never part of a group.
+        wanted = {id(t) for t in self.tables if t.path is not None and t.path in (first_path, follower, after)}
         return run if {id(t) for t in run} == wanted else None
 
     def scenarios(self) -> tuple[str | None, str, bool]:
@@ -243,27 +282,167 @@ class _Look:
         if "success" not in want and isinstance(have.get("success"), str):
             # The repo does not say what success is and the file does, so what each reply counts as
             # is the person's: the file is behind only on a reply or an exception it has no rule for.
-            told = [(r.get("when"), r.get("path"), r.get("value")) for r in have_rules if isinstance(r, dict)]
-            equal = all((r.get("when"), r.get("path"), r.get("value")) in told for r in rules)
+            told = [_told(one) for one in have_rules]
+            equal = all(_told(one) in told for one in rules)
         else:
             equal = all(have.get(k) == v for k, v in want.items()) and have_rules == rules
         run = self.group("outcomes", "rule")
         if run is None or run[0].path != "outcomes" or len([t for t in run if t.path == "outcomes"]) != 1:
             return None, "", equal
-        changed = [(k, v) for k, v in want.items() if have.get(k) != v]
-        parts = [toml_text.set_keys(self.lines, run[0], changed)]
-        parts += [one.text() for one in render.rule_sections(self.found)]
-        return self.span(run[0], run[-1]), "\n".join(parts), equal
+        old = self.span(run[0], run[-1])
+        if len(have_rules) != len(run) - 1:
+            return None, "", equal
+        if "success" in want and self._as_poisson_wrote(have, have_rules) and not persons_comments(old):
+            changed = [(k, v) for k, v in want.items() if have.get(k) != v]
+            parts = [toml_text.set_keys(self.lines, run[0], changed)]
+            parts += [one.text() for one in render.rule_sections(self.found)]
+            self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
+            return old, "\n".join(parts), equal
+        new = self._merged_outcomes(run, want, have, rules, have_rules)
+        return (old, new, equal) if new is not None else (None, "", equal)
+
+    def _still_written(self, word: str) -> bool:
+        """Whether the entry's module still holds this text. A rule for it may then be a person's
+        own, for a reply this read does not see."""
+        if self.found.entry is None:
+            return False
+        return any(isinstance(one, ast.Constant) and one.value == word for one in ast.walk(self.found.entry.module.tree))
+
+    def _as_poisson_wrote(self, have: dict[str, Any], have_rules: list[Any]) -> bool:
+        """Whether the block holds only what Poisson writes for some set of replies, so that the
+        whole of it can be written again."""
+        endings = [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in reads.ENDINGS]
+        wanted = [_told(one) for one in self.want.get("rule") or []]
+        if have_rules[-len(endings):] == endings:
+            first = have_rules[:-len(endings)]
+            table = {"success": "resolved", "default": "max_turns",
+                     "failure": [*([reads.GUARDRAIL_BLOCKED] if first else []), "unresolved", "max_turns", "app_error"]}
+            return have == table and all(isinstance(one, dict) and one.get("outcome") == reads.GUARDRAIL_BLOCKED and _reply(one) is not None
+                                         for one in first)
+        words = [_reply(one) for one in have_rules]
+        success, failure, default = reads.counted([one for one in words if one is not None])
+        if have != {k: v for k, v in (("success", success), ("failure", failure), ("default", default)) if v is not None}:
+            return False
+        for word, rule in zip(words, have_rules):
+            if word is None and (rule != {"outcome": default or "app_error", "when": "exception", "value": rule.get("value")}
+                                 or _told(rule) not in wanted):
+                return False                           # a rule a person wrote, or one that may be
+            if word is not None and _told(rule) not in wanted and self._still_written(word):
+                return False
+        return True
+
+    def _merged_outcomes(self, run: list[toml_text.Table], want: dict[str, Any], have: dict[str, Any], rules: list[Any],
+                         have_rules: list[Any]) -> str | None:
+        """The block with the rule of each reply that is gone taken out, one for each new reply put
+        in, and the names changed that no rule tells any more; every other line as it is. `None`
+        where what a reply counts as would have to be guessed."""
+        failure = have.get("failure") or []
+        if not isinstance(failure, list) or not all(isinstance(one, str) for one in failure):
+            return None
+        wanted, held = [_told(one) for one in rules], [_told(one) for one in have_rules]
+        if any(one[0] == "ended" for one in wanted) and not any(one[0] == "ended" for one in held):
+            return None                                # a call that became a conversation, in a file a person wrote in
+        rows: list[tuple[Any, dict[str, Any], toml_text.Table, str]] = []
+        gone: list[str] = []
+        at = run[0].own_end
+        for rule, table in zip(have_rules, run[1:]):
+            before, at = toml_text.text_of(self.lines, at, table.start), table.own_end
+            word = _reply(rule)
+            if word is not None and _told(rule) not in wanted and not self._still_written(word):
+                gone.append(rule["outcome"])
+            else:
+                rows.append((_told(rule), rule, table, before))
+        # A name another rule still tells is kept. An exception's rule follows the reply it was
+        # counted with.
+        gone = [one for one in dict.fromkeys(gone) if not any(rule.get("outcome") == one and rule.get("when") != "exception"
+                                                              for _, rule, _, _ in rows)]
+        fresh = [one for one in rules if _told(one) not in held and one["when"] != "ended"]
+        known = {have.get("success"), *failure}
+        new = [one for one in dict.fromkeys(rule["outcome"] for rule in fresh if rule["when"] != "exception") if one not in known]
+        success = have.get("success", want.get("success"))
+        if success in gone:
+            success = want.get("success")
+            if success not in new:
+                return None                            # which reply is the success is the person's to say again
+        self.new_failures = [one for one in new if one != success]
+        failure = [one for one in failure if one not in gone] + self.new_failures
+        names = [*failure, "app_error", *([success] if success is not None else [])]
+
+        def instead() -> str | None:
+            one = self.new_failures[0] if len(gone) == len(new) == 1 and self.new_failures else want.get("default")
+            return one if one in names else None
+
+        default = have.get("default", want.get("default"))
+        if default in gone:
+            default = instead()
+            if default is None:
+                return None
+        table = {"success": success, "failure": failure, "default": default}
+        out = [toml_text.set_keys(self.lines, run[0], [(k, v) for k, v in table.items() if v is not None and have.get(k) != v])]
+        texts: list[tuple[Any, str]] = []
+        for told, rule, where, before in rows:
+            changed = []
+            if rule.get("outcome") in gone:
+                changed = [("outcome", instead())]
+                if changed[0][1] is None:
+                    return None
+            texts.append((told, before + toml_text.set_keys(self.lines, where, changed)))
+        for rule in fresh:
+            named = rule if rule["outcome"] in names else {**rule, "outcome": default if default in names else "app_error"}
+            text = "\n" + render.Section("rule", "outcomes", array=True, lines=[(k, v, None) for k, v in named.items()]).text()
+            index = wanted.index(_told(rule))
+            order = [told for told, _ in texts]
+            earlier = next((order.index(one) for one in reversed(wanted[:index]) if one in order), None)
+            later = next((order.index(one) for one in wanted[index + 1:] if one in order), None)
+            texts.insert(earlier + 1 if earlier is not None else later if later is not None else len(texts), (_told(rule), text))
+        return "".join([*out, *[text for _, text in texts]])
 
     def _depends(self, name: str) -> tuple[dict[str, Any], dict[str, Any]]:
         want = ((self.want.get("depends") or {}).get(name)) or {}
         have = (self.current.get("depends") or {}).get(name) if isinstance(self.current.get("depends"), dict) else None
         return want, have if isinstance(have, dict) else {}
 
+    def _is_there(self, name: str) -> bool:
+        """Whether a path counted from the checkout's top is a file, or a folder that holds one.
+        What Python or an editor leaves of a folder that moved is not one."""
+        root = Path(os.path.realpath(self.found.folder))
+        top = root.parents[self.found.place.count("/")] if self.found.place else root
+        path = top / name
+        if os.path.isabs(name) or not os.path.isdir(path):
+            return not os.path.isabs(name) and os.path.isfile(path)
+        for _, folders, files in os.walk(path):
+            folders[:] = [one for one in folders if one not in listing.SKIPPED]
+            if any(one != ".DS_Store" for one in files):
+                return True
+        return False
+
+    def moved_paths(self) -> tuple[list[str], list[str], list[str]]:
+        """The agent's paths as the file should hold them, those that are new to it, and those of
+        the file that are no longer there. A path of the file that is there is kept, whoever wrote
+        it; one that is there only from the system's folder is written from the checkout's top."""
+        want, have = self._depends(self.found.agent)
+        held = have.get("paths") if isinstance(have.get("paths"), list) else []
+        misplaced = self.misplaced()
+        kept: list[str] = []
+        gone: list[str] = []
+        for one in held:
+            if not isinstance(one, str):
+                continue
+            inside = self.found.from_top(one)
+            if one.rstrip("/") not in misplaced and self._is_there(one):
+                kept.append(one)
+            elif self.found.place and self._is_there(inside):
+                kept.append(inside)
+            else:
+                gone.append(one)
+        new = [one for one in want.get("paths") or [] if not reads.under(one, kept)]
+        return list(dict.fromkeys([*kept, *new])), new, gone
+
     def paths(self) -> tuple[str | None, str, bool]:
         agent = self.found.agent
-        want, have = self._depends(agent)
-        equal = have.get("paths") == want.get("paths")
+        _, have = self._depends(agent)
+        moved = self.moved_paths()[0]
+        equal = have.get("paths") == moved
         found = toml_text.find(self.tables, render.join_path("depends", agent), array=False)
         if len(found) != 1:
             return None, "", equal
@@ -271,7 +450,7 @@ class _Look:
         span = table.keys.get("paths")
         until = span[1] if span is not None else table.own_end
         old = toml_text.text_of(self.lines, table.start, until)
-        return old, toml_text.set_keys(self.lines, table, [("paths", want.get("paths"))], until=until), equal
+        return old, toml_text.set_keys(self.lines, table, [("paths", moved)], until=until), equal
 
     def misplaced(self) -> list[str]:
         """The agent's `paths` that name its code from the setup's own folder, in a file whose
@@ -337,12 +516,19 @@ def _sentence(key: str, look: _Look, citation_only: bool) -> str:
             return f"scenario `{new[0].id}` is in {reads.cite(new[0].rel, new[0].line)} and is not in poisson.toml."
         return "the scenarios in the repo are not the ones poisson.toml holds."
     if key == "outcomes":
-        return "the outcomes the entry can end with are not the ones poisson.toml holds."
+        said = "the outcomes the entry can end with are not the ones poisson.toml holds."
+        if look.new_failures:
+            replies = ", ".join(json.dumps(one, ensure_ascii=False) for one in look.new_failures)
+            said += f" new here, and counted as a failure until you say otherwise: {replies}."
+        return said
     if key == "agent.paths" and look.misplaced():
         return (f"the paths of poisson.toml are counted from the top of the git checkout, and {', '.join(look.misplaced())} is counted "
                 f"from this folder: the agent's code is in {', '.join(found.from_top(one) for one in found.paths)}.")
     if key == "agent.paths":
-        return f"the agent's code is in {', '.join(found.paths)}, and poisson.toml says otherwise."
+        _, new, gone = look.moved_paths()
+        said = [f"the agent uses {', '.join(new)}, which the paths of poisson.toml do not name."] if new else []
+        said += [f"the paths of poisson.toml name {', '.join(gone)}, which is no longer there."] if gone else []
+        return " ".join(said) or "the paths of poisson.toml are counted from the top of the git checkout, and one is counted from this folder."
     if key == f"depends.{found.agent}":
         _, have = look._depends(found.agent)
         named = set(have.get("tools") or [])
@@ -392,11 +578,16 @@ def pending(folder: str | os.PathLike[str], accepted: str | None) -> list[dict[s
             continue                                   # the person's own value, the repo unchanged
         if old is not None and old == new:
             continue
+        placed = old is not None and old != "" and text.count(old) == 1
+        if placed and key in KEEPS_COMMENTS:
+            left, held = persons_comments(new), persons_comments(old)
+            placed = all(left.count(one) >= held.count(one) for one in held)
+        if not placed:
+            look.new_failures = []                     # nothing is counted as anything
         evidence = list(found.evidence.get(key, []))
         sentence = _sentence(key, look, citation_only)
         if not citation_only and key not in basis:
             sentence = f"{NEVER_ACCEPTED}: {sentence}"
-        placed = old is not None and old != "" and text.count(old) == 1
         first = {"what": "change", "value": sentence if placed else NOT_PLACED,
                  "cited": sorted({c for f in evidence for c in f["cited"]}, key=reads._cite_order)}
         if not placed:
