@@ -59,7 +59,7 @@ def test_p4_names_each_scenario_a_plan_leaves_out(dash: Dash, standin: Standin, 
     left = d.part(page, "leaves-out")
     assert left.count() == 1
     text = d.text_of(left)
-    assert text.startswith("3 are left out"), text
+    assert text.startswith("3 scenarios are left out"), text
     assert "object" not in text.lower() and "undefined" not in text
     for one in LEFT_OUT:
         assert one["scenario"] in text
@@ -69,19 +69,24 @@ def test_p4_names_each_scenario_a_plan_leaves_out(dash: Dash, standin: Standin, 
 
 @pytest.mark.parametrize("walk", [True, False], ids=["with the walk", "with no walk"])
 def test_p4_counts_the_unknown_ones_from_each_pairs_own_outcome(dash: Dash, standin: Standin, walk: bool) -> None:
-    """P4: "{n} are left out, and {u} of those are unknown, not clear", `u` the pairs whose own
-    outcome is `unknown`, whatever the walk holds."""
+    """P4: a person named the scenarios. The page says how many that leaves out, and of how many
+    of those the reach is not known: the pairs whose own outcome is `unknown`, whatever the walk
+    holds."""
     plan = left_out_plan(standin, LEFT_OUT, walk=walk)
     page = dash.open(d.run_route(plan["name"]), ready="P4")
-    assert d.words(d.text_of(d.part(page, "leaves-out"))).startswith("3 are left out, and 1 of those is unknown, not clear")
+    assert d.words(d.text_of(d.part(page, "leaves-out"))).startswith(
+        "3 scenarios are left out, as asked. Whether the change reaches 1 of them is not known.")
 
 
-def test_p4_with_each_reach_known_and_none_unknown_each_is_clear(dash: Dash, standin: Standin) -> None:
-    """P4: with each pair's outcome known and none `unknown`, the left-out scenarios are each clear
-    of this change."""
+def test_p4_with_each_reach_known_none_is_said_to_be_clear_of_the_change(dash: Dash, standin: Standin) -> None:
+    """P4: with each pair's outcome known and none `unknown`, the page says how many are left out
+    and not that the change is clear of them: recorded runs did not show it reaching them, which
+    is no proof that it does not."""
     plan = left_out_plan(standin, [one for one in LEFT_OUT if one["outcome"] != "unknown"], walk=False)
     page = dash.open(d.run_route(plan["name"]), ready="P4")
-    assert d.words(d.text_of(d.part(page, "leaves-out"))).startswith("2 are left out, each clear of this change")
+    text = d.words(d.text_of(d.part(page, "leaves-out")))
+    assert text.startswith("2 scenarios are left out, as asked."), text
+    assert "clear" not in text and "not known" not in text, text
 
 
 def test_p4_with_no_reach_worked_out_it_says_only_how_many(dash: Dash, standin: Standin) -> None:
@@ -90,8 +95,8 @@ def test_p4_with_no_reach_worked_out_it_says_only_how_many(dash: Dash, standin: 
     plan = left_out_plan(standin, [{**one, "outcome": None} for one in LEFT_OUT], walk=False)
     page = dash.open(d.run_route(plan["name"]), ready="P4")
     text = d.words(d.text_of(d.part(page, "leaves-out")))
-    assert text.startswith("3 are left out"), text
-    assert "unknown" not in text and "clear" not in text and "object" not in text.lower()
+    assert text.startswith("3 scenarios are left out"), text
+    assert "unknown" not in text and "not known" not in text and "not seen" not in text and "clear" not in text and "object" not in text.lower()
 
 
 # ---------------------------------------------------------------- O40 for text not captured
