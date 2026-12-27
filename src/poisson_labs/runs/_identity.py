@@ -290,9 +290,6 @@ def _module(symbol: Any) -> str | None:
     return (symbol.partition(":")[0] or None) if isinstance(symbol, str) and ":" in symbol else None
 
 
-
-
-
 def _judges(doc: Mapping[str, Any]) -> list[str]:
     rules = doc.get("rule")
     named = {_module(rule.get("target")) for rule in (rules if isinstance(rules, list) else [])

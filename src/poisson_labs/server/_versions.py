@@ -361,26 +361,29 @@ def runnable(seen: Seen, version: dict[str, Any]) -> dict[str, Any]:
 
 def measured_alike(one: dict[str, Any], other: dict[str, Any]) -> tuple[bool | None, dict[str, Any] | None]:
     """Whether two runs, each by its `runs[]` entry, were measured with the same rules and
-    scenarios: `True`, or `False` with what differs, or `None` when that is not known of either:
-    a digest is missing, or a scenario the run simulated has none."""
+    scenarios: `True`, or `False` with what differs, or `None` when that is not known: a run
+    recorded none, or a scenario both ran has no digest in one of them."""
     held = [_measured_with(entry) for entry in (one, other)]
     if held[0] is None or held[1] is None:
         return None, None
     (rules, mine), (their_rules, theirs) = held
+    if any(mine[name] is None or theirs[name] is None for name in mine if name in theirs):
+        return None, None
     edited = sum(1 for name in mine if name in theirs and mine[name] != theirs[name])
     return (True, None) if rules == their_rules and not edited else (False, {"rules": rules == their_rules, "scenarios_edited": edited})
 
 
-def _measured_with(entry: dict[str, Any]) -> tuple[str, dict[str, str]] | None:
+def _measured_with(entry: dict[str, Any]) -> tuple[str, dict[str, str | None]] | None:
     """The digests of the rules and of each scenario a run was measured with, or `None` when it
-    did not record every one."""
+    recorded none of the rules or says nothing of a scenario it simulated. A scenario's digest is
+    `None` when its files could not all be read."""
     said = (entry.get("agent_version") or {}).get("measured_with")
     rules, scenarios = (said.get("rules"), said.get("scenarios")) if isinstance(said, dict) else (None, None)
     if not isinstance(rules, str) or not isinstance(scenarios, dict) or not scenarios:
         return None
-    if not all(isinstance(digest, str) for digest in scenarios.values()) or not set(entry.get("repeats") or ()) <= set(scenarios):
+    if not set(entry.get("repeats") or ()) <= set(scenarios):
         return None
-    return rules, scenarios
+    return rules, {name: digest if isinstance(digest, str) else None for name, digest in scenarios.items()}
 
 
 def records_of(seen: Seen, version: dict[str, Any]) -> list[dict[str, Any]]:

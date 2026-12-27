@@ -1,6 +1,6 @@
 """Agent versions at their edges: a recorded checkout whose entry is somewhere else, tables that
-hold nothing of the agent's, another system's own lab folder, a table the lab does not read, and
-files a process loads by other ways than an open."""
+hold nothing of the agent's, another system's own lab folder, a table the lab does not read, two runs
+measured alike, and files a process loads by other ways than an open."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from f21_world import said as record_said
 from poisson_labs.harness import seen
 from poisson_labs.harness import setup as loader
 from poisson_labs.server import _measured as measured
+from poisson_labs.server import _versions as versions
 
 Desks = Callable[..., Any]
 
@@ -204,3 +205,21 @@ def test_a_run_whose_entry_was_never_loaded_has_no_version(desks: Desks, tmp_pat
         (version.watch / "files").write_text(lines, encoding="ascii")
         ended.append(version.at_end([{"meta": {"lab": {"files_seen": True}}}])["not_versioned"])
     assert ended == ["files_not_read", None, "files_not_read"]
+
+
+# --- two runs measured alike ----------------------------------------------------------------------
+
+
+def _run_of(repeats: dict[str, int], scenarios: dict[str, str | None]) -> dict[str, Any]:
+    return {"repeats": repeats, "agent_version": {"measured_with": {"rules": "a" * 64, "scenarios": scenarios}}}
+
+
+def test_only_a_scenario_both_runs_had_can_leave_them_not_known_alike() -> None:
+    """A scenario that one run alone simulated says nothing of the two, also when its files could
+    not be read. One both simulated has to be known in each."""
+    one, other = "b" * 64, "c" * 64
+    whole = _run_of({"one": 1}, {"one": one})
+    assert versions.measured_alike(whole, _run_of({"one": 1, "two": 1}, {"one": one, "two": None})) == (True, None)
+    assert versions.measured_alike(whole, _run_of({"one": 1, "two": 1}, {"one": other, "two": None})) == (False, {"rules": True, "scenarios_edited": 1})
+    assert versions.measured_alike(whole, _run_of({"one": 1}, {"one": None})) == (None, None)
+    assert versions.measured_alike(whole, _run_of({"one": 1, "two": 1}, {"one": one})) == (None, None)
