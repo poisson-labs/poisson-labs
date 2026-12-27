@@ -20,6 +20,7 @@ from f21_world import said as record_said
 
 from poisson_labs.harness import seen
 from poisson_labs.harness import setup as loader
+from poisson_labs.server import _measured as measured
 
 Desks = Callable[..., Any]
 
@@ -176,3 +177,30 @@ def test_a_watch_the_server_stopped_under_is_removed(worlds: Any) -> None:
     world.backend.restart()
     assert not list(folder.glob(".watch-*"))
     assert json.loads((folder / "job.json").read_text(encoding="utf-8"))["job"]["status"] == "failed"
+
+
+# --- whose code ran -------------------------------------------------------------------------------
+
+
+def test_a_commits_run_that_used_the_persons_own_files_has_no_version(worlds: Any) -> None:
+    """A run of a commit runs a copy of it. One whose agent reads the same file in the person's own
+    folder, by its whole path, ran neither the commit nor the folder."""
+    world = worlds(saves=True)
+    world.says(one=f"read {world.top / 'desk/words.py'}")
+    kept(world, world.full_run(["one"]))
+    job = world.job_of("compare", arm={"kind": "ref", "ref": world.desk.head()}, scenarios=["one"])
+    (record,) = [one for one in world.records(job["name"]) if one["role"] == "arm"]
+    assert record_said(record) == none_for("files_not_read")
+
+
+def test_a_run_whose_entry_was_never_loaded_has_no_version(desks: Desks, tmp_path: Path) -> None:
+    """Conversations may come back from a process that failed before it had the agent. Which agent
+    that was is not known."""
+    desk, spec = desks(), repos.put(tmp_path, "job/spec.toml", '[axes.scenario]\ntype = "categorical"\nvalues = ["one"]\n')
+    ended = []
+    for lines in ('{"read": "desk/app.py"}\n', '{"read": "desk/app.py"}\n{"entry": "desk/app.py"}\n', '{"entry": ""}\n'):
+        version = measured.Version.at_start(desk.folder, desk.folder / "poisson.toml", commit=None, export=None, model=None, spec=spec,
+                                            watch=tmp_path / "job/.watch-run")
+        (version.watch / "files").write_text(lines, encoding="ascii")
+        ended.append(version.at_end([{"meta": {"lab": {"files_seen": True}}}])["not_versioned"])
+    assert ended == ["files_not_read", None, "files_not_read"]

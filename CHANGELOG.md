@@ -22,7 +22,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - The setup's own folders come first when an agent's modules are looked for, also when they were on
   the path already.
 - A run leaves no saved bytecode in the checkout.
-
 - **A run on another model gives the agent that model's name before its code is loaded**, so what a
   module picks by the name as it is imported is picked for the model that answers.
 - **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing
