@@ -37,28 +37,28 @@ from poisson_labs.words._plan import (
     ESTIMATED,
     MEASURED,
     ESTIMATED_NO_CAP,
-    LEFT_OUT,
-    LEFT_OUT_DEFAULT,
+    IN_CHAT,
+    IN_TOOL,
     NOT_KNOWN,
     NOT_PRICED,
     NOT_PRICED_NO_CAP,
     NOT_READY,
     NOT_SAME,
     ONE_BEHIND,
-    ONE_LEFT_OUT,
-    ONE_LEFT_OUT_DEFAULT,
     PLANNED,
     RECORDED,
     REGISTERED,
     SAME_AS_BASELINE,
     WAITING,
+    reach_line,
 )
 
 # --- the fixed texts ------------------------------------------------------------------------------
 
 INSTRUCTIONS = (
     "Poisson answers what a change to an agent's system can reach, what a run found and where conversations ended, "
-    "from poisson.toml and recorded runs on this machine. It can plan a run. It cannot start a run, stop a run, "
+    "from poisson.toml and recorded runs on this machine. It can plan a run. After an edit to a file of the agent's "
+    "system, call downstream with ask files to learn what the edit reaches. It cannot start a run, stop a run, "
     "accept a setup file or spend: a person does that in a terminal or on the local dashboard. To learn whether a "
     "change made the agent worse, call verdict; when it answers that nothing is measured, call plan with kind "
     "compare, show the person what the plan says and the command that approves it, and stop. Every number, reach "
@@ -87,7 +87,8 @@ DESCRIPTIONS = {
         "baseline. It says how many conversations each side simulates and whether both sides use the same ones, "
         "what the run is estimated to cost and its cap, and the smallest change it could catch, each read from Prove's "
         "own dry run. kind is smoke, baseline, compare, fix or experiment. A compare with none of from_node, scenarios and all covers "
-        "the scenarios the working tree's changes reach or whose reach is not known. A fix re-runs the scenarios whose "
+        "every scenario; with all false it covers only the scenarios the working tree's changes reach or whose reach is "
+        "not known. A fix re-runs the scenarios whose "
         "conversations did not resolve in failing_from, on the old code and on the working tree's change side by side, "
         "and every scenario on the change against the baseline: give max_mde, the size of drop the person wants it to be "
         "able to see, as a fraction written as text (\"0.10\" is ten points), and only when the person has said one; "
@@ -278,9 +279,11 @@ INPUTS: dict[str, dict[str, Any]] = {
         "system": {**_NAME, "description": "Another system on this machine, by name. Left out: this project folder's own."},
         "arm": {"type": "object", "description": "For compare: {kind, ref, model}. Left out: the working tree.",
                 "properties": {"kind": _TEXT, "ref": _TEXT_OR_NULL, "model": _TEXT_OR_NULL}},
-        "from_node": {**_NAME, "description": "Only the scenarios this part reaches."},
+        "from_node": {**_NAME, "description": "For an experiment: only the scenarios that reach this part or whose reach is not known. "
+                                               "A comparison from a part covers every scenario."},
         "scenarios": {"type": "array", "items": _TEXT, "description": "These scenarios, by id."},
-        "all": {"type": "boolean", "description": "For compare. true: every scenario, whatever the changed files reach."},
+        "all": {"type": "boolean", "description": "For compare. Left out or true: every scenario. false: the scenarios the changed files "
+                                                "reach or whose reach is not known."},
         "cap_usd": {"type": "string", "description": "The spending cap, as a money string. Left out: the setup file's cap."},
         "where": {"enum": ["this_machine", "own_cloud", "hosted", "cheapest"], "description": "Where it runs. Left out: this machine."},
         "failing_from": {**_NAME, "description": "For fix: the comparison or run whose conversations did not resolve. Left out: the "
@@ -784,8 +787,9 @@ def _uncommitted(plan: Mapping[str, Any]) -> str | None:
 
 
 def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost: Mapping[str, Any], catch: Mapping[str, Any],
-                same: bool | None, default_compare: bool) -> list[dict[str, Any]]:
-    """The plan's sentences after `PLANNED`, in order, each a line. None holds a name."""
+                same: bool | None, way: str) -> list[dict[str, Any]]:
+    """The plan's sentences after `PLANNED`, in order, each a line. None holds a name. `way` is how
+    the smaller comparison is asked for where the lines are read."""
     lines = []
     total = conversations["total"]
     sides = conversations["sides"]
@@ -823,27 +827,21 @@ def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost:
         lines.append(_line("limit", CAN_CATCH.format(points=words.points_up(float(catch["points"])))))
     else:
         lines.append(_line("limit", NOT_KNOWN))
-    left = plan.get("leaves_out") if isinstance(plan.get("leaves_out"), list) else []
-    if left:
-        # A count of one is said in the singular, the sentence otherwise as it is.
-        if default_compare:
-            lines.append(_line("left_out", ONE_LEFT_OUT_DEFAULT if len(left) == 1 else LEFT_OUT_DEFAULT.format(n=len(left))))
-        else:
-            unknown = sum(1 for one in left if isinstance(one, Mapping) and one.get("outcome") == "unknown")
-            # The second count's verb follows it too: "1 of those is unknown".
-            lines.append(_line("left_out", (ONE_LEFT_OUT if len(left) == 1 else LEFT_OUT).format(
-                n=len(left), u=unknown, are="is" if unknown == 1 else "are")))
+    reach = reach_line(plan, way)
+    if reach is not None:
+        lines.append(_line("left_out" if plan.get("leaves_out") else "not_seen", reach))
     behind = _whole_number(plan.get("setup_behind"))
     if behind:
         lines.append(_line("behind", ONE_BEHIND if behind == 1 else BEHIND.format(n=behind), "poisson setup"))
     return lines
 
 
-def plan_sentences(plan: Mapping[str, Any], *, default_compare: bool = False) -> list[str]:
+def plan_sentences(plan: Mapping[str, Any]) -> list[str]:
     """A plan's sentences as this tool says them, for a command that prints a plan: that a plan
     was made, then its size, its cost, whether it replays recorded replies, the smallest change
-    it could catch and what it leaves out. Every figure is the plan's own."""
-    lines = _plan_lines(plan, _conversations(plan), _cost(plan), _can_catch(plan), _same(plan), default_compare)
+    it could catch, and what it leaves out or covers though recorded runs did not show it. Every
+    figure is the plan's own."""
+    lines = _plan_lines(plan, _conversations(plan), _cost(plan), _can_catch(plan), _same(plan), IN_CHAT)
     return [PLANNED, *[str(line["sentence"]) for line in lines]]
 
 
@@ -966,7 +964,7 @@ def _experiment_result(plan: Mapping[str, Any], text: str) -> Result:
                   ran=plan.get("ran") if isinstance(plan.get("ran"), str) else None, text=mcp_read._one_line(text), value=dict(plan))
 
 
-def _plan_result(plan: Mapping[str, Any], text: str, asked: Mapping[str, Any]) -> Result:
+def _plan_result(plan: Mapping[str, Any], text: str) -> Result:
     plan, text = _in_tool_terms(plan, text)
     if plan.get("kind") == "pin":
         return _pin_result(plan, text)
@@ -980,18 +978,21 @@ def _plan_result(plan: Mapping[str, Any], text: str, asked: Mapping[str, Any]) -
     not_ready = plan.get("not_ready") if isinstance(plan.get("not_ready"), Mapping) else None
     ready = plan.get("ready") is True and not_ready is None
     approval = _line("approval", APPROVAL, command if isinstance(command, str) else None)
+    held = _plan_lines(plan, conversations, cost, catch, same, IN_TOOL)
     if ready:
-        default = plan.get("kind") == "compare" and not any(key in asked for key in ("from_node", "scenarios", "all"))
-        lines = [*_plan_lines(plan, conversations, cost, catch, same, default), approval]
+        lines = [*held, approval]
         answer = _answer(PLANNED, lines, next=command, open=url)
     else:
         said = _get(not_ready, "sentence")
-        figures: list[dict[str, Any]] = []
-        if _get(not_ready, "reason") in ("no_cap", "setup_unaccepted", "not_measured", "over_cap", "cap_under_hold"):
+        reason = _get(not_ready, "reason")
+        # What the plan leaves out, and what recorded runs did not show, is said whether or not it
+        # is ready. The sentence of `reaches_none` holds the same figures, so it is not said twice.
+        about = () if reason == "reaches_none" else ("left_out", "not_seen")
+        if reason in ("no_cap", "setup_unaccepted", "not_measured", "over_cap", "cap_under_hold"):
             # A plan held back only because nobody has accepted the setup file still holds its
             # figures, and says them: its size, its cost and the smallest change it could catch.
-            figures = [one for one in _plan_lines(plan, conversations, cost, catch, same, False)
-                       if one.get("about") in ("size", "cost", "recorded", "limit")]
+            about = ("size", "cost", "recorded", "limit", *about)
+        figures = [one for one in held if one.get("about") in about]
         # A line's next step is a command. A step that is a plan to make (a smoke that measures
         # the scenarios) is data, in `not_ready.next`, and no line holds it.
         step = _get(not_ready, "next")
@@ -1035,7 +1036,7 @@ def plan_answer(given: Any, *, project: str, setup: str | None, declared: str | 
                 # result says so, and the line names the size to give.
                 said = _Said("bad_request", _refusal("bad_request", "no_detectable_change", NO_SIZE_FOR_A_FIX))
             raise said
-        return _with_started(api, _plan_result(reply.body, reply.text, asked))
+        return _with_started(api, _plan_result(reply.body, reply.text))
     except _Down:
         said = _unavailable()
         return Result("plan", said.result, refusal=said.refusal)

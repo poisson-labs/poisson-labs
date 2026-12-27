@@ -432,9 +432,12 @@ class Run:
                 scenarios = [name for name, outcome in outcomes["scenarios"] if outcome in ("reached", "unknown")]
                 not_run = [(name, outcome) for name, outcome in outcomes["scenarios"] if outcome not in ("reached", "unknown")]
                 if not scenarios:
-                    self.end(system, Ending("reaches_none", "success", words.status_note("reaches_none")))
+                    seen = outcomes["not_seen"]
+                    note = words.status_note("reaches_none") if seen is None else \
+                        words.status_note("none_seen", conversations=seen["conversations"], days=words._plan.days(seen))
+                    self.end(system, Ending("reaches_none", "success", note))
                     return
-            report["not_run"] = not_run
+            report["not_run"], report["not_seen"] = not_run, outcomes["not_seen"]
         missing = missing_key(lab, slug)
         if missing is not None:
             self.end(system, Ending("no_key", "pending", words.status_note("no_key", variable=missing)))
@@ -718,13 +721,16 @@ class Run:
     # ---- what's downstream, and whether the setup changed
 
     def downstream(self, system: System, record: dict[str, Any], envelope: Any) -> dict[str, Any]:
+        from poisson_labs.downstream import not_seen_of
         from poisson_labs.downstream._words import lists_of, words_of
 
         report = system.report
         scenarios: list[tuple[str, str]] = []
+        not_seen: dict[str, Any] | None = None
         whole = False
         try:
             said = words_of(envelope, setup_changed=False)
+            not_seen = not_seen_of(envelope)
             whole = said.whole
             report["downstream"] = {"headline": said.headline, "whole": said.whole,
                                     "lines": [(line.about, line.sentence) for line in said.lines]}
@@ -758,7 +764,7 @@ class Run:
                                                   "lines": [{"about": line.about, "sentence": line.sentence} for line in said.lines]}
         doc["lists"] = listed
         system.files["downstream.json"] = (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        return {"whole": whole, "scenarios": scenarios}
+        return {"whole": whole, "scenarios": scenarios, "not_seen": not_seen}
 
     def setup_changed(self, system: System, names: list[str]) -> bool:
         """Whether the pull request's diff names this system's `poisson.toml` or one of its

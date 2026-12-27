@@ -834,10 +834,18 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
         return out
     # A smoke that names no scenario runs one, and says which it is.
     covers = plan.get("scenarios") or (plan.get("covers") if plan.get("kind") == "smoke" else None)
-    # A comparison that names no scenario covers the ones the change reaches, and says what it leaves out.
-    reach = plan.get("kind") == "compare" and not covers and plan.get("from_node") is None and bool(plan.get("leaves_out"))
-    out.append(f" plan      {plan.get('name')} · {plan.get('kind')} of {plan.get('system')} · "
-               f"{'the scenarios the change reaches' if reach else 'all scenarios' if not covers else ', '.join(covers)}")
+    if covers:
+        which = ", ".join(covers)
+    elif not plan.get("leaves_out"):
+        which = "all scenarios"
+    elif plan.get("kind") == "experiment" and isinstance(plan.get("from_node"), str):
+        # A kept plan that leaves out one whose reach is not known does not say such scenarios are in it.
+        alone = any(isinstance(one, dict) and one.get("outcome") == "unknown" for one in plan["leaves_out"])
+        which = f"the scenarios that reach {_printable(plan['from_node'])}{'' if alone else ' or whose reach is not known'}"
+    else:
+        # The smaller comparison.
+        which = "the scenarios reached or not known"
+    out.append(f" plan      {plan.get('name')} · {plan.get('kind')} of {plan.get('system')} · {which}")
     episodes = plan.get("episodes")
     size = f"{words.fmt('count', episodes)} conversation{'' if episodes == 1 else 's'}" \
         if isinstance(episodes, int) and not isinstance(episodes, bool) else "conversations not known"
@@ -901,12 +909,15 @@ CALLS = "the system's model, the simulated customer's model"
 CALLS_RECORDED = "recorded replies: no key is used and no model is called"
 
 
+def _printable(value: Any) -> str:
+    return "".join(ch for ch in str(value) if ch.isprintable())
+
+
 def _plan_rows(plan: dict[str, Any]) -> list[str]:
     from poisson_labs import words
     from poisson_labs.words import _plan as said
 
-    def shown(value: Any) -> str:
-        return "".join(ch for ch in str(value) if ch.isprintable())
+    shown = _printable
 
     def things(n: int, one: str, many: str) -> str:
         return f"{words.fmt('count', n)} {one if n == 1 else many}"
@@ -933,13 +944,15 @@ def _plan_rows(plan: dict[str, Any]) -> list[str]:
         if isinstance(plan.get("from_node"), str) and plan["from_node"]:
             compares += f", from {shown(plan['from_node'])}"
         out.append(f"           compares  {compares}")
-        left = [one for one in plan.get("leaves_out") or [] if isinstance(one, dict)]
-        if left and plan.get("scenarios") is None and plan.get("from_node") is None:
-            out.append(f"           leaves out {things(len(left), 'scenario', 'scenarios')}: the change does not reach "
-                       f"{'it' if len(left) == 1 else 'them'} in recorded runs")
     elif kind == "baseline" and covers and each is not None:
         out.append(f"           simulates {'every scenario' if not plan.get('scenarios') else things(len(covers), 'scenario', 'scenarios')}, "
                    f"{words.fmt('count', each)} {'time' if each == 1 else 'times'} each")
+    # What the plan leaves out, or what recorded runs did not show and it covers all the same.
+    # Where a person named the scenarios, the plan's first line names them.
+    part = plan.get("from_node") if isinstance(plan.get("from_node"), str) else None
+    reach = None if plan.get("scenarios") else said.reach_line(plan, said.IN_CHAT, part=None if part is None else shown(part))
+    if reach is not None:
+        out.append(f"           {'leaves out' if plan.get('leaves_out') else 'not seen '} {reach}")
     recorded = plan.get("calls") == "recorded replies" or said.RECORDED in (plan.get("says") or [])
     out.append(f"           calls     {CALLS_RECORDED if recorded else CALLS}")
     return out

@@ -27,7 +27,7 @@ jobs:
       POISSON_CAP_USD: "@CAP@"
       POISSON_MONTH_CAP_USD: "@MONTH@"
       POISSON_BASELINE_ON_PUSH: "@ON_PUSH@"
-      POISSON_SCENARIOS: "reached"
+      POISSON_SCENARIOS: "all"
       POISSON_RESULT_TEXT: "no"
     steps:
       - uses: actions/checkout@@CHECKOUT_SHA@  # v@CHECKOUT_V@

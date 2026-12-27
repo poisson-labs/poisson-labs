@@ -120,6 +120,40 @@
   }
   PL.duration = duration;
 
+  // ------------------------------------------------------------------ what recorded runs did not show
+
+  /** The scenarios recorded runs did not show reaching a change: their ids, how many conversations
+   * those runs were, and the UTC days of the first and the last. Read from an answer's own
+   * document, as the server reads a plan's `not_seen` from it. `null` when there is none. */
+  PL.notSeenOf = (doc) => {
+    const rows = (((doc || {}).walk || {}).scenarios || []).filter((x) => x.outcome === "not_seen");
+    if (!rows.length) return null;
+    const ids = new Set(rows.map((x) => x.scenario));
+    const days = (times) => times.filter((at) => at && !isNaN(new Date(at))).map((at) => new Date(at).toISOString().slice(0, 10)).sort();
+    const first = days(((doc.map || {}).scenarios || []).filter((x) => ids.has(x.scenario)).map((x) => x.since));
+    const last = days(rows.map((x) => x.last_at));
+    const end = last[last.length - 1] || null;
+    return { scenarios: [...ids], conversations: rows.reduce((n, x) => n + x.runs, 0), first_day: first[0] || end, last_day: end };
+  };
+
+  /** "in 66 conversations recorded 2026-12-10 to 2026-12-25": how many, and when. */
+  PL.seenIn = (seen) => {
+    const day = (iso) => h("time", { datetime: iso }, iso);
+    return [`in ${plural(seen.conversations, "conversation")} recorded `, day(seen.first_day), seen.first_day === seen.last_day ? null : [" to ", day(seen.last_day)]];
+  };
+
+  /** "5 scenarios were not seen to reach this change, in … recorded …." */
+  PL.notSeenLine = (seen) => {
+    const n = seen.scenarios.length;
+    return [`${plural(n, "scenario")} ${n === 1 ? "was" : "were"} not seen to reach this change, `, PL.seenIn(seen), "."];
+  };
+
+  /** Why `n` scenarios were left out, after the line that says they were. `seen` is `null` for a
+   * plan kept without how many conversations and when. */
+  PL.whyLeftOut = (n, seen, what) => [`${n === 1 ? "It was" : "They were"} not seen to reach ${what}`, seen ? [", ", PL.seenIn(seen)] : " in recorded runs",
+    ". ", PL.OLDER_CODE];
+  PL.OLDER_CODE = "Those runs may be of older code.";
+
   // ------------------------------------------------------------------ copying
 
   function copyText(text) {

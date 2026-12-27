@@ -424,7 +424,9 @@
         reachedScenarios.length ? h("p", { class: "chips" }, reachedScenarios.map((x) => [scenarioChip(s, x.scenario),
           noRuns || !x.runs ? null : h("small", { class: "mut" }, usedBy(x.scenario) && usedBy(x.scenario).used > 0 ? ` ${usedBy(x.scenario).used} of ${usedBy(x.scenario).of} recorded conversations used it ` : ` · ${plural(x.runs, "recorded conversation")} of that scenario `)])) : null,
         noRuns ? h("p", { class: "soft" }, "How often is unknown: no run is recorded yet.") : null));
-      if (typeof sc.not_seen === "number") lines.push(line("not-seen", `Not seen in recorded runs: ${sc.not_seen}`));
+      const unseen = PL.notSeenOf(env);
+      if (typeof sc.not_seen === "number") lines.push(line("not-seen", `Not seen in recorded runs: ${sc.not_seen}`,
+        unseen ? h("p", { class: "soft" }, PL.notSeenLine(unseen), " That is what those runs showed, and they may be of older code.") : null));
       if (typeof sc.unknown === "number") lines.push(line("unknown", `Unknown: ${sc.unknown}`));
       if (typeof counts.not_on_map === "number") lines.push(line("not-on-map", `Not on the map: ${counts.not_on_map}`));
     }

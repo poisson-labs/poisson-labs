@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
+from . import _plan as plan_words
 from . import _text as text
 from ._clean import clean, slot
 from ._lines import panel_limit
@@ -196,8 +197,8 @@ def summary(report: Mapping[str, Any]) -> str:
     broke; `downstream` (`headline`, `lines` as `(about, sentence)` pairs, `whole`) or `None`;
     `changed`, `reaches` and `scenarios`, the downstream lists as `(items, left_out)`; `head`,
     `baseline` (`name`, `commit`) and `behind`; `simulated` (`run`, `of`, `conversations`,
-    `spent`, `cap`, `seconds`); `same`; `not_run` as `(name, outcome)` pairs; `month` (`spent`,
-    `cap`); `edits_workflow`; `started` (`event`, `run`, `attempt`); `ran`, the commands as
+    `spent`, `cap`, `seconds`); `same`; `not_run` as `(name, outcome)` pairs, with `not_seen`, how
+    many conversations did not show them reaching the change and when; `month` (`spent`, `cap`); `edits_workflow`; `started` (`event`, `run`, `attempt`); `ran`, the commands as
     lines; `text`."""
     out = _Out()
     system = str(report.get("system") or "")
@@ -314,7 +315,7 @@ def summary(report: Mapping[str, Any]) -> str:
         out.gap()
     not_run = list(report.get("not_run") or ())
     if not_run:
-        out.line(f"{things(len(not_run), 'scenario')} {'was' if len(not_run) == 1 else 'were'} not run.")
+        out.line(plan_words.left_out(len(not_run), report.get("not_seen"), what="this pull request", asked="by this workflow's setting"))
         out.gap()
         out.table(("scenario not run", "why"), [(code(name, cell=True), OUTCOMES.get(str(outcome), "not known")) for name, outcome in not_run])
     month = report.get("month")

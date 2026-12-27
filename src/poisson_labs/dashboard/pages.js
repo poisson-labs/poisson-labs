@@ -438,9 +438,8 @@
     }
 
     // Where it lands in the system: the path from the changed file through the parts it touched
-    // or reached to the scenarios the change ran. A scenario that was not run is not drawn: on a
-    // plan made by reach it is one whose recorded conversations used nothing the edit touches, and
-    // the page says so above. No count
+    // or reached to the scenarios the change ran. A scenario that was not run is not drawn, and the
+    // page says above that it was not. No count
     // of conversations is put beside a part here: the one at hand counts only those that did
     // not resolve and whose last step was that part, which reads as "how many failed" and is not.
     const facts18 = (map && map.nodes) || {};
@@ -679,7 +678,8 @@
   }
 
   /** "What ran": the conversations and the requests of the comparison, and what was not run. A
-   * request the plan left out because the change does not reach it says so. */
+   * request left out because recorded runs did not show it reaching the change says so, with how
+   * many conversations those were and when. */
   function whatRan(c, tested, notRun, plan, why) {
     const prove = c && !c.not_read ? c.prove : null;
     const event = prove && prove.by_event ? eventOf(prove) : null;
@@ -687,17 +687,19 @@
     const each = cells.length && cells.every((cell) => typeof cell.n_a === "number" && cell.n_a === cells[0].n_a && cell.n_b === cells[0].n_a)
       ? cells[0].n_a : null;
     const known = tested.conversations !== undefined && tested.conversations !== null;
-    // Left out by its reach: a comparison that named no scenario, and no part to start from.
-    const byReach = !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node;
+    // The smaller comparison: it named no scenario, and left these out as not seen.
+    const unseen = new Set(((plan && plan.leaves_out) || []).filter((x) => x && x.outcome === "not_seen").map((x) => x.scenario));
+    const byReach = !!plan && plan.kind === "compare" && !plan.scenarios && notRun.every((id) => unseen.has(id));
+    const dated = byReach && plan.not_seen ? plan.not_seen : null;
     return h("div", { class: "sheet", "data-piece": "what-ran" }, h("div", { class: "sh" }, h("span", {}, num(2), "What ran")),
       h("p", { class: "pad" }, known ? `The same ${tested.conversations} conversations before and after` : "The same conversations before and after",
         cells.length ? `: ${plural(cells.length, "request")}` : "", each !== null ? `, ${each} each` : "", ".",
         notRun.length ? [" ", notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)]), notRun.length === 1 ? " was not run" : " were not run",
-          byReach ? `: none of ${notRun.length === 1 ? "its" : "their"} recorded conversations used what the edit touches.` : "."] : null),
+          dated ? ", as asked. " : byReach ? ". " : ".", byReach ? PL.whyLeftOut(notRun.length, dated, "this change") : null] : null),
       why || null);
   }
 
-  /** "Why these requests?": the evidence a plan made by reach chose its requests on, one click
+  /** "Why these requests?": the evidence the smaller comparison chose its requests on, one click
    * from the count. The parts the change touched or reached, as the map names them, and for
    * each request how many of its recorded conversations used one of them. The counts are the
    * map's own groups of conversations, added up. `null` where the map holds no such record. */
@@ -711,7 +713,7 @@
       .reduce((n, x) => n + x.runs, 0);
     const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "why-these", "aria-expanded": "false" }, "Why these requests?");
     const body = h("div", { "data-piece": "why-these-body", hidden: true },
-      h("p", { class: "pad" }, "The lab ran the requests whose recorded conversations used a part the edit touches. Those parts, on the system map: ",
+      h("p", { class: "pad" }, "The lab ran the requests whose recorded conversations used a part the edit touches, or whose reach is not known. Those parts, on the system map: ",
         h("span", { class: "chips" }, parts.map((id) => (nodes.has(id) ? partChip(s, id, nodes.get(id).name) : h("code", {}, id)))), "."),
       h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Request", "Recorded conversations that used one of those parts", ""].map((t) => h("th", {}, t)))),
@@ -1621,8 +1623,22 @@
     // Each left-out scenario's reach: the pair's own outcome, else the walk's.
     const reachOf = (p) => (p.outcome !== null && p.outcome !== undefined ? p.outcome
       : (((walk && walk.scenarios) || []).find((x) => x.scenario === p.scenario) || {}).outcome || null);
-    const reachKnown = !!walk || leaves.some((p) => p.outcome !== null && p.outcome !== undefined);
-    const unknownLeft = leaves.filter((p) => reachOf(p) === "unknown").length;
+    // What recorded runs did not show, as the plan holds it: `null` where there is none, where the
+    // reach was not worked out, and in a plan kept without it.
+    const notSeen = plan.not_seen && (plan.not_seen.scenarios || []).length ? plan.not_seen : null;
+    const leavesOut = () => {
+      const one = leaves.length === 1;
+      const allNotSeen = leaves.every((p) => reachOf(p) === "not_seen");
+      const head = `${plural(leaves.length, "scenario")} ${one ? "is" : "are"} left out`;
+      if (plan.scenarios && plan.scenarios.length) {
+        const unknown = leaves.filter((p) => reachOf(p) === "unknown").length;
+        return [`${head}, as asked.`, unknown ? ` Whether the change reaches ${one ? "it" : `${unknown} of them`} is not known.` : null,
+          notSeen && leaves.some((p) => reachOf(p) === "not_seen") ? [" ", PL.notSeenLine(notSeen), " ", PL.OLDER_CODE] : null];
+      }
+      // A plan that leaves out one whose reach is not known does not say why it left them out.
+      if (!allNotSeen) return `${head}.`;
+      return [head, notSeen ? ", as asked. " : ". ", PL.whyLeftOut(leaves.length, notSeen, plan.kind === "experiment" && plan.from_node ? plan.from_node : "this change")];
+    };
     const progress = job && job.progress ? job.progress : null;
     // The plan's size as Prove's dry run gives it: conversations for each scenario, and for a
     // comparison a side. What it could catch is Prove's design figure for the whole run.
@@ -1790,6 +1806,21 @@
         Object.assign({ kind: "compare", scenarios: null }, plan.arm ? { arm: plan.arm } : {}, plan.where ? { where: plan.where } : {})),
         h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
 
+    // The full comparison says what recorded runs did not show and it covers all the same, and
+    // offers the smaller one (`reached=1` shows it beside this one). With every scenario not seen
+    // the smaller one has nothing to run, so it is not offered.
+    const full = plan.kind === "compare" && !(plan.scenarios || []).length && !leaves.length && !!notSeen;
+    const canSmaller = full && notSeen.scenarios.length < covers.length && (pageState === "planned" || pageState === "not-ready");
+    const oneSeen = full && notSeen.scenarios.length === 1;
+    const notSeenLine = full ? h("p", { "data-piece": "not-seen" }, PL.notSeenLine(notSeen), oneSeen ? " It is in this plan." : " They are in this plan.",
+      canSmaller ? [` To leave ${oneSeen ? "it" : "them"} out: `, h("a", { class: "lnk", href: `${routes.run(s, plan.name)}?reached=1` }, "plan the smaller comparison")] : null) : null;
+    const smallerSheet = canSmaller && r.q.get("reached") === "1" ? h("div", { class: "sheet", "data-piece": "run-reached" },
+      h("div", { class: "sh" }, "The smaller comparison"),
+      h("p", { class: "pad soft" }, "The same comparison over the scenarios this change reaches or whose reach is not known. Planning it writes a plan beside this one and starts nothing."),
+      h("div", { class: "pad acts" }, planButton(ctx, "Plan the smaller comparison", `/systems/${enc(s)}/plans`,
+        Object.assign({ kind: "compare", all: false }, plan.arm ? { arm: plan.arm } : {}, plan.where ? { where: plan.where } : {})),
+        h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
+
     const calls = plan.calls ? [plan.calls.client, plan.calls.model].filter(Boolean).join(" · ") : null;
     const resultSheet = ended && found ? experimentResult(s, found, runNames, (sideRows || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : [])), success) : null;
     return show(ctx, "P4", pageState,
@@ -1799,11 +1830,12 @@
       h("div", { class: "sheet" }, facts),
       touchSheet,
       allSheet,
+      smallerSheet,
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "What it compares"), h("dd", {}, plan.kind === "compare" ? [armShort({ arm: plan.arm || { kind: "working_tree" } }), plan.does && plan.does.against ? [" against ", runChip(s, plan.does.against, true)] : ""] : plan.kind === "baseline" ? "nothing: a baseline is what later changes are compared with" : "one conversation"),
-        h("dt", {}, "What it covers"), h("dd", {}, covers.length ? h("span", { class: "chips" }, covers.map((id) => scenarioChip(s, id))) : "every scenario of the set"),
+        h("dt", {}, "What it covers"), h("dd", {}, covers.length ? h("span", { class: "chips" }, covers.map((id) => scenarioChip(s, id))) : "every scenario of the set", notSeenLine),
         leaves.length ? [h("dt", {}, "What it leaves out"), h("dd", { "data-piece": "leaves-out" },
-          h("span", {}, `${leaves.length} ${leaves.length === 1 ? "is" : "are"} left out`, reachKnown ? (unknownLeft ? `, and ${unknownLeft} of those ${unknownLeft === 1 ? "is" : "are"} unknown, not clear` : ", each clear of this change") : ""), " ",
+          h("span", {}, leavesOut()), " ",
           h("span", { class: "chips" }, leaves.map((p) => [scenarioChip(s, p.scenario), REACH_WORDS[reachOf(p)] ? h("small", {}, REACH_WORDS[reachOf(p)]) : null])),
           allLink ? [" ", allLink] : null)] : null,
         h("dt", {}, "What it calls"), h("dd", {}, calls ? h("code", {}, calls) : h("span", { class: "mut" }, "not known"),
@@ -1877,6 +1909,8 @@
       const go = planButton(ctx, "Plan it with these", `/plans/${enc(plan.name)}/revise`, () => {
         const picked = boxes.map((l) => l.querySelector("input")).filter((x) => x.checked).map((x) => x.value);
         const body = { scenarios: picked.length === every.length ? null : picked };
+        // Every box ticked asks for every scenario, on the smaller comparison's plan too.
+        if (picked.length === every.length && plan.kind === "compare") body.all = true;
         if (cap.value && cap.value !== plan.cap_usd) body.cap_usd = cap.value;
         return body;
       });
