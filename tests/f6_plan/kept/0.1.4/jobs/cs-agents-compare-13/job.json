@@ -1,0 +1,103 @@
+{
+  "schema": "poisson.lab.job/1",
+  "job": {
+    "schema": "poisson.api.job/1",
+    "id": "job_01mat5h8d27avzjnzynka773s1",
+    "name": "cs-agents-compare-13",
+    "tenant": "local",
+    "install": "ins_01jd3k8f2q9x7v5b4n6m8p0r2t",
+    "by": {
+      "id": "local",
+      "name": null
+    },
+    "created_at": "2026-12-26T21:53:57Z",
+    "system": "cs-agents",
+    "kind": "compare",
+    "status": "done",
+    "started": {
+      "by": {
+        "id": "local",
+        "name": null
+      },
+      "client": "cli",
+      "trigger": "manual",
+      "plan": "cs-agents-compare-13",
+      "at": "2026-12-26T21:53:57Z"
+    },
+    "started_at": "2026-12-26T21:53:57Z",
+    "ended_at": "2026-12-26T21:53:57Z",
+    "progress": {
+      "episodes_done": 90,
+      "episodes_total": 90,
+      "spent_usd": "0",
+      "cap_usd": "60.00",
+      "failed_not_agent": 0,
+      "eta_s": null
+    },
+    "result": {
+      "kind": "comparison",
+      "id": "cmp_4y4yd0fy6a1sgykx5eg89ny7nd",
+      "name": "cs-agents-compare-13",
+      "verdict": "worse",
+      "sentence": "resolved: 0 safer, 1 worse (paired test on shared seeds)"
+    },
+    "stop_reason": null,
+    "queued_behind": null,
+    "where": "this_machine",
+    "record": {
+      "id": "res_2ga6k14ramemjkj97cgpzydb5t",
+      "send": false,
+      "system_id": "cs-agents"
+    }
+  },
+  "plan": "cs-agents-compare-13",
+  "runs": [
+    {
+      "name": "cs-agents-arm-13",
+      "role": "arm",
+      "prove_run": "prove-run-made-17-3c2e",
+      "commit": {
+        "sha": "9e4ac3a9f4c058b9295c1435fbb951802409c010",
+        "branch": "main",
+        "dirty": true
+      },
+      "core_sha256": "df12484b1bed0b9f591776f2c2edf79797349790e2b32f224a34c501ae542ead",
+      "arm": "working_tree",
+      "spent_usd": "0",
+      "tree": "1481ac817b8d0da1b221095ba1b74d8c0cdc701ca8c4e8b110eb2bde80fc9132",
+      "setup_sha256": "af61f56f5be737cd709af948cff733b4003a03d5084548644041739ae146e7fd",
+      "pinned_date": "2026-12-26",
+      "repeats": {
+        "refund-simple": 30,
+        "refund-partial": 30,
+        "sc-flaky": 30
+      }
+    }
+  ],
+  "comparison": {
+    "name": "cs-agents-compare-13",
+    "before": "cs-agents-base-2",
+    "after": "cs-agents-arm-13",
+    "label": null,
+    "files": [
+      "agent/refunds.py"
+    ],
+    "arm": {
+      "kind": "working_tree",
+      "ref": null,
+      "model": null
+    },
+    "left_out": [],
+    "demo_side": null,
+    "edit": [
+      {
+        "path": "agent/refunds.py",
+        "text": "diff --git a/agent/refunds.py b/agent/refunds.py\nindex 42619aa..db4c929 100644\n--- a/agent/refunds.py\n+++ b/agent/refunds.py\n@@ -4,3 +4,5 @@\n def issue_refund(order):\n     order[\"refunded\"] = True\n     return order\n+\n+LIMIT = 100\n"
+      }
+    ]
+  },
+  "failed": null,
+  "idempotency_key": "contract-tests-8d9ca6836f49460981522127dceaffe8",
+  "body_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "call": "/api/v1/plans/cs-agents-compare-13/start"
+}

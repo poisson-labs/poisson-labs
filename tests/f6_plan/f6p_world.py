@@ -58,20 +58,27 @@ def envelope(scenarios: Mapping[str, str], *, whole: bool = True) -> Callable[[P
     """Rewrites the fixture's downstream answer for the working tree: each scenario's outcome
     (`reached`, `not_seen`, `unknown`), and whether the answer is the whole answer. The fixture's
     own is not: one declared repo is not a checkout, so it was not looked at. For a
-    whole answer every declared repo was looked at and every changed path was placed."""
+    whole answer every declared repo was looked at and every changed path was placed. Each
+    scenario with runs has 39: from 2026-11-03 to 2026-11-15 where it was not seen, and from
+    2026-11-01 to 2026-11-20 where it is reached."""
 
     def mutate(folder: Path) -> None:
         manifest = json.loads((folder / "fixture.json").read_text(encoding="utf-8"))
         case = next(c for c in manifest["upstream"]["cases"] if c["case"] == "working_tree")
         file = folder / case["envelope"]
         doc = json.loads(file.read_text(encoding="utf-8"))
-        rows = []
+        rows, held = [], []
         for name, outcome in scenarios.items():
             runs = None if outcome == "unknown" else 39
+            # A reached scenario's runs begin before those of one not seen, and end after them.
+            since, last = ("2026-11-01T12:00:00Z", "2026-11-20T11:00:00Z") if outcome == "reached" else \
+                ("2026-11-03T12:00:00Z", "2026-11-15T11:00:00Z")
             rows.append({"scenario": name, "outcome": outcome, "reason": "no_runs" if outcome == "unknown" else None, "runs": runs,
                          "reaching": 27 if outcome == "reached" else (0 if outcome == "not_seen" else None),
-                         "last_at": None if runs is None else "2026-11-15T11:00:00Z", "stale": False, "per_change": []})
-        doc["walk"]["scenarios"] = rows
+                         "last_at": None if runs is None else last, "stale": False, "per_change": []})
+            if runs is not None:
+                held.append({"scenario": name, "runs": runs, "since": since, "last_at": last, "reaches": [{"nodes": [], "runs": runs}]})
+        doc["walk"]["scenarios"], doc["map"]["scenarios"] = rows, sorted(held, key=lambda row: row["scenario"])
         counts = doc["counts"]["scenarios"]
         counts.update(total=len(rows), reached=sum(o == "reached" for o in scenarios.values()),
                       not_seen=sum(o == "not_seen" for o in scenarios.values()), unknown=sum(o == "unknown" for o in scenarios.values()),

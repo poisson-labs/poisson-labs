@@ -1,0 +1,33 @@
+{
+  "schema": "poisson-prove.sweep/1",
+  "verdict": "done",
+  "sentence": "90 of 90 rollouts ran.",
+  "run_id": "prove-run-made-17-3c2e",
+  "run_name": "cs-agents-arm-13",
+  "plan": {
+    "rollouts": 90,
+    "cells": 3,
+    "replicates": 30,
+    "backend": "local",
+    "target": "agent/app.py:answer",
+    "cost": "about $3.60",
+    "lines": []
+  },
+  "cost": {
+    "compute_usd": 0.0,
+    "agent_usd_per_rollout": 0.04,
+    "agent_usd": 3.6,
+    "agent_basis": "spec",
+    "total_usd": 3.6,
+    "cap_usd": null
+  },
+  "design_mde": null,
+  "status": "complete",
+  "rows": 90,
+  "with_outcome": 90,
+  "no_outcome": 0,
+  "timed_out": 0,
+  "wall_time_s": 0.0,
+  "stopped_by": null,
+  "next": []
+}
