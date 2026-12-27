@@ -352,10 +352,15 @@ MISSING = {
         "the model's name is not written as text where the agent is built. write it there (model=\"NAME\"), or press e "
         "at block 1 and write requested = \"NAME\" under [model], and for a conversation simuser_model = \"NAME\" under "
         "[conversation].")),
+    "success": ("no success", (
+        "no fixed reply found here is known to mean that the work was done, so you name the success. press e at block 3 and "
+        "write under [outcomes] success = \"resolved\", and default = \"resolved\" if every reply that no [[rule]] names is a "
+        "success. if not, make default a failure and add a [[rule]] that tells a success.")),
 }
 #: The key of the check's problem each missing part gives, so a part once said is not said twice.
 _MISSING_KEYS = {"hosts": "entry", "entry.kind": "entry", "entry.target": "entry", "conversation.turn_target": "entry",
-                 "scenarios": "scenarios", "model.requested": "model", "conversation.simuser_model": "model"}
+                 "scenarios": "scenarios", "model.requested": "model", "conversation.simuser_model": "model",
+                 "outcomes.success": "success", "outcomes.default": "success"}
 SKILL_ROUTE = "or give the setup to your coding agent, which can write what this read cannot: poisson mcp install --for claude-code --skill"
 CHOOSE_HEAD = "{n} functions here could be the entry, the one function Poisson calls to start a conversation:"
 CHOOSE_PROMPT = "which one? type its number: "
