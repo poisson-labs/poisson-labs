@@ -104,13 +104,17 @@ MAY_NAME: dict[str, tuple[str, ...]] = {
 
 CLOUD: tuple[tuple[str, str], ...] = (("/cloud", "the send setting, this repo's"),)
 CLOUD_FORMS: tuple[str, ...] = ("/cloud", "/cloud send on", "/cloud send off")
-#: The three lines `/cloud` answers with. While nothing is sent to Poisson Cloud from this version,
-#: no line says results are or will be sent.
+#: The three lines `/cloud` answers with. Where the commands of Poisson Cloud are not open, the third says
+#: that this version sends nothing; where they are, it is the first of the four below that holds.
 CLOUD_IS = "[cloud] send is {state} in poisson.toml"
 CLOUD_NOT_SET = "[cloud] send is not set in poisson.toml"
 CLOUD_NOW = "[cloud] send is now {state} in poisson.toml"
 CLOUD_WHOSE = "this is this repo's setting, so it is your team's."
 CLOUD_NOTHING_SENT = "this version sends nothing from this machine, whatever the setting reads."
+CLOUD_NOT_SIGNED_IN = "not signed in, so nothing is sent. run poisson login in a terminal."
+CLOUD_OFF = "nothing of this repo is sent from this machine: the setting is off."
+CLOUD_NO_YES = "nothing of this repo is sent from this machine: you have not said yes here. /cloud send on"
+CLOUD_SENDS = "this machine sends this repo's results to Poisson Cloud (team {team})."
 _STAGE_2 = (LISTED, dict(MAY_NAME))
 #: What a model may name once the local server answers: the three result commands, `/fixcheck`,
 #: `/keys`, and `/plan` in its fix and experiment forms alone.

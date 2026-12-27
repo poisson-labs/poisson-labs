@@ -135,7 +135,8 @@ def test_the_document_has_these_keys_and_these_words(box: Box, cloud: StandIn) -
     box.signed_in(cloud)
     held = json.loads(box.run("cloud", "--json").out)
     assert held == {"schema": "poisson.lab.cloud_status/1", "signed_in": "yes", "address": cloud.origin, "team": "fixture-team", "by": "Robin Tester",
-                    "until": s.ENDS, "system": {"id": "cs-agents-prod", "name": "cs-agents", "id_taken": True, "send": held["system"]["send"]}}
+                    "until": s.ENDS, "system": {"id": "cs-agents-prod", "name": "cs-agents", "id_taken": True, "send": held["system"]["send"],
+                               "answer": None, "last_sent": None, "last_try": None}}
     cloud.script("O3", says(503, "unavailable"))
     assert json.loads(box.run("cloud", "--json").out)["signed_in"] == "not_said"
     cloud.end_token(str(box.token()))

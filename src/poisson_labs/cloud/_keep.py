@@ -18,7 +18,7 @@ import hashlib
 import json
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -168,13 +168,18 @@ def _there(file: Path) -> bool | None:
     return True
 
 
-def _read(file: Path) -> bytes:
+def read_file(file: Path) -> bytes:
     """A file of this person's own that nobody else can write; `OSError` for any other."""
     with file.open("rb") as held:
-        about = os.fstat(held.fileno())
-        if about.st_uid != os.geteuid() or about.st_mode & 0o022:
+        if not trusted(held.fileno()):
             raise PermissionError(file.name)
         return held.read()
+
+
+def trusted(at: int) -> bool:
+    """Whether an open file is this person's own and nobody else can write it."""
+    about = os.fstat(at)
+    return about.st_uid == os.geteuid() and not about.st_mode & 0o022
 
 
 def kept() -> bool:
@@ -191,7 +196,7 @@ def account() -> dict[str, Any] | None:
     """The account kept, with every key this version writes, or `None` where there is none or it is
     not one this version reads."""
     try:
-        held = json.loads(_read(_account_file()).decode("utf-8"))
+        held = json.loads(read_file(_account_file()).decode("utf-8"))
         by = held["by"]
         _address.split(held["address"])
         whole = (held["schema"] == SCHEMA and held["kept"] in (KEYCHAIN, FILES) and isinstance(held["team"], str)
@@ -211,7 +216,7 @@ def token(where: str) -> str | None:
             return None if code == _NO_ITEM else UNREADABLE
     else:
         try:
-            raw = _read(_token_file())
+            raw = read_file(_token_file())
         except FileNotFoundError:
             return None
         except OSError:
@@ -245,16 +250,36 @@ def left_over() -> bool:
 # --- keeping and removing -------------------------------------------------------------------------
 
 
-def _write(file: Path, text: str) -> None:
+def write_file(file: Path, raw: bytes) -> None:
     """Write a file whole or not at all, never readable by anybody else, not even for a moment."""
+    with to_write(file, raw) as put:
+        put()
+
+
+@contextmanager
+def to_write(file: Path, raw: bytes) -> Iterator[Callable[[], None]]:
+    """The file, written whole beside its place, and what puts it there. Where it could not be put
+    there that is known now, by `OSError`; where nobody puts it there, nothing of it is left."""
+    if file.is_dir():
+        raise IsADirectoryError(file.name)
     temporary = file.with_name(f".{file.name}.{secrets.token_hex(4)}")
     try:
-        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as out:
-            out.write(text)
-        os.replace(temporary, file)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+            out.write(raw)
+        yield lambda: os.replace(temporary, file)
+    finally:
+        if temporary.exists():
+            temporary.unlink(missing_ok=True)
+
+
+def make_folder() -> None:
+    """The folder, made where there is none, and its owner's alone either way."""
+    folder().mkdir(parents=True, mode=0o700, exist_ok=True)
+    os.chmod(folder(), 0o700)
+
+
+def _write_account(about: dict[str, Any]) -> None:
+    write_file(_account_file(), (json.dumps(about, indent=2) + "\n").encode("utf-8"))
 
 
 def keep(text: str, about: dict[str, Any]) -> tuple[str, bool]:
@@ -263,8 +288,7 @@ def keep(text: str, about: dict[str, Any]) -> tuple[str, bool]:
     Whatever stops it raises `NotKept`. Once it is done the door to Ctrl-C stays shut, for the caller
     to say so."""
     try:
-        folder().mkdir(parents=True, mode=0o700, exist_ok=True)
-        os.chmod(folder(), 0o700)
+        make_folder()
         with held():
             _ctrl_c.shut()
             if (another := _there(_account_file())) is not False:
@@ -275,15 +299,41 @@ def keep(text: str, about: dict[str, Any]) -> tuple[str, bool]:
                 _go_on()
                 copy = NOTHING if there else _out_of_keychain(False)
                 if not there:
-                    _write(_token_file(), text + "\n")
-                _write(_account_file(), json.dumps({"schema": SCHEMA, **about, "kept": KEYCHAIN if there else FILES,
-                                                    "token_check": _check(about["address"], text), "cli_ended_at": None}, indent=2) + "\n")
+                    write_file(_token_file(), (text + "\n").encode("ascii"))
+                _write_account({"schema": SCHEMA, **about, "kept": KEYCHAIN if there else FILES,
+                                "token_check": _check(about["address"], text), "cli_ended_at": None})
                 _go_on()
             except (OSError, NotKept) as stop:
                 raise NotKept(stop.why if isinstance(stop, NotKept) else REFUSED, _remove(there)) from None
             return KEYCHAIN if there else FILES, bool(copy)
     except OSError:
         raise NotKept(REFUSED) from None
+
+
+def note_ended(about: dict[str, Any]) -> bool:
+    """Note that Poisson Cloud says this sign-in has ended: its token is never sent again. Another
+    sign-in that is kept here by now is left as it is. `False` where the note could not be written:
+    the next call with that token is then told the same."""
+    try:
+        with held():
+            kept_now = account()
+            if kept_now is not None and kept_now["token_check"] == about["token_check"]:
+                _write_account({**kept_now, "cli_ended_at": _clock.stamp()})
+    except OSError:
+        return False
+    return True
+
+
+def has_ended(about: dict[str, Any]) -> bool:
+    """Whether that was noted of this account."""
+    return about.get("cli_ended_at") is not None
+
+
+def still(about: dict[str, Any]) -> bool:
+    """Whether the sign-in kept here now is this very one, and has not ended. The keychain is not asked:
+    the account holds a digest of its token, and no two sign-ins have the same."""
+    kept_now = account()
+    return kept_now is not None and not has_ended(kept_now) and kept_now["token_check"] == about["token_check"]
 
 
 def _go_on() -> None:

@@ -138,6 +138,8 @@ which the tests hand on to every child process.
 | `test_f4_first_run_dashboard.py` | the dashboard opened once after the first run |
 | `test_f4_setup_walk_problems.py` | the setup walk's problems, each at its block |
 | `test_f4_cloud.py` | `/cloud` and the send setting |
+| `test_f4_answer_ends_with_enter.py` | a question at a terminal is answered by a line that Enter ended |
+| `test_f4_line_ends_with_enter.py` | the plain chat's prompt and the hidden question take a line that Enter ended, and what Ctrl-C leaves of the lines before it |
 | `test_f4_team_by.py`, `test_f4_decided_by_writes.py`, `test_f4_decided_by_import.py`, `test_f4_harness_tape_send_no_by.py` | no person's name sent to a team container |
 | `f4_support.py` | the chat's fixed text, the box, the three ways in, the terminal, readers of what was printed and kept |
 | `f4_screen.py` | the terminal's screen |
