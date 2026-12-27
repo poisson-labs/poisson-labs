@@ -107,11 +107,12 @@ def here(start: str | None = None) -> System | None:
 
 
 def home() -> Path:
-    """The lab's home: the very path the local server is found under, so that the names it registered, and
-    the system of a folder with them, are looked for nowhere else."""
-    from poisson_labs.server import client
+    """The lab's home, by the real path the variable leads to: the very one the local server is found under,
+    so that the names it registered, and the system of a folder with them, are looked for nowhere else."""
+    from poisson_labs import client
 
-    return client.home_folder()
+    given = os.environ.get(client.HOME_VARIABLE)
+    return Path(os.path.realpath(given)) if given else client.home_folder()
 
 
 def of(folder: Path) -> System | None:
