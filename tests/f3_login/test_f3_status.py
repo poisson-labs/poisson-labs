@@ -7,6 +7,7 @@ import re
 import secrets
 import unicodedata
 
+import f3_lines as lines
 import f3_support as s
 import poisson_contract_tests.cloud as cloud_module
 import pytest
@@ -25,7 +26,7 @@ def head(cloud: StandIn, signed: str) -> str:
 
 
 def folder(name: str = "cs-agents", system: str = "cs-agents-prod", setting: str = "[cloud] send is on in poisson.toml") -> str:
-    return f"\nthis folder     {name}\n  system id     {system}\n  name          {name}\n  the setting   {setting}\n"
+    return f"\nthis folder     {name}\n  system id     {system}\n  name          {name}\n  the setting   {setting}\n" + lines.NOT_ASKED + lines.NOTHING_YET
 
 
 HOLDS = f"Robin Tester, team fixture-team, until {s.ENDS}"

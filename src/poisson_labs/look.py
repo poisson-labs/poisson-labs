@@ -962,20 +962,28 @@ class _Look:
         """The lab's local server on the person's own lab home: the one that is running, or one
         started as `poisson up` starts it, which goes on after this command. Run with nothing
         installed, a server this command started ends with it."""
-        from poisson_labs.server import client
+        from poisson_labs.server import _probe, client
 
         said: list[str] = []
+        began: list[int] = []           # the port of the server, when this command started it
         found = client.find("cli")
         if found is None:
             # The demo has no flag for a port, and a person who ran it with nothing installed has
             # no `poisson up --port` to type: when another program holds the usual port, the
             # server is started on a free one, and the command says so.
             wanted, free = client.a_free_port()
-            found = client.started("cli", port=lambda port: None, failed=said.append, on=free)
+            found = client.started("cli", port=began.append, failed=said.append, on=free)
+            tried = free if free is not None else wanted
+            if found is None and tried is not None and _probe.listening(tried):
+                # The port was free when it was looked at and another program has it now, as when
+                # two demos are started in the same second: a free one is looked for once more.
+                said.clear()
+                wanted, free = client.a_free_port()
+                found = client.started("cli", port=began.append, failed=said.append, on=free)
             if found is None:
                 raise _Refused(NO_SERVER, *[line for line in said if line])
-            self.stop_server = not installed
-            if free is not None and wanted is not None:
+            self.stop_server = bool(began) and not installed
+            if began and free is not None and wanted is not None:
                 self.port_moved = PORT_MOVED.format(wanted=wanted, port=found.port)
         self.lab, self.borrowed = _Patient(found), True
         return self.lab

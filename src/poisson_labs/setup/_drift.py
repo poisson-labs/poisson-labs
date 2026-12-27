@@ -240,7 +240,13 @@ class _Look:
         have = self.current.get("outcomes") if isinstance(self.current.get("outcomes"), dict) else {}
         rules = self.want.get("rule") or []
         have_rules = self.current.get("rule") if isinstance(self.current.get("rule"), list) else []
-        equal = all(have.get(k) == v for k, v in want.items()) and have_rules == rules
+        if "success" not in want and isinstance(have.get("success"), str):
+            # The repo does not say what success is and the file does, so what each reply counts as
+            # is the person's: the file is behind only on a reply or an exception it has no rule for.
+            told = [(r.get("when"), r.get("path"), r.get("value")) for r in have_rules if isinstance(r, dict)]
+            equal = all((r.get("when"), r.get("path"), r.get("value")) in told for r in rules)
+        else:
+            equal = all(have.get(k) == v for k, v in want.items()) and have_rules == rules
         run = self.group("outcomes", "rule")
         if run is None or run[0].path != "outcomes" or len([t for t in run if t.path == "outcomes"]) != 1:
             return None, "", equal

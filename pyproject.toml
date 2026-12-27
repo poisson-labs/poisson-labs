@@ -99,8 +99,13 @@ only-include = ["src/poisson_labs"]
 [tool.hatch.build.targets.wheel]
 packages = ["src/poisson_labs"]
 
-# No [tool.pytest.ini_options] here on purpose: the test folders have no __init__.py and each
-# is run by its path, one folder to a process (CONTRIBUTING.md).
+# No test paths here on purpose: the test folders have no __init__.py and each is run by its
+# path, one folder to a process (CONTRIBUTING.md).
+# A test's temporary folder is removed as soon as the test passes, and a failed test's is kept
+# from the last run alone: kept whole, every run's folders stay and fill the disk.
+[tool.pytest.ini_options]
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 
 # `ruff check .` holds the tree to Python's errors and pyflakes. In tests, an import kept for its
 # side effect, a name kept for a failure's message and an f-string with no field are allowed.

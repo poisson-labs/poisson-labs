@@ -27,7 +27,8 @@ the three folders:
   (STAND-IN, as the loader's stand-in does: real Prove prints no document then);
 - a person's stop: SIGINT or SIGTERM ends the run `partial`, prints the stopped document and
   exits 130; a stop that comes while the stand-in is still starting is held from its first
-  statement and ends the run the same way, before any conversation;
+  statement and ends the run the same way, before any conversation; one that comes after the run's
+  last conversation, or after another stop, is ignored, so what the run was is always written down;
 - the store: `<store>/<run>/manifest.json`, `events.jsonl` (`planned`, `started`, one
   `progress` for each conversation, then `finished` or `interrupted`), `rows.jsonl`, and
   `entry.json`, whole or absent;
@@ -516,6 +517,12 @@ def _write_entry(fx: Any, s: Sweep) -> None:
     os.replace(part, s.folder / "entry.json")
 
 
+def _hear_no_more() -> None:
+    """The conversations are over, and what is left is to write the run down."""
+    for one in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(one, signal.SIG_IGN)
+
+
 def make_run(fx: Any, s: Sweep) -> dict[str, Any]:
     """Run the sweep's conversations into the store and return its `sweep/1` document, or the
     stopped document of a person's stop (`s.end` says which). Nothing is printed here."""
@@ -548,10 +555,10 @@ def make_run(fx: Any, s: Sweep) -> dict[str, Any]:
     def interrupted(*_: object) -> None:
         raise KeyboardInterrupt
 
-    signal.signal(signal.SIGINT, interrupted)
-    signal.signal(signal.SIGTERM, interrupted)
     rows = s.folder / "rows.jsonl"
     try:
+        signal.signal(signal.SIGINT, interrupted)
+        signal.signal(signal.SIGTERM, interrupted)
         if HELD:
             # a stop that came while the stand-in was starting: the run ends as it would had it
             # come once the run had begun, before any conversation
@@ -578,7 +585,9 @@ def make_run(fx: Any, s: Sweep) -> dict[str, Any]:
                     break
             if s.stop:
                 break
+        _hear_no_more()
     except KeyboardInterrupt:
+        _hear_no_more()
         s.ended_at = event("interrupted", {"kept": s.done - s.errored, "status": "partial"})
         s.status, s.end, s.ended_ns = "partial", "interrupted", time.time_ns()
         _write_entry(fx, s)

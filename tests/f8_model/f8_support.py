@@ -264,7 +264,7 @@ def route_schema(names: Sequence[str]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "command": {"enum": [*names, "none"]},
-            "args": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 4},
+            "args": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 13},
         },
         "required": ["command", "args"],
         "additionalProperties": False,

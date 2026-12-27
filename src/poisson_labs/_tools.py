@@ -499,15 +499,15 @@ def tools(lab: Lab, commands: Commands, folder: str) -> dict[str, Tool]:
             tool.value = f"{tool.version} · {tail}"
             tool.next = commands.one("--force-reinstall " + _pin(name, "==", str(tool.version)), reinstall=True)
             tool.step = f"{name} {tool.version} does not start. run: {tool.next}"
-        elif name == TASKS and not _tokenizer_there():
-            tool.state = "not_set_up"
-            tool.next = TASKS_SET_UP
-            tool.value = f"{tool.version} · its tokenizer is not fetched yet. {TASKS_NEEDS_IT}. run: {TASKS_SET_UP}"
-        elif tool.tested is not None and version_key(tool.tested) is not None and version_key(tool.version) > version_key(tool.tested):  # type: ignore[operator]
+            continue
+        tool.value = str(tool.version)
+        if tool.tested is not None and version_key(tool.tested) is not None and version_key(tool.version) > version_key(tool.tested):  # type: ignore[operator]
             tool.state = "newer_than_tested"
-            tool.value = f"{tool.version} · newer than this poisson-labs was tested with ({tool.tested})"
-        else:
-            tool.value = str(tool.version)
+            tool.value += f" · newer than this poisson-labs was tested with ({tool.tested})"
+        if name == TASKS and not _tokenizer_there():
+            tool.state = "not_set_up"           # the one with a step left, so it is the state; the line says both
+            tool.next = TASKS_SET_UP
+            tool.value += f" · its tokenizer is not fetched yet. {TASKS_NEEDS_IT}. run: {TASKS_SET_UP}"
     return found
 
 

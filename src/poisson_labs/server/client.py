@@ -50,8 +50,9 @@ def in_team_container() -> bool:
 
 
 def home_folder() -> Path:
+    """The lab's home: the folder `POISSON_LAB_HOME` leads to, by its real path, else `~/.poisson/lab`."""
     given = os.environ.get("POISSON_LAB_HOME")
-    return Path(given) if given else Path(os.path.expanduser("~")) / ".poisson" / "lab"
+    return Path(os.path.realpath(given)) if given else Path(os.path.expanduser("~")) / ".poisson" / "lab"
 
 
 @dataclass

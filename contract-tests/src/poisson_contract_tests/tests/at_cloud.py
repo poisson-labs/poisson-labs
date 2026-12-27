@@ -156,7 +156,7 @@ def poll(api: Api, value: str) -> Reply:
 
 
 def connect(api: Api, backend: Any, member: str = "member") -> dict:
-    """A whole sign-in: the code, the person's yes, and the poll that answers the two tokens."""
+    """A whole sign-in: the code, the person's yes, and the poll that answers the token."""
     started = start_sign_in(api)
     need(backend, "approve")(started["user_code"], member)
     return {**poll(api, started["poll"]).must_be(201).json, "poll": started["poll"]}

@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import UTC, datetime
+
+from poisson_labs.cloud import _clock
 
 #: What each kind of text is cut to: a name or an id, and a sentence of the backend's.
 NAME, SENTENCE = 80, 300
@@ -20,8 +21,9 @@ _THE_TERMINALS = re.compile(r"pc_cli_[!-~]{13,193}")
 
 
 def clean(text: str, length: int = NAME) -> str:
-    """The text with `?` for each character that is not printed, cut to `length` and then ending
-    in `…`."""
+    """The text with `?` for each character that is not printed and for anything with the form of a
+    terminal's token, whoever put it there, cut to `length` and then ending in `…`."""
+    text = _THE_TERMINALS.sub("?", text)
     shown = "".join("?" if unicodedata.category(one) in _NOT_PRINTED else one for one in text[: length + 1])
     return shown if len(shown) <= length else shown[:length] + "…"
 
@@ -54,10 +56,5 @@ def holds_a_token(line: str) -> bool:
 
 def day(stamp: object) -> str | None:
     """The day of a time the backend wrote, in UTC, or `None` where it is no time with a zone."""
-    if not isinstance(stamp, str):
-        return None
-    try:
-        at = datetime.fromisoformat(stamp)
-        return None if at.tzinfo is None else at.astimezone(UTC).date().isoformat()
-    except (ValueError, OverflowError):
-        return None
+    at = _clock.when(stamp)
+    return None if at is None else at.date().isoformat()

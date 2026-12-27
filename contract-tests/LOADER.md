@@ -398,6 +398,7 @@ says which, and is not run on a backend that does not name it.
 **The stand-in cloud** (`cloud.py`) is not a loader's concern: it is a loopback server for a client's
 tests. `with Cloud() as cloud:` starts it; `cloud.address` is where the client is pointed;
 `approve`, `refuse` and `approve_next` play the person; `script(call, *answers)` says what a call
-answers next; `requests` holds every request that arrived, and `records()` every record it holds.
+answers next (one of them, `before_the_body`, answers before the request's body is read);
+`requests` holds every request that arrived, and `records()` every record it holds.
 `Cloud(tls=True)` speaks https with a certificate made for the test. Its own docstring is its
 reference.
