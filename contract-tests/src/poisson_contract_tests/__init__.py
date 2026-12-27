@@ -152,9 +152,15 @@ of the twelve. The stand-in cloud can answer before a record is written out (`cl
 It restates five more: a sign-in gives one token, and `mcp_token` is null (FT118, FT119, FT121, FT122,
 FT124). The stand-in cloud gives one too, and a second only where it is asked to
 (`Cloud(second_token=True)`).
+1.3.8 is the same contract with fourteen more calls in the table, and with none of its tests added,
+removed or renamed. Nine are of a system's task sets and the runs of them (C39 to C41). Five were
+missing: `GET /notices` (C38), `GET /installs` (C35), and `GET /exports`, one part of an export and
+`GET /deletions` (C36). Five tests take them in (OT3, OT5, LT17, FT124, FT128). A call also says
+whether a session alone makes it and whether it needs the client headers. `task_summary.py` is new:
+one worked example of the summary a run is sent as.
 """
 
-__version__ = "1.3.7"
+__version__ = "1.3.8"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

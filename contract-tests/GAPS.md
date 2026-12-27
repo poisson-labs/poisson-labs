@@ -239,3 +239,4 @@ the contract holds.
 | E9 | FT117 | "answers the same whether the team exists" | the whole answer but `poll` and `user_code`; how long either took is not looked at |
 | E10 | FT121, FT124 | the refusal of a token under another client word, or on a session-only call | the error word, `not_allowed`; no reason word is held |
 | E11 | FT127, FT131 | "the same answer" | the whole error document equal, its sentence with it |
+| E12 | `calls.py`, C35 and C36 | the kind of the lists `GET /installs`, `GET /exports` and `GET /deletions` answer | each is marked a list; no test reads its kind or its items |

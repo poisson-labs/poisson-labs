@@ -27,7 +27,9 @@ class Call:
     path: str
     state: str
     lists: bool = False        # answers poisson.api.list/1
-    token: bool = True         # needs a token
+    token: bool = True         # needs a token, or a session where `session` says so
+    session: bool = False      # made by a signed-in person's browser session, and by no token
+    headers: bool = True       # needs the two client headers
     type: str = "application/json"  # the answer's type where the contract names another
     feature: str | None = None  # the feature word of a cloud call
     scope: str | None = None    # C22's scope column
@@ -98,8 +100,8 @@ OPEN = (
     _c("O43", "GET", "/results/{record}/preview", "open"),
     _c("O44", "GET", "/comparisons/{comparison}/rows", "open", lists=True),
     _c("O45", "POST", "/session/code", "open"),
-    _c("O46", "GET", "/results/format", "open", token=False, type="text/markdown"),
-    _c("O46", "GET", "/results/format.html", "open", token=False, type="text/html"),
+    _c("O46", "GET", "/results/format", "open", token=False, headers=False, type="text/markdown"),
+    _c("O46", "GET", "/results/format.html", "open", token=False, headers=False, type="text/html"),
 )
 
 #: The open calls contract 1.2 adds. Each is listed in `GET /contract` with `served` true or
@@ -152,48 +154,64 @@ CLOUD = (
     _c("C18", "GET", "/systems/{system}/drift", "live", feature="drift"),
     _c("C18", "PUT", "/systems/{system}/drift", "live", feature="drift"),
     _c("C19", "POST", "/runs/{run}/rows/{row}/share", "reserved", feature="content_sharing"),
-    _c("C20", "GET", "/consent", "address", feature="consent"),
-    _c("C20", "PUT", "/consent", "address", feature="consent"),
+    _c("C20", "GET", "/consent", "address", session=True, feature="consent"),
+    _c("C20", "PUT", "/consent", "address", session=True, feature="consent"),
     _c("C20", "POST", "/content", "reserved", feature="content_sharing"),
     # 1.2: an agent version's runs from every machine, joined by digest. Reserved.
     _c("C24", "GET", "/agent-versions/{digest}/runs", "reserved", feature="agent_version_history", since="1.2"),
 )
 
 #: The calls 1.3 adds, each made only at a cloud address and served call by call. C25 to C27 sign a
-#: terminal in and out; C28 to C37 are the web app's own, and no client of the lab makes one.
+#: terminal in and out; C28 to C41 are the web app's own, and no client of the lab makes one.
 SIGN_IN = (
     _c("C25", "POST", "/auth/device", "address", token=False, since="1.3"),
     _c("C26", "POST", "/auth/device/token", "address", token=False, since="1.3"),
     _c("C27", "POST", "/auth/logout", "address", since="1.3"),
 )
 WEB_APP = (
-    _c("C28", "POST", "/auth/signout", "address", since="1.3"),
+    _c("C28", "POST", "/auth/signout", "address", session=True, since="1.3"),
     _c("C29", "GET", "/signin/choices", "address", token=False, since="1.3"),
     _c("C29", "POST", "/signin/choose", "address", token=False, since="1.3"),
-    _c("C30", "GET", "/members", "address", since="1.3"),
-    _c("C30", "PUT", "/members/{member}", "address", since="1.3"),
-    _c("C30", "DELETE", "/members/{member}", "address", since="1.3"),
-    _c("C31", "GET", "/invitations", "address", since="1.3"),
-    _c("C31", "POST", "/invitations", "address", since="1.3"),
-    _c("C31", "DELETE", "/invitations/{invitation}", "address", since="1.3"),
-    _c("C31", "POST", "/invitations/{invitation}/email", "address", since="1.3"),
+    _c("C30", "GET", "/members", "address", session=True, since="1.3"),
+    _c("C30", "PUT", "/members/{member}", "address", session=True, since="1.3"),
+    _c("C30", "DELETE", "/members/{member}", "address", session=True, since="1.3"),
+    _c("C31", "GET", "/invitations", "address", session=True, since="1.3"),
+    _c("C31", "POST", "/invitations", "address", session=True, since="1.3"),
+    _c("C31", "DELETE", "/invitations/{invitation}", "address", session=True, since="1.3"),
+    _c("C31", "POST", "/invitations/{invitation}/email", "address", session=True, since="1.3"),
     _c("C31", "POST", "/invitations/open", "address", token=False, since="1.3"),
-    _c("C32", "GET", "/team", "address", since="1.3"),
-    _c("C32", "PUT", "/team", "address", since="1.3"),
-    _c("C33", "GET", "/tokens", "address", since="1.3"),
-    _c("C33", "POST", "/tokens", "address", since="1.3"),
-    _c("C33", "DELETE", "/tokens/{token}", "address", since="1.3"),
-    _c("C33", "GET", "/tokens/{token}/origin", "address", since="1.3"),
-    _c("C34", "GET", "/audit", "address", since="1.3"),
-    _c("C35", "GET", "/results", "address", since="1.3"),
-    _c("C35", "GET", "/results/{record}/held", "address", since="1.3"),
-    _c("C36", "POST", "/exports", "address", since="1.3"),
-    _c("C36", "DELETE", "/results/{record}", "address", since="1.3"),
-    _c("C36", "DELETE", "/installs/{install}/results", "address", since="1.3"),
-    _c("C36", "DELETE", "/systems/{system}", "address", since="1.3"),
-    _c("C36", "POST", "/deletions", "address", since="1.3"),
-    _c("C37", "GET", "/retention", "address", since="1.3"),
-    _c("C37", "PUT", "/retention", "address", since="1.3"),
+    _c("C32", "GET", "/team", "address", session=True, since="1.3"),
+    _c("C32", "PUT", "/team", "address", session=True, since="1.3"),
+    _c("C33", "GET", "/tokens", "address", session=True, since="1.3"),
+    _c("C33", "POST", "/tokens", "address", session=True, since="1.3"),
+    _c("C33", "DELETE", "/tokens/{token}", "address", session=True, since="1.3"),
+    _c("C33", "GET", "/tokens/{token}/origin", "address", session=True, since="1.3"),
+    _c("C34", "GET", "/audit", "address", session=True, since="1.3"),
+    _c("C35", "GET", "/results", "address", session=True, since="1.3"),
+    _c("C35", "GET", "/results/{record}/held", "address", session=True, since="1.3"),
+    _c("C35", "GET", "/installs", "address", lists=True, session=True, since="1.3"),
+    _c("C36", "POST", "/exports", "address", session=True, since="1.3"),
+    _c("C36", "GET", "/exports", "address", lists=True, session=True, since="1.3"),
+    _c("C36", "GET", "/exports/{export}/parts/{n}", "address", session=True, type="application/zip", since="1.3"),
+    _c("C36", "DELETE", "/results/{record}", "address", session=True, since="1.3"),
+    _c("C36", "DELETE", "/installs/{install}/results", "address", session=True, since="1.3"),
+    _c("C36", "DELETE", "/systems/{system}", "address", session=True, since="1.3"),
+    _c("C36", "POST", "/deletions", "address", session=True, since="1.3"),
+    _c("C36", "GET", "/deletions", "address", lists=True, session=True, since="1.3"),
+    _c("C37", "GET", "/retention", "address", session=True, since="1.3"),
+    _c("C37", "PUT", "/retention", "address", session=True, since="1.3"),
+    _c("C38", "GET", "/notices", "address", lists=True, session=True, since="1.3"),
+    # A system's task sets, and the runs of them. `task_runs` is the feature word of both.
+    _c("C39", "GET", "/systems/{system}/task-sets", "address", lists=True, session=True, feature="task_runs", since="1.3"),
+    _c("C39", "POST", "/systems/{system}/task-sets", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C39", "GET", "/systems/{system}/task-sets/{set}", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C40", "POST", "/systems/{system}/task-runs", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C40", "GET", "/systems/{system}/task-sets/{set}/runs", "address", lists=True, session=True, feature="task_runs", since="1.3"),
+    _c("C40", "GET", "/systems/{system}/task-runs/{run}", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C40", "GET", "/systems/{system}/task-runs/{run}/beside/{other}", "address", session=True, feature="task_runs", since="1.3"),
+    # The published format of a run's summary: read with no token, no session and neither client header, as O46 is.
+    _c("C41", "GET", "/task-runs/format", "address", token=False, headers=False, type="text/markdown", since="1.3"),
+    _c("C41", "GET", "/task-runs/format.html", "address", token=False, headers=False, type="text/html", since="1.3"),
 )
 
 #: C9 has no path of its own; it is in `GET /contract` by its id.
@@ -220,9 +238,9 @@ RUNNER_WORDS = {
 }
 
 PRODUCT = (
-    _c("C22.1", "GET", "/projects", "product", lists=True, scope="read"),
+    _c("C22.1", "GET", "/projects", "product", lists=True, session=True, scope="read"),
     _c("C22.2", "GET", "/projects/{project}", "product", scope="read"),
-    _c("C22.3", "POST", "/projects", "product", scope="write"),
+    _c("C22.3", "POST", "/projects", "product", session=True, scope="write"),
     _c("C22.4", "GET", "/projects/{project}/view", "product", scope="read"),
     _c("C22.5", "GET", "/projects/{project}/triggers", "product", scope="read"),
     _c("C22.6", "PUT", "/projects/{project}/triggers/{trigger}/cap", "product", scope="approve"),
@@ -270,28 +288,30 @@ PRODUCT_ALSO = {"C22.31": "O20", "C22.37": "O46", "C22.38": "O45"}
 
 ALL: tuple[Call, ...] = OPEN + NEW_OPEN + CLOUD + SIGN_IN + WEB_APP + RUNNER + PRODUCT
 
-#: Every call id contract 1.3 names: O1 to O67, C1 to C20 and C24 to C37, C21.1 to C21.7, C22.1 to C22.41.
+#: Every call id contract 1.3 names: O1 to O67, C1 to C20 and C24 to C41, C21.1 to C21.7, C22.1 to C22.41.
 IDS: tuple[str, ...] = tuple(
-    [f"O{n}" for n in range(1, 68)] + [f"C{n}" for n in range(1, 21)] + [f"C{n}" for n in range(24, 38)]
+    [f"O{n}" for n in range(1, 68)] + [f"C{n}" for n in range(1, 21)] + [f"C{n}" for n in range(24, 42)]
     + [f"C21.{n}" for n in range(1, 8)] + [f"C22.{n}" for n in range(1, 42)]
 )
 #: The ids 1.2 adds.
 IDS_1_2: tuple[str, ...] = tuple(f"O{n}" for n in range(47, 68)) + ("C24",)
 #: The ids 1.3 adds.
-IDS_1_3: tuple[str, ...] = tuple(f"C{n}" for n in range(25, 38))
+IDS_1_3: tuple[str, ...] = tuple(f"C{n}" for n in range(25, 42))
 
 LIVE = tuple(c for c in CLOUD if c.state == "live")          # C7, C11, C13, C14, C15, C16 GET, C18
 RESERVED = tuple(c for c in CLOUD if c.state == "reserved")  # ten other ids, C16 POST, C20 POST; and C24
 #: The calls a client makes at a cloud address and never at home (contract 1.3): C1, C2, C20's `GET` and
-#: `PUT`, C22.1, C22.3 and C25 to C37. The local server answers each 404 `not_in_this_version`.
+#: `PUT`, C22.1, C22.3 and C25 to C41. The local server answers each 404 `not_in_this_version`.
 AT_A_CLOUD_ADDRESS = tuple(c for c in CLOUD + SIGN_IN + WEB_APP if c.state == "address") \
     + tuple(c for c in PRODUCT if c.id in ("C22.1", "C22.3"))
-#: Of those, the ones a signed-in person's session makes and no token does, among the calls 1.3 gives a shape.
-SESSION_ONLY = tuple(c for c in AT_A_CLOUD_ADDRESS if c.id in ("C20", "C22.1", "C22.3"))
+#: Of those, the session-only calls FT124 makes with a token, each to be refused. C28 and C30 to C37 are a
+#: session's too, as each one's `session` says, and are not among them.
+SESSION_ONLY = tuple(c for c in AT_A_CLOUD_ADDRESS if c.id in ("C20", "C22.1", "C22.3", "C38", "C39", "C40"))
 LISTS = tuple(c for c in ALL if c.lists)
 
 #: The feature words of the cloud calls and the change runner.
-#: `consent` is not among them: a backend lists it where it serves C20 (1.3), and the local server does not.
+#: `consent` and `task_runs` are not among them: a backend lists the one where it serves C20 and the other
+#: where it serves C39 and C40 (1.3), and the local server lists neither.
 FEATURES = sorted(({c.feature for c in CLOUD + RUNNER if c.feature} | {"hosted_compute"}) - {"consent"})
 
 #: The open calls refused to the `mcp` client before the body is read. 1.1's, which OT21 and

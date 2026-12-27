@@ -97,7 +97,7 @@ PROOFS: list[Proof] = [
 
 LOCAL = [
     # ---- the open calls, on a backend with a checkout
-    Proof(F, "OT3", "address_calls_unlisted", "`GET /contract` lists none of C25 to C37", "check"),
+    Proof(F, "OT3", "address_calls_unlisted", "`GET /contract` lists none of C25 to C41", "check"),
     Proof(F, "OT89", "format_omits_pr", "the published format does not name `pr`", "check"),
     Proof(F, "OT129", "health_not_checked", "with a part gone, O1 answers as if nothing were wrong", "added"),
     Proof(F, "OT129", "health_says_not_ok", "with a part gone, O1 answers 200 with `ok: false`", "added"),
@@ -109,7 +109,10 @@ LOCAL = [
     # ---- what the local server does not serve
     Proof(F, "LT17", "address_call_402", "a call made only at a cloud address answers 402 at home", "added"),
     Proof(F, "LT17", "address_calls_said_served", "`GET /contract` says C25 is served at home", "added"),
-    Proof(F, "LT17", "address_calls_unlisted", "`GET /contract` lists none of C25 to C37", "added"),
+    Proof(F, "LT17", "address_calls_unlisted", "`GET /contract` lists none of C25 to C41", "added"),
+    Proof(F, "LT17", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's four calls", "added"),
+    Proof(F, "LT17", "task_sets_said_served", "`GET /contract` says C39 is served at home", "added"),
+    Proof(F, "LT17", "task_sets_answered_at_home", "C39 answers 200 at home, listed as not served", "added"),
 ]
 LATER_ONE = {"loader": "proof_full:later"}
 FROZEN = [
@@ -132,4 +135,13 @@ PROOFS += [
     Proof(F, "OT132", "job_record_left_out", "an ended job has no `record`", "added"),
     Proof(F, "OT134", "consent_lines_whole", "O43 copies each line of the consent file whole", "added"),
     Proof(F, "OT135", "preview_ignores_system", "O43 with `?system=` answers the first system's record", "added"),
+]
+
+PROOFS += [
+    # ---- task sets and runs: a backend that serves C39, C40 and C41 passes, and one that serves them wrongly does not
+    Proof(F, "FT124", "serves_task_runs", "C39 and C40 are served, to a session alone", "kept", **RECORDS),
+    Proof(F, "FT128", "serves_task_runs", "C39, C40 and C41 are served, C41 to anyone", "kept", **RECORDS),
+    P("FT124", "serves_task_runs,task_runs_take_a_token", "C40 is answered to a member's token"),
+    P("FT128", "serves_task_runs,task_format_needs_the_client_headers", "C41 with neither client header answers 400"),
+    P("FT128", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's four calls"),
 ]
