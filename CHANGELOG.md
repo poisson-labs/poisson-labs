@@ -12,10 +12,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   files, its tables of `poisson.toml`, its prompt files and the model it asked for. The same agent
   has the same version on every machine, committed or not. A run records it from the first run after
   `poisson init`, and a result record holds the digest in `runs[].agent_version`, or `null`.
+  Every link git lists in the repository is one of the agent's files, by where it says it leads.
   Runs made by an earlier version say "not recorded" and are not worked out afterwards.
 - **A run that opened a file of the repository `poisson.toml` does not name has no agent version**,
-  and says which file. So does a run whose agent was edited while it went on. A full run says it
-  once as it ends, in the chat, on its page and in a pull request's comment.
+  and says which file. Nor has a run whose agent was edited while it went on, or one whose agent
+  started new Python processes by `multiprocessing`, which the lab cannot watch. A full run says the
+  first two as it ends in the chat, on its own page, and in the summary of a pull request's check. A
+  run's record has the files in `not_versioned_files`.
 - **`/plan compare --reached`, the smaller comparison**: the scenarios your change reaches or whose
   reach is not known. The `plan` tool takes `all: false` for it, and the page of a comparison's plan
   has a link to it. The plan says how many scenarios it leaves out.
@@ -28,11 +31,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 - The setup's own folders come first when an agent's modules are looked for, also when they were on
   the path already.
-- A run leaves no saved bytecode in a git checkout, whether or not it has an agent version.
-- The copy of a commit that a run is given holds each link as the commit has it, and none is made of a
-  commit whose link leads out of it.
-- A scenario's `files` are looked for among the files of a repository inside the checkout too, and a
-  `\` in a file's name is a letter of the name.
+- A run leaves no saved bytecode in a git checkout, whether or not it has an agent version. Another
+  Python that the agent starts saves none either, unless you name a folder for it.
+- The copy of a commit that a run is given holds each link as the commit has it. A commit with a link
+  that leads out of the repository is not copied, and the lab says so.
+- Every git the lab starts reads a commit as other clones have it, whatever this clone puts in its
+  place.
+- A scenario's `files` are looked for among the files of a repository inside the checkout too, a file
+  that is a link is the file it leads to, and a `\` in a file's name is a letter of the name.
+- A scenario with a file that is there and cannot be read has no digest, so a plan asks to have the
+  scenario measured. A link that leads round in a circle is a file that is not there.
 - **A comparison covers every scenario unless asked, and "not seen" gives its dates.** Wherever the
   lab says that a scenario was not seen to reach a change, it says in how many recorded
   conversations and on which days: in the chat, a terminal, the `downstream` and `plan` tools, the

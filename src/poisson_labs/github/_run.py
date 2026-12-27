@@ -422,6 +422,7 @@ class Run:
                 self.end(system, Ending("baseline_not_on_branch", "pending", words.status_note("baseline_not_on_branch")))
                 return
             report["baseline"] = {"name": run.get("name"), "commit": sha[:7]}
+            self.baseline_line(system, found)
             if sha != merge:
                 report["behind"] = g.count_between(self.root, sha, merge)
             whole = outcomes["whole"]
@@ -583,7 +584,7 @@ class Run:
             # call, `GET /systems/{system}/baseline`): Prove 0.6.0's count of conversations that
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
-            line = self.baseline_line(system)
+            line = self.baseline_line(system, lab.get(f"/systems/{slug}/baseline"))
             self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
         self.read(system, job, plan)
@@ -637,16 +638,14 @@ class Run:
         held = _money(progress.get("spent_usd"))
         return held if held is not None else (_money(progress.get("cap_usd")) or Decimal(0))
 
-    def baseline_line(self, system: System) -> str:
-        """The words layer's baseline line for the baseline that just finished, or "" with no
-        count."""
-        lab = self.lab
-        assert lab is not None
-        held = lab.get(f"/systems/{labs.q(system.slug)}/baseline")
+    def baseline_line(self, system: System, held: Any) -> str:
+        """The words layer's line for a baseline, or "" with no count. Why the baseline has no
+        agent version goes to the report, for the summary."""
         if not held.ok or not isinstance(held.json, dict):
             return ""
-        said = words.baseline(held.json, {"name": system.slug})
-        return next((line.text for line in said.lines if line.about == "resolved"), "")
+        said = {line.about: line.text for line in words.baseline(held.json, {"name": system.slug}).lines}
+        system.report["no_version"] = said.get("no_version")
+        return said.get("resolved", "")
 
     # ---- watching the job
 

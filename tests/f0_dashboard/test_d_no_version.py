@@ -30,3 +30,14 @@ def test_no_line_where_there_is_nothing_to_do(dash: Dash, standin: Standin, fiel
     standin.get(f"/systems/{d.S}/baseline")["run"].update(fields)
     page = dash.open(ROUTES["P5"], ready="P5")
     assert page.query_selector("[data-piece=no-version]") is None
+
+
+def test_a_full_run_a_newer_one_replaced_says_it_on_its_own_page(dash: Dash, standin: Standin) -> None:
+    held = standin.get(f"/systems/{d.S}/baseline")
+    name = f"{d.S}-base-9"
+    run = {**held["run"], "name": name, "agent_version": None, "not_versioned": "files_not_named",
+           "not_versioned_files": {"count": 1, "first": FILES[:1]}}
+    standin.one["GET", f"/runs/{name}"] = 200, run
+    line = next(one.text for one in words.baseline({**held, "run": run}, {"name": d.S}).lines if one.about == "no_version")
+    page = dash.open(f"/{d.S}/runs/{name}", ready="P4")
+    assert [d.text_of(one) for one in page.query_selector_all("[data-piece=no-version]")] == [line]

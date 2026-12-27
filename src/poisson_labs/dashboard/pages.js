@@ -1565,7 +1565,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ])),
+      ]), noVersion(run)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]

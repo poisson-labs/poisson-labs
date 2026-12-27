@@ -640,12 +640,15 @@ class Session:
         demo = held.body.get("demo") if held.ok and isinstance(held.body, dict) else None
         return demo if isinstance(demo, dict) else None
 
-    def ended(self, lab: Any, before: Any) -> None:
-        """A followed job that ended done: the verdict's answer, and on a demo system, after the
+    def ended(self, lab: Any, before: Any, kind: Any = None) -> None:
+        """A followed job that ended done: the verdict's answer, why a full run has no agent version
+        where that answer is an older change's, and on a demo system, after the
         baseline, the one line that says the demo made its edit, with the edit's label and file
         from the demo's record. When the edit was not made, the patch's path and the one command
         that applies it are printed in its place."""
         self.results.run("/verdict", [], None)
+        if kind == "baseline" and self.results.last_verdict is not None:
+            self.results.no_version()
         if not isinstance(before, dict):
             return
         after = self._demo_of(lab) or {}

@@ -23,13 +23,22 @@ tell which agent ran, the run has no version and the record says why. These test
   where a submodule was, a name with a `\` or a byte that is no letter, an accent written two ways,
   links, a module that was moved, a named pipe, and a git that fails. The folder, a commit and the
   commit's copy are read alike, and a commit is offered for a run only where it can be copied whole.
+- **How a file is found** (`test_f21_found.py`). Every link is part of the version by its text, and is
+  followed only to find a module, the settings, and what a part of the setup names. A name is the one
+  its folder's list has, a path is read however it is written, the packages above a module are read
+  with it, and a scenario's files are the same ones to all who look.
 - **The watch in the agent's process** (`test_f21_process.py`, with `f21_watched.py`). A list that is
   not whole costs the version however the process ends, turning the watch on runs nobody else's code
   and displaces no other import hook, and a module of the checkout runs from its source by whatever
   way it is found. No server is started.
+- **What the watch does with trouble** (`test_f21_heard.py`). Once a line is lost it writes no more, an
+  error the system did not give goes on to the agent, what an event is given is never asked to run
+  code, and a Python started anew costs the version.
 - **What is read back** (`test_f21_reader.py`). Where a version can be run again from, and whether
   two runs were measured alike.
-- **The lines a person reads** (`test_f21_words.py`), word for word.
+- **The lines a person reads** (`test_f21_words.py`), word for word, and in the chat as a full run
+  ends. Their places on a page and in a pull request's summary are held in `tests/f0_dashboard` and
+  `tests/f10_checks`.
 - **The time it takes** (`test_f21_time.py`), on a repository of a few thousand files.
 
 A test's name starts with the check it holds.

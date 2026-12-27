@@ -458,6 +458,17 @@ class Results:
         answer = self.session.words.not_measured(baseline=None if baseline is None else baseline.doc, system=system)
         self._show(api, answer, item=None, label=None, question=None, kind="verdict")
 
+    def no_version(self) -> None:
+        """Why the full run that just ended has no agent version, when a person can do something about it."""
+        from poisson_labs import reads
+
+        try:
+            held = reads.baseline_of(self._api(), self.session.system)
+        except reads.Refused:
+            return
+        lines = self.session.words.baseline(held.doc if held is not None else None, None).lines
+        self.session.emit([under(line.text) for line in lines if line.about == "no_version"])
+
     def _verdict(self, api: Any, change: str | None, question: str | None) -> None:
         from poisson_labs import reads
 

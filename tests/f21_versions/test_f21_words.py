@@ -14,6 +14,7 @@ from f21_repos import NOBODYS
 from f21_world import none_for, said
 
 from poisson_labs import words
+from poisson_labs.chat import _results, _session
 from poisson_labs.server import _versions as versions
 
 FIVE = ["agent/a.md", "agent/b.md", "agent/c.md", "agent/d.md", "agent/e.md"]
@@ -125,3 +126,25 @@ def test_every_reason_has_its_sentence() -> None:
     assert {"files_not_named", "files_not_read", "version_changed", "repo_unknown", "not_a_checkout", "setup_unreadable",
             "not_recorded"} <= set(versions.NOT_VERSIONED)
     assert not {word for reason in ("repo_unknown", "files_not_read") for word in f5.forbidden_in(versions.SENTENCES[reason])}
+
+
+@pytest.mark.parametrize(("kind", "compared", "count"), [("baseline", True, 1), ("baseline", False, 1), ("compare", True, 0)])
+def test_the_chat_says_it_once_as_a_full_run_ends(answer: Any, monkeypatch: pytest.MonkeyPatch, kind: str, compared: bool, count: int) -> None:
+    """Also where a change was measured before, and the verdict the chat answers with is that one's."""
+    printed: list[Any] = []
+    chat = SimpleNamespace(system=answer.system["name"], words=words, emit=printed.extend, next=None, model=None,
+                           files=SimpleNamespace(learn=lambda: ([], [])))
+    results = chat.results = _results.Results(chat)
+
+    def verdict(api: Any, change: Any, question: Any) -> None:
+        if compared:
+            results.last_verdict = "the-one-before"
+        else:
+            printed.extend(_results.under(line.text) for line in words.not_measured(baseline=answer.document, system=answer.system).lines)
+
+    monkeypatch.setattr(results, "_verdict", verdict)
+    monkeypatch.setattr(results, "_api", lambda: SimpleNamespace(
+        baseline=lambda system: SimpleNamespace(status=200, ok=True, doc=answer.document, get=answer.document.get)))
+    _session.Session.ended(chat, None, None, kind)
+    told = [one.text for one in printed if one.text and "agent version" in one.text]
+    assert len(told) == count and all(NOBODYS in one for one in told)
