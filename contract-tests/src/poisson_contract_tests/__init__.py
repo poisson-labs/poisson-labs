@@ -145,9 +145,15 @@ keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
 what poisson-trace 0.6.2 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
 moved in each (0.6.2), and Trace words the first two sentences of `cannot_say` anew; no other
 key or value moved.
+1.3.8 is the same contract with fourteen more calls in the table, and with none of its tests added,
+removed or renamed. Nine are of a system's task sets and the runs of them (C39 to C41). Five were
+missing: `GET /notices` (C38), `GET /installs` (C35), and `GET /exports`, one part of an export and
+`GET /deletions` (C36). Five tests take them in (OT3, OT5, LT17, FT124, FT128). A call also says
+whether a session alone makes it and whether it needs the client headers. `task_summary.py` is new:
+one worked example of the summary a run is sent as.
 """
 
-__version__ = "1.3.6"
+__version__ = "1.3.8"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

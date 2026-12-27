@@ -89,6 +89,7 @@ lists). On the local server, where none is served, they hold what they always di
 |---|---|
 | `catalogue.py` | the 312 tests by id and name, with the contract's sentence for each and the parts of the contract it checks |
 | `calls.py` | every call of the contract, as data |
+| `task_summary.py`, `task_summary.json` | one worked example of the summary a run of a task set is sent as, with its size and SHA-256; `example()` gives its path |
 | `loader.py` | the loader interface: `start(fixture, work, environ)`, and beside it the client's way in |
 | `client_folder.py`, `client_fixture/` | the folder the client's way in loads, and how one is made |
 | `loader_checks/` | checks of a backend's client way in; not contract tests |
@@ -524,3 +525,25 @@ documents are made again by `tools/build_trace.py` with poisson-trace 0.6.2 and 
 0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.2), and Trace
 words the first two sentences of `cannot_say` anew: a run *failed* where it said *died*, and what
 a capped run is. No other key or value moved.
+
+**Version 1.3.8 (2026-12-26) is contract 1.3 still, with fourteen more calls in the table.** No test
+is added, removed or renamed.
+
+- **New calls, 9:** a system's task sets and the runs of them. C39 lists a system's sets, adds a
+  ready-made one and gives one. C40 adds a run, lists a set's runs, gives one, and gives two side by
+  side. C41 is the published format of what is sent of a run, in two forms. A signed-in person's
+  session alone makes C39 and C40. C41 needs no token, no session and neither client header, as O46.
+- **Calls the table lacked, 5:** `GET /notices` (C38), `GET /installs` (C35), and `GET /exports`,
+  `GET /exports/{export}/parts/{n}` and `GET /deletions` (C36).
+- **`calls.py`** says two things more of a call: `session`, that a signed-in person's session makes it
+  and no token does, and `headers`, that it needs the two client headers. `SESSION_ONLY` gains C38,
+  C39 and C40.
+- **Changed, 5:** OT3, LT17 and FT128 hold the longer list. OT5 asks five more paths outside it.
+  FT124 makes C38, C39 and C40 with a token, where they are served. FT128 also asks both forms of
+  C41, where served, with neither client header.
+- **A backend that takes this version** lists the fourteen calls in its `GET /contract`, each `served`
+  true or false. The feature word `task_runs` is listed where C39 and C40 are served, and by no other
+  backend.
+- **New in the package:** `task_summary.py`, with one worked example of the summary a run is sent as.
+- **The harness:** six mistakes planted in a backend, one or more for each of LT17, FT124 and FT128
+  (`harness/proofs_cloud.py`).
