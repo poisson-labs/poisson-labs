@@ -232,3 +232,7 @@ its host. The server's default list of keys names it.
 | `test_f9_drift_provisional.py` | a provisional value is not what the file is behind on |
 | `test_f9_drift_scenarios_apart.py` | a new scenario file is placed when the rows and the axis are apart |
 | `test_f9_sweep_follows_the_entrys_kind.py` | when the entry changes kind, `[sweep]` goes with it |
+| The agent's `paths` name what the entry plainly brings in: the repo's own modules its imports reach and the files they open to read by a name written out, each a finding `file found` (or `folder found`, for a folder the agent uses more than three files and most of) with its line. The setup file, a scenario's own file, an environment file and what git ignores are never named | `test_f9_files_found.py` |
+| A change of `agent.paths` keeps every path of the file that is still there and adds what it does not cover | `test_f9_keeps_a_persons_paths.py` |
+| A change of the outcomes is the whole block written again where Poisson wrote all of it, and otherwise one worked into what the person wrote; never placed over their comment, or where the success would be a guess | `test_f9_changed_replies_are_placed.py` |
+| Several fixed replies, none a word for success: no `success` and no `default` proposed, and `init` lists them and asks | `test_f9_which_reply_is_success.py` |

@@ -106,6 +106,26 @@ def listing(folder: str | os.PathLike[str]) -> Listing:
     return Listing(root, tuple(kept), True, None)
 
 
+def beside(folder: Path, place: str, names: list[str]) -> set[str]:
+    """Which of these files, named from the top of the checkout the folder is in at `place`, git
+    lists there, where the read itself does not look."""
+    top = Path(os.path.realpath(folder)).parents[place.count("/")]
+    try:
+        done = gits.run(["-C", str(top), "--literal-pathspecs", "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *names], timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    listed = {os.fsdecode(one) for one in done.stdout.split(b"\x00") if one} if done.returncode == 0 else set()
+    return {name for name in names if name in listed and may_be_named(top, name)}
+
+
+def may_be_named(top: Path, name: str) -> bool:
+    """Whether a listed file is one the setup may name: there, no environment file, in no folder
+    that is never read, and not led out of `top` by a link."""
+    *folders, base = name.split("/")
+    return not env_like(base) and not set(folders) & SKIPPED and os.path.isfile(top / name) \
+        and os.path.realpath(top / name).startswith(os.path.realpath(top) + os.sep)
+
+
 def inside(files: Listing) -> list[str]:
     """The listed files that are in the folder itself: none reached through a link, of the file
     or of a folder above it, that leads out of the folder."""
