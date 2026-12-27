@@ -1163,10 +1163,11 @@ def search_path(setup: Setup, repo: Path) -> list[str]:
 
 
 def extend_sys_path(setup: Setup, repo: Path) -> None:
-    """Put `search_path`'s entries first on `sys.path`, each once."""
-    for entry in reversed(search_path(setup, repo)):
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
+    """Put `search_path`'s entries first on `sys.path`, in their order, each once. One that was
+    there already is moved: which of two modules of one name runs is the setup's to say, and not
+    what was on the path before."""
+    first = list(dict.fromkeys(search_path(setup, repo)))
+    sys.path[:] = [*first, *(entry for entry in sys.path if entry not in first)]
 
 
 # ---------- the turn file beside the setup ----------

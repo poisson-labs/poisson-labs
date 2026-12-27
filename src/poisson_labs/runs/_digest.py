@@ -13,7 +13,8 @@ float, a boolean, an array or a table is itself, and a date or a time is its ISO
 path written with `/` from the setup file's folder and its digest the hex SHA-256 of its bytes.
 The files looked at are the ones git lists for the folder: tracked, and untracked but not
 ignored. A file git ignores is never among them. A folder git does not list (an exported
-commit, a folder that is no checkout) is read as it stands on disk.
+commit, a folder that is no checkout) is read as it stands on disk. One that is not on the disk
+is left out; with one that is there and cannot be read, its scenario has no digest.
 
 Nothing else of the setup is in a digest: not its cap, its hosts, its rules or its sweep, and
 no code outside a scenario's own files.
@@ -25,7 +26,7 @@ import hashlib
 import json
 import os
 import tarfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,8 @@ from poisson_labs import scenario_files
 
 from . import _git as git
 
-#: The bytes of one listed file, by its path from the setup file's folder, or `None`.
+#: The bytes of one listed file, by its path from the setup file's folder, or `None` when it is
+#: not there. `OSError` says that it is there and cannot be read.
 Reader = Callable[[str], "bytes | None"]
 
 
@@ -82,15 +84,16 @@ def listed(folder: Path) -> list[str]:
     return [os.path.normpath(name).replace(os.sep, "/") for name in printed.split("\x00") if name]
 
 
-def of_folder(doc: Mapping[str, Any] | None, folder: Path) -> dict[str, str]:
-    """Each scenario's digest for a setup whose scenario files are read from `folder`."""
+def of_folder(doc: Mapping[str, Any] | None, folder: Path, *, names: Sequence[str] | None = None) -> dict[str, str]:
+    """Each scenario's digest for a setup whose scenario files are read from `folder`. `names`
+    are the folder's files when they have been listed already (`listed`)."""
     def read(path: str) -> bytes | None:
         try:
             return (folder / path).read_bytes()
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
             return None
 
-    return of(doc, lambda: listed(folder), read)
+    return of(doc, lambda: listed(folder) if names is None else list(names), read)
 
 
 def of_commit(doc: Mapping[str, Any] | None, folder: Path, commit: str) -> dict[str, str]:
@@ -130,15 +133,18 @@ def of_commit(doc: Mapping[str, Any] | None, folder: Path, commit: str) -> dict[
 
 def of(doc: Mapping[str, Any] | None, names: Callable[[], list[str]], read: Reader) -> dict[str, str]:
     """Each scenario's digest, by its id. `names` gives the paths there are to match, asked for
-    only when some scenario declares files; `read` gives one file's bytes."""
+    only when some scenario declares files; `read` gives one file's bytes. A scenario with a file
+    that is there and cannot be read has no digest: it is not the one of a scenario without it."""
     conversation = (doc or {}).get("conversation")
     conversation = conversation if isinstance(conversation, Mapping) else None
     found: list[str] | None = None
     hashed: dict[str, str | None] = {}
+    unread: set[str] = set()
     out: dict[str, str] = {}
     for ident, table in tables(doc).items():
         patterns = [one for one in table.get("files") or [] if isinstance(one, str)] if isinstance(table.get("files"), list) else []
         files: list[dict[str, str]] = []
+        whole = True
         if patterns:
             if found is None:
                 found = sorted(set(names()))
@@ -146,9 +152,15 @@ def of(doc: Mapping[str, Any] | None, names: Callable[[], list[str]], read: Read
                 if not scenario_files.is_scenario_file(patterns, path):
                     continue
                 if path not in hashed:
-                    data = read(path)
+                    try:
+                        data = read(path)
+                    except OSError:
+                        data = None
+                        unread.add(path)
                     hashed[path] = None if data is None else hashlib.sha256(data).hexdigest()
+                whole = whole and path not in unread
                 if hashed[path] is not None:
                     files.append({"path": path, "sha256": str(hashed[path])})
-        out[ident] = digest(table, conversation, files)
+        if whole:
+            out[ident] = digest(table, conversation, files)
     return out

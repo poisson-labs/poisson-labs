@@ -197,7 +197,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             env[jobs.FIRST_VARIABLE] = str(first)
         else:
             env.pop(jobs.FIRST_VARIABLE, None)
-        start = measured.at_start(folder, setup_file, exported=exported, pinned=pinned)
+        start = measured.at_start(folder, setup_file, exported=exported, pinned=pinned, job=job_folder, side=side, spec=spec, export=export)
+        env.update(start.version.environ())
         watched = threading.Event()
         tapes = job_folder / "tapes" / side
         gateway = {"environ": env, "cap_usd": cap_text, "commit": start.commit["sha"] if start.commit is not None else None,

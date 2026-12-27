@@ -8,10 +8,10 @@ writes, `<home>/tags/<system slug>.json`. A board is a finished `board` job, rea
 plan, its `runs[]` and the documents of Prove's it kept.
 
 Three things are reached from here, not built here: working out the identity of a folder as it
-stands (the engine `poisson_labs.server.engines.identity`), recording an identity on a run when
-it starts (with the runs layer), and planning and running a board (`POST /systems/{system}/plans`
-and the `board` job). Until the engine lands,
-`GET /systems/{system}/agent-version` is not served, and a reference of `here` cannot be read.
+stands (the engine `poisson_labs.server.engines.identity`), recording an identity on a run
+(`_measured.py`), and planning and running a board (`POST /systems/{system}/plans` and the
+`board` job). Without the engine, `GET /systems/{system}/agent-version` is not served, and a
+reference of `here` cannot be read.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ DIGEST = re.compile(r"^[0-9a-f]{64}$")
 #: The fewest hex characters of a digest that name an agent version.
 SHORT = 8
 #: Why a run has no agent version.
-NOT_VERSIONED = ("not_a_checkout", "repo_unknown", "setup_unreadable", "not_recorded")
+NOT_VERSIONED = ("not_a_checkout", "repo_unknown", "setup_unreadable", "not_recorded", "files_not_read", "files_not_named", "version_changed")
 
 #: The fixed sentences of the agent-version calls.
 SENTENCES = {
@@ -62,7 +62,9 @@ SENTENCES = {
                 "It cannot be 'here' or read as a short id."),
     "too_many_tags": "This machine keeps 10 tags for a system.",
     "not_a_checkout": "This folder is not a git checkout, so its runs have no agent version.",
-    "repo_unknown": "The setup does not say which repo this checkout is, so its runs have no agent version.",
+    "repo_unknown": ("The setup does not say which repo this checkout is, or the agent's entry is not in it, so its runs have no "
+                     "agent version."),
+    "files_not_read": "The lab could not read every file this run used, so the run has no agent version.",
     "setup_unreadable": "poisson.toml could not be read when this ran, so the run has no agent version.",
     "not_recorded": "This run was not started through the lab, so no agent version was recorded for it.",
     "ambiguous": "That reference matches more than one agent version: {ids}. Give more of the digest.",
@@ -164,6 +166,7 @@ class Seen:
 
     def __init__(self, lab: Any, slug: str, folder: Path) -> None:
         self.lab, self.slug, self.folder = lab, slug, folder
+        self._exported: dict[str, bool] = {}
 
     @functools.cached_property
     def tags(self) -> list[dict[str, Any]]:
@@ -234,6 +237,14 @@ class Seen:
         except wire.Refuse:
             return None
 
+    def exported(self, sha: str) -> bool:
+        """Whether a commit's files can be copied out for a run as the commit holds them."""
+        if sha not in self._exported:
+            from poisson_labs.runs import _arms as arms
+
+            self._exported[sha] = arms.in_the_way(self.folder, sha) is None
+        return self._exported[sha]
+
     @functools.cached_property
     def boards(self) -> list[dict[str, Any]]:
         return [board_record(self, held) for held in boards(self.lab, self.slug)]
@@ -276,26 +287,36 @@ def resolve(seen: Seen, ref: str, among: list[dict[str, Any]], *, nothing_ran: b
 # --- the record -----------------------------------------------------------------------------------
 
 
+def at_home(run: dict[str, Any]) -> bool:
+    """Whether the run's commit, read by itself with its own setup file, is the agent version that
+    ran, as the run recorded it."""
+    return bool((run["entry"].get("agent_version") or {}).get("at_commit") is True)
+
+
 def clean_commits(version: dict[str, Any]) -> list[str]:
-    """The commits the agent version was seen at with no uncommitted edits, newest first."""
+    """The commits that are the agent version, read by themselves, newest first. `git status`
+    does not say it: it is silent of a file git ignores, and it speaks of files that are not the
+    agent's."""
     found: list[str] = []
     for run in version["runs"]:
         commit = run["entry"].get("commit")
-        if isinstance(commit, dict) and commit.get("dirty") is False and isinstance(commit.get("sha"), str) and commit["sha"] not in found:
+        if isinstance(commit, dict) and at_home(run) and isinstance(commit.get("sha"), str) and commit["sha"] not in found:
             found.append(commit["sha"])
     return found
 
 
 def commits(version: dict[str, Any]) -> list[dict[str, Any]]:
-    """Where it was seen, newest first, at most 10: `{sha, branch, dirty, first_at, last_at}`."""
+    """Where it was seen, newest first, at most 10: `{sha, branch, dirty, first_at, last_at}`.
+    `dirty` is false only for a commit that is the agent version by itself."""
     seen: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
     for run in version["runs"]:
         commit = run["entry"].get("commit")
         at = run["record"].get("created_at")
         if not isinstance(commit, dict) or not isinstance(commit.get("sha"), str):
             continue
-        key = (commit["sha"], commit.get("branch"), commit.get("dirty"))
-        held = seen.setdefault(key, {"sha": commit["sha"], "branch": commit.get("branch"), "dirty": commit.get("dirty"),
+        dirty = not at_home(run)
+        key = (commit["sha"], commit.get("branch"), dirty)
+        held = seen.setdefault(key, {"sha": commit["sha"], "branch": commit.get("branch"), "dirty": dirty,
                                      "first_at": at, "last_at": at})
         held["first_at"] = min(filter(None, (held["first_at"], at)), default=None)
         held["last_at"] = max(filter(None, (held["last_at"], at)), default=None)
@@ -314,35 +335,52 @@ def requested_at(folder: Path, sha: str) -> str | None:
 
 def runnable(seen: Seen, version: dict[str, Any]) -> dict[str, Any]:
     """Whether the agent version can be run again here, and from what: the folder as
-    it stands when it still holds it, else a clean commit this checkout still holds, else not at
-    all. `model` is set when the agent version's model is not the one that tree asks for."""
+    it stands when it still holds it, else a commit that is the version, that this checkout still
+    holds and that can be exported, else not at all. `model` is set when the agent version's model
+    is not the one that tree asks for."""
     identity = version["identity"]
     models = identity.get("models")
     wanted = models.get("agent") if isinstance(models, dict) else None
     stands = seen.stands
-    if stands is not None and all(stands.get(key) == identity.get(key) for key in ("system", "git", "code", "setup", "prompt_files")):
+    if stands is not None and all(stands.get(key) == identity.get(key) for key in ("system", "code", "setup", "prompt_files")):
         asks = stands["models"].get("agent") if isinstance(stands.get("models"), dict) else None
         return {"from": "working_tree", "commit": None, "model": wanted if wanted != asks else None, "reason": None}
     clean = clean_commits(version)
     if not clean:
         return {"from": None, "commit": None, "model": None, "reason": "only_uncommitted"}
+    reason = "commit_not_here"
     if tools.is_checkout(seen.folder):
         for sha in clean:
-            if tools.git(seen.folder, "cat-file", "-e", f"{sha}^{{commit}}") is not None:
+            if tools.git(seen.folder, "cat-file", "-e", f"{sha}^{{commit}}") is None:
+                continue
+            if seen.exported(sha):
                 return {"from": "commit", "commit": sha, "model": wanted if wanted != requested_at(seen.folder, sha) else None, "reason": None}
-    return {"from": None, "commit": None, "model": None, "reason": "commit_not_here"}
+            reason = "commit_not_exported"
+    return {"from": None, "commit": None, "model": None, "reason": reason}
 
 
-def measured_alike(one: Any, other: Any) -> tuple[bool | None, dict[str, Any] | None]:
-    """Whether two runs were measured with the same rules and scenarios: `True`, or
-    `False` with what differs, or `None` when either run recorded none."""
-    if not (isinstance(one, dict) and isinstance(other, dict) and isinstance(one.get("rules"), str) and isinstance(other.get("rules"), str)):
+def measured_alike(one: dict[str, Any], other: dict[str, Any]) -> tuple[bool | None, dict[str, Any] | None]:
+    """Whether two runs, each by its `runs[]` entry, were measured with the same rules and
+    scenarios: `True`, or `False` with what differs, or `None` when that is not known of either:
+    a digest is missing, or a scenario the run simulated has none."""
+    held = [_measured_with(entry) for entry in (one, other)]
+    if held[0] is None or held[1] is None:
         return None, None
-    mine = one.get("scenarios") if isinstance(one.get("scenarios"), dict) else {}
-    theirs = other.get("scenarios") if isinstance(other.get("scenarios"), dict) else {}
+    (rules, mine), (their_rules, theirs) = held
     edited = sum(1 for name in mine if name in theirs and mine[name] != theirs[name])
-    rules = one["rules"] == other["rules"]
-    return (True, None) if rules and not edited else (False, {"rules": rules, "scenarios_edited": edited})
+    return (True, None) if rules == their_rules and not edited else (False, {"rules": rules == their_rules, "scenarios_edited": edited})
+
+
+def _measured_with(entry: dict[str, Any]) -> tuple[str, dict[str, str]] | None:
+    """The digests of the rules and of each scenario a run was measured with, or `None` when it
+    did not record every one."""
+    said = (entry.get("agent_version") or {}).get("measured_with")
+    rules, scenarios = (said.get("rules"), said.get("scenarios")) if isinstance(said, dict) else (None, None)
+    if not isinstance(rules, str) or not isinstance(scenarios, dict) or not scenarios:
+        return None
+    if not all(isinstance(digest, str) for digest in scenarios.values()) or not set(entry.get("repeats") or ()) <= set(scenarios):
+        return None
+    return rules, scenarios
 
 
 def records_of(seen: Seen, version: dict[str, Any]) -> list[dict[str, Any]]:
@@ -364,8 +402,7 @@ def records_of(seen: Seen, version: dict[str, Any]) -> list[dict[str, Any]]:
             if theirs is not None:
                 a, b = wire.parse_utc(mine["run"]["record"].get("created_at")), wire.parse_utc(theirs["run"]["record"].get("created_at"))
                 apart = None if a is None or b is None else int(abs((a - b).total_seconds()))
-                alike, differs_ = measured_alike((mine["run"]["entry"].get("agent_version") or {}).get("measured_with"),
-                                                 (theirs["run"]["entry"].get("agent_version") or {}).get("measured_with"))
+                alike, differs_ = measured_alike(mine["run"]["entry"], theirs["run"]["entry"])
             out.append((str(at or ""), {"kind": kind, "name": name, "side": side,
                                         "other": None if theirs is None else seen.chip(theirs["version"]),
                                         "design": design, "apart_s": apart, "measured_alike": alike, "measured_differs": differs_,
@@ -463,6 +500,19 @@ def of_run(lab: Any, slug: str, entry: Any, tags: list[dict[str, Any]] | None = 
     digest = read[0]
     held = read_tags(lab, slug) if tags is None else tags
     return {"id": id_of(digest), "short": digest[:SHORT], "tags": [t["tag"] for t in held if t["digest"] == digest]}, None
+
+
+def digest_of_run(lab: Any, slug: str, record: dict[str, Any]) -> str | None:
+    """The digest of the agent version a listed run recorded, or `None` for a run with none."""
+    entry = lab.run_names(slug).get(record["prove"]["run_id"])
+    read = read_identity(entry.get("agent_version")) if isinstance(entry, dict) else None
+    return None if read is None else read[0]
+
+
+def files_behind(entry: Any, reason: str | None) -> dict[str, Any] | None:
+    """The files behind a run's reason, `{count, first}`, for the two reasons that have any."""
+    said = entry.get("not_versioned_files") if isinstance(entry, dict) and reason in ("files_not_named", "version_changed") else None
+    return said if isinstance(said, dict) else None
 
 
 # --- the calls: agent versions --------------------------------------------------------------------

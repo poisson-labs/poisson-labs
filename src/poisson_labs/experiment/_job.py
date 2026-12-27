@@ -158,7 +158,9 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             env[jobs.FIRST_VARIABLE] = str(first)
         else:
             env.pop(jobs.FIRST_VARIABLE, None)
-        start = measured.at_start(folder, setup_file, exported=commits[side] if kind == "ref" else None, pinned=pinned)
+        start = measured.at_start(folder, setup_file, exported=commits[side] if kind == "ref" else None, pinned=pinned, job=job_folder, side=side,
+                                  spec=spec, export=job_folder / EXPORT_NAME[side] if kind == "ref" else None, model=measured.model_of(arm))
+        env.update(start.version.environ())
         watched = threading.Event()
         session: Any = None
         try:

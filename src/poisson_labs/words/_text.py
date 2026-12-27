@@ -103,6 +103,14 @@ BASELINE_RESOLVED = "{system} resolved {k} of {conversations}."
 #: The baseline's resolved line names the system as this in the reference form.
 THE_SYSTEM = "The system"
 PARTS_CHANGED = "{parts} changed since the baseline."
+#: Why a full run has no agent version, for the two reasons a person can do something about.
+FILE_NOT_NAMED = ("This run used 1 file poisson.toml does not name: {first}. Until it is added to the agent's paths there, the lab cannot "
+                  "tell this agent from one where it differs, so the run has no agent version.")
+FILES_NOT_NAMED = ("This run used {n} files poisson.toml does not name: {first}. Until they are added to the agent's paths there, the lab "
+                   "cannot tell this agent from one where they differ, so the run has no agent version.")
+VERSION_CHANGED = "{first} changed while this run went on, so the run has no agent version."
+#: How many files such a line names.
+FILES_SHOWN = 3
 
 # --- where runs die -------------------------------------------------------------------------------
 

@@ -6,7 +6,22 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ## Unreleased
 
+### Added
+
+- **Every run the lab makes says which agent ran.** An agent version is one digest over the agent's
+  files, its tables of `poisson.toml`, its prompt files and the model it asked for. The same agent
+  has the same version on every machine, committed or not. A run records it from the first run after
+  `poisson init`, and a result record holds the digest in `runs[].agent_version`, or `null`.
+  Runs made by an earlier version say "not recorded" and are not worked out afterwards.
+- **A run that opened a file of the repository `poisson.toml` does not name has no agent version**,
+  and says which file. So does a run whose agent was edited while it went on. A full run says it
+  once as it ends, in the chat, on its page and in a pull request's comment.
+
 ### Changed
+
+- The setup's own folders come first when an agent's modules are looked for, also when they were on
+  the path already.
+- A run leaves no saved bytecode in the checkout.
 
 - **A run on another model gives the agent that model's name before its code is loaded**, so what a
   module picks by the name as it is imported is picked for the model that answers.

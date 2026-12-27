@@ -67,6 +67,12 @@ def ask(folder: Path, *args: str) -> str | None:
     return None if said is None else said.decode("utf-8", "replace")
 
 
+def listing(folder: Path, *args: str) -> bytes | None:
+    """The names git lists for one question, as git's own bytes with a zero byte after each, or
+    `None` when git cannot say."""
+    return _asked(folder, (*args, "-z"))
+
+
 def top(folder: Path) -> Path | None:
     """The top of the checkout the folder is in, or `None` when it is in none."""
     said = ask(folder, "rev-parse", "--show-toplevel")

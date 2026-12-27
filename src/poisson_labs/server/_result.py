@@ -44,7 +44,8 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].role", "word or null", "`smoke`, `baseline` or `arm`", "the job that made the run"),
     ("runs[].mode", "string", "the run's mode", "the run's rows"),
     ("runs[].model", "name", "the model the run called", "the run's rows"),
-    ("runs[].pinned_date", "string", "the model's dated snapshot", "the run's rows"),
+    ("runs[].pinned_date", "string", "the date the run's conversations ran on", "the run's rows"),
+    ("runs[].agent_version", "string or null", "which agent ran: the agent version's digest, 64 lowercase hexadecimal characters. Null for a run with none", "the job that made the run"),
     ("runs[].started_by", "word or null", "the kind of starter: `person`, `scheduler`, `runner` or `action`. Never a person's name or id. Null for a run the lab did not start", "the run's `started`"),
     ("runs[].hunt", "object", "`stage`: Break's stage, null until Break supplies one", "Break"),
     ("runs[].manifest", "object", "`t_unit`, `status`, `poisson_prove_version`, `axis_types`, and `declared`: `outcomes`, `steps` and `gates`, each a list of names", "Prove and the setup file"),
@@ -223,8 +224,9 @@ def config_part(row: dict[str, Any], axes: set[str], names: Names) -> dict[str, 
 
 
 def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], names: Names,
-             stored: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One run of a record. `stored` is its rows when they have been read, and learnt, already."""
+             stored: list[dict[str, Any]] | None = None, version: str | None = None) -> dict[str, Any]:
+    """One run of a record. `stored` is its rows when they have been read, and learnt, already, and
+    `version` the digest of its agent version."""
     from poisson_labs.runs import _store as stores
 
     from . import _calls as calls
@@ -295,6 +297,7 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
     return {
         "name": names.own(run["name"]), "role": run["role"], "mode": names.text(said_by_rows(stored, "mode")),
         "model": names.name(said_by_rows(stored, "model")), "pinned_date": names.text(said_by_rows(stored, "pinned_date")), "started_by": started_by(run["started"]),
+        "agent_version": version,
         "hunt": {"stage": None},
         "manifest": {"t_unit": names.text(setup.get("sweep", "t_unit")), "status": names.text(entry.get("status")), "poisson_prove_version": None,
                      "axis_types": None,
@@ -347,6 +350,8 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
     by its id. With `system`, a system's name or id, it is one of that system's comparisons or
     runs, built from that system's folder, or it is not found: two systems whose folders hold the
     same runs hold records of one id."""
+    from . import _versions as versions
+
     only = lab.system(system)[0] if system is not None else None
     held = lab.answers.get(key) if only is None else None
     if held is not None:
@@ -392,7 +397,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
                    "version_source": "declared" if isinstance(version, str) else ("commit" if commit.get("sha") else None)},
         "job": job_part(job, names),
         "pr": pr_part(job, names),
-        "runs": [run_part(lab, folder, setup, run, names, stored) for run, stored in zip(present, rows, strict=True)],
+        "runs": [run_part(lab, folder, setup, run, names, stored, versions.digest_of_run(lab, slug, run)) for run, stored in zip(present, rows, strict=True)],
         "comparison": None,
         "setup": setup_part(setup, names),
         "receipt": None,

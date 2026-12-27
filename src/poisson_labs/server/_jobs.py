@@ -570,6 +570,7 @@ class Worker:
         find its log line there and no write of its folder still under way."""
         if line:
             self.lab.log(name, line)
+        measured.tidy(self.lab.job_folder(name))
         fields = dict(fields)
         progress = fields.get("progress", job.get("progress"))
         if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict):
@@ -873,8 +874,10 @@ class Worker:
         tape = importlib.import_module("poisson_labs.tape")
         pinned = runs.manifest_date(tapes) if replay else pin_date(doc, lab.now())
         # What the run is about to measure: a later plan tells from it whether the code has
-        # changed since.
-        start = measured.at_start(folder, setup_file, exported=sha, pinned=pinned)
+        # changed since, and its record which agent ran.
+        start = measured.at_start(folder, setup_file, exported=sha, pinned=pinned, job=job_folder, side=runs.SIDE, spec=spec, export=export,
+                                  model=measured.model_of(arm))
+        env.update(start.version.environ())
         try:
             session = tape.gateway(
                 mode="replay" if replay else "record" if record else "live", folder=job_folder, side=runs.SIDE, environ=env,

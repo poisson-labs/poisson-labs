@@ -12,6 +12,7 @@ a short environment that holds no key, and a read is told to start none of those
 - git never asks at the terminal, takes no optional lock, and never fetches: in a partial clone
   a read of something the clone does not hold fails, where git would otherwise fetch it from
   the remote by itself.
+- git follows no replacement of an object: a commit is read as every other clone has it.
 - The variables that point git at a repository other than the folder it is run in (`GIT_DIR`
   and the like) are not handed on, to git or to any other program the lab starts.
 - `git version`, which reads no checkout, is given the four variables and nothing more.
@@ -35,8 +36,10 @@ HANDED_ON = ("PATH", "HOME", "LANG", "LC_ALL")
 #: that a lab told to read no user or system configuration starts a git that reads none.
 CONFIGURATION = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
 #: Set for every git: no question at the terminal, no lock taken as a side effect of a read, and
-#: nothing fetched to fill in what a partial clone does not hold (git 2.44 and later read it).
-ALWAYS = {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1"}
+#: nothing fetched to fill in what a partial clone does not hold (git 2.44 and later read it). And
+#: an object is read as itself: a replacement (`git replace`) is kept on this machine alone, and
+#: with it one commit would hold other files here than in every other clone.
+ALWAYS = {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
 #: Where a repository is, when it is not the folder git is run in. A git, or a tool that starts
 #: one, handed any of these reads another repository than the one it was started in.
 ELSEWHERE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
