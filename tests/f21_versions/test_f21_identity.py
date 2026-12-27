@@ -241,6 +241,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "sweep": {"t_unit": "rules", "horizon": "rules", "target_id": "none", "replicates": "none"},
     #: Tables the loader takes whole and does not read.
     "env": {"*": "setup"}, "agent": {"env": "setup"}, "cloud": {"*": "none"}, "depends": {"*": "setup", "cited": "none", "cites": "none"},
+    "audit": {"*": "none"},
 }
 
 

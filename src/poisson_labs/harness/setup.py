@@ -299,7 +299,7 @@ TOP_TABLES = (
 )
 TOP_OPTIONAL = ("conversation", "env", "pin")
 #: Top-level tables the loader accepts and does not read: the lab's other parts read them.
-TOP_IGNORED = ("cloud", "depends", "agent")
+TOP_IGNORED = ("cloud", "depends", "agent", "audit")
 #: What every file holds at its top level: no folder, no commit.
 TOP_REQUIRED = ("schema", "system", "cap", *TOP_TABLES)
 TOP_KEYS = frozenset((*TOP_REQUIRED, *TOP_OPTIONAL, *TOP_IGNORED))
