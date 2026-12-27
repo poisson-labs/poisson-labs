@@ -327,7 +327,7 @@ def in_setup_order(names: list[str], order: list[str]) -> list[str]:
 def clean(folder: Path) -> bool:
     """Whether the registered folder is the top of a git checkout with nothing uncommitted in it.
     A recording's two trees are read from their tops, so a folder further down is not one."""
-    if not git.is_checkout(folder) or git.place(folder):
+    if not git.is_checkout(folder) or git.place(folder) != "":
         return False
     status = git.ask(folder, "status", "--porcelain")
     return status is not None and not status.strip()

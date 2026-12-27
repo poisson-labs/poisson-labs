@@ -20,15 +20,20 @@ The standard library alone, and nothing of the repo is opened here: callers brin
 
 from __future__ import annotations
 
+import bisect
 import functools
 import posixpath
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 #: What the setup's check says of a pattern that starts with `!`. The pattern is not repeated.
 EXCLUSION = ("A scenario's files pattern starts with '!'. Patterns only name files: there are no exclusions. "
              "Take the '!' pattern out.")
+
+
+#: What a pattern says word for word before the first character that stands for others.
+_BEFORE_A_WILDCARD = re.compile(r"[^*?\[]*", re.DOTALL)
 
 
 def is_exclusion(pattern: str) -> bool:
@@ -116,13 +121,31 @@ def patterns(setup: Mapping[str, Any] | None) -> list[str]:
     return out
 
 
+def found(held: Iterable[str], paths: Sequence[str]) -> list[str]:
+    """The paths any of the patterns matches, of a sorted list of paths from the setup file's
+    folder. A pattern is tried on the paths alone that begin as it does."""
+    out: set[str] = set()
+    for pattern in dict.fromkeys(held):
+        rule = compiled(pattern)
+        if rule is None:
+            continue
+        begins = _BEFORE_A_WILDCARD.match(pattern).group()  # type: ignore[union-attr]
+        for at in range(bisect.bisect_left(paths, begins), len(paths)):
+            if not paths[at].startswith(begins):
+                break
+            if rule.fullmatch(paths[at]):
+                out.add(paths[at])
+    return sorted(out)
+
+
 def inside(name: str, folder: str = "") -> str | None:
     """A path git gave from a checkout's top, as a path from the setup file's folder (itself
-    given from that top, `""` for the top); `None` for a path outside that folder."""
-    path = posixpath.normpath(name.replace("\\", "/"))
+    given from that top, `""` for the top); `None` for a path outside that folder. git writes `/`
+    between two folders and nothing else: a `\\` in a path is a letter of a name."""
+    path = posixpath.normpath(name)
     if path.startswith(("../", "/")) or path in ("..", "."):
         return None
-    base = posixpath.normpath(folder.replace("\\", "/")) if folder else ""
+    base = posixpath.normpath(folder) if folder else ""
     if base in ("", "."):
         return path
     return path[len(base) + 1:] if path.startswith(base + "/") else None
