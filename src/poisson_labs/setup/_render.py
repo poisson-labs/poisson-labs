@@ -235,7 +235,8 @@ def outcome_sections(found: reads.Read, *, marker: bool = True) -> list[Section]
     if found.outcomes is not None:
         held = found.outcomes
         comment = PROVISIONAL if held.get("provisional") else None
-        table.lines += [("success", held["success"], comment), ("failure", held["failure"], comment), ("default", held["default"], comment)]
+        # A success the read does not know, and the default with it, are left for the person to write.
+        table.lines += [(k, held[k], comment) for k in ("success", "failure", "default") if held[k] is not None]
         out += rule_sections(found)
     return out
 

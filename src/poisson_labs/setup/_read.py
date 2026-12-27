@@ -30,6 +30,7 @@ LOOKED_FOR = {
     "scenarios": ("records that each hold an id and an input, in JSON, JSON lines, YAML or TOML, under a folder "
                   "named scenarios, evals, tests/scenarios or examples"),
     "outcomes": "a status the entry returns as text, or an exception it raises",
+    "success": "a reply that is a word for the work being done, such as \"resolved\", \"success\" or \"done\"",
     "entry_kind": ("an entry that takes one argument, the scenario's input, or two, the conversation so far and "
                    "the customer's message"),
     "plays": "persona and goal: what the simulated customer plays",
@@ -411,9 +412,12 @@ def _outcomes(found: Read) -> None:
     if not literals and not raised:
         return
     words = list(literals)
-    success = next((w for w in words if w.lower() in SUCCESS_WORDS), words[0] if words else None)
+    # One fixed reply beside the model's own is most often what the agent says on giving up. When it
+    # is no word known to mean success it is a failure, and what success is, with what a reply no
+    # rule names counts as, is the person's to say: neither is proposed.
+    success = next((w for w in words if w.lower() in SUCCESS_WORDS), words[0] if len(words) > 1 else None)
     failure = [w for w in words if w != success]
-    default = failure[0] if failure else "app_error"
+    default = failure[0] if success is not None and failure else "app_error"
     rules = []
     for word in words:
         if paths[word] is not None:
@@ -422,7 +426,7 @@ def _outcomes(found: Read) -> None:
             rules.append({"outcome": word, "when": "result_regex", "value": "^" + re.escape(word) + "$"})
     for name in raised:
         rules.append({"outcome": default, "when": "exception", "value": name})
-    found.outcomes = {"success": success, "failure": failure, "default": default, "rules": rules,
+    found.outcomes = {"success": success, "failure": failure, "default": default if success is not None else None, "rules": rules,
                       "findings": [finding("outcome", w, c) for w, c in literals.items()] +
                                   [finding("exception", n, c) for n, c in raised.items()]}
 
@@ -553,6 +557,8 @@ def _blocks(found: Read) -> None:
     outcome_findings = list(found.outcomes["findings"]) if found.outcomes else []
     outcomes_missing = [] if outcome_findings else [{**_not_found("outcomes"), "looked_for": LOOKED_FOR["turn_outcomes"]}] \
         if found.conversation else [_not_found("outcomes")]
+    if found.entry is not None and not found.conversation and (found.outcomes or {}).get("success") is None:
+        outcomes_missing.append(_not_found("success"))
     found.blocks = {
         "system": {"findings": system, "not_found": missing},
         "scenarios": {"findings": scenario_findings, "not_found": scenarios_missing},
