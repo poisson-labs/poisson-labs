@@ -135,7 +135,7 @@ A test reaches the lab through these alone.
 | the installed demo found as `importlib.resources.files("poisson_labs_demo")` (`repo/`, `change/` with one `*.patch`, `tapes/base`, `tapes/change`, each with its `manifest.json`, `demo.json`) and its version as `importlib.metadata.version("poisson-labs-demo")` | `test_kd_wheel.py`; `tests/f9_setup`'s F9.38 reads it the same way |
 | O8 with `{demo: true, dir: <the folder the command runs in>}`: lays the demo down in `<dir>/<system>` and answers the system (201; 200 when it is already this demo); 503 `unavailable`, `demo_missing` with no wheel; a refusal that names `poisson --dir` when the folder is taken | `test_kd_lay.py` |
 | `.poisson/lab/demo.json`, `poisson.lab.demo/1`: `{schema, demo, version, change_applied_at}` in that order | `test_kd_lay.py`, `test_kd_change.py` |
-| O20 on a demo system: `kind` `smoke`, `baseline`, `compare`; `all: true` for "Run all instead"; the plan's `keys` `[]`, the recorded-replies sentence anywhere in the plan, `covers`, `not_ready` `{reason, sentence, …}` with `no_recording` | `test_kd_runs.py`, `test_kd_tapes.py` |
+| O20 on a demo system: `kind` `smoke`, `baseline`, `compare`; `all: false` for the smaller comparison; the plan's `keys` `[]`, the recorded-replies sentence anywhere in the plan, `covers`, `not_ready` `{reason, sentence, …}` with `no_recording` | `test_kd_runs.py`, `test_kd_tapes.py` |
 | a demo job's files: `spec/prove.toml` (`[cost] usd_per_rollout = 0`), `replay.json`, `diff.json`; `job.json`'s `failed` `{reason: "tape_miss", count}` | `test_kd_runs.py`, `test_kd_tapes.py` |
 | the baseline and the one conversation run on the recording's salt (Prove's `--salt`), the comparison paired with the baseline (`--pair-with`) | `test_kd_runs.py` |
 | what the Changes page is served (O7 or O19 in brief) naming the edit's label and file after the patch; the dashboard's script holding "edited by the demo" | `test_kd_change.py` |
@@ -201,7 +201,7 @@ A test reaches the lab through these alone.
   same way).
 - Which call the Changes page reads the edit's label and file from: O7 or O19 in brief. Drawing
   the row is left to the dashboard's own tests.
-- The first comparison's scenarios: at least the design's, and no more than "Run all instead".
+- The first comparison's scenarios: every one. The smaller comparison's: at least the design's.
   Which scenarios a change reaches is F6.114's and the change library's.
 - A refused O8's status (any 4xx, or 503) and reason word. Its sentence must name
   `poisson --dir`.

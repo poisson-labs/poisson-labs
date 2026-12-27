@@ -96,6 +96,18 @@ MONEY_SUGGESTED = re.compile(r"\$\s?[0-9]")
 SERVER_STARTED = re.compile(r"started the (?:lab's )?local server at localhost:(\d+)")
 
 
+def not_seen_line(plan: dict[str, Any]) -> str:
+    """What a comparison that covers every scenario says of those recorded runs did not show
+    reaching the change, from its plan's own figures: how many, in how many conversations, and the
+    first day and the last. How to ask for the smaller one follows it, in each surface's words."""
+    seen = plan["not_seen"]
+    one = len(seen["scenarios"]) == 1
+    days = " to ".join(dict.fromkeys((seen["first_day"], seen["last_day"])))
+    return (f"{len(seen['scenarios'])} {'scenario was' if one else 'scenarios were'} not seen to reach this change, in "
+            f"{seen['conversations']:,} conversations recorded {days}. {'It is' if one else 'They are'} in this plan. "
+            f"To leave {'it' if one else 'them'} out:")
+
+
 def points(fraction: Any) -> str:
     """A fraction as the lab words points: one decimal place, a whole number without one."""
     value = (Decimal(str(fraction)) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN)

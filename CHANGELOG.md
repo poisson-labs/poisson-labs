@@ -6,8 +6,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ## Unreleased
 
+### Added
+
+- **`/plan compare --reached`, the smaller comparison**: the scenarios your change reaches or whose
+  reach is not known. The `plan` tool takes `all: false` for it, and the page of a comparison's plan
+  has a link to it. The plan says how many scenarios it leaves out.
+- A plan holds `not_seen`: the scenarios recorded runs did not show reaching the change, how many
+  conversations those were, and the days of the first and the last. It is `null` when there is none.
+- The MCP server tells a coding agent to ask what an edit reaches after it edits a file of the
+  agent's system.
+
 ### Changed
 
+- **A comparison covers every scenario unless asked, and "not seen" gives its dates.** Wherever the
+  lab says that a scenario was not seen to reach a change, it says in how many recorded
+  conversations and on which days: in the chat, a terminal, the `downstream` and `plan` tools, the
+  pages, and a pull request's status and summary. Those conversations may be of older code, and the
+  lines say so.
+- A comparison's plan says how many of its scenarios were not seen to reach the change and how to
+  leave them out. Its price is for every scenario it covers.
+- An experiment on one part covers the scenarios that reach the part or whose reach is not known.
+- `poisson github setup` writes `POISSON_SCENARIOS: "all"`, so a pull request's check covers every
+  scenario. A workflow file you already have keeps its own setting: `reached` covers the scenarios
+  the pull request reaches or whose reach is not known.
+- `poisson demo` runs all of its requests on both sides, and names one that no recorded
+  conversation showed using what the edit touches.
 - **A run on another model gives the agent that model's name before its code is loaded**, so what a
   module picks by the name as it is imported is picked for the model that answers.
 - **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing

@@ -1,0 +1,171 @@
+{
+  "schema": "poisson.lab.plan/1",
+  "plan": {
+    "schema": "poisson.api.plan/1",
+    "id": "pln_01mat5h98pe61ve38avycb3zet",
+    "name": "cs-agents-compare-16",
+    "tenant": "local",
+    "install": "ins_01jd3k8f2q9x7v5b4n6m8p0r2t",
+    "by": {
+      "id": "local",
+      "name": null
+    },
+    "created_at": "2026-12-26T21:53:57Z",
+    "system": "cs-agents",
+    "kind": "compare",
+    "arm": {
+      "kind": "working_tree",
+      "ref": null,
+      "model": null
+    },
+    "from_node": null,
+    "scenarios": null,
+    "where": "this_machine",
+    "does": {
+      "kind": "compare",
+      "against": "cs-agents-base-2"
+    },
+    "calls": {
+      "client": "openai",
+      "model": "gpt-4.1"
+    },
+    "episodes": 240,
+    "estimate_usd": "0.96",
+    "estimate_source": "spec",
+    "cap_usd": "60.00",
+    "measure": {
+      "usd_per_rollout": "0.0036",
+      "conversations": 3,
+      "scenarios": [
+        {
+          "scenario": "refund-simple",
+          "conversations": 1,
+          "costliest_usd": "0.0036"
+        },
+        {
+          "scenario": "refund-partial",
+          "conversations": 1,
+          "costliest_usd": "0.0036"
+        },
+        {
+          "scenario": "sc-flaky",
+          "conversations": 1,
+          "costliest_usd": "0.0036"
+        }
+      ],
+      "costliest": {
+        "job": "cs-agents-smoke-1",
+        "side": "measured",
+        "scenario": "refund-simple",
+        "seed": 1,
+        "at": "2026-12-26T21:53:55Z",
+        "commit": null,
+        "cost_usd": "0.0036"
+      },
+      "oldest_at": "2026-12-26T21:53:55Z",
+      "prices_version": "0.1.4",
+      "unmeasured": []
+    },
+    "covers": [
+      "refund-simple",
+      "refund-partial",
+      "sc-flaky"
+    ],
+    "leaves_out": [
+      {
+        "scenario": "order-status",
+        "outcome": "not_seen"
+      },
+      {
+        "scenario": "address-change",
+        "outcome": "not_seen"
+      },
+      {
+        "scenario": "sc-slow",
+        "outcome": "not_seen"
+      },
+      {
+        "scenario": "sc-flaky-2",
+        "outcome": "not_seen"
+      },
+      {
+        "scenario": "sc-costly",
+        "outcome": "not_seen"
+      }
+    ],
+    "sweep": {
+      "schema": "poisson-prove.sweep/1",
+      "verdict": "plan",
+      "sentence": "240 rollouts: 8 cells x 30 replicates on local",
+      "run_id": "20261121T090000Z-1a2b",
+      "run_name": "planned",
+      "plan": {
+        "rollouts": 240,
+        "cells": 8,
+        "replicates": 30,
+        "backend": "local",
+        "target": "agent/app.py:answer",
+        "cost": "about $9.99",
+        "lines": []
+      },
+      "cost": {
+        "compute_usd": 0.0,
+        "agent_usd_per_rollout": 0.0085,
+        "agent_usd": 0.96,
+        "agent_basis": "spec",
+        "total_usd": 0.96,
+        "cap_usd": 5.0
+      },
+      "design_mde": {
+        "mde": 0.2812,
+        "base_rate": 0.25,
+        "direction": "fall",
+        "test": "mcnemar"
+      },
+      "design_paired": {
+        "mde": 0.2812,
+        "base_rate": 0.25,
+        "direction": "fall",
+        "test": "mcnemar"
+      },
+      "next": []
+    },
+    "keys": [
+      {
+        "name": "CS_AGENTS_MODEL_KEY",
+        "needed_for": "model",
+        "found": true,
+        "where": "shell"
+      }
+    ],
+    "ready": true,
+    "not_ready": null,
+    "approve_with": {
+      "command": "poisson approve cs-agents-compare-16",
+      "url": "http://localhost:63357/cs-agents/runs/cs-agents-compare-16"
+    },
+    "expires_at": "2026-12-27T21:53:57Z",
+    "made_by": "cli",
+    "replaced_by": null,
+    "job": null,
+    "ran": "poisson-prove sweep --dry-run --pair-with prove-run-made-16-133c --replicates 30 --json --store /Users/Shared/lab-kept/0.1.4/w/lab/backend-tools/store",
+    "made_by_name": null,
+    "setup_behind": null,
+    "same_conversations": true,
+    "says": [],
+    "record": false,
+    "recording": null,
+    "hosts": [
+      {
+        "name": "openai",
+        "url": "https://api.openai.com/v1",
+        "for": "model"
+      }
+    ]
+  },
+  "idempotency_key": "contract-tests-ec188336f897413fbe00901508d0110e",
+  "body_sha256": "19afddf54f99f2703d88f51d9ad1ee7da4870c61062ac521affe20d09492ce05",
+  "call": "/api/v1/systems/cs-agents/plans",
+  "setup_sha256": "af61f56f5be737cd709af948cff733b4003a03d5084548644041739ae146e7fd",
+  "cap_from": "file"
+}

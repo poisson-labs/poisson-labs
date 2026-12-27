@@ -479,7 +479,7 @@ def test_pr_15_the_six_settings_are_each_one_line_and_read_back_as_typed(tmp_pat
     found = t.settings_of(text)
     assert sorted(found) == sorted(t.SETTINGS)
     assert found == {"POISSON_SYSTEMS": ["."], "POISSON_CAP_USD": ["3.25"], "POISSON_MONTH_CAP_USD": ["65.5"],
-                     "POISSON_BASELINE_ON_PUSH": ["yes"], "POISSON_SCENARIOS": ["reached"], "POISSON_RESULT_TEXT": ["no"]}
+                     "POISSON_BASELINE_ON_PUSH": ["yes"], "POISSON_SCENARIOS": ["all"], "POISSON_RESULT_TEXT": ["no"]}
     assert parsed(text)["jobs"]["simulate"]["env"] == {name: values[0] for name, values in found.items()}
     assert len(re.findall(r"POISSON_[A-Z_]+:", text)) == 6
 

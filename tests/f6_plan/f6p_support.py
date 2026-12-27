@@ -35,7 +35,8 @@ NEVER_KEYS = ("yes", "approve", "confirm")
 
 INSTRUCTIONS = (  # what to call, and what not to add
     "Poisson answers what a change to an agent's system can reach, what a run found and where conversations ended, "
-    "from poisson.toml and recorded runs on this machine. It can plan a run. It cannot start a run, stop a run, "
+    "from poisson.toml and recorded runs on this machine. It can plan a run. After an edit to a file of the agent's "
+    "system, call downstream with ask files to learn what the edit reaches. It cannot start a run, stop a run, "
     "accept a setup file or spend: a person does that in a terminal or on the local dashboard. To learn whether a "
     "change made the agent worse, call verdict; when it answers that nothing is measured, call plan with kind "
     "compare, show the person what the plan says and the command that approves it, and stop. Every number, reach and "
@@ -58,7 +59,8 @@ DESCRIPTIONS = {
         "kind baseline. It says how many conversations each side simulates and whether both sides use the same ones, "
         "what the run is estimated to cost and its cap, and the smallest change it could catch, each read from "
         "Prove's own dry run. kind is smoke, baseline, compare, fix or experiment. A compare with none of from_node, "
-        "scenarios and all covers the scenarios the working tree's changes reach or whose reach is not known. A fix "
+        "scenarios and all covers every scenario; with all false it covers only the scenarios the working tree's changes "
+        "reach or whose reach is not known. A fix "
         "re-runs the scenarios whose conversations did not resolve in failing_from, on the old code and on the "
         "working tree's change side by side, and every scenario on the change against the baseline: give max_mde, the "
         "size of drop the person wants it to be able to see, as a fraction written as text (\"0.10\" is ten points), "
@@ -135,12 +137,38 @@ ESTIMATED = "Estimated at {estimate}, capped at {cap}."
 RECORDED = "It replays recorded replies: no key is used and no model is called."
 CAN_CATCH = "It could catch a change of about {points} points."
 NOT_KNOWN = "The smallest change it could catch is not known before it runs."
-LEFT_OUT = "{n} scenarios are left out, and {u} of those are unknown, not clear."
-#: The same where exactly one of them is unknown: the verb follows that count.
-LEFT_OUT_ONE_UNKNOWN = "{n} scenarios are left out, and 1 of those is unknown, not clear."
-LEFT_OUT_DEFAULT = "{n} scenarios are left out: the change does not reach them in recorded runs."
 BEHIND = "poisson.toml is {n} changes behind this repo. The run goes ahead on the file as it is."
 APPROVAL = "A person starts it: run the command in `approve_with`, or press Start on its page. This tool cannot."
+
+# --- what a plan says recorded runs did not show ---------------------------------------------------
+
+#: How a person asks for the smaller comparison, and how a call of the `plan` tool does.
+BY_COMMAND = "/plan compare --reached"
+BY_CALL = "plan again with all: false"
+
+
+def recorded(conversations: int, first: str, last: str | None = None) -> str:
+    """Where a line's figures are said: how many conversations, and of one day or of two."""
+    of = "1 conversation" if conversations == 1 else f"{conversations:,} conversations"
+    return f"in {of} recorded {first}" + ("" if last is None or last == first else f" to {last}")
+
+
+def in_plan(n: int, when: str, way: str | None) -> str:
+    """The line of a comparison that covers every scenario. `way` is `None` where the smaller
+    comparison would have nothing to run."""
+    if n == 1:
+        said = f"1 scenario was not seen to reach this change, {when}. It is in this plan."
+        return said if way is None else f"{said} To leave it out: {way}"
+    said = f"{n} scenarios were not seen to reach this change, {when}. They are in this plan."
+    return said if way is None else f"{said} To leave them out: {way}"
+
+
+def left_out(n: int, when: str, what: str = "this change") -> str:
+    """The line of a plan that leaves out what was not seen, because a person asked for that."""
+    if n == 1:
+        return f"1 scenario is left out, as asked. It was not seen to reach {what}, {when}. Those runs may be of older code."
+    return f"{n} scenarios are left out, as asked. They were not seen to reach {what}, {when}. Those runs may be of older code."
+
 
 # --- `job`'s and `setup`'s sentences, and the line for runs on other conversations ----------------
 

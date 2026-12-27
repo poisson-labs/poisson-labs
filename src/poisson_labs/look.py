@@ -788,7 +788,7 @@ class _Look:
             _say(made.sentence())
             return
         plan = made.body
-        for line in _plan_sentences(plan, compare=False):
+        for line in _plan_sentences(plan):
             _say(_for_a_person(line))
         episodes = plan.get("episodes")
         if isinstance(episodes, int) and not isinstance(episodes, bool):
@@ -1032,8 +1032,8 @@ class _Host:
         return typed
 
     @staticmethod
-    def plan_sentences(plan: Mapping[str, Any], *, compare: bool) -> list[str]:
-        return [_for_a_person(line) for line in _plan_sentences(plan, compare=compare)]
+    def plan_sentences(plan: Mapping[str, Any]) -> list[str]:
+        return [_for_a_person(line) for line in _plan_sentences(plan)]
 
     def is_the_demos(self, folder: Path) -> bool:
         """Whether the folder is the demo this lab laid, as it laid it, so that a run of it may
@@ -1190,7 +1190,7 @@ def _citations(declared: Any) -> dict[str, list[str]]:
     return found
 
 
-def _plan_sentences(plan: Mapping[str, Any], *, compare: bool) -> list[str]:
+def _plan_sentences(plan: Mapping[str, Any]) -> list[str]:
     from poisson_labs import mcp_plan
 
-    return mcp_plan.plan_sentences(plan, default_compare=compare)
+    return mcp_plan.plan_sentences(plan)

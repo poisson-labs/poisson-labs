@@ -60,8 +60,8 @@ PLAN_FIX_FORM = "/plan fix [--from CHANGE|RUN] [--scenario NAME]… --detect POI
 #: An experiment's plan: two sides compared with each other. ARM is `working-tree`, `ref:REF`,
 #: `model:NAME` or `local:NAME`; one ARM is the working tree against it.
 PLAN_EXPERIMENT_FORM = "/plan experiment ARM [vs ARM] --detect POINTS [--scenario NAME]… [--part NAME] [--cap USD]"
-PLAN_FORMS: tuple[str, ...] = ("/plan smoke", "/plan baseline", "/plan baseline --replicates N", "/plan compare", "/plan compare --all", PLAN_FIX_FORM,
-                               PLAN_EXPERIMENT_FORM,
+PLAN_FORMS: tuple[str, ...] = ("/plan smoke", "/plan baseline", "/plan baseline --replicates N", "/plan compare", "/plan compare --all",
+                               "/plan compare --reached", PLAN_FIX_FORM, PLAN_EXPERIMENT_FORM,
                                "/plan pin …")
 FIXES: tuple[tuple[str, str], ...] = (("/fixcheck", "did your change help where conversations did not resolve"),)
 FIXCHECK_FORMS: tuple[str, ...] = ("/fixcheck", "/fixcheck NAME")

@@ -257,13 +257,13 @@ def parse_experiment(args: Sequence[str]) -> ExperimentAsk:
 
 
 def parse_plan(args: Sequence[str]) -> dict[str, Any]:
-    """`/plan smoke`, `/plan baseline [--replicates N]`, `/plan compare [--all]`, as the one
+    """`/plan smoke`, `/plan baseline [--replicates N]`, `/plan compare [--all | --reached]`, as the one
     body each sends to make a plan. `--replicates N`, a whole number of at least 1, is a baseline's
     alone: the size a fix plan names when its baseline is too short to pair with. Anything else
     is `Wrong`."""
     kind, rest = (args[0] if args else None), list(args[1:])
-    if kind == "compare" and rest in ([], ["--all"]):
-        return {"kind": "compare", **({"all": True} if rest else {})}
+    if kind == "compare" and rest in ([], ["--all"], ["--reached"]):
+        return {"kind": "compare", **({"all": rest == ["--all"]} if rest else {})}
     if kind == "smoke" and not rest:
         return {"kind": "smoke"}
     if kind == "baseline" and not rest:

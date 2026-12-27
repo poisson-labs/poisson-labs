@@ -1,0 +1,94 @@
+{
+  "schema": "poisson-prove.diff/1",
+  "verdict": "worse",
+  "sentence": "resolved: 0 safer, 1 worse (paired test on shared seeds)",
+  "method": "mcnemar_bh",
+  "method_chosen": "default",
+  "seed_identity_match": true,
+  "unpaired_analysis": false,
+  "q": 0.05,
+  "n_tests": 4,
+  "non_event": null,
+  "events": [
+    "resolved"
+  ],
+  "by_event": {
+    "resolved": {
+      "event": "resolved",
+      "n_safer": 0,
+      "n_worse": 1,
+      "n_unchanged": 3,
+      "max_mde_unchanged": 0.1684,
+      "kind": "success",
+      "n_higher": 0,
+      "n_lower": 1,
+      "cells": [
+        {
+          "config_hash": "pqsvy5b9e0j6svs1",
+          "config": {
+            "scenario": "refund-simple"
+          },
+          "n_a": 24,
+          "n_b": 24,
+          "events_a": 22,
+          "events_b": 13,
+          "p": 0.004,
+          "q": 0.012,
+          "verdict": "worse",
+          "mde": 0.1684,
+          "pairs": 24,
+          "holm": true
+        },
+        {
+          "config_hash": "h25qw2mtb7yxa56r",
+          "config": {
+            "scenario": "refund-partial"
+          },
+          "n_a": 24,
+          "n_b": 24,
+          "events_a": 22,
+          "events_b": 22,
+          "p": 0.91,
+          "q": 0.91,
+          "verdict": "unchanged",
+          "mde": 0.1684,
+          "pairs": 24,
+          "holm": false
+        },
+        {
+          "config_hash": "fz4ty2erczwp8a6t",
+          "config": {
+            "scenario": "order-status"
+          },
+          "n_a": 24,
+          "n_b": 24,
+          "events_a": 22,
+          "events_b": 22,
+          "p": 0.91,
+          "q": 0.91,
+          "verdict": "unchanged",
+          "mde": 0.1684,
+          "pairs": 24,
+          "holm": false
+        },
+        {
+          "config_hash": "3dcxay2htnwg5bey",
+          "config": {
+            "scenario": "address-change"
+          },
+          "n_a": 24,
+          "n_b": 24,
+          "events_a": 22,
+          "events_b": 22,
+          "p": 0.91,
+          "q": 0.91,
+          "verdict": "unchanged",
+          "mde": 0.1684,
+          "pairs": 24,
+          "holm": false
+        }
+      ]
+    }
+  },
+  "next": []
+}

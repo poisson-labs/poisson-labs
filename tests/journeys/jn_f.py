@@ -126,27 +126,11 @@ class JourneyF(Run):
                   t4=self.seen["F.2"]["last_ask"])
 
     def _step_F_4(self) -> None:
-        """Start, on the "Run all instead" plan."""
+        """Start, on the plan F.3 opened, which covers every scenario."""
         assert self.browser is not None
         lab = self.m.lab()
-        shown = lab.get(f"/plans/{m.q(urlpath(self.browser.page.url).rstrip('/').rsplit('/', 1)[-1])}")
-        if shown.get("leaves_out"):
-            # the plan leaves scenarios out: its page offers the run of all, which is planned and started
-            self.click_text("instead", exact=False)
-            self.browser.ready()
-            names = self.plan_names()
-            was = urlpath(self.browser.page.url)
-            self.click_text("Plan all", exact=False)
-            self.browser.page.wait_for_function(f"() => location.pathname !== {was!r}", timeout=30000)
-            time.sleep(1.0)
-            self.browser.ready()
-            planned = self.view("F.4-planned")
-            all_plan = self.newest_plan(names)
-        else:
-            # the change reaches every scenario, so the plan is already the run of all: it is started as it is
-            self.detours["F.4"] = "the plan already covers every scenario, so there is no run of all to plan: its own Start was pressed"
-            planned = self.view("F.4-planned")
-            all_plan = shown
+        all_plan = lab.get(f"/plans/{m.q(urlpath(self.browser.page.url).rstrip('/').rsplit('/', 1)[-1])}")
+        planned = self.view("F.4-planned")
         before = lab.jobs()
         # the chat is opened again on the folder, to read its line while the run goes
         if self.term is not None and not self.term.ended:
@@ -209,26 +193,24 @@ class JourneyF(Run):
                   diff=self.job_doc(self.job_name, "diff.json"))
 
     def _step_F_8(self) -> None:
-        """A second "Run all instead" run, stopped as soon as it reads `running`."""
+        """A second run of every scenario, asked for with "Run all instead" on the smaller
+        comparison's page, stopped as soon as it reads `running`."""
         assert self.browser is not None
         lab = self.m.lab()
         tries: list[dict[str, Any]] = []
         for attempt in range(TRIES):
             names = self.plan_names()
-            made = lab.ask("POST", f"/systems/{m.q(self.system)}/plans", {"kind": "compare"})
+            made = lab.ask("POST", f"/systems/{m.q(self.system)}/plans", {"kind": "compare", "all": False})
             assert made.status == 201, f"no plan for the second run: {made.status} {made.raw[:300]!r}"
+            assert made.json["leaves_out"], "the smaller comparison leaves nothing out, so its page offers no run of all"
             plan = made.json["name"]
-            if made.json.get("leaves_out"):
-                self.browser.go(lab.origin + f"/{m.q(self.system)}/runs/{m.q(plan)}?all=1")
-                self.click_text("Plan all", exact=False)
-                self.browser.page.wait_for_function(f"() => !location.pathname.endsWith({('/' + plan)!r})", timeout=30000)
-                self.browser.ready()
-                all_plan = self.newest_plan(names | {plan})
-            else:
-                # the plan already covers every scenario: it is the run of all, started as it is
-                self.browser.go(lab.origin + f"/{m.q(self.system)}/runs/{m.q(plan)}")
-                self.browser.ready()
-                all_plan = made.json
+            self.browser.go(lab.origin + f"/{m.q(self.system)}/runs/{m.q(plan)}")
+            self.click_text("instead", exact=False)
+            self.browser.ready()
+            self.click_text("Plan all", exact=False)
+            self.browser.page.wait_for_function(f"() => !location.pathname.endsWith({('/' + plan)!r})", timeout=30000)
+            self.browser.ready()
+            all_plan = self.newest_plan(names | {plan})
             before = lab.jobs()
             self.click_text("Start")
             self.starts += 1

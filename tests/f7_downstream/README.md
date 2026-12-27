@@ -71,6 +71,7 @@ tests watch both.
 | `test_f7_core_time.py` | F7.15 to F7.18: when the agent or a core part last changed |
 | `test_f7_runs.py` | F7.19 to F7.22: the file of recorded runs |
 | `test_f7_words.py` | F7.23 to F7.30: the words |
+| `test_f7_not_seen_dates.py` | the count and the days in the line for scenarios not seen |
 | `test_f7_lists_ran_receipt.py` | F7.31 to F7.35: the lists, the `ran` line, the receipt, the refusals |
 | `test_f7_sandbox.py` | F7.36, F7.37: the sandbox |
 | `test_f7_gap_1_folders_overlap.py`, `test_f7_gap_2_record_damaged.py`, `test_f7_gap_3_relative_setup.py` | three cases beside the others: folders that overlap, a damaged record, a relative setup path |

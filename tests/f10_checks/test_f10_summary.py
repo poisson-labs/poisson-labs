@@ -204,7 +204,7 @@ def test_pr_62_a_scenario_reached_through_a_core_part_has_no_run_count(scene: s.
 def test_pr_62_every_scenario_not_run_is_listed_with_f7s_outcome_for_it(scene: s.Scene) -> None:
     done = scene.run()
     part = parts(done.summary)["2"]
-    assert "5 scenarios were not run" in flat(part)
+    assert flat(part).count(t.left_out(5, 195, "2026-11-03", "2026-11-15")) == 1
     for name in ALL[3:]:
         rows = rows_naming(part, name)
         assert rows and any("not seen in recorded runs" in row for row in rows), f"{name} is not listed as not run, with why: {rows}"

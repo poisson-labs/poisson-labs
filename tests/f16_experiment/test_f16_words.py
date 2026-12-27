@@ -90,7 +90,7 @@ def test_ex_11_the_rows_are_section_4_1s_in_its_order() -> None:
     assert [label for label, _ in rows(made)] == ["asked", "compares", "scenarios", "can see", "calls", "where", "ran"]
     assert text.asked_holds(row(made, "asked"), documents.QUESTION)
     assert row(made, "compares") == "your working tree against the model gpt-4.1-mini, side by side"
-    assert row(made, "scenarios") == "4 that reach prompts/refunds.md"
+    assert row(made, "scenarios") == "4 that reach prompts/refunds.md, or whose reach is not known"
     assert row(made, "can see") == "a change of 10 points, as you asked"
     assert row(made, "calls") == "the system's model, gpt-4.1-mini, the simulated customer's model"
     assert row(made, "where") == "this machine"
@@ -117,7 +117,10 @@ def test_ex_11_the_scenarios_row_counts_the_plans_scenarios() -> None:
     """EX.11: the `scenarios` row holds the count of the plan's scenarios; with a part, the
     row's fixed words. (The row's words for named scenarios and for every scenario are not
     held.)"""
-    assert row(plan_answer(scenarios=("refund-simple", "order-status"), from_node="agent/tools.py"), "scenarios") == "2 that reach agent/tools.py"
+    assert row(plan_answer(scenarios=("refund-simple", "order-status"), from_node="agent/tools.py"), "scenarios") == \
+        "2 that reach agent/tools.py, or whose reach is not known"
+    assert row(plan_answer(scenarios=("refund-simple",), from_node="agent/tools.py"), "scenarios") == \
+        "1 that reaches agent/tools.py, or whose reach is not known"
     named = row(plan_answer(scenarios=("refund-simple", "order-status", "address-change"), from_node=None), "scenarios")
     assert numbers_in(named)[:1] == ["3"], named
 
@@ -162,7 +165,42 @@ def test_ex_11_no_number_in_the_question_is_read() -> None:
         assert "55" not in line.text and NUMBERED not in line.text
 
 
-@pytest.mark.parametrize("reason", ["no_detectable_change", "size_not_worked_out", "unknown_scenario", "no_scenario_reaches"])
+SEVEN = ("order-status", "address-change", "sc-slow", "sc-flaky", "sc-flaky-2", "sc-costly", "refund-simple")
+
+
+def seen(*names: str, conversations: int, days: tuple[str, str] = ("2026-11-04", "2026-11-13")) -> dict[str, Any]:
+    return {"scenarios": list(names), "conversations": conversations, "first_day": days[0], "last_day": days[1]}
+
+
+@pytest.mark.parametrize(("names", "conversations", "days", "expected"), [
+    (SEVEN[:2], 64, ("2026-11-04", "2026-11-13"),
+     "2 scenarios are left out, as asked. They were not seen to reach agent/tools.py, in 64 conversations recorded 2026-11-04 to 2026-11-13. "
+     "Those runs may be of older code."),
+    (SEVEN[:1], 32, ("2026-11-13", "2026-11-13"),
+     "1 scenario is left out, as asked. It was not seen to reach agent/tools.py, in 32 conversations recorded 2026-11-13. "
+     "Those runs may be of older code."),
+])
+def test_ex_11_an_experiment_on_a_part_says_what_it_left_out_of_how_many_and_when(names: tuple[str, ...], conversations: int,
+                                                                                 days: tuple[str, str], expected: str) -> None:
+    """EX.11: the row after `scenarios`; with every scenario covered there is none."""
+    made = plan_answer(from_node="agent/tools.py", leaves_out=tuple((one, "not_seen") for one in names),
+                       not_seen=seen(*names, conversations=conversations, days=days))
+    assert row(made, "leaves out") == expected
+    labels = [label for label, _ in rows(made)]
+    assert labels[labels.index("scenarios") + 1] == "leaves out"
+    assert "leaves out" not in [label for label, _ in rows(plan_answer(from_node="agent/tools.py"))]
+
+
+def test_ex_11_a_part_no_scenario_was_seen_to_reach_is_said_with_the_days() -> None:
+    """EX.11: the plan is not ready, and its line holds how many conversations and when."""
+    every = (*SEVEN, "refund-partial")
+    not_ready = {"reason": "no_scenario_reaches", "sentence": text.SENTENCES["no_scenario_reaches"], "next": None, "names": None}
+    made = plan_answer(ready=False, not_ready=not_ready, scenarios=(), from_node="policy-store",
+                       leaves_out=tuple((one, "not_seen") for one in every), not_seen=seen(*every, conversations=256))
+    assert [line.text for line in made.lines].count(text.SENTENCES["no_scenario_reaches"]) == 1, [line.text for line in made.lines]
+
+
+@pytest.mark.parametrize("reason", ["no_detectable_change", "size_not_worked_out", "unknown_scenario"])
 def test_ex_11_a_plan_that_is_not_ready_says_the_reasons_sentence(reason: str) -> None:
     """EX.11: a plan that is not ready is shown with its reason's sentence."""
     not_ready = {"reason": reason, "sentence": text.SENTENCES[reason], "next": None, "names": ["zz-no-such-scenario"]}

@@ -18,7 +18,8 @@ Nothing here ever writes `poisson.toml`.
 The local server asks poisson-graph the same questions for its own calls. Three things it needs
 to say them the same way are exported for it: `sentences` (the fixed sentences, refusals among
 them), `core_change_cannot_be_ruled_out` (the one check that recorded runs are not too old) and
-`ran_line` (poisson-graph's own command for a question).
+`ran_line` (poisson-graph's own command for a question). `not_seen_of` reads from a document the
+scenarios recorded runs did not show reaching the change, with how many conversations and when.
 
 It depends on poisson-graph and the standard library, and on nothing else.
 """
@@ -55,6 +56,7 @@ from ._objects import (
 )
 from ._record import read_registration, write_registration
 from ._runs import write_runs
+from ._words import not_seen_of
 
 __all__ = [
     "ASKS",
@@ -78,6 +80,7 @@ __all__ = [
     "answer",
     "core_change_cannot_be_ruled_out",
     "find_setup",
+    "not_seen_of",
     "ran_line",
     "read_registration",
     "send_record",

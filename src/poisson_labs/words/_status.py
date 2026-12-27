@@ -53,6 +53,8 @@ NOTES: Mapping[str, tuple[str, str]] = MappingProxyType({
     "superseded": ("pending", "stopped: a newer commit of this pull request is being checked."),
     "stopped": ("pending", "stopped. {done} of {conversations} finished and are kept. There is no verdict."),
     "reaches_none": ("success", "not run: this pull request reaches no scenario on the system map. Nothing was spent."),
+    # The same ending where recorded runs answer for the scenarios: of how many conversations, and when.
+    "none_seen": ("success", "not run: no scenario was seen to reach this pull request, in {conversations}, {days}. Nothing was spent."),
 })  # fmt: skip
 #: The closed list of reasons: the reasons above, and `wrong_commit`, a check that broke.
 REASONS: tuple[str, ...] = (*NOTES, "wrong_commit")
@@ -73,7 +75,7 @@ OVER_CAP_LEFT = "not run: estimated at ${estimate}, over the ${left} left of the
 NO_CAP_LEFT = "not run: nothing is left of the ${cap} cap in poisson.yml. "
 
 _MONEY = re.compile(r"[0-9]+(\.[0-9]+)?")
-_SLOTS = ("conversations", "scenarios", "done", "cap", "spent", "estimate", "left", "month_cap", "variable")
+_SLOTS = ("conversations", "scenarios", "done", "cap", "spent", "estimate", "left", "month_cap", "variable", "days")
 
 
 def _things(n: Any, one: str, many: str) -> str:
@@ -106,8 +108,8 @@ def _count(value: Any) -> str:
 
 def status_note(reason: str, **fields: Any) -> str:
     """The line for a reason with no verdict, its slots filled: `conversations`, `scenarios`,
-    `done` (counts), `cap`, `spent`, `estimate`, `left`, `month_cap` (money strings), and
-    `variable` (a key's name, never its value). `wrong_commit` gives the whole line of a check
+    `done` (counts), `cap`, `spent`, `estimate`, `left`, `month_cap` (money strings), `days` (one
+    day, or the first and the last), and `variable` (a key's name, never its value). `wrong_commit` gives the whole line of a check
     that broke. A reason not in `REASONS` is a `ValueError`; a slot the line needs and was not
     given is a `TypeError`."""
     if reason == "wrong_commit":
@@ -123,7 +125,7 @@ def status_note(reason: str, **fields: Any) -> str:
         "scenarios": lambda v: _things(v, "scenario", "scenarios"),
         "done": _count,
         "cap": _money, "spent": _money, "estimate": _money, "left": _money, "month_cap": _money,
-        "variable": lambda v: clean(v),
+        "variable": lambda v: clean(v), "days": lambda v: clean(v),
     }
     for name, make in filled.items():
         slot = "{" + name + "}"
@@ -135,8 +137,8 @@ def status_note(reason: str, **fields: Any) -> str:
 
 
 def state_of(reason: str) -> str:
-    """GitHub's state for a reason in `NOTES`: `pending` for all but `reaches_none`, which is
-    `success`; `error` for `wrong_commit`."""
+    """GitHub's state for a reason in `NOTES`: `pending` for all but `reaches_none` and
+    `none_seen`, which are `success`; `error` for `wrong_commit`."""
     if reason == "wrong_commit":
         return "error"
     return NOTES[reason][0]

@@ -344,28 +344,28 @@ def test_jn_20_a11_run_simulation_plans_a_comparison_of_the_working_tree_and_sta
     assert not c.LIMIT.search(view["text"]), "the planned comparison shows a limit"
 
 
-def test_jn_20_a11_the_plan_covers_what_the_change_reaches_and_names_what_it_leaves_out(a):
+def test_jn_20_a11_the_plan_covers_every_scenario_and_says_which_were_not_seen_in_how_many_and_when(a):
     seen = a.at("A.11")
     view, plan = seen["view"], seen["plan"]
-    left = [one["scenario"] if isinstance(one, dict) else one for one in plan["leaves_out"]]
-    assert left, "the comparison leaves nothing out, so the step checks nothing"
-    assert f"{len(left)} is left out" in view["text"] or f"{len(left)} are left out" in view["text"], view["text"][:3000]
-    assert f"Run all {len(plan['covers']) + len(left)} instead" in view["text"]
+    assert plan["leaves_out"] == [] and "left out" not in view["text"], "the comparison leaves a scenario out"
+    ran = a.at("A.9")["sweep"]["plan"]
+    assert (len(plan["covers"]), plan["episodes"]) == (ran["cells"], ran["rollouts"]), "the comparison is not of everything the baseline ran"
+    assert plan["not_seen"] and plan["not_seen"]["scenarios"], "every scenario was seen to reach the change, so the step checks nothing"
+    assert set(plan["not_seen"]["scenarios"]) < set(plan["covers"])
+    assert plan["not_seen"]["conversations"] == plan["episodes"] // len(plan["covers"]) * len(plan["not_seen"]["scenarios"]), plan["not_seen"]
+    said = c.not_seen_line(plan)
+    assert " ".join(view["text"].split()).count(said) == 1, f"the page does not say {said!r}:\n{view['text'][:3000]}"
     for scenario in plan["covers"]:
         assert scenario in view["text"]
 
 
-def test_jn_20_a11_the_plan_gives_per_side_counts_same_conversations_about_and_left_out_not_seen(a):
+def test_jn_20_a11_the_plan_gives_per_side_counts_same_conversations_and_about(a):
     seen = a.at("A.11")
     view, plan = seen["view"], seen["plan"]
     text = view["text"]
     assert "per side" in text and "same conversations" in text, "no per side counts, or not said to be the baseline's same conversations"
     assert re.search(r"\babout\b", view["facts"].get("catch", "")), f"what it could catch is not worded about: {view['facts'].get('catch')}"
-    assert "[object Object]" not in text, "a scenario left out is drawn as [object Object]"
-    for one in plan["leaves_out"]:
-        name = one["scenario"] if isinstance(one, dict) else one
-        assert name in text, f"the scenario left out, {name}, is not named"
-    assert "not seen in recorded runs" in text, "the scenarios left out are not each said to be not seen in recorded runs"
+    assert "[object Object]" not in text, "something of the plan is drawn as [object Object]"
 
 
 # --- A.12 ------------------------------------------------------------------------------------------------
@@ -398,11 +398,14 @@ def test_jn_21_a12_the_verdict_line_gives_the_before_and_after_counts_and_the_li
     assert (int(worse.group(2)), int(worse.group(4))) == (before, after), f"the counts are not the comparison's rows: {before} to {after}"
 
 
-def test_jn_21_a12_the_change_says_what_was_not_run_and_who_started_it(a):
+def test_jn_21_a12_the_change_says_how_many_scenarios_ran_and_who_started_it(a):
     seen = a.at("A.12")
     final = seen["final"]
-    left = len(a.at("A.11")["plan"]["leaves_out"])
-    assert f"{left} scenario{'s' if left != 1 else ''} {'was' if left == 1 else 'were'} not run" in final["text"]
+    plan, tested = a.at("A.11")["plan"], seen["comparison"]["tested"]
+    assert tested["not_run"] == [] and tested["conversations"] == plan["episodes"], tested
+    each, text = plan["episodes"] // len(plan["covers"]), " ".join(final["text"].split())
+    assert f"The same {plan['episodes']} conversations before and after: {len(plan['covers'])} requests, {each} each." in text, text[:3000]
+    assert "were not run" not in text and not [one for one in plan["covers"] if f"{one} was not run" in text], "the page says a scenario was not run"
     assert final["facts"].get("started-by", "").endswith("You · Start"), final["facts"].get("started-by")
     assert "Where it lands in the system" in final["text"]
 
@@ -485,13 +488,9 @@ def test_jn_58_a12_seeds_match_the_arm_is_the_working_tree_and_its_commit_is_dir
     diff, comparison, rows = seen["diff"], seen["comparison"], seen["pairs"]
     assert diff["seed_identity_match"] is True, diff["seed_identity_match"]
     assert rows, "the comparison has no rows"
-    plan = a.at("A.11")["plan"]
-    left = {one["scenario"] if isinstance(one, dict) else one for one in plan["leaves_out"]}
+    assert {row["scenario"] for row in rows} == set(a.at("A.11")["plan"]["covers"])
     for row in rows:
-        if row["after"] is None:
-            # a scenario the plan left out has the baseline's conversations and no change side
-            assert row["scenario"] in left, f"a compared scenario's conversation has no change side: {row}"
-            continue
+        assert row["after"] is not None, f"a conversation has no change side: {row}"
         assert row.get("seed") is not None and row["before"], f"a change-side conversation has no baseline seed: {row}"
     assert (comparison.get("arm") or {}).get("kind") == "working_tree", comparison.get("arm")
     assert comparison["runs"]["after"]["commit"]["dirty"] is True, comparison["runs"]["after"]["commit"]

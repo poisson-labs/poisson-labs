@@ -302,8 +302,9 @@ def test_kd_55_step_threes_rows_are_the_baselines_own(story_ran: Any) -> None:
 
 
 def test_kd_55_step_fives_reach_is_the_comparisons_plan(story_ran: Any) -> None:
-    """KD.55: step 5 counts the conversations of the plan the comparison ran from, and names as
-    skipped exactly the scenarios that plan leaves out: here it leaves none out."""
+    """KD.55: step 5 counts the conversations of the plan the comparison ran from, which leaves
+    no scenario out, and says that every request runs. Here recorded runs showed the edit reaching
+    each of them, so it says nothing more of that."""
     shown, stage = story_ran.ok().shown, story_ran.stage
     comparison = comparison_of(story_ran)
     plans = [p for p in stage.items(f"/systems/{kd.q(comparison['system'] if 'system' in comparison else shown.address()[2])}/plans")
@@ -311,29 +312,31 @@ def test_kd_55_step_fives_reach_is_the_comparisons_plan(story_ran: Any) -> None:
     assert len(plans) == 1, [p["name"] for p in plans]
     plan = plans[0]
     assert f"{plan['episodes']} of {plan['episodes']} conversations" in shown.flat(5), shown.step(5)
-    left = [one["scenario"] for one in plan["leaves_out"]]
     told = kd.Told(stage.demo)
-    for one in told.scenarios:
-        skipped = re.search(rf"\b{re.escape(one['id'])}\b[^.]*\b(skipped|not run)\b", shown.flat(5)) is not None
-        assert skipped == (one["id"] in left), f"{one['id']}: the plan leaves out {left}; step 5 says:\n{shown.step(5)}"
+    assert plan["leaves_out"] == [] and sorted(plan["covers"]) == sorted(one["id"] for one in told.scenarios)
+    five = shown.flat(5)
+    assert five.count(f"All {len(told.scenarios)} requests run.") == 1, five
+    assert "not seen" not in five and "--reached" not in five and "left out" not in five and "skipped" not in five, five
 
 
-def test_kd_55_on_the_real_demo_step_five_names_the_request_the_plan_leaves_out(real_ran: Any) -> None:
-    """KD.55, on the installed demo wheel: the comparison's plan leaves a request out (the edited
-    file cannot reach it), and step 5 names exactly the requests that plan leaves out as skipped,
-    and counts the plan's own conversations."""
+def test_kd_55_on_the_real_demo_step_five_names_the_request_not_seen_to_use_the_edit(real_ran: Any) -> None:
+    """KD.55, on the installed demo wheel: the comparison runs every request. One was not seen to
+    use what the edit touches: step 5 names it, says in how many recorded conversations, and how
+    to leave it out, and names no other. It counts the plan's own conversations."""
     shown, stage = real_ran.ok().shown, real_ran.stage
     plans = [p for p in stage.items(f"/systems/{kd.q(shown.address()[2])}/plans") if p["kind"] == "compare"]
     assert len(plans) == 1, [p["name"] for p in plans]
     plan = plans[0]
-    left = [one["scenario"] for one in plan["leaves_out"]]
-    assert left, f"the real demo's comparison leaves no request out: {plan}"
+    scenarios = [one["id"] for one in tomllib.loads((stage.folder() / "poisson.toml").read_text(encoding="utf-8"))["scenarios"]]
+    assert plan["leaves_out"] == [] and sorted(plan["covers"]) == sorted(scenarios)
     assert f"{plan['episodes']} of {plan['episodes']} conversations" in shown.flat(5), shown.step(5)
-    scenarios = tomllib.loads((stage.folder() / "poisson.toml").read_text(encoding="utf-8"))["scenarios"]
-    assert set(left) < {one["id"] for one in scenarios}, (left, scenarios)
+    (name,), played = plan["not_seen"]["scenarios"], plan["not_seen"]["conversations"]
+    assert name in scenarios and played == plan["episodes"] // len(scenarios)
+    five = shown.flat(5)
+    assert five.count(f"All {len(scenarios)} requests run. {name} was not seen to use what the edit touches, in {played} recorded conversations. "
+                      "/plan compare --reached leaves it out.") == 1, five
     for one in scenarios:
-        skipped = re.search(rf"\b{re.escape(one['id'])}\b[^.]*\b(skipped|not run)\b", shown.flat(5)) is not None
-        assert skipped == (one["id"] in left), f"{one['id']}: the plan leaves out {left}; step 5 says:\n{shown.step(5)}"
+        assert (one in five) == (one == name), f"{one} in step 5:\n{shown.step(5)}"
 
 
 # ================================================================ KD.56

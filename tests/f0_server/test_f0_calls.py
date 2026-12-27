@@ -27,7 +27,8 @@ PLAN = {"system", "kind", "arm", "from_node", "scenarios", "where", "does", "cal
         "made_by_name", "setup_behind", "same_conversations",              # contract 1.2
         "says", "record", "recording",                                     # the runs layer's lines
         "measure",                                                         # what the estimate was measured from
-        "hosts"}                                                           # every host the run calls
+        "hosts",                                                           # every host the run calls
+        "not_seen"}                                                        # what recorded runs did not show, and when
 JOB = {"system", "kind", "status", "started", "started_at", "ended_at", "progress", "result", "stop_reason", "queued_behind", "where",
        "record"}                                                           # contract 1.3: the result record the job made
 RUN = {"system", "role", "episodes", "cost_usd", "captured", "started", "commit", "prove",

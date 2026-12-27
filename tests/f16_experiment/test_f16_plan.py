@@ -192,10 +192,36 @@ def test_ex_5_with_from_node_they_are_the_ones_the_part_reaches(lab: ExLab) -> N
     assert all(s == set(reached) for s in dry_scenarios(lab)) and len(lab.dry()) == 2
 
 
+def test_ex_5_with_from_node_those_not_known_are_covered_too_and_the_rest_are_named(lab: ExLab) -> None:
+    """EX.5: a scenario whose reach is not known is one the part may reach, so it is simulated
+    like the ones that reach it. The rest were not seen to reach it: the plan leaves them out,
+    with how many recorded conversations those were and their first day and last."""
+    reached, not_known = ["sc-slow", "order-status"], ["refund-partial", "sc-flaky"]
+    reaching(lab, reached, not_known)
+    plan = lab.plan(scenarios=..., from_node="orders-api")
+    rest = [one for one in lab.fx.scenarios if one not in (*reached, *not_known)]
+    assert plan["ready"] is True, plan["not_ready"]
+    assert sorted(plan["experiment"]["scenarios"]) == sorted(plan["covers"]) == sorted([*reached, *not_known])
+    assert all(s == {*reached, *not_known} for s in dry_scenarios(lab)) and len(lab.dry()) == 2
+    assert plan["leaves_out"] == [{"scenario": one, "outcome": "not_seen"} for one in rest]
+    held = plan["not_seen"]
+    assert (sorted(held["scenarios"]), held["conversations"]) == (sorted(rest), 32 * len(rest))
+    assert (held["first_day"], held["last_day"]) == ("2026-11-04", "2026-11-13")
+
+
+def test_ex_5_a_part_whose_reach_is_known_of_no_scenario_is_simulated_with_them_all(lab: ExLab) -> None:
+    """EX.5: "not known" is never "nothing"."""
+    reaching(lab, [], lab.fx.scenarios)
+    plan = lab.plan(scenarios=..., from_node="orders-api")
+    assert sorted(plan["covers"]) == sorted(lab.fx.scenarios) and plan["ready"] is True, plan["not_ready"]
+    assert plan["leaves_out"] == [] and plan["not_seen"] is None
+
+
 def test_ex_5_with_neither_they_are_every_scenario(lab: ExLab) -> None:
     """EX.5: or every scenario."""
     plan = lab.plan(scenarios=...)
     assert sorted(plan["experiment"]["scenarios"]) == sorted(lab.fx.scenarios)
+    assert plan["leaves_out"] == [] and plan["not_seen"] is None
     every = set(lab.fx.scenarios)
     for d in lab.dry():
         assert set(d["scenarios"]) == every, "a dry run was asked for some of the scenarios"
@@ -217,7 +243,8 @@ def test_ex_5_an_unknown_name_is_refused_and_never_said(lab: ExLab) -> None:
 
 
 def test_ex_5_a_part_that_reaches_no_scenario(lab: ExLab) -> None:
-    """EX.5: a part reaching none gives `no_scenario_reaches`."""
+    """EX.5: a part reaching none gives `no_scenario_reaches`, with how many recorded
+    conversations showed that and on which days."""
     jobs = lab.jobs()
     reaching(lab, [])
     plan = lab.make(scenarios=..., from_node="policy-store").must_be(201).json

@@ -206,19 +206,27 @@ def paged(kind: str, items: Sequence[Any], **more: Any) -> dict[str, Any]:
 
 
 def envelope(source: Path, scenarios: Mapping[str, str], *, whole: bool = True, base: str | None = None, head: str | None = None,
-             runs: Mapping[str, int | None] | None = None, changes: bool = True) -> dict[str, Any]:
+             runs: Mapping[str, int | None] | None = None, changes: bool = True,
+             days: Mapping[str, tuple[str, str]] | None = None) -> dict[str, Any]:
     """DWN1's answer to the `pull_request` question: the contract fixture's own
     (`upstream/downstream/pull_request.json`), with each scenario's outcome (`reached`,
     `not_seen`, `unknown`) as given, and made the whole answer or not (the fixture's
-    other declared repo was not looked at, which is the `not_looked_at_other_repo` line)."""
+    other declared repo was not looked at, which is the `not_looked_at_other_repo` line).
+
+    A scenario's runs, 39 unless `runs` says, were recorded from 2026-11-03 to 2026-11-15 where it
+    was not seen, and from 2026-11-01 to 2026-11-20 where it is reached, unless `days` says."""
     doc = json.loads(Path(source).read_text(encoding="utf-8"))
-    rows = []
+    rows, held = [], []
     for name, outcome in scenarios.items():
         seen = (runs or {}).get(name, None if outcome == "unknown" else 39)
+        first, last = (days or {}).get(name, ("2026-11-01", "2026-11-20") if outcome == "reached" else ("2026-11-03", "2026-11-15"))
+        if seen:
+            held.append({"scenario": name, "runs": seen, "since": f"{first}T12:00:00Z", "last_at": f"{last}T11:00:00Z",
+                         "reaches": [{"nodes": [], "runs": seen}]})
         rows.append({"scenario": name, "outcome": outcome, "reason": "no_runs" if outcome == "unknown" else None, "runs": seen,
                      "reaching": None if seen is None else (27 if outcome == "reached" else 0),
-                     "last_at": None if seen is None else "2026-11-15T11:00:00Z", "stale": False, "per_change": []})
-    doc["walk"]["scenarios"] = rows
+                     "last_at": None if seen is None else f"{last}T11:00:00Z", "stale": False, "per_change": []})
+    doc["walk"]["scenarios"], doc["map"]["scenarios"] = rows, sorted(held, key=lambda row: row["scenario"])
     counts = doc["counts"]["scenarios"]
     counts.update(total=len(rows), reached=sum(o == "reached" for o in scenarios.values()),
                   not_seen=sum(o == "not_seen" for o in scenarios.values()), unknown=sum(o == "unknown" for o in scenarios.values()),
