@@ -684,8 +684,9 @@ def test_av_91_git_fails_while_the_files_are_read(desks: Desks, tmp_path: Path, 
     shim.write_text(f'#!/bin/sh\nfor a in "$@"; do if [ "$a" = ls-files ] || [ "$a" = ls-tree ]; then case " $* " in *poisson.toml*) ;; '
                     f'*) {fails};; esac; fi; done\nexec "{real}" "$@"\n')
     shim.chmod(0o755)
+    subprocess.run([str(shim), "--version"], capture_output=True, check=True)   # a Mac looks a new program over the first time it runs
     monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(_git, "TIMEOUT", 1)
+    monkeypatch.setattr(_git, "TIMEOUT", 3)
     assert engine.said(desk.folder) == "files_not_read"
 
 
