@@ -19,6 +19,14 @@ tell which agent ran, the run has no version and the record says why. These test
   threads, a line that could not be written, old bytecode.
 - **The first run** (`test_f21_first_shapes.py`). Six ordinary systems as `poisson init` leaves
   them: which have a version on their first run, and which have to name a file first.
+- **What a repository holds, however it came to hold it** (`test_f21_sources.py`). A file or a folder
+  where a submodule was, a name with a `\` or a byte that is no letter, an accent written two ways,
+  links, a module that was moved, a named pipe, and a git that fails. The folder, a commit and the
+  commit's copy are read alike, and a commit is offered for a run only where it can be copied whole.
+- **The watch in the agent's process** (`test_f21_process.py`, with `f21_watched.py`). A list that is
+  not whole costs the version however the process ends, turning the watch on runs nobody else's code
+  and displaces no other import hook, and a module of the checkout runs from its source by whatever
+  way it is found. No server is started.
 - **What is read back** (`test_f21_reader.py`). Where a version can be run again from, and whether
   two runs were measured alike.
 - **The lines a person reads** (`test_f21_words.py`), word for word.
