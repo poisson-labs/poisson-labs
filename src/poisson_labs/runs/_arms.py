@@ -10,6 +10,9 @@ names, rewrites a file under `export-subst`, and leaves a submodule's folder emp
 such an export would not be a run of its commit, so none is made: `in_the_way` says which of
 the three it is, before anything runs.
 
+Nor would one on an export whose link leads out of the commit: what it finds there is of no
+commit. Every other link is in the export with the text the commit has.
+
 An export is of the whole repository, from its top. A system in a folder of it is at the same
 place in the export: `code_in`.
 """
@@ -24,7 +27,10 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from poisson_labs import _disk as disk
+
 from . import _git as git
+from . import _sources as sources
 
 _COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 EXPORT_NAME = "ref"
@@ -36,8 +42,8 @@ NOT_HELD = "This clone does not hold that commit's files, and the lab does not f
 #: The two attributes that make an archive differ from its commit.
 ATTRIBUTES = ("export-ignore", "export-subst")
 SUBMODULE = "submodule"
-#: git's mode of a submodule among a commit's paths.
-_SUBMODULE_MODE = "160000"
+#: git's modes of a submodule and of a link among a commit's paths.
+_SUBMODULE_MODE, _LINK_MODE = "160000", "120000"
 #: What is said for each thing in the way of an export.
 IN_THE_WAY = {
     "export-ignore": "This repository's git attributes mark files export-ignore, so git leaves them out when the lab copies a commit.",
@@ -131,9 +137,10 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
         return False
     try:
         wanted = _wanted(top, commit, paths)
+        links = None if wanted is None else _links(top, wanted)
     except OSError:
         return False
-    if wanted is None:
+    if wanted is None or links is None:
         return False
     into.mkdir(mode=0o700, parents=True)
     try:
@@ -145,8 +152,14 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
     ok = True
     try:
         assert child.stdout is not None
-        with tarfile.open(fileobj=child.stdout, mode="r|") as archive:
-            archive.extractall(into, filter="data")
+        with tarfile.open(fileobj=child.stdout, mode="r|", encoding="utf-8", errors="surrogateescape") as archive:
+            # The links are made last, as the commit has them: Python's reader of an archive
+            # writes a shorter text for some.
+            archive.extractall(into, filter=lambda member, to: None if member.issym() else tarfile.data_filter(member, to))
+        for path, to in links.items():
+            at = os.path.join(os.fsencode(into), path.encode("utf-8", "surrogateescape"))
+            os.makedirs(os.path.dirname(at), exist_ok=True)
+            os.symlink(to, at)
     except (tarfile.TarError, OSError, ValueError):
         ok = False
     finally:
@@ -158,31 +171,66 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
             child.kill()
             child.wait()
             code = 1
-    if not ok or code != 0 or _paths_in(into) != wanted:
+    if not ok or code != 0 or _paths_in(into) != set(wanted):
         remove(into)
         return False
     return True
 
 
-def _wanted(top: Path, commit: str, paths: Sequence[str] | None) -> set[str] | None:
-    """The paths an export has to hold, or `None` when it could not be the commit's. An export
-    of some files is held to those files alone: a rule about another file is not in its way."""
+def takes(folder: Path, commit: str) -> bool:
+    """Whether `export` would copy this commit: nothing is in the way of it, no link leads out of
+    it, and this clone holds its files. Nothing is copied."""
+    top = git.top(folder) if _COMMIT.fullmatch(commit) else None
+    if top is None:
+        return False
+    try:
+        wanted = _wanted(top, commit, None)
+        if wanted is None or _links(top, wanted) is None:
+            return False
+    except OSError:
+        return False
+    return not git.partial(top) or git.holds(top, [entry.id for entry in wanted.values()])
+
+
+def _links(top: Path, wanted: Mapping[str, git.Entry]) -> dict[str, bytes] | None:
+    """The text of each link among these paths, or `None` where one leads out of them, by a whole
+    path or to a folder above. One that leads nowhere, or round in a circle, does so in the export
+    as in the commit. Raises `OSError` where git does not give them."""
+    names = [path for path, entry in wanted.items() if entry.mode == _LINK_MODE]
+    held = git.blobs(top, [wanted[path].id for path in names])
+    if held is None:
+        raise OSError("a link of the commit is not held")
+    texts = {f"/{path}": to.decode("utf-8", "surrogateescape") for path, to in zip(names, held, strict=True)}
+    for path in texts:
+        links, end = disk.followed(path, texts.get, closed=True)
+        if end is None and len(links) <= disk.MOST_LINKS:
+            return None
+    return dict(zip(names, held, strict=True))
+
+
+def _wanted(top: Path, commit: str, paths: Sequence[str] | None) -> dict[str, git.Entry] | None:
+    """What an export has to hold, by its path, or `None` when it could not be the commit's. An
+    export of some files is held to those files alone: a rule about another file is not in its
+    way."""
     held = git.tree(top, commit)
     if held is None:
         return None
     if paths is None:
-        return None if _reason(top, held) is not None else set(held)
+        return None if _reason(top, held) is not None else held
     named = {path: held[path] for path in paths if path in held}
     if len(named) != len(set(paths)) or "export-subst" in _attributes(top, held):
         return None
-    return set(named)
+    return named
 
 
 def code_in(folder: Path, export: Path) -> Path:
     """Where a system's own folder is in an export: the export's top, or the same folder of it
-    as the system's is of its repository."""
+    as the system's is of its repository. The disk says where that is when git does not."""
     place = git.place(folder)
-    return export / place if place else export
+    if place is None:
+        above = sources.repository_above(folder)
+        place = "" if above is None else os.path.relpath(os.path.realpath(folder), above)
+    return export / os.fsdecode(place.encode("utf-8", "surrogateescape"))
 
 
 def refusal(reason: str) -> str:

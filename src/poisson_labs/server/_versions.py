@@ -242,7 +242,7 @@ class Seen:
         if sha not in self._exported:
             from poisson_labs.runs import _arms as arms
 
-            self._exported[sha] = arms.in_the_way(self.folder, sha) is None
+            self._exported[sha] = arms.takes(self.folder, sha)
         return self._exported[sha]
 
     @functools.cached_property
