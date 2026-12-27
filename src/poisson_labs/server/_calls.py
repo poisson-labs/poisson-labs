@@ -467,7 +467,8 @@ def lay_demo(lab: labs.Lab, req: Request, where: Any) -> Any:
     if name in held and (not made or held[name].is_dir()):
         if made:
             shutil.rmtree(folder, ignore_errors=True)
-        raise wire.Refuse("refused", "name_taken")
+        which = demos.other_version(held[name])
+        raise wire.Refuse("refused", "name_taken", sentence=demos.NOT_LAID_AGAIN.format(which=which) if which is not None else None)
     # A folder that was there already and that the home holds nothing about was laid somewhere
     # else: its own record of an acceptance is not read, as for any folder registered here.
     if not made and setups.read_setup_accepted(lab.home, folder) is setups.NOT_KEPT:
@@ -1390,7 +1391,7 @@ def o20(lab: labs.Lab, req: Request, system: str) -> Any:
     except wire.Refuse:
         pass
     made = plan_from_file(lab, req, slug, folder, data)
-    return 200 if made.get("preview") is True else 201, plan_served(made)
+    return 200 if made.get("preview") is True else 201, plan_answered(made, folder)
 
 
 def plan_from_file(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
@@ -1446,9 +1447,16 @@ def plan_served(plan: dict[str, Any]) -> dict[str, Any]:
     return {**plan, **{key: make() for key, make in OLDER_PLAN_LINES if key not in plan}}
 
 
+def plan_answered(plan: dict[str, Any], folder: Path | None) -> dict[str, Any]:
+    """A stored plan as a call answers it, its folder looked at now: in one another version of
+    the demo laid, the plan is not ready and says so (`demo.held`). The stored plan stays as it
+    was made, so it is answered as made again when the person deletes the demo's record."""
+    return importlib.import_module("poisson_labs.demo").held(plan_served(plan), folder)
+
+
 def o21(lab: labs.Lab, req: Request, system: str) -> Any:
-    slug, _ = lab.system(system)
-    return 200, paged(lab, req, "plan", [plan_served(held["plan"]) for held in list(lab.plans.values()) if held["plan"].get("system") == slug])
+    slug, folder = lab.system(system)
+    return 200, paged(lab, req, "plan", [plan_answered(held["plan"], folder) for held in list(lab.plans.values()) if held["plan"].get("system") == slug])
 
 
 def find_plan(lab: labs.Lab, key: str) -> dict[str, Any]:
@@ -1459,7 +1467,8 @@ def find_plan(lab: labs.Lab, key: str) -> dict[str, Any]:
 
 
 def o22(lab: labs.Lab, req: Request, plan: str) -> Any:
-    return 200, plan_served(find_plan(lab, plan)["plan"])
+    held = find_plan(lab, plan)["plan"]
+    return 200, plan_answered(held, lab.folders().get(held["system"]))
 
 
 def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
@@ -1495,7 +1504,7 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
     new = plan_from_file(lab, req, slug, folder, spec)
     old["plan"]["replaced_by"] = new["name"]
     lab.save_plan(old["plan"]["name"])
-    return 201, plan_served(new)
+    return 201, plan_answered(new, folder)
 
 
 def job_served(lab: labs.Lab, name: str) -> dict[str, Any]:
@@ -1572,6 +1581,11 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     if expires is None or lab.clock() > expires:
         raise wire.Refuse("refused", "expired")
     slug, folder = lab.system(record["system"])
+    told = plan_answered(record, folder).get("not_ready") or {}
+    if told.get("reason") == "no_recording" and not runs.planned_replay(record):
+        # A folder another version of the demo laid starts no run that calls a model. A plan that
+        # said it replays goes on, and its job ends saying the same, with no model called.
+        raise wire.Refuse("refused", "not_ready", sentence=told.get("sentence"))
     if record.get("ready") and "setup_sha256" in held and held["setup_sha256"] != setup_digest(folder):
         # The file is read again: a plan made from another file is not the plan a person approved.
         raise wire.Refuse("refused", "setup_changed")

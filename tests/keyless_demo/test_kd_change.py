@@ -258,18 +258,16 @@ def outside_the_store(folder: Path) -> dict[str, str]:
 
 
 @pytest.mark.server
-@pytest.mark.parametrize("record", ["no record", "a record of another schema", "a record naming a demo that is not installed",
-                                    "a record of this demo at another version"])
+@pytest.mark.parametrize("record", ["no record", "a record of another schema", "a record naming a demo that is not installed"])
 def test_kd_25_no_job_on_a_system_that_is_not_the_demo_changes_a_file(world: Any, fixture_demo: Any, record: str) -> None:
     """KD.25: a system with the demo's own code and no
-    `poisson.lab.demo/1` record that names the installed demo and its version. Its one
+    `poisson.lab.demo/1` record that names the installed demo. Its one
     conversation, its baseline and a comparison each run live (against a scripted provider on
     loopback, at $0) to `done`, and none changes a file outside the Prove store and `.poisson/`."""
     s.lab(s.DEMO)
     system, folder, provider = world.plain_system()
     planted = {"a record of another schema": {"schema": "poisson.lab.demo/0", "demo": fixture_demo.manifest["system"], "version": fixture_demo.version},
-               "a record naming a demo that is not installed": {"schema": s.RECORD_SCHEMA, "demo": "some-other-demo", "version": fixture_demo.version},
-               "a record of this demo at another version": {"schema": s.RECORD_SCHEMA, "demo": fixture_demo.manifest["system"], "version": "0.0.0.dev9"}}
+               "a record naming a demo that is not installed": {"schema": s.RECORD_SCHEMA, "demo": "some-other-demo", "version": fixture_demo.version}}
     if record in planted:
         (folder / ".poisson" / "lab" / "demo.json").write_text(__import__("json").dumps({**planted[record], "change_applied_at": None}), encoding="utf-8")
     before, status = outside_the_store(folder), s.git(folder, "status", "--porcelain", "--untracked-files=all")
@@ -283,6 +281,25 @@ def test_kd_25_no_job_on_a_system_that_is_not_the_demo_changes_a_file(world: Any
     if record in planted:
         held = s.read_json(folder / ".poisson" / "lab" / "demo.json")
         assert held["change_applied_at"] is None
+
+
+@pytest.mark.server
+def test_kd_25_in_a_folder_of_another_version_of_the_demo_no_job_is_made(world: Any, fixture_demo: Any) -> None:
+    """KD.25: the same system with a record that names the installed demo at another version. It was
+    the demo, and its replies are not on this machine: no plan of it is ready and none starts, its
+    provider is never called, and no file changes."""
+    s.lab(s.DEMO)
+    system, folder, provider = world.plain_system()
+    (folder / ".poisson" / "lab" / "demo.json").write_text(__import__("json").dumps(
+        {"schema": s.RECORD_SCHEMA, "demo": fixture_demo.manifest["system"], "version": "0.0.0.dev9", "change_applied_at": None}), encoding="utf-8")
+    before = s.tree(folder)
+    for kind in ("smoke", "baseline", "compare"):
+        plan = world.api.post(f"/systems/{kw.q(system)}/plans", {"kind": kind, "where": "this_machine", "cap_usd": "5.00"}).must_be(201).json
+        assert plan["ready"] is False and plan["not_ready"]["reason"] == "no_recording", (kind, plan["not_ready"])
+        started = world.start(plan["name"])
+        assert started.status == 409 and started.json["reason"] == "not_ready", (kind, started.status, started.json)
+        assert s.tree(folder) == before, f"{kind}: {s.moved(before, s.tree(folder))}"
+    assert provider.count() == 0 and world.api.items("/jobs") == []
 
 
 @pytest.mark.server

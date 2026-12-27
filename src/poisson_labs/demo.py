@@ -11,6 +11,9 @@ written.
   git checkout with one commit, and writes the record that makes it a demo system.
 - `of(folder)` says whether a folder is a demo system: its record names the installed demo and
   its version. `side_of` says which side's tapes its tree can be replayed on, by the tree alone.
+- `other_version(folder)` says whether a folder was laid by a version of the demo that is not the
+  one installed: no reply is left to play in it, and `held(plan, folder)` is what a plan made
+  there is answered as.
 - `after_baseline()` makes the demo's one edit when its first baseline is done and the tree is
   clean. It is the only place the lab writes a source file, and only in a folder `lay()` made.
 
@@ -36,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from poisson_labs import _git as gits
+from poisson_labs import _tools as tools
 
 PACKAGE = "poisson_labs_demo"
 DISTRIBUTION = "poisson-labs-demo"
@@ -54,6 +58,14 @@ NOT_MADE = EDIT_NOT_MADE + " To make it yourself: {command}"
 NO_GIT = "Laying the demo down needs git, and git was not found on this machine. Nothing was written."
 TAKEN = ("{folder} is already there and is not this demo, so nothing was written. Run the chat somewhere else, or use a folder of "
          "your own with poisson --dir FOLDER.")
+#: What a plan says in a folder another version of the demo laid. It is said in the chat, at a
+#: terminal, on the page and by the coding agent's tool, so it is true wherever the person is.
+WAS_THE_DEMO = ("This was the demo, and its recorded replies are not on this machine any more. For a fresh demo, which is free, run "
+                "`poisson demo`. To run this agent live as your own instead, delete .poisson/lab/demo.json in its folder: each run then "
+                "calls a model and costs money, and asks you before it starts.")
+FRESH_COMMAND = "poisson demo"
+NOT_LAID_AGAIN = ("The demo is already on this machine, laid down by {which} version of it, so nothing was written. `poisson demo` says "
+                  "where it is and how to get a fresh one, which is free. Or use a folder of your own with poisson --dir FOLDER.")
 NOT_LAID = "The demo could not be laid down in {folder}. Nothing was left there."
 
 #: The author of the demo's one commit, the same on every machine.
@@ -215,6 +227,37 @@ def of(folder: Path | None) -> Installed | None:
     return found
 
 
+def other_version(folder: Path | None) -> str | None:
+    """How the version of the demo that laid a folder stands to the installed one, `an earlier`,
+    `a later` or `another`, or `None` for a folder of the installed demo and for one that is no
+    demo's. The folder's own record says it, so it holds for a folder that was renamed, moved or
+    edited, and ends when the person deletes the record. With no demo installed every recorded
+    folder is another version's."""
+    held = record(folder) if folder is not None else None
+    if held is None:
+        return None
+    found = installed()
+    if found is None:
+        return "another"
+    if held["demo"] != found.system or held["version"] == found.version:
+        return None
+    laid, here = tools.version_key(held["version"]), tools.version_key(found.version)
+    if laid is None or here is None or laid == here:
+        return "another"
+    return "an earlier" if laid < here else "a later"
+
+
+def held(plan: Any, folder: Path | None) -> Any:
+    """A plan as it is answered. In a folder another version of the demo laid, a plan nobody
+    started is not ready and says why, with no key, no host and no price: what was a free replay
+    never becomes a run that calls a model. A plan that replays the person's own recording is
+    played from the lab's home, and stays as it is, as does every plan of any other folder."""
+    if not isinstance(plan, dict) or plan.get("job") is not None or isinstance(plan.get("recording"), str) or other_version(folder) is None:
+        return plan
+    not_ready = {"reason": "no_recording", "sentence": WAS_THE_DEMO, "next": FRESH_COMMAND, "names": None}
+    return {**plan, "ready": False, "not_ready": not_ready, "keys": [], "hosts": [], "says": [], "estimate_usd": None}
+
+
 def _write_record(folder: Path, held: Mapping[str, Any]) -> None:
     path = record_path(folder)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -266,6 +309,9 @@ def lay(where: Path, *, registration: Any) -> tuple[Installed, Path, bool]:
     if os.path.lexists(target):
         if target.is_dir() and of(target) is not None and (target / SETUP_NAME).is_file():
             return found, target, False
+        which = other_version(target)
+        if which is not None:
+            raise NotLaid("taken", NOT_LAID_AGAIN.format(which=which))
         raise NotLaid("taken", TAKEN.format(folder=found.system))
     if shutil.which("git") is None:
         raise NotLaid("git_missing", NO_GIT)

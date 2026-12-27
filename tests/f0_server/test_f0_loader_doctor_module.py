@@ -399,7 +399,7 @@ def test_f0_75_the_wheels_requirements_gain_nothing(lab: Lab) -> None:
         "httpx>=0.29", "requests>=2.34.2", "openai>=3.60", "poisson-prove>=0.6.0",
         "poisson-trace>=0.4.0",
         'poisson-tasks>=0.4.5; python_version < "3.14"',
-        "poisson-break>=0.3.1", "poisson-labs-demo==0.1.0",
+        "poisson-break>=0.3.1", "poisson-labs-demo==0.1.1",
     ]  # fmt: skip
 
 

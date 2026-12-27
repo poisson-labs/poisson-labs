@@ -88,7 +88,7 @@ def test_kd_17_on_the_real_recording_real_prove_says_worse(real_worlds: Any) -> 
     """KD.17: the verdict Prove itself computes for the airline agent's
     recorded change is `worse`, and "Run all instead" gives `worse` on the same scenario."""
     demo = the_real_things()
-    runs.test_kd_17_the_first_comparison_is_worse_and_so_is_run_all_on_the_same_scenario(real_worlds(), demo)
+    runs.test_kd_17_the_first_comparison_is_worse_and_so_is_the_smaller_one_on_the_same_scenario(real_worlds(), demo)
 
 
 def test_kd_17_on_the_real_recording_the_verdict_follows_the_runs(real_worlds: Any) -> None:

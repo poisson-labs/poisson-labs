@@ -324,7 +324,9 @@ def lost_recording(plan: dict[str, Any], folder: Path, arm_kind: Any = None) -> 
     if not planned_replay(plan) or arm_kind == "replay" or isinstance(plan.get("recording"), str) or demo_of(folder, arm_kind) is not None:
         return None
     count = plan.get("episodes")
-    return SENTENCES["no_recording"].format(count=count if count is not None else 1)
+    said = SENTENCES["no_recording"].format(count=count if count is not None else 1)
+    demos = importlib.import_module("poisson_labs.demo")
+    return f"{said} {demos.WAS_THE_DEMO}" if demos.other_version(folder) is not None else said
 
 
 #: Prove's power gate for a smoke. A smoke runs one conversation of each scenario to measure what

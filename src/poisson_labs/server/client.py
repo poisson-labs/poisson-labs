@@ -27,6 +27,8 @@ CONTRACT = "1.1"
 #: The call that asks who is at an address. It needs no token, and is never sent one.
 HEALTH = "/health"
 _ADDRESS = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/api/v1")
+#: What a plan's document calls itself.
+PLAN = "poisson.api.plan/1"
 #: The calls that make something, which carry an `Idempotency-Key`.
 _MAKES = (("POST", re.compile(r"/systems")), ("POST", re.compile(r"/systems/[^/]+/setup/proposals")),
           ("POST", re.compile(r"/systems/[^/]+/plans")), ("POST", re.compile(r"/plans/[^/]+/revise")),
@@ -141,7 +143,24 @@ class Lab:
             held = json.loads(text) if raw else None
         except (UnicodeDecodeError, ValueError):
             text, held = "", None
+        if isinstance(held, dict) and held.get("schema") == PLAN:
+            told = self._plan(held)
+            if told is not held:
+                held, text = told, json.dumps(told, ensure_ascii=False)
         return Reply(status, held, text, raw, date)
+
+    def _plan(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """A plan as this version of the lab answers it. A server that was running before an
+        upgrade answers as it did then, and would show a folder the earlier demo laid as an
+        agent to run live: every command that reads a plan reads it here. A command with no demo
+        installed beside it cannot tell, and gives the server's answer as it came."""
+        import importlib
+
+        demos = importlib.import_module("poisson_labs.demo")
+        if demos.installed() is None:
+            return plan
+        told: dict[str, Any] = demos.held(plan, self.folders().get(str(plan.get("system"))))
+        return told
 
     def get(self, path: str, **options: Any) -> Reply:
         return self.call("GET", path, **options)

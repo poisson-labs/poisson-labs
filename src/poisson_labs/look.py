@@ -26,6 +26,7 @@ with Ctrl-C.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -106,6 +107,17 @@ HOW_SURE_THROWAWAY = "How sure this is, in numbers: run `poisson demo` without -
 NEEDS_A_TERMINAL = "The demo's runs start only when a person types y at a terminal. Run poisson demo in your own terminal."
 #: The demo that stays: what is said of a folder found there already, and how the command ends.
 ELSEWHERE = "The demo is already laid down on this machine, in another folder. Run this there, or delete that folder and run it again here."
+#: The demo's folder is there and cannot be played: another version of the demo laid it, or the
+#: person made it their own. The folder is left as it is, and the lines after `ASIDE` are typed as printed.
+OF_ANOTHER = ("This folder is from {which} version of the demo. Its recorded replies are not on this machine any more, so it cannot be "
+              "played again. Nothing in it was changed.")
+NOT_THE_DEMO_NOW = "This folder has the demo's name and is not the demo. Nothing in it was changed."
+KEEPS = "What you ran in it stays in it. The dashboard shows those conversations only while the folder has the name it has now."
+ASIDE = "For a fresh demo, which is free, rename the folder and run the demo again:"
+#: A server that was running before the lab was upgraded lays the demo it was started with.
+OLD_SERVER = "The lab's local server is still running from another version of Poisson Labs. Stop it, then run the demo again:"
+OLD_SERVER_TOO = "The lab's local server is still running from another version of Poisson Labs. The second line below stops it."
+THE_SAME_COMMAND = "then the command you just ran, again"
 NOT_LAID_HERE = ("This folder was not laid down by the demo on this machine, and its poisson.toml has not been accepted by a person as it "
                  f"stands. {START_OVER}")
 NOT_THE_DEMOS = f"This folder holds changes that are not the demo's, so its recorded replies do not cover it. {START_OVER}"
@@ -139,6 +151,31 @@ STOPPED_BY_SIGNAL = 143
 
 class _WrongLine(Exception):
     """The command line is wrong: exit 2."""
+
+
+def _again(installed: bool, *, stop: bool) -> list[str]:
+    """The lines to type that run the demo again, after stopping the server when it is another version's."""
+    return [*(["    poisson down"] if stop else []), "    poisson demo" if installed else f"    {THE_SAME_COMMAND}"]
+
+
+def _another_version(lab: Any) -> bool:
+    """Whether the server that is running is not this version of the lab."""
+    from poisson_labs import __version__
+
+    got = lab.get("/contract")
+    backend = got.body.get("backend") if got.ok and isinstance(got.body, dict) else None
+    version = backend.get("version") if isinstance(backend, dict) else None
+    return isinstance(version, str) and version != __version__
+
+
+def _aside(folder: Path, said: str, installed: bool, *, stop: bool) -> list[str]:
+    """What is said of a folder that stands where the demo goes and cannot be played: why, where
+    it is, and the commands that give a fresh demo and keep the folder."""
+    n = 1
+    while os.path.lexists(f"{folder}-{n}"):
+        n += 1
+    return [said, f"  {'demo':<9} {folder}", KEEPS, *([OLD_SERVER_TOO] if stop else []), ASIDE,
+            f"    {shlex.join(['mv', str(folder), f'{folder}-{n}'])}", *_again(installed, stop=stop)]
 
 
 class _Refused(Exception):
@@ -907,14 +944,23 @@ class _Look:
         from poisson_labs.server import _setup as setups
 
         here = cwd
-        if demos.of(here) is not None and (here / demos.SETUP_NAME).is_file():
+        if (demos.of(here) is not None or demos.other_version(here) is not None) and (here / demos.SETUP_NAME).is_file():
             here = here.parent                  # run again from inside the demo's own folder
         found = demos.installed()
         there = found is not None and os.path.lexists(here / found.system)
         lab = self._serve_home(installed)
+        stop = _another_version(lab)
+        for held in (here / found.system, lab.folders().get(found.system)) if found is not None else ():
+            which = demos.other_version(held)
+            if held is not None and which is not None:
+                raise _Refused(*_aside(held, OF_ANOTHER.format(which=which), installed, stop=stop))
+        if stop:
+            raise _Refused(OLD_SERVER, *_again(installed, stop=stop))
         laid = lab.post("/systems", {"demo": True, "dir": str(here)})
         if not laid.ok or not isinstance(laid.body, dict) or not isinstance(laid.body.get("name"), str):
             other = lab.folders().get(found.system) if found is not None and laid.status == 409 else None
+            if other is not None and other.is_dir() and demos.record(other) is None:
+                raise _Refused(*_aside(other, NOT_THE_DEMO_NOW, installed, stop=stop))
             if other is not None and other.is_dir():
                 raise _Refused(ELSEWHERE, f"  {'demo':<9} {other}")
             raise _Refused(laid.sentence())
