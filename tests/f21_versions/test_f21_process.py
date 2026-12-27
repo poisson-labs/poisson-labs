@@ -248,6 +248,15 @@ def test_an_environment_reached_by_a_link_keeps_its_bytecode(desks: Desks, tmp_p
     assert run.agent("import package; print(package.SAID)", before=before, path=[desk.top / ".venv/lib"]) == "stale!\n"
 
 
+def test_packages_already_in_use_keep_their_bytecode(desks: Desks, tmp_path: Path) -> None:
+    """The lab itself is imported from the folder the agent's packages are in, before the watch is on."""
+    for name in ("first", "second"):
+        _stale(put(tmp_path, f"packages/{name}.py", f"SAID = '{name} source'\n"))
+    run = Watched(desks(), tmp_path)
+    before = f"sys.path.insert(0, {str(tmp_path / 'packages')!r}); import first"
+    assert run.agent("import second; print(second.SAID)", before=before) == "second stale!\n"
+
+
 def test_a_link_out_of_the_checkout_leaves_nothing_in_it(desks: Desks, tmp_path: Path) -> None:
     """The bytecode of a module the checkout only links to would be kept beside the link."""
     put(tmp_path, "outside/vendor.py", "SAID = 1\n")
