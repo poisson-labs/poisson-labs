@@ -54,16 +54,16 @@ class Table:
     keys: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
-def _value_end(rest: str, state: dict[str, object]) -> None:
+def _value_end(rest: str, state: dict[str, object]) -> int | None:
     """Walk one line's value, keeping how many brackets are open and whether a multi-line string
-    is open, across lines."""
+    is open, across lines. Gives where the line's comment starts, or `None`."""
     i = 0
     while i < len(rest):
         open_string = state.get("string")
         if open_string:
             at = rest.find(str(open_string), i)
             if at < 0:
-                return
+                return None
             i = at + 3
             state["string"] = None
             continue
@@ -77,12 +77,13 @@ def _value_end(rest: str, state: dict[str, object]) -> None:
             i = (close + 1) if close >= 0 else len(rest)
             continue
         if ch == "#":
-            return
+            return i
         if ch in "[{":
             state["depth"] = int(state.get("depth", 0)) + 1  # type: ignore[arg-type]
         elif ch in "]}":
             state["depth"] = max(0, int(state.get("depth", 0)) - 1)  # type: ignore[arg-type]
         i += 1
+    return None
 
 
 def _basic_end(rest: str, i: int) -> int:
@@ -136,6 +137,17 @@ def find(tables: list[Table], path: str, *, array: bool | None = None) -> list[T
 
 def text_of(lines: list[str], start: int, end: int) -> str:
     return "".join(lines[start:end])
+
+
+def comments(text: str) -> list[str]:
+    """Each comment of a piece of the file, from its `#`, as it is written."""
+    out: list[str] = []
+    state: dict[str, object] = {"depth": 0, "string": None}
+    for line in text.splitlines():
+        at = _value_end(line, state)
+        if at is not None:
+            out.append(line[at:].rstrip())
+    return out
 
 
 def _split_trailer(rest: str) -> tuple[str, str]:

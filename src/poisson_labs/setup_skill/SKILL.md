@@ -38,7 +38,8 @@ The file holds four decisions. Look for each in the repo and cite where you foun
    for each. A rule's `when` is one of these kinds and no other: `result_contains`,
    `result_regex`, `result_path_equals`, `tool_called`, `tool_not_called`, `exception`,
    `turns_at_most`, `custom`, `metric`, `ended`, `reply_contains`. An exception the entry raises
-   is `when = "exception"`.
+   is `when = "exception"`. When the entry returns fixed replies and none is a word for the work
+   being done, list them to the person and ask which one is the success; never pick one.
 4. **The spending cap.** Leave `[cap]` empty. The person types the amount.
 
 ## The file's format
@@ -48,8 +49,11 @@ A run needs more than the four decisions, and the file holds every table the exa
 `env` names the variable that holds the key, never the key), and `[sweep]` (`target_id` the
 system's `id`, `t_unit`, `horizon`, `replicates`). Keep each one.
 
-The agent's own `[depends]` table carries `paths`: the folders that hold the agent's code. Every
-`[depends]` table carries a `cited` list, each entry `repo:path:line`, where the repo is the
+The agent's own `[depends]` table carries `paths`: the files and folders that hold the agent's
+code, and each file of the repo it opens to read, such as a prompt. A run whose agent opens a file
+that is not named there cannot say which version of the agent ran. Name a file by itself, or its
+folder when a change to any file there is a change of the agent; never one it only writes, one git
+ignores or an environment file. Every `[depends]` table carries a `cited` list, each entry `repo:path:line`, where the repo is the
 system's name. Each path in a `[depends]` table is from the top of the git checkout, also when
 `poisson.toml` is in a folder below it. A tool the agent serves is in its `tools` list, with a `cites` table that cites the
 line that defines it. Write no finding you cannot cite.
