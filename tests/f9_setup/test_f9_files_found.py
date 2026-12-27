@@ -251,9 +251,11 @@ def test_a_link_inside_the_folder_is_named_with_the_file_it_leads_to(tmp_path: P
 
 def test_a_system_in_a_folder_names_a_file_of_the_checkout_beside_that_folder(tmp_path: Path) -> None:
     """The finding names it as the code does; the setup counts it from the checkout's top. A file
-    there that git ignores is not named."""
+    there that git ignores is not named, nor one above the checkout, which takes no other with it."""
     top = tmp_path / "shop"
-    files = {"app/main.py": agent(FROM_FILE, 'open("../data/orders.json").read()\n(HERE.parent / "data/secret.json").read_text()\nopen("own.md")'),
+    (tmp_path / "far.md").write_text("x\n", encoding="utf-8")
+    files = {"app/main.py": agent(FROM_FILE, 'open("../data/orders.json").read()\n(HERE.parent / "data/secret.json").read_text()\nopen("own.md")\n'
+                                              'open("../../far.md")'),
              "app/own.md": "x\n", "app/scenarios/desk.jsonl": SCENARIO, "data/orders.json": "{}\n", "data/secret.json": "{}\n",
              ".gitignore": "data/secret.json\n"}
     desk(top, files)
