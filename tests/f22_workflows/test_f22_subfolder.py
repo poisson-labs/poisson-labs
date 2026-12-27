@@ -176,7 +176,7 @@ def test_f22_112_the_setup_file_read_at_a_commit_is_the_systems_own(worlds: Any)
     old = repos.head(world.top)
     record = world.full_run()
     identity = {"schema": "poisson.lab.agent_version_identity/1", "models": {"agent": system.MODEL}}
-    world.rewrite(record["name"], lambda run: run.update(agent_version={"identity": identity}))
+    world.rewrite(record["name"], lambda run: run.update(agent_version={"identity": identity, "at_commit": True}))
     version = world.record(record["name"])["agent_version"]
     assert version is not None and system.MODEL != repos.NEIGHBOUR_MODEL
     world.edit(world.path("agent/app.py"), "# a later commit")

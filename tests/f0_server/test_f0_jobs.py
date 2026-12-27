@@ -66,7 +66,9 @@ def test_f0_57_a_second_job_is_queued_until_the_first_ends(lab: Lab) -> None:
     The `slow` comparison is planned after a baseline of its scenario has run (`baseline_for`), so
     it covers only scenarios its baseline ran."""
     first = start_slow(lab)
-    wait(lab.api, first, until=lambda j: j["status"] != "queued")
+    # Running, with its own sweep begun: a sweep seen after this is not the first job's.
+    wait(lab.api, first, until=lambda j: any(f"/jobs/{first}/" in part for c in lab.ran("poisson-prove")
+                                             if "sweep" in c and "--dry-run" not in c for part in c))
     second = shared_support.start(lab.api, shared_support.plan(lab.api, lab.fx)["name"]).must_be(202).json
     assert second["status"] == "queued"
     sweeps = len([c for c in lab.ran("poisson-prove") if "sweep" in c and "--dry-run" not in c])

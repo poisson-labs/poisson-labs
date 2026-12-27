@@ -524,3 +524,8 @@ documents are made again by `tools/build_trace.py` with poisson-trace 0.6.2 and 
 0.7.4, the versions the lab is now tested with. `trace.version` moved in each (0.6.2), and Trace
 words the first two sentences of `cannot_say` anew: a run *failed* where it said *died*, and what
 a capped run is. No other key or value moved.
+
+**Version 1.3.9 (2026-12-26) is contract 1.3 still, with one test changed.** OT67's list of the
+fields a result record may hold gains `runs[].agent_version`: the digest of the agent version that
+ran, or `null`. The contract has named the field since 1.2, and the list did not. A record without it
+passes as before, and nothing else in the test moved.

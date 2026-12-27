@@ -63,7 +63,7 @@ RESULT = {
                "version": None, "parent": None, "version_source": None},
     "job": {"name": None, "kind": None, "status": None, "stop_reason": None, "elapsed_s": None, "spent_usd": None},
     "runs": {
-        "name": None, "role": None, "mode": None, "model": None, "pinned_date": None, "started_by": None,
+        "name": None, "role": None, "mode": None, "model": None, "pinned_date": None, "agent_version": None, "started_by": None,
         "hunt": {"stage": None},
         "manifest": {"t_unit": None, "status": None, "poisson_prove_version": None, "axis_types": None,
                      "declared": {"outcomes": None, "steps": None, "gates": None}},
