@@ -145,9 +145,16 @@ keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
 what poisson-trace 0.6.2 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
 moved in each (0.6.2), and Trace words the first two sentences of `cannot_say` anew; no other
 key or value moved.
+1.3.7 is the same contract with twelve tests added to group K (KT17 to KT21, KT23 to KT25, KT27 to
+KT30: signing in and sending) and three restated (KT2, KT4, KT6): 324 tests. A driver that states the
+script `sends` gives a machine of its own (`clients.Machine`), and one that does not is held to none
+of the twelve. The stand-in cloud can answer before a record is written out (`cloud.before_the_body`).
+It restates five more: a sign-in gives one token, and `mcp_token` is null (FT118, FT119, FT121, FT122,
+FT124). The stand-in cloud gives one too, and a second only where it is asked to
+(`Cloud(second_token=True)`).
 """
 
-__version__ = "1.3.6"
+__version__ = "1.3.7"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

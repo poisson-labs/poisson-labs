@@ -11,11 +11,16 @@ when a process tried to start it, whatever came of that.
 from __future__ import annotations
 
 import base64
+import fcntl
 import json
 import os
+import pty
+import select
 import shutil
+import struct
 import subprocess
 import sys
+import termios
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
@@ -29,6 +34,8 @@ for folder in (HERE, HERE.parent):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 import f3_keychain  # noqa: E402
+import f3_lab  # noqa: E402
+import f3_lines  # noqa: E402
 from lab_ports import TEST_PORT_VARIABLE, lab_port  # noqa: E402
 from poisson_contract_tests.cloud import MARK, Answer, Cloud, Request, Scripted  # noqa: E402
 
@@ -45,6 +52,21 @@ START = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
 ENDS = "2027-01-27"
 
 SETUP = '[system]\nname = "cs-agents"\nid = "cs-agents-prod"\n'
+#: The same with a cap, which `poisson approve` asks for where the file has none.
+WITH_CAP = SETUP + '\n[cap]\nusd = 2.00\n'
+
+
+#: How a question of the lab's ends.
+QUESTION = b"[y/N]"
+#: The chat's own, where a line is typed.
+PROMPT = "›".encode()
+#: What a person types to end the input.
+END = "\x04"
+
+
+def take_terminal() -> None:
+    """In the child: its standard input is its controlling terminal, as a shell's is."""
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
 def marked(text: str | bytes) -> bool:
@@ -83,11 +105,12 @@ class Clock:
 
 
 class StandIn(Cloud):
-    """The stand-in cloud, telling the time by the tests' clock."""
+    """The stand-in cloud, telling the time by the tests' clock. It gives a second token with each sign-in, so that
+    a test can look for one in every place it must not be."""
 
     def __init__(self, clock: Clock, **how: Any) -> None:
         self.clock = clock
-        super().__init__(now=START, **how)
+        super().__init__(now=START, **{"second_token": True, **how})
 
     def now(self) -> datetime:
         return self.clock.now()
@@ -169,6 +192,11 @@ class Ran:
         return [event["path"] for event in self.of("cloud file")]
 
 
+def once(words: str, line: str) -> Callable[[str], str | None]:
+    """For a chat: this line is typed at the prompt under these words, once they are shown."""
+    return lambda shown: line if words in shown else None
+
+
 class Box:
     """One machine: a home folder with a project in it, a `PATH` folder, a keychain of its own, the
     clock, and the harness's own files."""
@@ -212,6 +240,13 @@ class Box:
         self._stands.append(stand)
         return stand
 
+    def lab(self, text: str = WITH_CAP, *, name: str = "cs-agents") -> f3_lab.LabStand:
+        """The stand-in for the lab's local server, with the project as its one system."""
+        made = self.holds(f3_lab.LabStand(self))
+        (self.project / "poisson.toml").write_text(text, encoding="utf-8")
+        made.register(self.project, name)
+        return made
+
     def no_keychain(self) -> None:
         """A machine with no keychain program at the place the cloud package names."""
         self.security = str(self.harness / "no-such-program")
@@ -232,6 +267,27 @@ class Box:
 
     def account(self) -> dict[str, Any]:
         return json.loads(self.account_file.read_text(encoding="utf-8"))
+
+    @property
+    def answers_file(self) -> Path:
+        return self.cloud_folder / "answers.json"
+
+    @property
+    def log_file(self) -> Path:
+        return self.cloud_folder / "sent.jsonl"
+
+    def answers(self) -> list[dict[str, Any]]:
+        """This machine's answers, as `answers.json` lists them."""
+        if not self.answers_file.exists():
+            return []
+        held = json.loads(self.answers_file.read_text(encoding="utf-8"))
+        assert held["schema"] == "poisson.lab.cloud_answers/1"
+        (listed,) = [value for value in held.values() if isinstance(value, list)]
+        return listed
+
+    def sent(self) -> list[dict[str, Any]]:
+        """The send log's lines, oldest first."""
+        return [json.loads(line) for line in self.log_file.read_text(encoding="utf-8").splitlines()] if self.log_file.exists() else []
 
     def token(self) -> str | None:
         """The terminal's token, wherever this machine keeps it, and never in both places."""
@@ -311,6 +367,72 @@ class Box:
             raise
         return Ran(child.returncode, out.decode("utf-8"), err.decode("utf-8"), self.events(before))
 
+    def chat(self, *typed: str | Callable[[str], str | None], **how: Any) -> Ran:
+        """The chat at a terminal that takes no colour, so its lines are plain. Each of `typed` is typed at
+        the next prompt when it starts with a slash, and at the next question when it does not; `/exit`
+        is typed last."""
+        return self.at_terminal(typed=[*typed, "/exit\n"], env={"TERM": "dumb", **(how.pop("env", None) or {})}, **how)
+
+    def at_terminal(self, *args: str, typed: Sequence[str | Callable[[str], str | None]] = (), cwd: Path | None = None,
+                    env: Mapping[str, str | None] | None = None, at: Cloud | str | None = None, timeout: float = 90, rest: str | None = None) -> Ran:
+        """`poisson ARGS` with a terminal for its input and its output, which does not echo, so what
+        comes back is what the command wrote. Each of `typed` is typed at the next question, a text as
+        it is given or a function that is given everything shown so far, does something while the question waits
+        and gives the text, or `None` to be asked again in a moment.
+        A question with nothing left to type, and an answer no question asked for, each fail the test; with `rest`,
+        that is what is typed at every further question, and an answer may be left over."""
+        before, given = self.log.stat().st_size, dict(env or {})
+        if at is not None:
+            given.setdefault(ADDRESS, at if isinstance(at, str) else at.address)
+        ours, theirs = pty.openpty()
+        mode = termios.tcgetattr(theirs)
+        mode[3] &= ~termios.ECHO
+        termios.tcsetattr(theirs, termios.TCSANOW, mode)
+        fcntl.ioctl(theirs, termios.TIOCSWINSZ, struct.pack("HHHH", 60, 200, 0, 0))
+        raw, answered, left, ends, read_to = b"", -1, list(typed), time.monotonic() + timeout, None
+        # This end is kept open until everything is read: a Mac's terminal drops what is unread at its last close.
+        try:
+            child = subprocess.Popen([sys.executable, CALL, *args], cwd=str(cwd or self.project), env=self.environ(given),  # noqa: S603
+                                     stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True, preexec_fn=take_terminal)
+            try:
+                while True:
+                    try:
+                        more = os.read(ours, 65536) if select.select([ours], [], [], 0.02)[0] else b""
+                    except OSError:             # Linux's word for a terminal with nobody at its other end
+                        more = b""
+                    raw += more
+                    if more:
+                        read_to = None
+                    elif child.poll() is not None:
+                        read_to = read_to or time.monotonic()
+                        if time.monotonic() - read_to > 0.1:
+                            break
+                    waits = raw.rstrip()
+                    asks = waits.endswith(QUESTION)
+                    if child.poll() is None and len(waits) > answered and (asks or waits.endswith(PROMPT)):
+                        if not left and rest is not None:
+                            left.append(rest)
+                        assert left, f"a question no answer was given for:\n{raw.decode('utf-8', 'replace')}"
+                        shows = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+                        one = left[0] if isinstance(left[0], str) else left[0](shows)
+                        if one is not None:
+                            assert rest is not None or one.startswith("/") is not asks, f"{one!r} was to be typed, and this is what waits:\n{shows}"
+                            answered = len(waits)
+                            left.pop(0)
+                            os.write(ours, one.encode("utf-8"))
+                    assert time.monotonic() < ends, f"the command did not end:\n{raw.decode('utf-8', 'replace')}"
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                child.wait()
+        finally:
+            os.close(theirs)
+            os.close(ours)
+        # A Mac's terminal that filled up in the middle of a line's end writes its return twice.
+        said = raw.decode("utf-8").replace("\r\r\n", "\r\n").replace("\r\n", "\n")
+        assert not left or rest is not None, f"{len(left)} of the answers had no question:\n{said}"
+        return Ran(child.returncode, said, "", self.events(before))
+
     def events(self, since: int = 0) -> list[dict[str, Any]]:
         with self.log.open("rb") as held:
             held.seek(since)
@@ -325,6 +447,20 @@ class Box:
         assert self.token() is not None and self.account_file.is_file(), "a sign-in that worked keeps its token and its account"
         return ran
 
+    def sends(self, cloud: Any, *, system: str = "cs-agents-prod", name: str = "cs-agents", on: bool = True) -> None:
+        """Everything sending needs: the project in Poisson Cloud, a sign-in, and `poisson cloud send on`
+        typed here. A job that ends from now on is taken by a pass. What was asked up to here is forgotten."""
+        cloud.project(system, name, send=on)
+        self.signed_in(cloud)
+        self.clock.advance(5)
+        turned = self.at_terminal("cloud", "send", "on")
+        assert turned.code == 0, turned.said
+        self.clock.advance(5)
+        cloud.requests.clear()
+        for stand in self._stands:
+            if isinstance(stand, f3_lab.LabStand):
+                stand.seen.clear()
+
     # the end
 
     def close(self) -> None:
@@ -334,6 +470,51 @@ class Box:
             stand.close()
         tried = [event for event in self.events() if event["kind"] == "real keychain"]
         assert tried == [], f"the real keychain's program was started: {tried}"
+
+
+# --- the coding agent's server ---------------------------------------------------------------------
+
+
+def talk(box: Box, env: Mapping[str, str | None], *, cwd: Path | None = None,
+         given: Mapping[str, Sequence[Mapping[str, Any]]] | None = None) -> list[dict[str, Any]]:
+    """`poisson mcp`, asked what it has and then asked every tool, as a coding agent does: once each with
+    nothing, but for the tools `given` names inputs for, which are asked each of them."""
+    child = subprocess.Popen([sys.executable, CALL, "mcp"], cwd=cwd or box.project, env=box.environ(env), stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # noqa: S603
+    assert child.stdin is not None and child.stdout is not None
+    answers: list[dict[str, Any]] = []
+
+    def send(message: dict[str, Any], wait: bool = True) -> dict[str, Any]:
+        assert child.stdin is not None and child.stdout is not None
+        child.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        child.stdin.flush()
+        deadline = time.monotonic() + 60
+        while wait and time.monotonic() < deadline:
+            line = child.stdout.readline()
+            assert line, child.stderr.read() if child.stderr else ""
+            held = json.loads(line)
+            if held.get("id") == message["id"]:
+                answers.append(held)
+                return held
+        return {}
+
+    try:
+        send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                          "clientInfo": {"name": "a-test", "version": "0"}}})
+        send({"method": "notifications/initialized"}, wait=False)
+        tools = send({"id": 2, "method": "tools/list"})["result"]["tools"]
+        inputs = {"downstream": [{"ask": "node", "node": "cs-agents"}], **(given or {})}
+        asks = [(tool["name"], one) for tool in tools for one in inputs.get(tool["name"], [{}])]
+        for at, (name, one) in enumerate(asks, start=3):
+            send({"id": at, "method": "tools/call", "params": {"name": name, "arguments": one}})
+        assert len(tools) >= 5
+    finally:
+        child.stdin.close()
+        child.wait(timeout=30)
+        child.stdout.close()
+        if child.stderr is not None:
+            child.stderr.close()
+    return answers
 
 
 # --- what a person reads ---------------------------------------------------------------------------
@@ -358,9 +539,10 @@ KEPT_IN_KEYCHAIN = "in the keychain"
 KEPT_IN_FILES = "in ~/.poisson/cloud, readable only by you"
 
 
-def signed_in_as(name: str, team: str, *, ends: str = ENDS, kept: str = KEPT_IN_KEYCHAIN) -> str:
+def signed_in_as(name: str, team: str, *, ends: str = ENDS, kept: str = KEPT_IN_KEYCHAIN, then: str = f3_lines.LOGIN_NO_SYSTEM) -> str:
+    """The end of a sign-in that worked. `then` is what it says of sending, by the folder it was typed in."""
     return (f"Signed in as {name}, team {team}.\nThis sign-in ends on {ends}. Run poisson login again then.\n"
-            f"Its token is kept {kept}. It is not shown.\n\nSigning in sends nothing.\n")
+            f"Its token is kept {kept}. It is not shown.\n\nSigning in sends nothing.\n{then}\n")
 
 
 #: Who can end a sign-in this machine has no token for, and where.

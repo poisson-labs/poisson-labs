@@ -82,45 +82,6 @@ def test_f3_18_the_cloud_folder_is_not_the_labs_home_and_no_variable_moves_it(bo
 # --- the coding agent's server ----------------------------------------------------------------------
 
 
-def talk(box: Box, env: dict[str, str | None]) -> list[dict]:
-    """`poisson mcp`, asked what it has and then asked each read tool once, as a coding agent does."""
-    child = subprocess.Popen([__import__("sys").executable, s.CALL, "mcp"], cwd=box.project, env=box.environ(env), stdin=subprocess.PIPE,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    assert child.stdin is not None and child.stdout is not None
-    answers: list[dict] = []
-
-    def send(message: dict, wait: bool = True) -> dict:
-        assert child.stdin is not None and child.stdout is not None
-        child.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
-        child.stdin.flush()
-        deadline = time.monotonic() + 60
-        while wait and time.monotonic() < deadline:
-            line = child.stdout.readline()
-            assert line, child.stderr.read() if child.stderr else ""
-            held = json.loads(line)
-            if held.get("id") == message["id"]:
-                answers.append(held)
-                return held
-        return {}
-
-    try:
-        send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                                                          "clientInfo": {"name": "a-test", "version": "0"}}})
-        send({"method": "notifications/initialized"}, wait=False)
-        tools = send({"id": 2, "method": "tools/list"})["result"]["tools"]
-        given = {"downstream": {"ask": "node", "node": "cs-agents"}}
-        for at, tool in enumerate(tools, start=3):
-            send({"id": at, "method": "tools/call", "params": {"name": tool["name"], "arguments": given.get(tool["name"], {})}})
-        assert len(tools) >= 5
-    finally:
-        child.stdin.close()
-        child.wait(timeout=30)
-        child.stdout.close()
-        if child.stderr is not None:
-            child.stderr.close()
-    return answers
-
-
 def test_f3_15_the_coding_agents_server_makes_no_cloud_call_and_opens_nothing_of_the_cloud(box: Box, cloud: StandIn) -> None:
     """With a sign-in kept, the setting on, and every variable a project's own settings file could set."""
     box.no_keychain()
@@ -129,7 +90,7 @@ def test_f3_15_the_coding_agents_server_makes_no_cloud_call_and_opens_nothing_of
     cloud.requests.clear()
     planted = box.cloud()
     before = box.log.stat().st_size
-    answers = talk(box, {s.ADDRESS: planted.address, "HTTPS_PROXY": planted.origin})
+    answers = s.talk(box, {s.ADDRESS: planted.address, "HTTPS_PROXY": planted.origin})
     events = box.events(before)
     assert cloud.requests == [] and planted.requests == []
     assert [event for event in events if event["kind"] in ("refused", "looked up", "cloud file")] == []

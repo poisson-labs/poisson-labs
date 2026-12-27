@@ -44,15 +44,15 @@ def shut() -> None:
 
 
 def struck() -> bool:
-    """Whether Ctrl-C came while the door was shut."""
-    return _struck
+    """Whether Ctrl-C came while the door was shut. It counts until the command that took it has ended."""
+    return _struck and signal.getsignal(signal.SIGINT) is _taken
 
 
 def open_again() -> None:
     """Open the door, and take the Ctrl-C that came while it was shut."""
     global _open
     _open = True
-    if _struck:
+    if struck():
         _taken(signal.SIGINT, None)
 
 
