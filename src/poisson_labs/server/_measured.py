@@ -12,8 +12,8 @@
                    null with the reason in `not_versioned` and the files behind it in
                    `not_versioned_files`
 
-A sweep, a fix check and an experiment each read `at_start` as a run starts and write the run
-with `kept`, which cannot be called without it. The rest of a record is the job's to give.
+A sweep, a fix check and an experiment each read `at_start` as a run starts and `at_end` once it
+has ended, and write the run with `kept`, which cannot be called without them. The rest of a record is the job's to give.
 
 A record says what is known and leaves out what is not: an earlier version's holds fewer keys,
 and a missing key is never read as a match. `stands` is the one rule for whether a kept run is
@@ -32,7 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _disk as disk
 from poisson_labs.runs import _identity as identities
+from poisson_labs.runs import _sources as sources
 
 from . import _files as files
 from . import _setup as setups
@@ -84,7 +86,7 @@ def at_start(folder: Path, setup_file: Path, *, exported: str | None, pinned: st
 
 def setup_digest(setup_file: Path) -> str | None:
     try:
-        return hashlib.sha256(setup_file.read_bytes()).hexdigest()
+        return hashlib.sha256(disk.regular(setup_file)).hexdigest()
     except OSError:
         return None
 
@@ -143,13 +145,16 @@ def _simulated(spec: Path) -> list[str]:
 @dataclass(frozen=True)
 class Version:
     """Which agent a run started on, and the watch on the files that agent opens. Nothing that
-    goes wrong here stops a run: the run then has no version, and says why."""
+    goes wrong here stops a run: the run then has no version, and says why. With a version or
+    without, a run in a git checkout leaves no saved bytecode in it."""
 
     reading: identities.Reading
     #: Whether the run's commit, read by itself, is this same version.
     at_commit: bool = False
     setup_file: Path = Path()
-    watch: Path = Path()
+    #: The job's folder for the run's list of files and its bytecode, `None` for a run that has
+    #: neither: its code is in no git checkout.
+    watch: Path | None = None
     #: The top of the code the run is given, and the person's checkout.
     top: Path = Path()
     checkout: identities.Checkout | None = None
@@ -157,27 +162,37 @@ class Version:
     @classmethod
     def at_start(cls, folder: Path, setup_file: Path, *, commit: Mapping[str, Any] | None, export: Path | None, model: str | None,
                  spec: Path, watch: Path) -> Version:
+        checkout, reading, home = None, identities.Reading(reason=FILES_NOT_READ), False
         try:
-            checkout, known = identities.Checkout.of(folder), checkout_of(folder)
+            checkout = identities.Checkout.of(folder)
+            known = checkout_of(folder)
             source = None if export is None or commit is None else identities.Export(commit["sha"], export)
             reading = identities.read(checkout, source=source, setup_file=setup_file, model=model, scenarios=_simulated(spec), **known)
-            if checkout is None or reading.document is None:
+            if checkout is None:
                 return cls(reading)
-            home = commit is not None and identities.is_home(reading, checkout, commit["sha"], model=model, **known)
+            home = reading.document is not None and commit is not None and identities.is_home(reading, checkout, commit["sha"], model=model, **known)
+        except Exception:  # noqa: BLE001 - whatever stops the reading, the run goes on
+            reading = identities.Reading(reason=FILES_NOT_READ)
+        try:
+            mine = checkout.top if checkout is not None else sources.repository_above(folder)
+            if mine is None:
+                return cls(reading)
             shutil.rmtree(watch, ignore_errors=True)
             (watch / "bytecode").mkdir(mode=0o700, parents=True)
             (watch / "files").touch(mode=0o600)
-            return cls(reading, home, setup_file, watch, checkout.top if export is None else export, checkout)
-        except Exception:  # noqa: BLE001 - whatever stops the reading, the run goes on
+            return cls(reading, home, setup_file, watch, mine if export is None else export, checkout)
+        except Exception:  # noqa: BLE001 - and so it does with no folder to watch from
             return cls(identities.Reading(reason=FILES_NOT_READ))
 
     def environ(self) -> dict[str, str]:
-        """What the agent's process is told of the watch (`harness/seen.py`); nothing where the run
-        has no version to lose."""
-        if self.checkout is None:
+        """What the agent's process is told of the watch (`harness/seen.py`): where its bytecode goes,
+        and, for a run with a version to lose, the list its files are written to."""
+        if self.watch is None:
             return {}
-        told = {"POISSON_LABS_FILES": self.watch / "files", "POISSON_LABS_FILES_TOP": self.top, "POISSON_LABS_FILES_BYTECODE": self.watch / "bytecode"}
-        if self.top != self.checkout.top:
+        told = {"POISSON_LABS_FILES_TOP": self.top, "POISSON_LABS_FILES_BYTECODE": self.watch / "bytecode"}
+        if self.reading.document is not None:
+            told["POISSON_LABS_FILES"] = self.watch / "files"
+        if self.checkout is not None and self.top != self.checkout.top:
             told["POISSON_LABS_FILES_ELSEWHERE"] = self.checkout.top
         return {name: str(value) for name, value in told.items()}
 
@@ -189,7 +204,7 @@ class Version:
         except Exception:  # noqa: BLE001 - a run that ran is kept, whatever is not known of it
             return _none(FILES_NOT_READ)
         finally:
-            if self.checkout is not None:
+            if self.watch is not None:
                 shutil.rmtree(self.watch, ignore_errors=True)
 
     def _at_end(self, rows: list[Mapping[str, Any]] | None) -> dict[str, Any]:
@@ -212,18 +227,22 @@ class Version:
     def _opened(self, rows: list[Mapping[str, Any]] | None) -> set[str] | None:
         """The files of the code the run's processes opened, or `None` when that is not known: a
         conversation came back without the word that its list is whole, or none came back; a
-        file was loaded before the watch was on; the entry came from a file the version does not
+        process took the run's list away, as one does that has no whole list of its own; a file was
+        loaded before the watch was on; the entry came from a file the version does not
         cover; or a run of a commit's copy used the person's own files."""
         labs = [meta["lab"] for meta in (row.get("meta") for row in rows or []) if isinstance(meta, Mapping) and isinstance(meta.get("lab"), Mapping)]
         if not labs or not all(lab.get("files_seen") is True for lab in labs):
             return None
         said: dict[str, set[str]] = {"read": set(), "early": set(), "entry": set(), "elsewhere": set()}
-        with open(self.watch / "files", "rb") as file:
-            for line in set(file):              # each process writes its own, and most are alike
-                (word, value), = json.loads(line).items()
-                if word not in said:
-                    return None
-                said[word].add(value)
+        try:
+            lines = set((self.watch or Path()).joinpath("files").read_bytes().splitlines())
+        except FileNotFoundError:
+            return None
+        for line in lines:                      # each process writes its own, and most are alike
+            (word, value), = json.loads(line).items()
+            if word not in said:
+                return None
+            said[word].add(value)
         if any(self.reading.as_listed(path) for path in said["early"]):
             return None
         if not said["entry"] or not all(any(map(self.reading.covers, self.reading.as_listed(path))) for path in said["entry"]):
@@ -250,14 +269,27 @@ def tidy(job: Path) -> None:
 # --- the record -----------------------------------------------------------------------------------
 
 
-def kept(start: Start, rows: Iterable[Mapping[str, Any]] | None, spec: Path, *, name: str, role: str, prove_run: str, core_sha256: str | None,
-         arm: Any, spent_usd: str | None) -> dict[str, Any]:
-    """One finished run as its job keeps it. `rows` are the run's conversations as Prove's reader
-    gave them, `None` when it could not, and `spec` the sweep file the run was started on."""
+@dataclass(frozen=True)
+class End:
+    """What a run measured, read as it started and again as it ended."""
+
+    commit: dict[str, Any] | None
+    said: dict[str, Any]
+
+
+def at_end(start: Start, rows: Iterable[Mapping[str, Any]] | None, spec: Path) -> End:
+    """Read what a finished run measured, once its processes have ended. `rows` are the run's
+    conversations as Prove's reader gave them, `None` when it could not, and `spec` the sweep file
+    the run was started on. The agent's files are read again, so no lock is held for it."""
     held = None if rows is None else list(rows)
     counts = repeats(held, spec)
-    return {"name": name, "role": role, "prove_run": prove_run, "commit": start.commit, "core_sha256": core_sha256, "arm": arm,
-            "spent_usd": spent_usd, **start.said, **({} if counts is None else {"repeats": counts}), **start.version.at_end(held)}
+    return End(start.commit, {**start.said, **({} if counts is None else {"repeats": counts}), **start.version.at_end(held)})
+
+
+def kept(end: End, *, name: str, role: str, prove_run: str, core_sha256: str | None, arm: Any, spent_usd: str | None) -> dict[str, Any]:
+    """One finished run as its job keeps it."""
+    return {"name": name, "role": role, "prove_run": prove_run, "commit": end.commit, "core_sha256": core_sha256, "arm": arm,
+            "spent_usd": spent_usd, **end.said}
 
 
 def repeats(rows: Iterable[Mapping[str, Any]] | None, spec: Path) -> dict[str, int] | None:

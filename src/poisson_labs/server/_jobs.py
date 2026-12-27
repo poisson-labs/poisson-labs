@@ -953,11 +953,13 @@ class Worker:
                 rows = stores.rows(store, str(run_id))
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 rows = None
+        # Its files are read a second time here, which nobody else's call has to wait for.
+        ended = measured.at_end(start, rows, spec)
         with lab.lock:
             job["progress"] = progress
             if run_id is not None:
-                held["runs"] = [measured.kept(start, rows, spec, name=run_name, role=ROLE[kind], prove_run=str(run_id), core_sha256=core_sha,
-                                              arm=arm_kind, spent_usd=progress["spent_usd"])]
+                held["runs"] = [measured.kept(ended, name=run_name, role=ROLE[kind], prove_run=str(run_id), core_sha256=core_sha, arm=arm_kind,
+                                              spent_usd=progress["spent_usd"])]
         with self.wake:
             self.child = None
             why = self.stopping.get(name)

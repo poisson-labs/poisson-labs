@@ -28,7 +28,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 - The setup's own folders come first when an agent's modules are looked for, also when they were on
   the path already.
-- A run leaves no saved bytecode in the checkout.
+- A run leaves no saved bytecode in a git checkout, whether or not it has an agent version.
+- The copy of a commit that a run is given holds each link as the commit has it, and none is made of a
+  commit whose link leads out of it.
+- A scenario's `files` are looked for among the files of a repository inside the checkout too, and a
+  `\` in a file's name is a letter of the name.
 - **A comparison covers every scenario unless asked, and "not seen" gives its dates.** Wherever the
   lab says that a scenario was not seen to reach a change, it says in how many recorded
   conversations and on which days: in the chat, a terminal, the `downstream` and `plan` tools, the
