@@ -35,8 +35,12 @@ from conftest import built
 from f0_support import q
 
 pytestmark = pytest.mark.journey
-VERDICT = "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts; 5 not run"
-RUNNING = "simulating 72 conversations of 3 scenarios, capped at $2.00"
+#: The file setup writes checks every scenario. Steps 3 to 8 run under it as it was written.
+VERDICT = "worse: 1 of 8 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts"
+RUNNING = "simulating 192 conversations of 8 scenarios, capped at $2.00"
+#: From step 9 the file on `main` asks for the smaller check: what a pull request reaches.
+SMALLER_VERDICT = "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts; 5 not run"
+SMALLER_RUNNING = "simulating 72 conversations of 3 scenarios, capped at $2.00"
 NONE_REACHED = {name: "not_seen" for name in b.SCENARIOS}
 
 
@@ -91,6 +95,7 @@ class Journey:
         self.outputs.append(asked.out)
         after = s.tree(self.w.folder)
         return {"asked": asked, "new": sorted(set(after) - set(before)), "others": {k: v for k, v in after.items() if k != t.WORKFLOW_PATH} == before,
+                "file": (self.w.folder / t.WORKFLOW_PATH).read_text(encoding="utf-8"),
                 "head": s.git(self.w.folder, "rev-parse", "HEAD") == head, "staged": s.git(self.w.folder, "diff", "--cached", "--name-only")}
 
     def three(self) -> dict[str, Any]:
@@ -101,13 +106,13 @@ class Journey:
         r.main = s.git(w.folder, "rev-parse", "main")
         w.prove(replicates=24, each="0.01", cost_each="0.01", resolved=180)
         done = self.ran(w.baseline())
-        return {"done": done, "jobs": w.made("baseline")}
+        return {"done": done, "jobs": w.made("baseline"), "main": r.main}
 
     def four(self) -> dict[str, Any]:
         w = self.w
         w.branch(s.BRANCH)
         w.lay(s.REACHED_3)
-        w.verdict("worse", False, scenarios=w.scenarios[:3])
+        w.verdict("worse", False, scenarios=w.scenarios)
         done = self.ran(w.check(s.BRANCH, number=7))
         job = w.made("compare")[-1]
         return {"done": done, "head": w.head, "job": job, "plan": w.api.get(f"/plans/{q(job['name'])}").must_be(200).json,
@@ -158,6 +163,15 @@ class Journey:
 
     def nine(self) -> dict[str, Any]:
         w = self.w
+        s.git(w.folder, "checkout", "-q", "main")
+        file = w.folder / t.WORKFLOW_PATH
+        text = file.read_text(encoding="utf-8")
+        smaller, changed = re.subn(r'(POISSON_SCENARIOS: )"\w+"', r'\1"reached"', text)
+        assert changed == 1
+        self.r.main = s.commit(w.folder, "Check only what a pull request reaches",
+                               {t.WORKFLOW_PATH: smaller, "docs/checks.md": "A check runs what a pull request reaches.\n"}, at="2026-11-21T09:10:00Z")
+        s.git(w.folder, "push", "-q", "origin", "main")
+        w.verdict("worse", False, scenarios=w.scenarios[:3])
         w.branch("docs-only", {"README.md": "# cs-agents\n\nHow to run it.\n"})
         w.lay(NONE_REACHED, changes=False)
         jobs, plans = len(w.jobs()), len(w.plans())
@@ -300,6 +314,7 @@ def test_pr_74_step_2_enter_writes_nothing_and_y_writes_the_one_file_and_commits
     assert t.BASELINE_COMMAND in said and t.BRANCH_RULE.format(slug="cs-agents") in said
     for must in ("self-hosted", "PATH", "git 2.44"):
         assert must in said, f"the four things a runner needs: no line says `{must}`"
+    assert t.settings_of(seen["file"])["POISSON_SCENARIOS"] == ["all"]
 
 
 def test_pr_74_step_3_a_baseline_started_by_hand(journey: Journey) -> None:
@@ -308,7 +323,7 @@ def test_pr_74_step_3_a_baseline_started_by_hand(journey: Journey) -> None:
     got = lines(done, s.BASELINE_CONTEXT)
     assert got[0] == ("pending", t.BASELINE_RUNNING.replace("{N conversations}", "192 conversations").replace("${cap}", "$2.00"))
     assert got[-1][0] == "success" and len(got) == 2
-    assert {one["sha"] for one in done.statuses} == {journey.r.main}
+    assert {one["sha"] for one in done.statuses} == {seen["main"]}
     assert not [name for name in b.SCENARIOS if name in got[-1][1]] and t.verdict_words_in(got[-1][1]) == []
     assert [j["status"] for j in seen["jobs"]] == ["done"] and done.code == 0
 
@@ -326,7 +341,7 @@ def test_pr_74_step_4_a_pull_request_is_checked_with_no_person_present_inside_th
     plan, job = seen["plan"], seen["job"]
     assert plan["made_by"] == "action" and plan["cap_usd"] == "2.00" and Decimal(plan["estimate_usd"]) <= Decimal("2.00")
     assert job["started"]["client"] == "action" and job["started"]["plan"] == plan["name"] and job["status"] == "done"
-    assert sorted(plan["scenarios"]) == sorted(b.SCENARIOS[:3])
+    assert plan["scenarios"] is None and sorted(plan["covers"]) == sorted(b.SCENARIOS)
 
 
 def test_pr_74_step_5_the_status_on_the_head_commit(journey: Journey) -> None:
@@ -348,9 +363,10 @@ def test_pr_74_step_6_the_summary_behind_details(journey: Journey) -> None:
     for line in words.verdict(comparison).lines:
         assert re.sub(r"\s+", " ", line.text) in flat.replace("`", ""), f"the verdict's line is missing: {line.text!r}"
     assert "This pull request reaches 1 agent and 3 tools. Of 8 scenarios: 3 reached, 5 not seen in recorded runs, 0 not known." in flat
-    assert t.SAME_CONVERSATIONS.format(n=72) in flat
-    assert "$0.72 of the $2.00 cap" in flat and "5 scenarios were not run" in flat
-    assert "$2.64 of $40.00 spent by this workflow this month on this runner." in flat
+    assert flat.count("5 scenarios were not seen to reach this change, in 195 conversations recorded 2026-11-03 to 2026-11-15.") == 1
+    assert t.SAME_CONVERSATIONS.format(n=192) in flat and "8 of 8 scenarios" in flat
+    assert "$1.92 of the $2.00 cap" in flat and "left out" not in flat and "scenario not run" not in flat
+    assert "$3.84 of $40.00 spent by this workflow this month on this runner." in flat
     assert f"{t.STARTED_BY} · pull_request · run " in flat
     assert "poisson-prove sweep" in summary and "poisson-prove diff" in summary and "poisson-prove check" in summary
     assert t.OPEN_IT in summary
@@ -391,7 +407,7 @@ def test_pr_74_step_8_a_runner_with_no_baseline_is_not_ready_and_yellow(journey:
 
 def test_pr_74_step_9_a_docs_only_pull_request_is_green_at_no_spend(journey: Journey) -> None:
     seen = journey.need(9)
-    assert lines(seen["done"]) == [("pending", t.note("starting")), ("success", t.note("reaches_none"))]
+    assert lines(seen["done"]) == [("pending", t.note("starting")), ("success", t.none_seen(312, "2026-11-03", "2026-11-15"))]
     assert seen["new_jobs"] == 0, "a plan was started"
     assert "This pull request changes no file." in re.sub(r"\s+", " ", seen["done"].summary)
 
@@ -399,15 +415,16 @@ def test_pr_74_step_9_a_docs_only_pull_request_is_green_at_no_spend(journey: Jou
 def test_pr_74_step_10_a_pull_request_that_raises_its_own_cap_runs_under_the_base_copy(journey: Journey) -> None:
     seen = journey.need(10)
     assert seen["plan"]["cap_usd"] == "2.00"
-    assert lines(seen["done"])[1] == ("pending", RUNNING)
-    assert t.ALSO_EDITS in re.sub(r"\s+", " ", seen["done"].summary)
+    assert lines(seen["done"])[1:] == [("pending", SMALLER_RUNNING), ("failure", SMALLER_VERDICT)]
+    said = re.sub(r"\s+", " ", seen["done"].summary)
+    assert t.ALSO_EDITS in said and said.count(t.left_out(5, 195, "2026-11-03", "2026-11-15")) == 1
 
 
 def test_pr_74_step_11_a_fork_runs_only_when_a_maintainer_starts_it(journey: Journey) -> None:
     seen = journey.need(11)
     assert lines(seen["first"])[-1] == ("pending", t.note("fork"))
     assert seen["new_plans_before_the_manual_start"] == 0
-    assert lines(seen["second"])[-1] == ("failure", VERDICT)
+    assert lines(seen["second"])[-1] == ("failure", SMALLER_VERDICT)
     assert {one["sha"] for one in seen["second"].statuses} == {seen["head"]}
 
 
@@ -419,7 +436,7 @@ def test_pr_74_step_12_a_second_commit_supersedes_the_running_check(journey: Jou
     assert t.verdict_words_in(" ".join(d for _, _, d in old)) == [], "a verdict word on the first commit"
     assert seen["seconds"] <= 5.0
     assert seen["stopped_job"]["status"] == "stopped"
-    assert lines(seen["done"])[-1] == ("failure", VERDICT) and {one["sha"] for one in seen["done"].statuses} == {seen["second"]}
+    assert lines(seen["done"])[-1] == ("failure", SMALLER_VERDICT) and {one["sha"] for one in seen["done"].statuses} == {seen["second"]}
 
 
 def test_pr_74_step_13_typed_in_a_terminal_it_runs_nothing(journey: Journey) -> None:

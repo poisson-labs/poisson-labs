@@ -493,8 +493,8 @@ def test_pr_33_a_whole_answer_plans_exactly_the_scenarios_reached_or_not_known(s
 def test_pr_33_a_whole_answer_that_reaches_none_plans_nothing_and_is_green(scene: s.Scene, how: dict[str, Any]) -> None:
     scene.lay(how["outcomes"], changes=how.get("changes", True))
     done = scene.run()
-    status = is_note(done, "reaches_none")
-    assert status["state"] == "success"
+    status = final(done)
+    assert (status["state"], status["description"]) == ("success", t.none_seen(312, "2026-11-03", "2026-11-15")), done.out[-800:]
     nothing_planned(scene)
     assert done.code == 0 and [one["state"] for one in done.statuses] == ["pending", "success"]
 
@@ -515,7 +515,7 @@ def test_pr_34_with_all_every_scenario_is_planned_and_the_question_is_still_aske
     assert scene.backend.asked.count("O19") == 1
     assert len(scene.planned) == 1 and covered(scene.planned[0]) == sorted(ALL)
     assert "not run" not in final(done)["description"]
-    assert t.note("reaches_none") not in descriptions(done)
+    assert t.note("reaches_none") not in descriptions(done) and not any("no scenario was seen" in one for one in descriptions(done))
 
 
 def test_pr_34_all_is_read_from_the_base_branchs_copy_not_the_process(scene: s.Scene) -> None:
