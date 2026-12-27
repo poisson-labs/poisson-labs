@@ -18,6 +18,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Changed
 
+- **The demo is `poisson-labs-demo` 0.1.1.** Its setup file names every file its agent uses.
+- **A demo folder an earlier version laid says so, and never becomes a paid run.** Its recorded
+  replies are not on this machine after an upgrade, and the lab used to take the folder for an agent
+  of your own: a plan there asked for a key and would have called a model. Now a plan in it is not
+  ready, wherever it is made or started, and says that this was the demo, how to get a fresh one for
+  free, and how to run the agent live as your own if you want that. `poisson demo` says where the
+  folder is and prints the commands that give a fresh one. The folder is never changed, and the runs
+  made in it read as before.
+- `poisson demo` says when the lab's local server is still running from another version, and prints
+  `poisson down` with the rest: that server would lay the demo it was started with.
 - **A comparison covers every scenario unless asked, and "not seen" gives its dates.** Wherever the
   lab says that a scenario was not seen to reach a change, it says in how many recorded
   conversations and on which days: in the chat, a terminal, the `downstream` and `plan` tools, the
