@@ -12,6 +12,7 @@ Run from `contract-tests/`:  python -m pytest harness
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -23,7 +24,7 @@ from pathlib import Path
 import pytest
 
 import stub_backend
-from poisson_contract_tests import CONTRACT, calls, catalogue
+from poisson_contract_tests import CONTRACT, calls, catalogue, task_summary
 from poisson_contract_tests import fixture as fixture_module
 from poisson_contract_tests.loader import check_backend, check_loader, need, resolve
 from poisson_contract_tests.plugin import TEST_INSTALL
@@ -139,6 +140,15 @@ def test_the_call_table_says_what_each_call_needs():
     assert all(c.session and c.token and c.headers for c in calls.SESSION_ONLY)
     assert {c.id for c in calls.ALL if not c.headers} == {"O46", "C41"} and not any(c.token or c.session for c in calls.by_id("C41"))
     assert {c.id for c in calls.ALL if c.feature == "task_runs"} == {"C39", "C40"} and "task_runs" not in calls.FEATURES
+
+
+def test_the_example_of_a_runs_summary_is_the_bytes_its_digest_names():
+    raw = task_summary.example().read_bytes()
+    assert len(raw) == task_summary.SIZE == 780
+    assert hashlib.sha256(raw).hexdigest() == task_summary.SHA256 == "68f207c54ccb7e53f0296d539b0e127e854fd39e3ee7368148442175598b059c"
+    summary = json.loads(raw)
+    assert next(iter(summary)) == "schema" and summary["schema"] == task_summary.SCHEMA
+    assert json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode() == raw  # no space, no line end, letters as themselves
 
 
 # ---------------------------------------------------------------- collection
