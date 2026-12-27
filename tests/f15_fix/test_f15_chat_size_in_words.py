@@ -8,6 +8,7 @@ OpenAI-compatible server on this machine, which answers as a model would.
 from __future__ import annotations
 
 import http.server
+import importlib.util
 import json
 import threading
 from collections.abc import Iterator
@@ -67,7 +68,7 @@ def ask(world: Any, tap: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, a
     folder = tmp_path / "f4"
     folder.mkdir()
     (folder / "f4_site").symlink_to(f15.F4 / "f4_site")
-    package = f15.REPO / "src" / "poisson_labs" / "model" / "__init__.py"
+    package = Path(str(importlib.util.find_spec("poisson_labs.model").origin))      # of the lab this process found
     (folder / "f4_model.py").write_text(
         "import importlib.util, sys\n"
         f"spec = importlib.util.spec_from_file_location('poisson_labs.model', {str(package)!r}, "
