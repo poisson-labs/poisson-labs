@@ -85,6 +85,12 @@ class _Scope:
         return None
 
 
+def a_test(rel: str) -> bool:
+    """Whether a file is a test, or stands with the tests, by its name."""
+    *folders, base = rel.split("/")
+    return base == "conftest.py" or base.startswith("test_") or base.endswith("_test.py") or bool({"test", "tests"} & set(folders))
+
+
 def by_hand_only(node: ast.If) -> bool:
     """`if __name__ == "__main__":`, or a block for a type checker alone."""
     test = node.test
@@ -216,8 +222,9 @@ class Used:
                     continue
                 for end in range(1, len(parts) + 1):
                     held = self.reader.module(".".join(parts[:end]))
-                    if held is not None and not relative and parts[0] in python.SHAPE_MODULES and held.root not in (None, python.SRC):
-                        continue                              # the model client's library, and a file of the repo with its name
+                    if held is not None and not relative and held.root not in (None, python.SRC) \
+                            and (parts[0] in python.SHAPE_MODULES or a_test(held.rel)):
+                        continue                              # an installed library, and a file of the repo with its name
                     if held is not None and held.name not in seen:
                         seen.add(held.name)
                         queue.append(held)

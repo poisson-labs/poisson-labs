@@ -351,10 +351,9 @@ CHOOSE_PIPED = "at a terminal, poisson init asks which one."
 
 #: Said in the place of `MISSING["success"]` where the read found several fixed replies.
 WHICH_SUCCESS = (
-    "these fixed replies were found, and none is known to mean that the work was done: {replies}. which one is the success? "
-    "press e at block 3, write success = \"THE REPLY\" under [outcomes], take that reply out of failure, and write default = the "
-    "name that a reply no [[rule]] names counts as. if none of them is the success, write success = \"resolved\", and "
-    "default = \"resolved\" if every other reply is a success.")
+    "these fixed replies were found, and none is a word for the work being done: {replies}. which one is the success? press e at "
+    "block 3, write success = \"THE REPLY\" under [outcomes], and take that reply out of failure. write default too: it is what any "
+    "reply not listed here counts as. if all of them are failures, write success = \"resolved\" and default = \"resolved\".")
 
 
 def _replies(blocks: Sequence[dict[str, Any]]) -> list[str]:

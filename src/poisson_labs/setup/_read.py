@@ -347,8 +347,10 @@ def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
     own = found.paths
     held = {rel: cites for rel, cites in held.items() if not under(rel, own)}
     beside = listing.beside(root, found.place, [found.from_top(rel) for rel in far]) if far else set()
-    found.brought = [(name, name not in held, [c for rel, cites in held.items() if under(rel, [name]) for c in cites])
-                     for name in _named(sorted(held), files.files, apart)]
+    for name in _named(sorted(held), files.files, apart):
+        # A folder is cited with the lines of as many files as it takes to name one.
+        lines = [c for rel in sorted(held) if under(rel, [name]) for c in held[rel][:1]][:FEW + 1] if name not in held else held[name]
+        found.brought.append((name, name not in held, list(dict.fromkeys(lines))))
     found.brought += [(rel, False, cites) for rel, cites in sorted(far.items()) if found.from_top(rel) in beside]
     found.paths = sorted([*own, *[name for name, _, _ in found.brought]], key=found.from_top)
 
@@ -371,15 +373,10 @@ def _named(names: list[str], listed: tuple[str, ...], apart: set[str], top: str 
             continue
         mine = [name for name in names if name.startswith(path + "/")]
         there = [name for name in listed if name.startswith(path + "/")]
-        whole = len(mine) > FEW and 2 * len(mine) > len(there) and not any(name in apart or _not_the_agents(name) for name in there)
+        whole = len(mine) > FEW and 2 * len(mine) > len(there) and not any(
+            name in apart or used.a_test(name) or listing.env_like(name.rsplit("/", 1)[-1]) for name in there)
         out += [path] if whole else _named(mine, listed, apart, path + "/")
     return out
-
-
-def _not_the_agents(rel: str) -> bool:
-    """An environment file or a test, by its name."""
-    *folders, base = rel.split("/")
-    return listing.env_like(base) or base == "conftest.py" or base.startswith("test_") or base.endswith("_test.py") or bool({"test", "tests"} & set(folders))
 
 
 def _models_of(agents: list[Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:

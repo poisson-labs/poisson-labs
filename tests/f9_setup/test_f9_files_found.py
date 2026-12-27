@@ -123,6 +123,17 @@ def test_a_file_named_like_the_client_s_library_is_not_taken_for_it(tmp_path: Pa
     assert paths(desk(tmp_path / "desk", files).folder) == ["helper.py", "main.py", "patches/groq_patch.py"]
 
 
+def test_a_test_named_like_an_installed_library_is_not_taken_for_it(tmp_path: Path) -> None:
+    """The tests import one another from `tests/`, and one of their folders is called `mcp`."""
+    files = {"main.py": agent("import mcp"), "tests/mcp/__init__.py": "", "tests/test_mcp.py": "import shared_case\n", "tests/shared_case.py": ""}
+    assert paths(desk(tmp_path / "desk", files).folder) == ["main.py"]
+
+
+def test_a_test_the_entry_imports_by_its_place_is_named(tmp_path: Path) -> None:
+    files = {"main.py": agent("from tests.cases import CASE"), "tests/cases.py": "CASE = 1\n"}
+    assert paths(desk(tmp_path / "desk", files).folder) == ["main.py", "tests/cases.py"]
+
+
 def test_what_the_entry_s_own_folder_holds_is_not_named_twice(tmp_path: Path) -> None:
     files = {"desk/__init__.py": "", "desk/agent.py": agent("from desk.text import SAID", 'P = open("desk/prompts/a.md").read()'),
              "desk/text.py": "SAID = 1\n", "desk/prompts/a.md": "x\n"}
@@ -258,6 +269,13 @@ def test_a_folder_the_agent_uses_most_of_is_named_whole(tmp_path: Path) -> None:
     assert paths(folder) == ["main.py", "prompts"]
     [(name, cited)] = found(folder).items()
     assert name == "prompts" and len(cited) == 4
+
+
+def test_a_folder_is_cited_with_enough_lines_to_name_it_and_no_more(tmp_path: Path) -> None:
+    files = {"main.py": agent("", "from many import " + ", ".join(f"m{n}" for n in range(9)) + "\nfrom many import m9\nimport many.sub.a, many.sub.b"),
+             **{f"many/m{n}.py": "X = 1\n" for n in range(10)}, "many/__init__.py": "", "many/sub/a.py": "", "many/sub/b.py": ""}
+    folder = desk(tmp_path / "desk", files).folder
+    assert found(folder) == {"many": [at(files, "main.py", "import m0")]}
 
 
 def test_a_folder_the_agent_uses_a_part_of_is_not_named_whole(tmp_path: Path) -> None:
