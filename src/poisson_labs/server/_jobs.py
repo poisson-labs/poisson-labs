@@ -570,7 +570,8 @@ class Worker:
         find its log line there and no write of its folder still under way."""
         if line:
             self.lab.log(name, line)
-        measured.tidy(self.lab.job_folder(name))
+        if self.lab.jobs[name].get("plan") is not None:         # only a plan's job makes runs
+            measured.tidy(self.lab.job_folder(name))
         fields = dict(fields)
         progress = fields.get("progress", job.get("progress"))
         if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict):
