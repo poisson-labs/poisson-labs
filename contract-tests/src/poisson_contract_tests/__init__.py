@@ -145,8 +145,9 @@ keys, `tree`, `setup_sha256`, `pinned_date`, `repos` and `repeats`, each `null`.
 what poisson-trace 0.6.2 prints, with poisson-prove 0.7.4, for the same rows. `trace.version`
 moved in each (0.6.2), and Trace words the first two sentences of `cannot_say` anew; no other
 key or value moved.
-1.3.9 is the same contract with one test changed: OT67 allows `runs[].agent_version` in a result
-record, a field the contract has named since 1.2.
+1.3.9 is the same contract with one field added to the tests' list of what a result record may hold:
+`runs[].agent_version`, which the contract has named since 1.2. OT67 allows it, OT89 asks that
+`/results/format` name it, and the stand-in cloud takes a record that holds it.
 """
 
 __version__ = "1.3.9"

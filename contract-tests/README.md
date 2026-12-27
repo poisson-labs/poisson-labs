@@ -525,7 +525,13 @@ documents are made again by `tools/build_trace.py` with poisson-trace 0.6.2 and 
 words the first two sentences of `cannot_say` anew: a run *failed* where it said *died*, and what
 a capped run is. No other key or value moved.
 
-**Version 1.3.9 (2026-12-26) is contract 1.3 still, with one test changed.** OT67's list of the
-fields a result record may hold gains `runs[].agent_version`: the digest of the agent version that
-ran, or `null`. The contract has named the field since 1.2, and the list did not. A record without it
-passes as before, and nothing else in the test moved.
+**Version 1.3.9 (2026-12-26) is contract 1.3 still, with one field added to the tests' list of what a
+result record may hold:** `runs[].agent_version`, the digest of the agent version that ran, or `null`.
+The contract has named the field since 1.2, and the list did not. No test's own text changed; three
+things read the list:
+
+- **OT67** allows the field in a record. A record without it passes as before.
+- **OT89** asks that `/results/format` name it, as it asks of every field on the list. A backend whose
+  format does not name it fails.
+- **The stand-in cloud** (`cloud.py`) takes a record that holds it, and names it in its own format. It
+  refused one until now.
