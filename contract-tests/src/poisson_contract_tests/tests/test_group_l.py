@@ -457,13 +457,13 @@ def test_LT16_cookie_call_without_a_client_word_is_the_dashboards(api, fx, backe
 
 
 def test_LT17_calls_made_only_at_a_cloud_address_not_served_at_home(api, fx, backend, contract_document):
-    """C1, C2, C20, C22.1, C22.3 and C25 to C37 each answer 404 `not_in_this_version` on the local server, never 402, to a terminal's token and to the dashboard's session alike; and `GET /contract` lists each with `served: false`."""
+    """C1, C2, C20, C22.1, C22.3 and C25 to C41 each answer 404 `not_in_this_version` on the local server, never 402, to a terminal's token and to the dashboard's session alike; and `GET /contract` lists each with `served: false`."""
     said = {(c["id"], c["method"], c["path"]): c["served"] for c in contract_document["calls"]}
     cookie, _ = need(backend, "session")("admin")
     browser = api.with_(token=None, install=None, client="dashboard", extra={"Cookie": cookie, "Origin": origin_of(api.address)})
     browser.get("/whoami").must_be(200)  # the session is a good one
     asked = [c for c in calls.AT_A_CLOUD_ADDRESS]
-    assert {c.id for c in asked} == {"C1", "C2", "C20", "C22.1", "C22.3"} | {f"C{n}" for n in range(25, 38)}
+    assert {c.id for c in asked} == {"C1", "C2", "C20", "C22.1", "C22.3"} | {f"C{n}" for n in range(25, 42)}
     for call in asked:
         assert said.get((call.id, call.method, call.path)) is False, \
             f"GET /contract says {said.get((call.id, call.method, call.path), 'nothing')} of {call.id} {call.method} {call.path}"

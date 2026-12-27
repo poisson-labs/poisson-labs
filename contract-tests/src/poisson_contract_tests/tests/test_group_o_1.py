@@ -170,7 +170,7 @@ def test_OT2_bad_token_refused(api, fx, contract_document):
 
 
 def test_OT3_contract_document_lists_every_call(api):
-    """`GET /contract` is `poisson.api.contract/1` with `contract` `1.<n>` (n at least 1: no test holds a backend to one minor), `backend`, an entry with `served` and `max_bytes` for every call id of the contract (O1 to O67, C1 to C20 and C24, C21, C22, and C25 to C37; `max_bytes` a whole number above zero for C1 and C22.15 where served, `null` for every other call), `features`, `tools` holding the six tool schema ids, `tools_waiting` a list of ids also in `tools`, and `limits` of exactly `tenants`, `tokens` and `checkout` (true or false: whether the backend runs where the repository and the tools are). Amended at 1.2; restated at 1.3."""
+    """`GET /contract` is `poisson.api.contract/1` with `contract` `1.<n>` (n at least 1: no test holds a backend to one minor), `backend`, an entry with `served` and `max_bytes` for every call id of the contract (O1 to O67, C1 to C20 and C24, C21, C22, and C25 to C41; `max_bytes` a whole number above zero for C1 and C22.15 where served, `null` for every other call), `features`, `tools` holding the six tool schema ids, `tools_waiting` a list of ids also in `tools`, and `limits` of exactly `tenants`, `tokens` and `checkout` (true or false: whether the backend runs where the repository and the tools are). Amended at 1.2; restated at 1.3."""
     reply = api.get("/contract", token=None).must_be(200)
     body = reply.json
     assert reply.first_key == "schema" and body["schema"] == "poisson.api.contract/1"
@@ -237,7 +237,9 @@ def test_OT5_unknown_path_is_not_in_this_version(api, fx):
     s = q(fx.system)
     for method, path in (("GET", "/no-such-call"), ("GET", "/index"), ("POST", "/sync"), ("GET", "/events"),
                          ("GET", f"/systems/{s}/no-such-part"), ("POST", f"/systems/{s}/no-such-part"),
-                         ("DELETE", f"/systems/{s}")):
+                         ("DELETE", f"/systems/{s}"),
+                         ("GET", "/task-runs"), ("POST", "/task-runs/format"), ("GET", f"/systems/{s}/task-runs"),
+                         ("PUT", f"/systems/{s}/task-sets/no-such-set"), ("DELETE", f"/systems/{s}/task-runs/no-such-run")):
         kw = {"json_body": {}} if method == "POST" else {}
         api.call(method, path, **kw).must_be_error(404, "not_in_this_version")
 

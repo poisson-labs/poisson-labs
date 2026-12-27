@@ -106,7 +106,7 @@ def test_the_runners_and_local_products_tests_are_listed_where_the_contract_list
 
 
 def test_the_call_table_holds_every_call_of_section_5():
-    assert len(calls.IDS) == 67 + 21 + 7 + 41 + 13  # 1.2: O47 to O67 and C24; 1.3: C25 to C37
+    assert len(calls.IDS) == 67 + 21 + 7 + 41 + 17  # 1.2: O47 to O67 and C24; 1.3: C25 to C41
     with_a_path = {c.id for c in calls.ALL}
     assert set(calls.IDS) - with_a_path == {"C9", "C22.31", "C22.37", "C22.38"}
     assert {c.id for c in calls.LIVE} == {"C7", "C11", "C13", "C14", "C15", "C16", "C18"}
@@ -114,10 +114,31 @@ def test_the_call_table_holds_every_call_of_section_5():
     # 1.3 gives C1, C2 and C20's two calls their shape and leaves C20's `POST /content` reserved, with C9, which has no path.
     assert {c.id for c in calls.RESERVED} == {"C3", "C4", "C5", "C6", "C8", "C10", "C12", "C16", "C17", "C19", "C20", "C24"}
     assert [c.method for c in calls.CLOUD if c.id == "C20" and c.state == "reserved"] == ["POST"]
-    assert {c.id for c in calls.AT_A_CLOUD_ADDRESS} == {"C1", "C2", "C20", "C22.1", "C22.3", *(f"C{n}" for n in range(25, 38))}
+    assert {c.id for c in calls.AT_A_CLOUD_ADDRESS} == {"C1", "C2", "C20", "C22.1", "C22.3", *(f"C{n}" for n in range(25, 42))}
     assert [c.id for c in calls.NEW_OPEN] == [f"O{n}" for n in range(47, 68)] and all(c.since == "1.2" for c in calls.NEW_OPEN)
     assert set(calls.MCP_REFUSED) - set(calls.MCP_REFUSED_1_1) == {"O54", "O55", "O64", "O65"}  # 1.2's
     assert len(calls.RUNNER) == 7 and len({c.id for c in calls.PRODUCT}) == 38
+
+
+def test_the_call_table_says_what_each_call_needs():
+    """C39 and C40 are a session's alone, C41 needs neither a token nor the client headers, as O46, and
+    `task_runs` is among the feature words of no backend that does not serve them."""
+    rows = {id: [(c.method, c.path, c.lists, c.type) for c in calls.by_id(id)] for id in ("C38", "C39", "C40", "C41")}
+    assert rows == {
+        "C38": [("GET", "/notices", True, "application/json")],
+        "C39": [("GET", "/systems/{system}/task-sets", True, "application/json"),
+                ("POST", "/systems/{system}/task-sets", False, "application/json"),
+                ("GET", "/systems/{system}/task-sets/{set}", False, "application/json")],
+        "C40": [("POST", "/systems/{system}/task-runs", False, "application/json"),
+                ("GET", "/systems/{system}/task-sets/{set}/runs", True, "application/json"),
+                ("GET", "/systems/{system}/task-runs/{run}", False, "application/json"),
+                ("GET", "/systems/{system}/task-runs/{run}/beside/{other}", False, "application/json")],
+        "C41": [("GET", "/task-runs/format", False, "text/markdown"), ("GET", "/task-runs/format.html", False, "text/html")],
+    }
+    assert {c.id for c in calls.SESSION_ONLY} == {"C20", "C22.1", "C22.3", "C38", "C39", "C40"}
+    assert all(c.session and c.token and c.headers for c in calls.SESSION_ONLY)
+    assert {c.id for c in calls.ALL if not c.headers} == {"O46", "C41"} and not any(c.token or c.session for c in calls.by_id("C41"))
+    assert {c.id for c in calls.ALL if c.feature == "task_runs"} == {"C39", "C40"} and "task_runs" not in calls.FEATURES
 
 
 # ---------------------------------------------------------------- collection

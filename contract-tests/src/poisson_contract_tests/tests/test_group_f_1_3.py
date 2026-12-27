@@ -504,16 +504,20 @@ def test_FT136_deleted_record_same_bytes_gone_other_bytes_stored(api, fx, backen
 
 
 def test_FT128_listed_calls_are_served_or_not_in_this_version(api, contract_document):
-    """Each call of C28 to C37, made with the two client headers and nothing else, answers 404 `not_in_this_version` where `GET /contract` says it is not served, and anything but that where it says it is."""
-    ten = [c for c in calls.AT_A_CLOUD_ADDRESS if c.id in {f"C{n}" for n in range(28, 38)}]
-    assert len({c.id for c in ten}) == 10
+    """Each call of C28 to C41, made with the two client headers and nothing else, answers 404 `not_in_this_version` where `GET /contract` says it is not served, and anything but that where it says it is; and both forms of C41, where served, answer 200 in their own type with neither client header."""
+    asked = [c for c in calls.AT_A_CLOUD_ADDRESS if c.id in {f"C{n}" for n in range(28, 42)}]
+    assert len({c.id for c in asked}) == 14
     said = {(c["id"], c["method"], c["path"]): c["served"] for c in contract_document["calls"]}
     bare = api.with_(token=None, install=None, client="dashboard")
-    for call in ten:
+    for call in asked:
         reply = made_up(bare, call, key=None)
         absent = reply.status == 404 and reply.is_json and reply.error == "not_in_this_version"
         served = said[call.id, call.method, call.path]
         assert absent is (not served), f"{call.id} {call.method} {call.path}: `served` is {served}, and it answers {reply.status}"
+        if served and not call.headers:
+            reply = made_up(bare, call, client=None, contract=None, key=None)
+            assert reply.status == 200, f"GET {call.path} with neither client header answered {reply.status} {reply.raw[:200]!r}"
+            assert reply.content_type == call.type, f"{call.id} {call.path} answered {reply.content_type}, not {call.type}"
 
 
 @pytest.mark.needs("C22.3", "C36")

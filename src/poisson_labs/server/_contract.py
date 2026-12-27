@@ -147,7 +147,7 @@ CLOUD: tuple[tuple[str, str, str, str, str], ...] = (
 
 #: The calls contract 1.3 adds: id, method, path under /api/v1. A client makes them at a cloud
 #: address and never here: signing in and out, a team's members, invitations, tokens and audit
-#: log, and the records a cloud backend holds.
+#: log, the records a cloud backend holds, its notices, and a system's task sets and their runs.
 AT_A_CLOUD: tuple[tuple[str, str, str], ...] = (
     ("C25", "POST", "/auth/device"),
     ("C26", "POST", "/auth/device/token"),
@@ -172,13 +172,27 @@ AT_A_CLOUD: tuple[tuple[str, str, str], ...] = (
     ("C34", "GET", "/audit"),
     ("C35", "GET", "/results"),
     ("C35", "GET", "/results/{record}/held"),
+    ("C35", "GET", "/installs"),
     ("C36", "POST", "/exports"),
+    ("C36", "GET", "/exports"),
+    ("C36", "GET", "/exports/{export}/parts/{n}"),
     ("C36", "DELETE", "/results/{record}"),
     ("C36", "DELETE", "/installs/{install}/results"),
     ("C36", "DELETE", "/systems/{system}"),
     ("C36", "POST", "/deletions"),
+    ("C36", "GET", "/deletions"),
     ("C37", "GET", "/retention"),
     ("C37", "PUT", "/retention"),
+    ("C38", "GET", "/notices"),
+    ("C39", "GET", "/systems/{system}/task-sets"),
+    ("C39", "POST", "/systems/{system}/task-sets"),
+    ("C39", "GET", "/systems/{system}/task-sets/{set}"),
+    ("C40", "POST", "/systems/{system}/task-runs"),
+    ("C40", "GET", "/systems/{system}/task-sets/{set}/runs"),
+    ("C40", "GET", "/systems/{system}/task-runs/{run}"),
+    ("C40", "GET", "/systems/{system}/task-runs/{run}/beside/{other}"),
+    ("C41", "GET", "/task-runs/format"),
+    ("C41", "GET", "/task-runs/format.html"),
 )
 
 RUNNER: tuple[tuple[str, str, str], ...] = (
