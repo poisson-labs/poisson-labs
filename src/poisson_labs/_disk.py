@@ -1,7 +1,8 @@
 """What is asked of the disk one way by all who ask it: where a path ends once every link on its way
 is followed, whether a disk may take one name for another, and what a regular file holds.
 
-The standard library alone: the agent's own process asks the first two (`harness/seen.py`).
+The standard library alone: the agent's own process asks the first two (`harness/seen.py`), and may
+have its own errors raised in the middle of them (`anothers`).
 """
 
 from __future__ import annotations
@@ -19,11 +20,29 @@ MOST_LINKS = 40
 _READ = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0)
 
 
+def anothers(error: BaseException) -> bool:
+    """Whether an error caught here was raised by somebody else's code in the middle of ours. Python
+    runs a signal's handler between any two steps, and gives it the frame it stopped; it also raises
+    an error in a thread when it is asked to. Both are how a program ends its own work in time. Our
+    code raises no error but of Python's own classes."""
+    if type(error).__module__ != "builtins":
+        return True
+    step = error.__traceback__
+    while step is not None and step.tb_next is not None:
+        stopped, step = step.tb_frame, step.tb_next
+        for given in step.tb_frame.f_locals.values():
+            if given is stopped or (type(given) is tuple and any(one is stopped for one in given)):
+                return True
+    return False
+
+
 def link_at(path: str) -> str | None:
     """A link's text, or `None` where there is no link."""
     try:
         return os.readlink(path)
-    except OSError:
+    except OSError as error:
+        if anothers(error):
+            raise
         return None
 
 
@@ -85,4 +104,4 @@ def _is_regular(held: os.stat_result, path: str | os.PathLike[str]) -> None:
         raise OSError(errno.EINVAL, "no regular file", os.fspath(path))
 
 
-__all__ = ["MOST_LINKS", "folded", "followed", "link_at", "regular"]
+__all__ = ["MOST_LINKS", "anothers", "folded", "followed", "link_at", "regular"]

@@ -4,7 +4,8 @@ An agent version covers the files `poisson.toml` names. An agent that opens anot
 repository could differ in that file and still have the same version, so the lab has to know which
 files were opened. This module tells it, through an audit hook as the network guard's
 (`guard.py`); it changes nothing the agent does, runs no code but its own, and nothing that goes
-wrong in it reaches the agent.
+wrong in it reaches the agent. An error the agent raises itself in the middle of it, by a signal's
+handler that ends its work in time, is the agent's and goes on to it.
 
 `start` turns the watch on, once in a process and before any of the setup's import paths is
 added, when the job asks for one by these variables:
@@ -92,7 +93,9 @@ class _Top:
         if above not in self._names:
             try:
                 self._names[above] = disk.folded(above) == disk.folded(self.folder) and os.path.samefile(above, self.folder)
-            except OSError:
+            except OSError as error:
+                if disk.anothers(error):
+                    raise
                 return None                     # there is no such folder
         return below if self._names[above] else None
 
@@ -142,7 +145,9 @@ class Watch:
                 self.heard = True
             elif path:
                 self.note(path)
-        except Exception:  # noqa: BLE001 - never the agent's to hear of
+        except Exception as error:  # noqa: BLE001 - never the agent's to hear of
+            if disk.anothers(error):
+                raise                           # the agent's own, and the file is not opened
             self.lose()
 
     def note(self, path: str, word: str = "read") -> None:
@@ -163,14 +168,14 @@ class Watch:
     def lose(self) -> None:
         """The list is not whole: take the run's file away, or where that cannot be done say so in
         it. Where neither can be, it is tried again with the next file."""
-        self.whole = False
+        self.whole, self.owed = False, True
         try:
             os.unlink(self.record)
-        except FileNotFoundError:
-            pass
-        except OSError:
-            self.owed = not self._written({"lost": True})
-            return
+        except OSError as error:
+            if disk.anothers(error):
+                raise
+            if not isinstance(error, FileNotFoundError) and not self._written({"lost": True}):
+                return
         self.owed = False
 
     def write(self, line: dict[str, Any]) -> None:
@@ -186,13 +191,17 @@ class Watch:
             if not self._is_ours():
                 self._open()
             return os.write(self.fd, data) == len(data)
-        except OSError:
+        except OSError as error:
+            if disk.anothers(error):
+                raise
             return False
 
     def _is_ours(self) -> bool:
         try:
             held = os.fstat(self.fd)
-        except OSError:
+        except OSError as error:
+            if disk.anothers(error):
+                raise
             return False
         return (held.st_dev, held.st_ino) == self.file
 
@@ -244,7 +253,9 @@ def _source(path: str) -> str:
     if path.endswith(".pyc"):
         try:
             return importlib.util.source_from_cache(path)
-        except (ValueError, NotImplementedError):
+        except (ValueError, NotImplementedError) as error:
+            if disk.anothers(error):
+                raise
             pass                                # bytecode with no source beside it: a file as any other
     return path
 
@@ -288,7 +299,9 @@ class _Beside(importlib.machinery.SourceFileLoader):
         try:
             if _bytecode is None or _bytecode.is_the_checkouts(self.path):
                 return path
-        except Exception:  # noqa: BLE001 - not known, so it is taken for the checkout's
+        except Exception as error:  # noqa: BLE001 - not known, so it is taken for the checkout's
+            if disk.anothers(error):
+                raise
             return path
         return os.path.join(os.path.dirname(self.path), "__pycache__", os.path.basename(path))
 
@@ -372,7 +385,9 @@ def entry_from(module: str) -> None:
         where = _file_of(sys.modules.get(module))
         inside = None if where is None else _watch.tops[0][1].inside(os.path.realpath(where))
         _watch.write({"entry": _text(inside or "")})
-    except Exception:  # noqa: BLE001 - never the agent's to hear of
+    except Exception as error:  # noqa: BLE001 - never the agent's to hear of
+        if disk.anothers(error):
+            raise
         _watch.lose()
 
 

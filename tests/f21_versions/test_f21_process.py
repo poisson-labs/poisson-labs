@@ -142,6 +142,79 @@ def test_nothing_comes_out_of_the_watch(desks: Desks, tmp_path: Path, fault: str
     assert run.ended() == NOT_READ
 
 
+_THEIR_LIMIT = """
+import signal
+class Late(Exception):
+    pass
+def ring(*_):
+    raise {error}
+signal.signal(signal.SIGUSR1, ring)
+real, rung = {step}, []
+def slow(*args, **how):
+    # The agent's own time is up while the watch is at this step.
+    if not rung:
+        rung.append(1)
+        signal.raise_signal(signal.SIGUSR1)
+    return real(*args, **how)
+{before}
+{step} = slow
+try:
+    open("desk/new.txt").read()
+except {error} as late:
+    assert not isinstance(late, OSError) or late.errno is None
+    print("in time")
+{step} = real
+assert rung
+"""
+
+
+@pytest.mark.parametrize("error", ["Late", "TimeoutError", "ValueError"])
+@pytest.mark.parametrize("step", ["os.readlink", "os.fstat", "os.write", "json.dumps"])
+def test_an_agents_own_time_limit_reaches_it(desks: Desks, tmp_path: Path, step: str, error: str) -> None:
+    """An agent may end its own work by a signal whose handler raises. Python runs the handler wherever
+    the process is, in the watch too, and what it raises is the agent's. The file was not opened, so
+    the list is whole."""
+    run = Watched(desks(files={"desk/new.txt": "made up\n"}), tmp_path)
+    assert run.agent("import json" + _THEIR_LIMIT.format(step=step, error=error, before="") + "print(seen.whole())") == "in time\nTrue\n"
+    assert run.ended()[1] is None
+
+
+def test_a_time_limit_of_a_thread_reaches_it(desks: Desks, tmp_path: Path) -> None:
+    """A library may end a thread's work by an error of its own that it has Python raise there."""
+    run = Watched(desks(), tmp_path)
+    code = """
+import ctypes, threading, time
+class Late(Exception):
+    pass
+def work(got):
+    try:
+        while True:
+            open("desk/words.py").read()
+    except Late:
+        got.append(1)
+for _ in range(40):
+    got = []
+    one = threading.Thread(target=work, args=(got,), daemon=True)
+    one.start()
+    time.sleep(0.002)
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(one.ident), ctypes.py_object(Late))
+    one.join(5)
+    assert got and not one.is_alive(), "the thread was not ended"
+print(seen.whole())"""
+    assert run.agent(code) == "True\n"
+    assert run.ended()[1] is None
+
+
+def test_a_time_limit_while_a_list_is_lost(desks: Desks, tmp_path: Path) -> None:
+    """The agent's own limit is reached just as its list is taken away: the agent is told, and the list
+    is taken away with the next file."""
+    run = Watched(desks(files={"desk/new.txt": "made up\n"}), tmp_path)
+    before = "watch = seen._watch.record\nreal_write = os.write\nos.write = lambda *_: 0"
+    said = run.agent(_THEIR_LIMIT.format(step="os.unlink", error="Late", before=before) + "os.write = real_write\nopen('desk/app.py').read()\nprint(os.path.exists(watch))")
+    assert said == "in time\nFalse\n"
+    assert run.ended() == NOT_READ
+
+
 # --- the import system ----------------------------------------------------------------------------
 
 _THEIR_HOOK = """
