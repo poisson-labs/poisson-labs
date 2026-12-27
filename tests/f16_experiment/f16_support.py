@@ -266,22 +266,29 @@ class ExLab(Lab):
                 "tree_sha256": hashlib.sha256(original + b"\n# F16: the working tree\n").hexdigest()}
 
 
-def reaching(lab: ExLab, reached: Sequence[str]) -> list[dict[str, Any]]:
-    """Make the change library answer a `node` ask with exactly these scenarios as reached, and
-    every other scenario as not seen: the walk's own word, whatever the map's edges say. Returns
-    the list each ask is added to."""
+def reaching(lab: ExLab, reached: Sequence[str], not_known: Sequence[str] = ()) -> list[dict[str, Any]]:
+    """Make the change library answer a `node` ask with exactly these scenarios as reached, these
+    as not known, and every other scenario as not seen: the walk's own word, whatever the map's
+    edges say. A scenario not seen has 32 runs, from 2026-11-04 to 2026-11-13; one reached has 50,
+    from before those days to after them. Returns the list each ask is added to."""
     import poisson_graph.downstream as dwn1
     from change_library import Answer
 
     library = lab.backend.library
     case = next(c for c in library.manifest["upstream"]["cases"] if c["case"] == "node")
     envelope = json.loads((library.fixture / case["envelope"]).read_text(encoding="utf-8"))
-    rows = []
+    rows, held = [], []
     for name in lab.fx.scenarios:
         hit = name in reached
-        rows.append({"scenario": name, "outcome": "reached" if hit else "not_seen", "reason": None, "runs": 12,
-                     "reaching": 12 if hit else 0, "last_at": "2026-11-13T08:11:00Z", "stale": False, "per_change": []})
-    envelope["walk"]["scenarios"] = rows
+        if name in not_known:
+            rows.append({"scenario": name, "outcome": "unknown", "reason": "no_runs", "runs": None, "reaching": None, "last_at": None,
+                         "stale": False, "per_change": []})
+            continue
+        runs, since, last = (50, "2026-11-02T08:00:00Z", "2026-11-19T08:11:00Z") if hit else (32, "2026-11-04T08:00:00Z", "2026-11-13T08:11:00Z")
+        rows.append({"scenario": name, "outcome": "reached" if hit else "not_seen", "reason": None, "runs": runs,
+                     "reaching": runs if hit else 0, "last_at": last, "stale": False, "per_change": []})
+        held.append({"scenario": name, "runs": runs, "since": since, "last_at": last, "reaches": [{"nodes": [], "runs": runs}]})
+    envelope["walk"]["scenarios"], envelope["map"]["scenarios"] = rows, sorted(held, key=lambda row: row["scenario"])
     up = library.manifest["upstream"]
     asked: list[dict[str, Any]] = []
     before = dwn1.downstream

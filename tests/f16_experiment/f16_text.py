@@ -21,7 +21,9 @@ SENTENCES = {
     "no_detectable_change": "An experiment needs the size of change it has to be able to see. Give it in points with --detect.",
     "size_not_worked_out": "Prove did not give the number of conversations this experiment needs, so the size is not worked out.",
     "unknown_scenario": "A scenario you named is not in poisson.toml.",
-    "no_scenario_reaches": "No scenario reaches that part, so there is nothing to simulate.",
+    # Of the part `policy-store`, with the eight scenarios as `f16_support.reaching` lays them.
+    "no_scenario_reaches": "No scenario was seen to reach policy-store, in 256 conversations recorded 2026-11-04 to 2026-11-13, "
+                           "so there is nothing to simulate.",
     "arm_not_for_experiment": "A replayed run cannot be one side of an experiment.",
     "same_arms": "The two sides are the same, so there is nothing to compare.",
 }
