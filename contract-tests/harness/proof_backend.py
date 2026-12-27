@@ -374,6 +374,8 @@ class ProofBackend(NewCalls, FakeBackend):
         # the client word and the scopes; the body.
         if call.state == "address" and not self.is_served(call) and planted("address_call_402"):
             return self._feature("consent" if call.id == "C20" else "projects")
+        if call.id == "C39" and planted("task_sets_answered_at_home"):
+            return 200, "application/json", self._list("task_set", [])
         if not self.is_served(call) and call.state not in ("live",):
             return self._error(404, "not_in_this_version", "This backend's version does not serve that call.")
         client = h.get("x-poisson-client")
@@ -588,7 +590,12 @@ class ProofBackend(NewCalls, FakeBackend):
         listed += [{"id": "C22.37", "method": "GET", "path": "/results/format", "kind": "cloud", "served": True, "max_bytes": None},
                    {"id": "C22.38", "method": "POST", "path": "/session/code", "kind": "cloud", "served": True, "max_bytes": None}]
         if planted("address_calls_unlisted"):  # 1.3: the calls it adds are left out, as in 1.2's document
-            listed = [c for c in listed if c["id"] not in {f"C{n}" for n in range(25, 38)}]
+            listed = [c for c in listed if c["id"] not in {f"C{n}" for n in range(25, 42)}]
+        if planted("two_runs_beside_unlisted"):  # one call of C40's four
+            listed = [c for c in listed if not c["path"].endswith("/beside/{other}")]
+        if planted("task_sets_said_served"):
+            for entry in listed:
+                entry["served"] = entry["served"] or entry["id"] == "C39"
         if planted("address_calls_said_served"):
             for entry in listed:
                 entry["served"] = entry["served"] or entry["id"] == "C25"

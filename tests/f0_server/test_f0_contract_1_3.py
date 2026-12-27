@@ -24,7 +24,7 @@ PR_KEYS = ("number", "branch", "commit", "base_branch", "base_commit", "url")
 FEATURES = ["agent_version_history", "change_runner", "content_sharing", "drift", "gate", "history", "hosted_compute", "memo",
             "node_history", "pull_requests", "results", "setup_pull_request", "share", "shared_setup", "timeline", "where_history"]
 #: The calls made only at a cloud address, whose shapes 1.3 gives.
-AT_A_CLOUD = ["C1", "C2", "C20", "C22.1", "C22.3", *(f"C{n}" for n in range(25, 38))]
+AT_A_CLOUD = ["C1", "C2", "C20", "C22.1", "C22.3", *(f"C{n}" for n in range(25, 42))]
 
 
 def record_of(lab: Lab, name: str) -> Any:

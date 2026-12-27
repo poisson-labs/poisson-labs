@@ -75,6 +75,8 @@ class WrongCloud(Cloud):
             return error(402, "not_allowed", sentence="Members are a Poisson Cloud feature.")
         if call is not None and call.id == "O8" and planted("open_call_not_found_with_no_checkout"):
             return error(404, "not_found", sentence="No system of that name.")
+        if call is not None and call.id == "C41" and self.is_served(call) and not planted("task_format_needs_the_client_headers"):
+            return self._C41(request, None)
         answer = super().answer(call, request)
         return self.replay(answer) if answer.headers.get("Idempotent-Replayed") == "true" else answer
 
@@ -91,6 +93,8 @@ class WrongCloud(Cloud):
         return Answer(status, answer.body, {} if planted("replay_unmarked") else answer.headers)
 
     def is_served(self, call: calls.Call) -> bool:
+        if call.id in ("C39", "C40", "C41") and planted("serves_task_runs"):
+            return True
         return (super().is_served(call) and not (planted("serves_results_alone") and call.id not in ("O1", "O2", "O3", "O46", "C1", "C2"))
                 and not (planted("signs_out_and_not_in") and call.id in ("C25", "C26")) and not (planted("serves_c2_and_not_c1") and call.id == "C1"))
 
@@ -111,6 +115,8 @@ class WrongCloud(Cloud):
         if planted("contract_says_c30_served"):
             for listed in answer.body["calls"]:
                 listed["served"] = listed["served"] or listed["id"] == "C30"
+        if planted("two_runs_beside_unlisted"):
+            answer.body["calls"] = [listed for listed in answer.body["calls"] if not listed["path"].endswith("/beside/{other}")]
         return answer
 
     def _O3(self, request: Request, caller: Caller) -> Answer:
@@ -159,6 +165,25 @@ class WrongCloud(Cloud):
             if member is not None and member.role == "viewer":
                 return Caller(member.tenant, member)
         return super().session_caller(call, request)
+
+    # ---- task sets and runs: served with `serves_task_runs` alone, and holding none
+
+    def who(self, call: calls.Call, request: Request) -> Caller | None:
+        if call.id == "C41":
+            return None
+        if call.id == "C40" and request.token is not None and planted("task_runs_take_a_token"):
+            return self.token_caller(call, request)
+        return self.session_caller(call, request) if call.id in ("C39", "C40") else super().who(call, request)
+
+    def _C39(self, request: Request, caller: Caller) -> Answer:
+        return error(404, "not_found", sentence="No system of that name.")
+
+    _C40 = _C39
+
+    def _C41(self, request: Request, caller: None) -> Answer:
+        if request.path.endswith(".html"):
+            return Answer(200, b"<!doctype html><html><body><h1>A run's summary</h1></body></html>", type="text/html")
+        return Answer(200, b"# A run's summary\n", type="text/markdown")
 
     # ---- lists
 
