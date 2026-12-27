@@ -57,7 +57,7 @@ def test_a_process_with_no_watch_costs_the_version(desks: Desks, tmp_path: Path,
     run.agent()
     # The limit is lifted again once the watch has been tried, or the agent itself could not start.
     again = "\nimport resource; resource.setrlimit(resource.RLIMIT_NOFILE, (256, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))" if "NOFILE" in before else ""
-    run.agent(f"open({NOBODYS!r}).read()", before=f"from poisson_labs.harness import seen\n{before}\nseen.start(){again}")
+    run.agent(f"open({NOBODYS!r}).read()", before=f"from poisson_labs.harness import seen\n{before}\nseen.start()\nseen.start = lambda: None{again}")
     assert run.ended(WHOLE, NO_WORD) == NOT_READ
 
 

@@ -130,11 +130,16 @@ def test_a_submodule_that_was_not_fetched_costs_nothing(desks: Desks, there: str
     agrees(desk)
 
 
-def test_a_folder_that_only_looks_like_a_repository_is_not_known(desks: Desks) -> None:
+@pytest.mark.parametrize("recorded", ["a submodule", "a file"])
+def test_a_folder_that_only_looks_like_a_repository_is_not_known(desks: Desks, recorded: str) -> None:
     """A folder `.git` with nothing in it is no repository, and git asked in it answers for the one
     around it."""
-    desk = desks()
-    _submodule(desk, "lib")
+    if recorded == "a submodule":
+        desk = desks()
+        _submodule(desk, "lib")
+    else:
+        desk = desks(files={"lib": "a file\n"})
+        (desk.top / "lib").unlink()
     put(desk.top, "lib/config", "calm\n")
     (desk.top / "lib/.git").mkdir()
     assert said(desk.folder) == "files_not_read"
