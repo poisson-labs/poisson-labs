@@ -216,14 +216,27 @@ class Plain:
     # reading
 
     def _read(self) -> str | None:
-        """One line of standard input, without its line break; `None` at its end."""
+        """One line of standard input, without its line break; `None` at its end, whatever was typed
+        there with no Enter after it. A script's last line needs none."""
+        raw = self._next()
+        return None if raw is None or not (self.script or raw.endswith(b"\n")) else raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
+
+    def _answered(self) -> str | None:
+        """One line typed at a question; `None` where Ctrl-C or the end of input came before its Enter."""
+        try:
+            return self._read()
+        except KeyboardInterrupt:
+            return None
+
+    def _next(self) -> bytes | None:
         if self._lines is None:
             source = getattr(sys.stdin, "buffer", None)
             self._lines = iter(source.readline, b"") if source is not None else iter(lambda: sys.stdin.readline().encode("utf-8", "replace"), b"")
-        raw = next(self._lines, None)
-        if raw is None:
-            return None
-        return raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r")
+        return next(self._lines, None)
+
+    def struck(self) -> bool:
+        """Whether Ctrl-C was typed while the chat did something else: never here, where it is a signal."""
+        return False
 
     def prompt(self, hint: Callable[[], str], status: Callable[[], str], recall: Sequence[str], idle: Callable[[], None]) -> str:
         """The next line typed. Raises `Leave` at the end of input, and on a second Ctrl-C
@@ -295,10 +308,7 @@ class Plain:
         if self.script:
             return ""
         self.writer.write(clean(question) + " ")
-        try:
-            answer = self._read()
-        except KeyboardInterrupt:
-            answer = None
+        answer = self._answered()
         if not _is_terminal(sys.stdout) or answer is None:
             self.writer.write("\n")
         return answer.strip() if answer is not None else ""
@@ -309,10 +319,7 @@ class Plain:
         if self.script:
             return ""
         self.writer.write(clean(question))
-        try:
-            answer = self._read()
-        except KeyboardInterrupt:
-            answer = None
+        answer = self._answered()
         if not _is_terminal(sys.stdout) or answer is None:
             self.writer.write("\n")
         return answer if answer is not None and len(answer) == 1 and answer in allowed else ""
@@ -323,10 +330,7 @@ class Plain:
         if self.script:
             return None
         self.writer.write(clean(question) + " ")
-        try:
-            return self._read()
-        except KeyboardInterrupt:
-            return None
+        return self._answered()
 
     def secret(self, question: str) -> str | None:
         """A line typed after the question with the terminal's echo off, so nothing typed is
@@ -348,9 +352,7 @@ class Plain:
             return None
         self.writer.write(clean(question) + " ")
         try:
-            return self._read()
-        except KeyboardInterrupt:
-            return None
+            return self._answered()
         finally:
             try:
                 termios.tcsetattr(handle, termios.TCSADRAIN, saved)
@@ -654,6 +656,16 @@ class Drawn:
         typed = bytes(self._held[:size]).decode("utf-8", "replace")
         del self._held[:size]
         return clean(typed)
+
+    def struck(self) -> bool:
+        """Whether Ctrl-C was typed while the chat did something else. It is taken, with what was typed
+        of its line before it; every line that Enter had ended, and what was typed after it, stays for
+        the next question or prompt."""
+        while self._fill(0.0):
+            pass
+        typed = re.split(rb"(?<=[\r\n])", bytes(self._held))
+        self._held[:] = b"".join(line[line.rfind(b"\x03") + 1 :] for line in typed)
+        return any(b"\x03" in line for line in typed)
 
     # the input area
 
