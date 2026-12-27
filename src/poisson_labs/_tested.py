@@ -19,7 +19,7 @@ TESTED = {
     "poisson-trace": "0.6.2",
     "poisson-tasks": "0.5.0",
     "poisson-break": "0.3.7",
-    "poisson-labs-demo": "0.1.0",
+    "poisson-labs-demo": "0.1.1",
     "anthropic": "2.25.0",
     "python": ("3.11", "3.12", "3.13"),
 }
