@@ -19,6 +19,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   `poisson.toml` that names them from its own folder what to change.
 - `poisson results preview` shows this folder's own result: that of the system of the folder it is
   run in, or of the nearest `poisson.toml` above.
+- **`poisson init` takes an agent's one fixed reply, such as "I could not finish that.", for a
+  failure**, unless it is a word for success such as "done". The file it proposes then holds no
+  success and no default, and `init` says how to write them before the first of its four parts.
+  `poisson setup` leaves what you wrote there as it is.
 
 ### Fixed
 
@@ -30,6 +34,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - The heading of a smoke's plan names the scenario it runs.
 - `poisson demo` refuses a folder that was copied from another machine or home before its first
   step, with the folder's path and what to do.
+- `poisson demo` starts on a free port when another program takes the usual one while the server
+  starts, as a second demo started in the same second does.
+- `poisson init` reads an agent whose only sign of an ending is an exception. It stopped with an
+  error.
+- `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when
+  its tokenizer is not fetched yet.
 
 ## 0.1.4 — 2026-12-26
 
