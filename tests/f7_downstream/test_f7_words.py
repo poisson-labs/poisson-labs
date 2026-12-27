@@ -519,7 +519,7 @@ def test_f7_28_the_headline_word_for_word(name: str, root: Path) -> None:
 LINES_WORD_FOR_WORD = {
     "runs_reached_not_seen_too_few": [
         ("reached", "1 scenario is reached."),
-        ("not_seen", "1 scenario had enough recorded runs and none reached this change. That is what the runs showed, not proof that it cannot."),
+        ("not_seen", "1 scenario was not seen to reach this change, in 30 conversations recorded 2026-11-21. That is what those runs showed, and they may be of older code."),
         ("unknown_too_few_runs", "1 scenario: not known. Fewer than 30 recorded runs, and none reached."),
         ("layer_read", "Run counts come from 65 runs recorded between 2026-11-21T08:00:00Z and 2026-11-21T08:29:00Z. They are history, not runs of this change."),
         ("core_time_unknown", "When the agent last changed is not known, so no recorded run is treated as too old."),
@@ -538,7 +538,7 @@ LINES_WORD_FOR_WORD = {
         ("unknown_dead_end", "2 scenarios: not known. The change reaches a worker, and the map does not show what the worker writes."),
     ],
     "runs_undeclared_tool_and_a_time_in_the_file": [
-        ("not_seen", "1 scenario had enough recorded runs and none reached this change. That is what the runs showed, not proof that it cannot."),
+        ("not_seen", "1 scenario was not seen to reach this change, in 30 conversations recorded 2026-11-21. That is what those runs showed, and they may be of older code."),
         ("unknown_no_runs", "1 scenario: not known. No run has been recorded."),
         ("unknown_undeclared_tool", "1 scenario: not known. Recorded runs called a tool the map places on no part."),
     ],

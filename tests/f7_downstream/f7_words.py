@@ -5,7 +5,8 @@ fixture):
 
 - `{n things}` is a count and its noun, the noun in the plural unless the count is 1.
 - `{a|b}` is the first form for a count of 1 and the second otherwise.
-- `{name}` is one of the few named slots: the subject, the kinds, a count, a time.
+- `{name}` is one of the few named slots: the subject, the kinds, a count, a time, a count of
+  conversations, one UTC day or a first and a last.
 
 `expected_words` and `expected_lists` work out, from DWN1's own document and nothing else, the
 words and the lists F7 must return for it. They are the tests' own reading of the lists and the
@@ -35,6 +36,7 @@ NOUNS = {
     "names": "name",
     "runs": "run",
     "changes": "change",
+    "conversations": "conversation",
 }
 
 #: The ten kinds of part in poisson-graph's order: DWN1's key, the noun, its plural.
@@ -142,8 +144,8 @@ LINES: dict[str, tuple[str, str | None]] = {
     ),
     "reached": ("{n scenarios} {is|are} reached.", None),
     "not_seen": (
-        "{n scenarios} had enough recorded runs and none reached this change. That is what the "
-        "runs showed, not proof that it cannot.",
+        "{n scenarios} {was|were} not seen to reach this change, in {conversations} recorded "
+        "{days}. That is what those runs showed, and they may be of older code.",
         None,
     ),
     "unknown_no_runs": ("{n scenarios}: not known. No run has been recorded.", None),
@@ -408,6 +410,7 @@ def fill(template: str, *, n: int | None = None, one: bool | None = None, **name
 
 _NUMBER = r"(?:0|[1-9][0-9]*)"
 _TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z"
+_DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 _MORE = r"(?:[2-9]|[1-9][0-9]+)"
 _SUBJECT = rf"(?:This part|This file|These {_MORE} files|The uncommitted changes|This pull request)"
 _SUBJECT_LOWER = rf"(?:this part|this file|these {_MORE} files|the uncommitted changes|this pull request)"
@@ -424,6 +427,8 @@ _NAMED = {
     "unknown": _NUMBER,
     "since": _TIME,
     "last_at": _TIME,
+    "conversations": rf"(?:1 conversation|(?:0|{_MORE}) conversations)",
+    "days": rf"{_DAY}(?: to {_DAY})?",
     "es": "(?:es)?",
     "s": "s?",
     "key": "(?:" + "|".join(BAD_REQUEST_KEYS) + ")",
@@ -538,6 +543,27 @@ def headline_of(doc: Mapping[str, Any]) -> tuple[str, str]:
     )
 
 
+def not_seen_of(doc: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The scenarios the walk says were not seen, how many conversations their recorded runs
+    are, and the UTC days of the first of those runs and the last. `None` when there is none."""
+    rows = {row["scenario"]: row for row in doc["walk"]["scenarios"] if row["outcome"] == "not_seen"}
+    if not rows:
+        return None
+    held = {row["scenario"]: row for row in doc["map"]["scenarios"] if row["scenario"] in rows}
+    return {
+        "scenarios": list(rows),
+        "conversations": sum(row["runs"] for row in rows.values()),
+        # The document writes every time in UTC, so its first ten characters are the day.
+        "first_day": min(row["since"] for row in held.values())[:10],
+        "last_day": max(row["last_at"] for row in rows.values())[:10],
+    }
+
+
+def days(first: str, last: str) -> str:
+    """One day, or the first and the last."""
+    return first if first == last else f"{first} to {last}"
+
+
 def _line(about: str, **slots: Any) -> tuple[str, str, str | None]:
     sentence, then = LINES[about]
     return about, fill(sentence, **slots), then
@@ -574,7 +600,15 @@ def lines_of(doc: Mapping[str, Any], *, setup_changed: bool = False) -> list[tup
         some(f"not_on_map_{reason}", sum(1 for one in walk["not_on_map"] if one["reason"] == reason))
     when("core", counts["core"])
     some("reached", counts["scenarios"]["reached"])
-    some("not_seen", counts["scenarios"]["not_seen"])
+    unseen = not_seen_of(doc)
+    if unseen is not None:
+        assert len(unseen["scenarios"]) == counts["scenarios"]["not_seen"]
+        some(
+            "not_seen",
+            len(unseen["scenarios"]),
+            conversations=_noun(unseen["conversations"], "conversations"),
+            days=days(unseen["first_day"], unseen["last_day"]),
+        )
     for reason in (
         "no_runs",
         "too_few_runs",
