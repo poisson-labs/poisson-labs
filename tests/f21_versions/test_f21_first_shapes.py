@@ -40,15 +40,19 @@ SHAPES: dict[str, tuple[str, dict[str, str], tuple[str, ...], str | None]] = {
     "one file": ("", {"main.py": BRIEF}, ("main.py",), None),
     "a file with prompts beside it": ("", {
         "main.py": AGENT % ("from pathlib import Path\n\nSAID = (Path(__file__).parent / 'prompts/refunds.md').read_text()", "SAID"),
+        "prompts/refunds.md": "Be kind.\n"}, ("main.py", "prompts/refunds.md"), None),
+    "a file with a prompt named at run time": ("", {
+        "main.py": AGENT % ("import os\nfrom pathlib import Path\n\nWHICH = os.environ.get('DESK_PROMPT', 'refunds')\n"
+                            "SAID = (Path(__file__).parent / f'prompts/{WHICH}.md').read_text()", "SAID"),
         "prompts/refunds.md": "Be kind.\n"}, ("main.py",), "prompts/refunds.md"),
     "a file with a helper beside it": ("", {
-        "main.py": AGENT % ("from helper import SAID", "SAID"), "helper.py": 'SAID = "Be kind."\n'}, ("main.py",), "helper.py"),
+        "main.py": AGENT % ("from helper import SAID", "SAID"), "helper.py": 'SAID = "Be kind."\n'}, ("helper.py", "main.py"), None),
     "a package under src": ("", {
         "src/desk/__init__.py": "", "src/desk/agent.py": AGENT % ("from desk.text import SAID", "SAID"), "src/desk/text.py": 'SAID = "Be kind."\n',
         "pyproject.toml": '[project]\nname = "desk"\nversion = "0"\n'}, ("src/desk/__init__.py", "src/desk/agent.py", "src/desk/text.py"), None),
     "a package with prompts beside it": ("", {
         "desk/__init__.py": "", "desk/agent.py": AGENT % ("from pathlib import Path\n\nSAID = Path('prompts/refunds.md').read_text()", "SAID"),
-        "prompts/refunds.md": "Be kind.\n"}, ("desk/__init__.py", "desk/agent.py"), "prompts/refunds.md"),
+        "prompts/refunds.md": "Be kind.\n"}, ("desk/__init__.py", "desk/agent.py", "prompts/refunds.md"), None),
     "a folder of a larger repository": ("app", {"main.py": BRIEF, "../main.py": "print('another program')\n", "../README.md": "Two programs.\n"},
                                         ("app/main.py",), None),
 }
@@ -75,7 +79,8 @@ def test_av_74_the_first_run_of(worlds: Any, shape: str) -> None:
     once the file is named."""
     place, files, code, unnamed = SHAPES[shape]
     world = worlds(place=place, files=files, proposed=as_init_leaves_it, here=None)
-    assert world.desk.agent["paths"] in (["src"], ["desk"], ["main.py"], ["app/main.py"]), "init named something else"
+    assert world.desk.agent["paths"] in (["src"], ["desk", "prompts/refunds.md"], ["main.py"], ["main.py", "prompts/refunds.md"], ["helper.py", "main.py"],
+                                         ["app/main.py"]), "init named something else"
     record = world.full_run(["refund"])
     lines = [line.text for line in words.baseline(world.answered(), {"name": world.sys}).lines]
     if unnamed is not None:
