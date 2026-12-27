@@ -181,7 +181,7 @@ def test_a_yes_given_again_in_the_same_second_is_another_yes(box: Box, cloud: St
 def test_an_offer_that_waits_answers_for_the_yes_it_was_made_under(box: Box, cloud: StandIn, lab: f3_lab.LabStand, typed: str) -> None:
     box.sends(cloud)
     lab.made("one", ended=-3600)
-    lab.made("ahead", ended=7200, send=False)           # a job dated ahead: both yeses count from its end
+    lab.made("ahead", ended=7200, send=False)           # it ends later than now, so both answers count from its end
 
     def answer(shown: str) -> str:
         assert send(box, "off")[0] == 0
