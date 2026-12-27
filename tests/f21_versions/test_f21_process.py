@@ -182,7 +182,11 @@ def test_a_finder_for_other_files_is_not_displaced(desks: Desks, tmp_path: Path)
     with zipfile.ZipFile(tmp_path / "packed.zip", "w") as out:
         out.writestr("packed.py", "SAID = 43\n")
     before = ("import importlib.machinery as machinery\n"
-              "sys.path_hooks.insert(0, machinery.FileFinder.path_hook((machinery.SourceFileLoader, ['.pysrc', '.py'])))")
+              "def extras(path):\n"
+              f"    if path != {str(tmp_path / 'extras')!r}:\n"
+              "        raise ImportError('no folder of these', path=path)\n"
+              "    return machinery.FileFinder(path, (machinery.SourceFileLoader, ['.pysrc']))\n"
+              "sys.path_hooks.insert(0, extras)")
     run = Watched(desks(), tmp_path)
     said = run.agent("import plugin, packed; print(plugin.SAID, packed.SAID)", before=before, path=[tmp_path / "extras", tmp_path / "packed.zip"])
     assert said == "42 43\n" and run.ended()[1] is None
