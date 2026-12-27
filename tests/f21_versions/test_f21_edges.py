@@ -1,10 +1,11 @@
 """Agent versions at their edges: a recorded checkout whose entry is somewhere else, tables that
 hold nothing of the agent's, another system's own lab folder, a table the lab does not read, two runs
-measured alike, and files a process loads by other ways than an open."""
+measured alike, files a process loads by other ways than an open, and saved bytecode."""
 
 from __future__ import annotations
 
 import json
+import py_compile
 import subprocess
 import sys
 from collections.abc import Callable
@@ -116,13 +117,14 @@ def test_an_agent_that_reads_another_folders_lab_files_says_so(worlds: Any) -> N
 # --- files that are loaded and not opened ---------------------------------------------------------
 
 
-def _watched(tmp_path: Path, code: str) -> list[dict[str, Any]]:
-    """The lines a process writes that turns the watch on for `tmp_path/top` and runs `code`."""
+def _watched(tmp_path: Path, code: str, *, before: str = "", **more: str) -> list[dict[str, Any]]:
+    """The lines a process writes that runs `before`, turns the watch on for `tmp_path/top` and
+    runs `code`. `more` is what else is in its environment."""
     record = tmp_path / "files"
     record.touch()
     src = str(Path(seen.__file__).parents[2])
-    done = subprocess.run([sys.executable, "-c", f"from poisson_labs.harness import seen\nseen.start()\n{code}\nassert seen.whole()"], cwd=tmp_path,
-                          env={"PYTHONPATH": src, seen.FILES_VARIABLE: str(record), seen.TOP_VARIABLE: str(tmp_path / "top"), "PATH": "/usr/bin:/bin"},
+    done = subprocess.run([sys.executable, "-c", f"from poisson_labs.harness import seen\n{before}\nseen.start()\n{code}\nassert seen.whole()"], cwd=tmp_path,
+                          env={"PYTHONPATH": src, seen.FILES_VARIABLE: str(record), seen.TOP_VARIABLE: str(tmp_path / "top"), "PATH": "/usr/bin:/bin", **more},
                           capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     return [json.loads(line) for line in record.read_text(encoding="ascii").splitlines()]
@@ -160,6 +162,35 @@ def test_a_file_seen_after_its_number_was_taken(tmp_path: Path) -> None:
 
 def test_a_library_by_name_alone_is_no_file() -> None:
     assert seen._loaded("libc.so.6") is None and seen._loaded(None) is None
+
+
+# --- saved bytecode -------------------------------------------------------------------------------
+
+
+def _saved(folder: Path, name: str) -> Path:
+    """A module whose saved bytecode says something else than its source, and is taken unchecked."""
+    file = repos.put(folder, f"{name}.py", "SAID = 'saved'\n")
+    kept_at = py_compile.compile(str(file), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    file.write_text("SAID = 'source'\n", encoding="utf-8")
+    assert kept_at is not None
+    return Path(kept_at)
+
+
+def test_only_the_checkouts_modules_are_compiled_again(tmp_path: Path) -> None:
+    """A module of the checkout runs from its source, and its bytecode goes to the job's folder. An
+    installed package runs from the bytecode beside it, also where the environment lies in the
+    checkout, and a package with none gets it there, as in any Python."""
+    folders = {"mine": tmp_path / "top", "theirs": tmp_path / "packages", "inside": tmp_path / "top/venv/lib"}
+    beside = {name: _saved(folder, name) for name, folder in folders.items()}
+    held = {name: file.read_bytes() for name, file in beside.items()}
+    repos.put(tmp_path, "packages/fresh.py", "SAID = 'source'\n")
+    (tmp_path / "bytecode").mkdir()
+    code = (f"import sys\nsys.path[:0] = {[str(one) for one in folders.values()]!r}\nimport fresh, inside, mine, theirs\n"
+            "assert (mine.SAID, theirs.SAID, inside.SAID, fresh.SAID) == ('source', 'saved', 'saved', 'source')")
+    _watched(tmp_path, code, before="import sys; sys.prefix = 'top/venv'", **{seen.BYTECODE_VARIABLE: str(tmp_path / "bytecode")})
+    assert [file.name.partition(".")[0] for file in (tmp_path / "bytecode").rglob("*.pyc")] == ["mine"]
+    assert {name: file.read_bytes() for name, file in beside.items()} == held
+    assert [file.name.partition(".")[0] for file in (tmp_path / "packages/__pycache__").iterdir() if file.name.startswith("fresh")] == ["fresh"]
 
 
 # --- what a job leaves ----------------------------------------------------------------------------
