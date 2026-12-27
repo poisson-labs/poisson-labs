@@ -33,7 +33,7 @@ sees is done here:
 | `--yes` | a sweep that runs needs it, or it is refused, exit 1 |
 | pairing | `--pair-with` names an earlier run by its id or its name; one not in the store is refused, exit 1; the new run takes the earlier run's `run_salt`, so the two share their seeds |
 | the cap | `--max-cost` is an amount above nothing; a run whose spend reaches it with conversations left stops, prints its `sweep/1` with `stopped_by: "max_cost"` and exits 3 (STAND-IN, as the loader's stand-in does; real Prove prints no document then) |
-| a person's stop | SIGINT or SIGTERM ends the run `partial`, prints the stopped document, exit 130; a stop that comes while the stand-in is still starting is held from its first statement and ends the run the same way, before any conversation |
+| a person's stop | SIGINT or SIGTERM ends the run `partial`, prints the stopped document, exit 130; a stop that comes while the stand-in is still starting is held from its first statement and ends the run the same way, before any conversation; one that comes after the run's last conversation, or after another stop, is ignored, so what the run was is always written down |
 | the store | `<store>/<run>/manifest.json` (`run_id`, `run_name`, `created_at`, `run_salt`, `pair_with`), `events.jsonl` (`planned`, `started`, one `progress` for each conversation, `finished` or `interrupted`), `rows.jsonl`, `entry.json` whole or absent |
 | the run's document | `sweep/1`'s keys in Prove's order |
 | one conversation | `sweep --try SPEC --config JSON\|@PATH --seed N --yes --json`, as Prove 0.6.0 takes it: the run spec's `target` is imported and called once, nothing is stored, and the document is `ok` or `failed` (exit 1); options that do not go with `--try` are a wrong command line (exit 2) |

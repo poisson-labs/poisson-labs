@@ -315,7 +315,10 @@ class Outside:
 
 
 def lab_exec(*argv: str, user: str | None = None, input: str | None = None, timeout: float = 300) -> subprocess.CompletedProcess:
-    return docker("exec", "-i", *(["--user", user] if user else []), "poisson-team-lab", *argv, input=input, timeout=timeout)
+    """Run a program in the `lab` container. Its input is attached only when there is something to
+    send: Docker loses the end of an empty one now and then, and a program that reads it waits for good."""
+    return docker("exec", *(["-i"] if input else []), *(["--user", user] if user else []), "poisson-team-lab", *argv,
+                  input=input, timeout=timeout)
 
 
 def f0(path: str, method: str = "GET", body: Any = None, client: str = "cli") -> tuple[int, Any]:
