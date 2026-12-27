@@ -1,6 +1,7 @@
 """Agent versions at their edges: a recorded checkout whose entry is somewhere else, tables that
 hold nothing of the agent's, another system's own lab folder, a table the lab does not read, two runs
-measured alike, files a process loads by other ways than an open, and saved bytecode."""
+measured alike, files a process loads by other ways than an open, saved bytecode, and
+many files."""
 
 from __future__ import annotations
 
@@ -191,6 +192,28 @@ def test_only_the_checkouts_modules_are_compiled_again(tmp_path: Path) -> None:
     assert [file.name.partition(".")[0] for file in (tmp_path / "bytecode").rglob("*.pyc")] == ["mine"]
     assert {name: file.read_bytes() for name, file in beside.items()} == held
     assert [file.name.partition(".")[0] for file in (tmp_path / "packages/__pycache__").iterdir() if file.name.startswith("fresh")] == ["fresh"]
+
+
+# --- many files -----------------------------------------------------------------------------------
+
+
+def test_one_file_among_many_is_told_apart(desks: Desks, tmp_path: Path) -> None:
+    """Many files are read several at once. The version is the one the rules give, the files edited
+    while a run goes on are named, and one that cannot be read leaves the folder with none."""
+    desk, spec = desks(), repos.put(tmp_path, "job/spec.toml", '[axes.scenario]\ntype = "categorical"\nvalues = ["one"]\n')
+    made = [f"desk/many/m{n:03}.py" for n in range(403)]
+    for path in made:
+        repos.put(desk.top, path, f"NAME = {path!r}\n")
+    assert identity(desk.folder) == rules.expected(desk.top, desk.doc, (*repos.CODE, *made), (repos.PROMPT,))
+    version = measured.Version.at_start(desk.folder, desk.folder / "poisson.toml", commit=None, export=None, model=None, spec=spec,
+                                        watch=tmp_path / "job/.watch-run")
+    (version.watch / "files").write_text('{"entry": "desk/app.py"}\n', encoding="ascii")
+    repos.put(desk.top, made[398], "NAME = 'edited'\n")
+    (desk.top / made[1]).unlink()
+    ended = version.at_end([{"meta": {"lab": {"files_seen": True}}}])
+    assert ended == {"agent_version": None, "not_versioned": "version_changed", "not_versioned_files": {"count": 2, "first": [made[1], made[398]]}}
+    (desk.top / made[202]).chmod(0)
+    assert said(desk.folder) == "files_not_read"
 
 
 # --- what a job leaves ----------------------------------------------------------------------------

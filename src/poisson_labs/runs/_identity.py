@@ -27,6 +27,7 @@ import stat
 import tomllib
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,11 @@ PLAIN, RUNNABLE, LINK = "plain", "runnable", "link"
 #: git's modes. Any other mode of a file is a plain one.
 _KINDS = {"100755": RUNNABLE, "120000": LINK}
 _SUBMODULE = "160000"
+
+
+#: How many files are read at once, and the fewest worth it. A disk that has none of them in memory
+#: gives one after the other several times as slowly, and so does a machine busy with other work.
+_AT_ONCE, _MANY = 4, 200
 
 
 class Unread(Exception):
@@ -104,6 +110,17 @@ def digest(value: Any) -> str:
     return hashlib.sha256(digests.canonical(digests.plain(value))).hexdigest()
 
 
+def _each(read: Callable[[str], str | None], paths: Iterable[str]) -> dict[str, str | None]:
+    """What `read` says of each path, in the paths' order; many paths are read several at once."""
+    asked = list(paths)
+    if len(asked) < _MANY:
+        return {path: read(path) for path in asked}
+    with ThreadPoolExecutor(_AT_ONCE) as pool:
+        parts = pool.map(lambda first: [read(path) for path in asked[first::_AT_ONCE]], range(_AT_ONCE))
+        said = {path: held for first, part in enumerate(parts) for path, held in zip(asked[first::_AT_ONCE], part, strict=True)}
+    return {path: said[path] for path in asked}
+
+
 # --- the files of a source ------------------------------------------------------------------------
 
 
@@ -130,7 +147,7 @@ class Files:
     def contents(self, paths: Iterable[str]) -> dict[str, str]:
         """The content of each of these that is there. One that is not is left out: no run can
         read it either."""
-        out = {path: self._content(path) for path in paths if path in self.listed}
+        out = _each(self._content, (path for path in paths if path in self.listed))
         return {path: held for path, held in out.items() if held is not None}
 
     def data(self, path: str) -> bytes | None:
@@ -475,15 +492,14 @@ class Reading:
     def changed(self, setup_file: Path) -> list[str]:
         """The files of the version that are not as they were read: edited, gone, or no longer to
         be read. The files are not listed again: a run may write files of its own."""
-        out = [] if _bytes_digest(setup_file) == self._setup[1] else [self._setup[0]]
-        for path, held in self._contents.items():
+        def now(path: str) -> str | None:
             try:
-                now = self._files.contents([path]).get(path)
+                return self._files.contents([path]).get(path)
             except Unread:
-                now = None
-            if now != held:
-                out.append(path)
-        return sorted(out)
+                return None
+
+        edited = [path for path, held in _each(now, self._contents).items() if held != self._contents[path]]
+        return sorted([*edited, *([] if _bytes_digest(setup_file) == self._setup[1] else [self._setup[0]])])
 
     def measured_with(self) -> dict[str, Any]:
         """What the run was measured with, read a second time: a digest that is not what it was
