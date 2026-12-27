@@ -288,7 +288,7 @@ BAD_ROUTES = {
     "args that are a string": as_json({"command": "/downstream", "args": "prompts/refunds.md"}),
     "args that are null": '{"command": "/help", "args": null}',
     "an argument that is a number": '{"command": "/downstream", "args": [7]}',
-    "five arguments": as_json({"command": "/downstream", "args": ["a", "b", "c", "d", "e"]}),
+    "fourteen arguments": as_json({"command": "/downstream", "args": list("abcdefghijklmn")}),
     "an argument of 201 characters": as_json({"command": "/downstream", "args": ["p" * 201]}),
 }
 

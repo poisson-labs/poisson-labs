@@ -36,6 +36,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   step, with the folder's path and what to do.
 - `poisson demo` starts on a free port when another program takes the usual one while the server
   starts, as a second demo started in the same second does.
+- A question in the chat that names both a change and a size, such as "plan a fix from this run,
+  enough to see 10 points", reaches `/plan fix` with both. A model's reply could name a command with
+  four words after it, and this one takes five.
 - `poisson init` reads an agent whose only sign of an ending is an exception. It stopped with an
   error.
 - `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when
