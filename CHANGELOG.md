@@ -46,9 +46,26 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   failure**, unless it is a word for success such as "done". The file it proposes then holds no
   success and no default, and `init` says how to write them before the first of its four parts.
   `poisson setup` leaves what you wrote there as it is.
+- **With several fixed replies, none of them a word for success, `poisson init` proposes no success**
+  and asks which one is. It lists them all and says how to write the answer. It used to take the
+  first one it found.
+- **`poisson init` names the files it finds the agent using**: the repo's own modules its imports
+  reach, and each file it opens to read by a name written out in the code, such as
+  `open("prompts/refunds.md")`. Each is shown with the line it was found at, for you to accept.
+  When an agent uses more than three files of a folder, and most of what the folder holds, the
+  folder is named instead. A name the code puts together as it runs is not guessed, and a file the
+  code only writes, one git ignores, an environment file and a file outside the checkout are never
+  named. The first `poisson setup` in a repo set up before may propose the files it now finds.
 
 ### Fixed
 
+- `poisson setup` keeps each path you added to the agent's `paths` while the file is there. It
+  used to propose its own list in the place of yours, which took your file out.
+- `poisson setup` can place a changed set of fixed replies in the `poisson.toml` that `init` wrote,
+  where it always said that it could not. Your own rules, names and comments in the block stay,
+  and where one of your comments would be lost, or the reply you named as the success is gone, it
+  still says that it cannot place the change.
+- `poisson setup` can place scenarios in a file that holds `[axes.scenario]` and no scenario yet.
 - `poisson mcp install` leaves a config file that appears while it runs as it is, removes only the
   temporary file it made, and refuses a JSON file with a number it would write back rounded. It
   then prints the entry to add by hand.

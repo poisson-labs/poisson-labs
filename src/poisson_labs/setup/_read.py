@@ -20,6 +20,7 @@ from typing import Any
 from . import _data as data
 from . import _listing as listing
 from . import _python as python
+from . import _used as used
 
 ROUTE = "poisson mcp install --for claude-code --skill"
 ROUTE_SENTENCE = f"{ROUTE} gives the setup to your coding agent, which can write what this read cannot."
@@ -41,6 +42,8 @@ LOOKED_FOR = {
 ENDINGS = (("goal_met", "resolved"), ("gave_up", "unresolved"), ("unknown", "unresolved"))
 GUARDRAIL_BLOCKED = "guardrail_blocked"
 SUCCESS_WORDS = ("resolved", "success", "succeeded", "solved", "ok", "done", "completed", "complete")
+#: What a file or a folder of `paths` the entry brings in is called in a finding.
+FILE_FOUND, FOLDER_FOUND = "file found", "folder found"
 SLUG = re.compile(r"[^a-z0-9]+")
 #: A name the lab can use for a system as it stands: the form `[system] name` takes.
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -119,6 +122,10 @@ class Read:
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
     services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
     paths: list[str] = field(default_factory=list)
+    #: The files `paths` names beyond the entry's own and its tools', and the folders named in their
+    #: place: `(the path, whether it is a folder, the lines it was read at)`. One outside this
+    #: folder, elsewhere in the checkout, starts with `..`.
+    brought: list[tuple[str, bool, list[str]]] = field(default_factory=list)
     agent_cite: str | None = None
     groups: dict[str, list[data.Scenario]] = field(default_factory=dict)
     scenarios: list[data.Scenario] | None = None
@@ -136,7 +143,7 @@ class Read:
 
     def from_top(self, named: str) -> str:
         """A path, or a `path:line`, of the folder as it is named from the checkout's top."""
-        return f"{self.place}/{named}" if self.place else named
+        return os.path.normpath(f"{self.place}/{named}") if self.place else named
 
     @property
     def conversation(self) -> bool:
@@ -171,6 +178,7 @@ def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
     reader = python.read(texts)
     _scenarios(found, scenario_files)
     _entry(found, reader, entry)
+    _brought(found, reader, files)
     _outcomes(found)
     _recordable(found, reader)
     _keys(found, reader, root, env_files)
@@ -299,6 +307,78 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     found.paths = sorted({rel.split("/", 1)[0] for rel in modules})
 
 
+#: A folder is named in the place of its files when more than this many of them are found, and they
+#: are more than half of what it holds.
+FEW = 3
+
+
+def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
+    """The files the entry plainly brings in that `paths` does not hold yet: each module of the
+    repo its imports reach, and each file those modules open to read by a name written out. Each is
+    named with the line it was read at. Never one the listing leaves out (git ignores it, or it is in
+    a folder never read), an environment file, a file outside the checkout, the setup file, or a
+    scenario's own file, which is what the agent is measured with."""
+    if found.entry is None:
+        return
+    root = files.folder
+    listed = set(files.files)
+    apart = {SETUP_NAME} | {row.rel for rows in found.groups.values() for row in rows}
+    held: dict[str, list[str]] = {}
+    far: dict[str, list[str]] = {}
+
+    def take(rel: str, cites: list[str]) -> None:
+        if rel in listed and rel not in apart and listing.may_be_named(root, rel):
+            held.setdefault(rel, cites)
+            led = os.path.relpath(os.path.realpath(root / rel), os.path.realpath(root)).replace(os.sep, "/")
+            if led != rel and led in listed and led not in apart:
+                held.setdefault(led, cites)
+
+    uses = used.Used(reader, str(root))
+    for module, line in uses.modules(found.entry.module):
+        if line is not None:
+            take(module.rel, [cite(*line)])
+        for path, lines in uses.opened(module):
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            cites = sorted(dict.fromkeys(cite(*one) for one in lines), key=_cite_order)
+            if not rel.startswith("../"):
+                take(rel, cites)
+            elif found.place and not found.from_top(rel).startswith("../"):
+                far.setdefault(rel, cites)
+    own = found.paths
+    held = {rel: cites for rel, cites in held.items() if not under(rel, own)}
+    beside = listing.beside(root, found.place, [found.from_top(rel) for rel in far]) if far else set()
+    for name in _named(sorted(held), files.files, apart):
+        # A folder is cited with the lines of as many files as it takes to name one.
+        lines = [c for rel in sorted(held) if under(rel, [name]) for c in held[rel][:1]][:FEW + 1] if name not in held else held[name]
+        found.brought.append((name, name not in held, list(dict.fromkeys(lines))))
+    found.brought += [(rel, False, cites) for rel, cites in sorted(far.items()) if found.from_top(rel) in beside]
+    found.paths = sorted([*own, *[name for name, _, _ in found.brought]], key=found.from_top)
+
+
+def under(rel: str, paths: list[str]) -> bool:
+    """Whether a file is one of these paths or in a folder that is."""
+    return any(rel == one or rel.startswith(one.rstrip("/") + "/") for one in paths)
+
+
+def _named(names: list[str], listed: tuple[str, ...], apart: set[str], top: str = "") -> list[str]:
+    """How the files found under `top` are named: each by itself, so that an edit to a file beside
+    them is no edit of the agent; or a whole folder, where the agent uses most of it and a file put
+    there is most likely the agent's too. A folder that holds a test, an environment file or a
+    scenario is never named whole."""
+    out: list[str] = []
+    for part in sorted({name[len(top):].split("/", 1)[0] for name in names}):
+        path = top + part
+        if path in names:
+            out.append(path)
+            continue
+        mine = [name for name in names if name.startswith(path + "/")]
+        there = [name for name in listed if name.startswith(path + "/")]
+        whole = len(mine) > FEW and 2 * len(mine) > len(there) and not any(
+            name in apart or used.a_test(name) or listing.env_like(name.rsplit("/", 1)[-1]) for name in there)
+        out += [path] if whole else _named(mine, listed, apart, path + "/")
+    return out
+
+
 def _models_of(agents: list[Any]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """The models these agents are given, each with the lines that say so: those given as text,
     and the text fallbacks of a read of a variable the open harness sets to the requested model."""
@@ -394,6 +474,17 @@ def _turn_outcomes(found: Read, entry: Any) -> None:
         "findings": findings}
 
 
+def counted(words: list[str]) -> tuple[str | None, list[str], str | None]:
+    """What each fixed reply is proposed as: `(success, failures, default)`. The first that is a
+    word known to mean success is the success. Fixed replies beside the model's own are most often
+    what the agent says on giving up, so where none is such a word each is a failure, and what
+    success is, with what a reply no rule names counts as, is the person's to say: neither is
+    proposed."""
+    success = next((w for w in words if w.lower() in SUCCESS_WORDS), None)
+    failure = [w for w in words if w != success]
+    return success, failure, None if success is None else failure[0] if failure else "app_error"
+
+
 def _outcomes(found: Read) -> None:
     entry = found.entry
     if entry is None:
@@ -412,12 +503,7 @@ def _outcomes(found: Read) -> None:
     if not literals and not raised:
         return
     words = list(literals)
-    # One fixed reply beside the model's own is most often what the agent says on giving up. When it
-    # is no word known to mean success it is a failure, and what success is, with what a reply no
-    # rule names counts as, is the person's to say: neither is proposed.
-    success = next((w for w in words if w.lower() in SUCCESS_WORDS), words[0] if len(words) > 1 else None)
-    failure = [w for w in words if w != success]
-    default = failure[0] if success is not None and failure else "app_error"
+    success, failure, default = counted(words)
     rules = []
     for word in words:
         if paths[word] is not None:
@@ -425,8 +511,8 @@ def _outcomes(found: Read) -> None:
         else:
             rules.append({"outcome": word, "when": "result_regex", "value": "^" + re.escape(word) + "$"})
     for name in raised:
-        rules.append({"outcome": default, "when": "exception", "value": name})
-    found.outcomes = {"success": success, "failure": failure, "default": default if success is not None else None, "rules": rules,
+        rules.append({"outcome": default or "app_error", "when": "exception", "value": name})
+    found.outcomes = {"success": success, "failure": failure, "default": default, "rules": rules,
                       "findings": [finding("outcome", w, c) for w, c in literals.items()] +
                                   [finding("exception", n, c) for n, c in raised.items()]}
 
@@ -542,6 +628,7 @@ def _blocks(found: Read) -> None:
         system.append(finding("service", host, [where]))
     if found.paths and found.agent_cite:
         system.append(finding("paths", found.paths, [found.agent_cite]))
+        system += [finding(FOLDER_FOUND if folder else FILE_FOUND, name, cites) for name, folder, cites in found.brought]
     customers = sorted({(s.customer, cite(s.rel, s.line)) for rows in found.groups.values() for s in rows if s.customer})
     for symbol in sorted({c for c, _ in customers}):
         system.append(finding("customer", symbol, [w for c, w in customers if c == symbol]))
@@ -575,7 +662,7 @@ def _blocks(found: Read) -> None:
     if found.outcomes is not None:
         evidence["outcomes"] = outcome_findings
     if found.entry is not None and found.agent_cite:
-        evidence["agent.paths"] = [f for f in system if f["what"] == "paths"]
+        evidence["agent.paths"] = [f for f in system if f["what"] in ("paths", FILE_FOUND, FOLDER_FOUND)]
         evidence[f"depends.{found.agent}"] = [finding("agent", found.agent, [found.agent_cite])] + \
             [f for f in system if f["what"] in ("tool", "service")] + \
             [finding("calls", provider, [where]) for provider, where in found.providers]

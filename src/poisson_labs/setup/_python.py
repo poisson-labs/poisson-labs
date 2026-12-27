@@ -466,7 +466,7 @@ class _Reader:
                         stack.append(held)
         return out
 
-    def _import_target(self, base: Module, node: ast.ImportFrom) -> str:
+    def import_target(self, base: Module, node: ast.ImportFrom) -> str:
         if node.level == 0:
             return node.module or ""
         package = base.name.split(".")
@@ -500,7 +500,7 @@ class _Reader:
                 for alias in node.names:
                     module.imports[alias.asname or alias.name.split(".")[0]] = (alias.name if alias.asname else alias.name.split(".")[0], None)
             elif isinstance(node, ast.ImportFrom):
-                source = self._import_target(module, node)
+                source = self.import_target(module, node)
                 for alias in node.names:
                     module.imports[alias.asname or alias.name] = (source, alias.name)
         for node in module.tree.body:

@@ -21,6 +21,7 @@ Exit codes are the `poisson` command's: 0 written or shown, 1 refused, 2 the com
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import re
 import shlex
@@ -348,6 +349,19 @@ CHOOSE_PROMPT = "which one? type its number: "
 CHOOSE_PIPED = "at a terminal, poisson init asks which one."
 
 
+#: Said in the place of `MISSING["success"]` where the read found several fixed replies.
+WHICH_SUCCESS = (
+    "these fixed replies were found, and none is a word for the work being done: {replies}. which one is the success? press e at "
+    "block 3, write success = \"THE REPLY\" under [outcomes], and take that reply out of failure. write default too: it is what any "
+    "reply not listed here counts as. if all of them are failures, write success = \"resolved\" and default = \"resolved\".")
+
+
+def _replies(blocks: Sequence[dict[str, Any]]) -> list[str]:
+    """The fixed replies the read found, as the outcomes block lists them."""
+    return [found["value"] for block in blocks if block.get("block") == "outcomes" for found in block.get("findings") or []
+            if found.get("what") == "outcome" and isinstance(found.get("value"), str)]
+
+
 def _missing(blocks: Sequence[dict[str, Any]]) -> list[str]:
     """The parts the read did not find that a setup file cannot be written without, in the
     order of `MISSING`, each once."""
@@ -359,12 +373,14 @@ def _missing(blocks: Sequence[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = ()) -> None:
+def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = (), *, replies: Sequence[str] = ()) -> None:
     """What is missing and how to supply each part; then what the setup check says of the text,
     with its line, where that is not one of those parts already said."""
     _say(head)
     for what in missing:
         label, how = MISSING[what]
+        if what == "success" and len(replies) > 1:
+            how = WHICH_SUCCESS.format(replies=", ".join(json.dumps(one, ensure_ascii=False) for one in replies))
         _say(f"  {label:<13} {how}")
     for problem in problems:
         if _MISSING_KEYS.get(str(problem.get("key") or "")) in missing:
@@ -522,7 +538,7 @@ def init(folder: str) -> int:
             _say(CHOOSE_PIPED)
         elif _missing(proposal["blocks"]):
             _say()
-            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]))
+            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]), replies=_replies(proposal["blocks"]))
         _say()
         _say("nothing was written: the blocks are accepted at a terminal. run poisson init there.")
         return 0
@@ -559,7 +575,7 @@ def init(folder: str) -> int:
     missing = _missing(proposal["blocks"])
     if missing:
         _say()
-        _say_missing(CANNOT_WRITE, missing)
+        _say_missing(CANNOT_WRITE, missing, replies=_replies(proposal["blocks"]))
     try:
         for index, name_ in enumerate(BLOCKS, start=1):
             if name_ == "cap" and not left:
@@ -568,7 +584,8 @@ def init(folder: str) -> int:
                 problems = _check_problems(lab, name, unmarked(text))
                 if problems:
                     _say()
-                    _say_missing(CANNOT_WRITE_STILL, _missing_now(missing, problems, edited=text != proposal["text"]), problems)
+                    _say_missing(CANNOT_WRITE_STILL, _missing_now(missing, problems, edited=text != proposal["text"]), problems,
+                                 replies=_replies(proposal["blocks"]))
                     _say()
                     _say("nothing was written. run poisson init again once it is there.")
                     return 1
