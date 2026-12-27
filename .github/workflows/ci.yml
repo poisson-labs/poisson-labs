@@ -260,6 +260,14 @@ jobs:
           echo "built $built; the release before it: ${previous:-none}"
           if [ -n "$previous" ]; then
             python -m pip download --quiet --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/previous" "poisson-labs==$previous"
+            # That release needs its own version of the demo, which the wheels above may not hold.
+            demo=$(python -c 'import re, sys, zipfile
+          wheel = zipfile.ZipFile(sys.argv[1])
+          held = wheel.read(next(n for n in wheel.namelist() if n.endswith("/METADATA"))).decode()
+          print("".join(re.findall(r"^Requires-Dist: (poisson-labs-demo==[^\s;]+)", held, re.M)))' "$RUNNER_TEMP"/previous/*.whl)
+            if [ -n "$demo" ]; then
+              python -m pip download --quiet --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/wheels" "$demo"
+            fi
             ls "$RUNNER_TEMP/previous"
             echo "POISSON_LABS_PREVIOUS=$RUNNER_TEMP/previous" >> "$GITHUB_ENV"
           fi

@@ -38,7 +38,7 @@ ADDED = {
 #: The floors that are the release itself, not its minor, and why.
 AT_THE_RELEASE = {"requests": "the ragas extra's instructor requires requests>=2.34.2"}
 #: The demo's wheel: required at one exact version, so the lab and its recorded demo are one pair.
-DEMO = ("poisson-labs-demo", "0.1.0")
+DEMO = ("poisson-labs-demo", "0.1.1")
 #: The four other tools one install brings (test_f1_one_install_built.py holds each one's line).
 TOOLS = ("poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break")
 #: The plain install's requirements, all twelve.
