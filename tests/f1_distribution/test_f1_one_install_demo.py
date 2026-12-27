@@ -546,20 +546,23 @@ def test_f1_34_step_21_each_side_ran_the_manifests_replicates_a_scenario(lab: La
     assert len(pairs) == manifest["replicates"] * len(covers) and all(pair["before"] is not None and pair["after"] is not None for pair in pairs)
 
 
-def test_f1_34_step_21_the_comparison_covers_the_designs_scenarios_the_change_reaches_or_whose_reach_is_not_known(lab: Lab) -> None:
+def test_f1_34_step_21_the_comparison_covers_every_scenario_and_its_plan_names_those_not_seen_to_be_reached(lab: Lab) -> None:
     demo = the_demo(lab)
     seen = at_step(demo, "20")
     design = demo.manifest["design"]
     assert seen["reach"]["status"] == 200, seen["reach"]
     walked = json.loads(seen["reach"]["text"])["downstream"]["walk"]["scenarios"]
     outcome = {row["scenario"]: row["outcome"] for row in walked}
-    # every scenario but those the walk calls not seen is one: not known is never "not reached"
-    wanted = [scenario for scenario in design["scenarios"] if outcome.get(scenario, "unknown") != "not_seen"]
-    assert wanted, f"the change reaches none of the design's scenarios: {outcome}"
-    assert sorted(seen["plan"]["covers"]) == sorted(wanted), f"the comparison covers {seen['plan']['covers']}; the change reaches, or may reach, {wanted}"
-    assert sorted({row["scenario"] for row in job_of(demo, "compare")["rows"]}) == sorted(wanted)
+    wanted = sorted(demo.manifest["scenarios"])
+    assert sorted(seen["plan"]["covers"]) == wanted and seen["plan"]["leaves_out"] == [], (seen["plan"]["covers"], seen["plan"]["leaves_out"])
+    assert sorted({row["scenario"] for row in job_of(demo, "compare")["rows"]}) == wanted
+    # those the walk calls not seen are run and named: one whose reach is not known is not among them
+    unseen = [scenario for scenario, how in outcome.items() if how == "not_seen"]
+    assert unseen and set(unseen) < set(wanted), f"the walk calls none of the scenarios not seen, or all of them: {outcome}"
+    assert sorted(seen["plan"]["not_seen"]["scenarios"]) == sorted(unseen), (seen["plan"]["not_seen"], outcome)
+    assert seen["plan"]["not_seen"]["conversations"] == sum(row["runs"] for row in walked if row["outcome"] == "not_seen"), (seen["plan"]["not_seen"], walked)
     if isinstance(design["outcome"], dict) and "scenario" in design["outcome"]:
-        assert design["outcome"]["scenario"] in wanted, "the scenario the design says should move is not compared"
+        assert design["outcome"]["scenario"] not in unseen, "the scenario the design says should move was not seen to be reached"
 
 
 @pytest.mark.parametrize(("kind", "side"), [("smoke", "base"), ("baseline", "base"), ("compare", "change")])

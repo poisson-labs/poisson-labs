@@ -11,6 +11,7 @@ wheels, no build of the lab) is each of its tests' own plain failure, with the o
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -71,7 +72,9 @@ class Journeys:
     def restored(self, name: str, snapshot: str) -> Any:
         """A fresh machine at the path journey A's ran at, holding the home and folder of
         `snapshot`: the paths in the lab's home name that folder, so it is laid back where it
-        was made."""
+        was made. Git's index holds each file's times, which a copy does not keep: git is asked
+        the status of each repo laid, so it looks at the files again and one a person did not
+        edit does not read as changed."""
         self.a()
         machine = self.machine("m")
         source = self.snapshots / snapshot
@@ -87,6 +90,8 @@ class Journeys:
                 else:
                     shutil.copy2(item, dest, follow_symlinks=False)
             del keep
+        for repo in (machine.root / "here").glob("*/.git"):
+            subprocess.run(["git", "status"], cwd=repo.parent, check=True, capture_output=True, timeout=60)
         return machine
 
     def a(self) -> Any:
