@@ -289,7 +289,7 @@ def old_entry_outside(lab: labs.Lab, folder: Path, name: str, commit: str) -> bo
     try:
         if not arms.export(folder, commit, into):
             return False
-        return entry_outside(into)
+        return entry_outside(arms.code_in(folder, into))
     except OSError:
         return False
     finally:

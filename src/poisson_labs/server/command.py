@@ -8,8 +8,12 @@ file. Neither keeps a pid file.
 
 A server that takes the call and does not answer in time is still running, busy with a job or on
 a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
-or `down` still finds it, and the command says it did not answer in time. Only a port where
-nothing listens means the server is gone.
+or `down` still finds it, and the command says it did not answer in time.
+
+Whether a server of this home is running at all is asked of the home's lock, which every server
+holds for as long as it serves, and not of the port alone: another program, or another home's
+server, may have the port of one that was killed. An address nobody of this home serves is
+cleared, and whatever answers there is given no token and asked to stop nothing.
 """
 
 from __future__ import annotations
@@ -39,6 +43,11 @@ STOP_SECONDS = 60.0
 #: on. It is longer than `doctor`'s one second, which writes nothing: here the answer decides
 #: whether the address file is removed and a server is called gone.
 ANSWER_SECONDS = 5.0
+#: The same when nobody holds the home's lock. A server of the lab before 0.1.3 held none, so the
+#: port is still asked who is there, once and briefly.
+UNLOCKED_SECONDS = 1.0
+#: How long a server that `up` gives up on is given to end by itself.
+END_SECONDS = 10.0
 NOT_CLEAN = "the last server did not stop cleanly."
 #: Said when another process holds the home's lock and no server's address answers: a check
 #: serves the home in its own process for as long as it runs, and writes no address.
@@ -147,6 +156,36 @@ def _default_port() -> int | None:
     return int(value)
 
 
+def _own_server(home: Path, port: int | None) -> Any:
+    """What this home's address file leads to: the health document of the home's own server,
+    `SLOW` when that server is there and did not answer in time, or `None` when no server of this
+    home answers there, whatever else does."""
+    if port is None:
+        return None
+    lock = files.take_home(home)
+    files.release_home(lock)
+    # With no lock to ask (`None`), a port that takes the call may be this home's.
+    maybe = lock is None or lock is files.HELD_ELSEWHERE
+    found = probe.reach_health(port, timeout=ANSWER_SECONDS if maybe else UNLOCKED_SECONDS)
+    if found is probe.SLOW:
+        return found if maybe else None
+    return found if probe.is_this_homes(home, found) else None
+
+
+def _end(child: subprocess.Popen[bytes], home: Path, port: int) -> None:
+    """End a server this command started and gives up on, and clear the address it may have
+    written on its way."""
+    child.terminate()
+    try:
+        child.wait(END_SECONDS)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+    held = probe.read_address(home)
+    if held is not None and held[1] == port:
+        files.remove_address(home)
+
+
 def up(port: int | None, foreground: bool) -> int:
     wanted = _default_port() if port is None else port
     if wanted is None:
@@ -156,7 +195,7 @@ def up(port: int | None, foreground: bool) -> int:
     held = probe.read_address(home)
     notes: tuple[str, ...] = ()
     if held is not None:
-        found = None if held[1] is None else probe.reach_health(held[1], timeout=ANSWER_SECONDS)
+        found = _own_server(home, held[1])
         if found is probe.SLOW:
             assert held[1] is not None
             return _slow("up", held[1], "and no second server was started")
@@ -177,6 +216,8 @@ def up(port: int | None, foreground: bool) -> int:
         return _fail(f"poisson up: the home folder could not be written: {home}")
 
     if foreground:
+        if probe.listening(wanted):
+            return _taken(wanted)
         code = _serve_here(home, wanted, folder, notes)
         if code != ALREADY_SERVED_CODE or os.environ.get("POISSON_LAB_BACKGROUND") == "1":
             return code         # started by a background `up`, which says the line itself
@@ -187,21 +228,29 @@ def up(port: int | None, foreground: bool) -> int:
     if free is files.HELD_ELSEWHERE:
         return _fail(ALREADY_SERVED)
     files.release_home(free)
-    if probe.ask(wanted, "/api/v1/health", timeout=1.0) is not None:
+    if probe.listening(wanted):
         return _taken(wanted)
     child = subprocess.Popen([sys.executable, "-m", "poisson_labs", "up", "--foreground", "--port", str(wanted)],  # noqa: S603
                              cwd=str(home), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True, env={**os.environ, "POISSON_LAB_BACKGROUND": "1"})
     deadline = time.monotonic() + START_SECONDS
-    while time.monotonic() < deadline:
-        if child.poll() is not None:
-            if child.returncode == ALREADY_SERVED_CODE:
-                return _fail(ALREADY_SERVED)
-            return _taken(wanted) if child.returncode == 1 else _fail("poisson up: the server could not be started.")
-        found = probe.read_address(home)
-        if found is not None and found[1] == wanted and isinstance(probe.health(wanted), dict):
-            return _report(home, wanted, folder, notes)
-        time.sleep(0.05)
+    answers = False
+    try:
+        while time.monotonic() < deadline:
+            if child.poll() is not None:
+                if child.returncode == ALREADY_SERVED_CODE:
+                    return _fail(ALREADY_SERVED)
+                return _taken(wanted) if child.returncode == 1 else _fail("poisson up: the server could not be started.")
+            found = probe.read_address(home)
+            if found is not None and found[1] == wanted and isinstance(probe.health(wanted), dict):
+                answers = True
+                break
+            time.sleep(0.05)
+    finally:
+        if not answers and child.poll() is None:
+            _end(child, home, wanted)       # given up on, or interrupted: nothing started here is left
+    if answers:
+        return _report(home, wanted, folder, notes)
     return _fail("poisson up: the server did not answer in time. run poisson doctor to see its state.")
 
 
@@ -225,6 +274,13 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
     served by another process nothing is started, and `ALREADY_SERVED_CODE` is given back."""
     from . import serve
 
+    asked = threading.Event()
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        # An interrupt is noted, as a request to end is, and never raised: raised while Python
+        # throws an answer away, it would be dropped. One this process was started to ignore, as
+        # a script's `&` starts it, stays ignored.
+        if hasattr(signal, name) and not (name == "SIGINT" and signal.getsignal(signal.SIGINT) is signal.SIG_IGN):
+            signal.signal(getattr(signal, name), lambda *_: asked.set())
     bind_engines()
     background = os.environ.get("POISSON_LAB_BACKGROUND") == "1"
     held = files.take_home(home)
@@ -236,20 +292,14 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
         files.release_home(held)
         return _taken(port)
     files.write_address(home, port)
-    asked = threading.Event()
-    for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), lambda *_: asked.set())
     by_down = False
     try:
-        if not background:
+        if not background and not asked.is_set():
             _report(home, port, folder, notes)
         while not asked.is_set():
             if running.stopped.wait(0.2):
                 by_down = True      # `poisson down` stopped it, and removes the address file itself
                 break
-    except KeyboardInterrupt:
-        pass
     finally:
         running.close()
         if not by_down:
@@ -267,14 +317,14 @@ def down() -> int:
     _, port = held
     token = files.read_token(home)
     answered: Any = None
+    found = _own_server(home, port)
     if port is not None:
-        found = probe.reach_health(port, timeout=ANSWER_SECONDS)
-        if found is not probe.SLOW and token is not None and isinstance(found, dict):
+        if token is not None and isinstance(found, dict):
             answered = probe.reach(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST")
         if found is probe.SLOW or answered is probe.SLOW:
             return _slow("down", port, "and was not stopped")
     if answered is None or answered[0] != 200 or answered[1] is None:
-        if port is not None:
+        if port is not None and isinstance(found, dict):
             again = probe.reach(port, "/api/v1/health", timeout=ANSWER_SECONDS)
             if again is probe.SLOW:
                 return _slow("down", port, "and was not stopped")

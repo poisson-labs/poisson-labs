@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -104,8 +105,44 @@ def reach_health(port: int, *, timeout: float = 1.0) -> dict[str, Any] | None | 
     if answered is None or isinstance(answered, _Slow):
         return answered
     status, body = answered
-    if status == 200 and body is not None and body.get("schema") == "poisson.api.health/1" and body.get("ok") is True:
-        return body
+    return body if status == 200 and _is_health(body) else False
+
+
+def _is_health(body: Any) -> bool:
+    return isinstance(body, dict) and body.get("schema") == "poisson.api.health/1" and body.get("ok") is True
+
+
+#: How much later than the address file a server may say it started and still be the one that
+#: wrote it: some disks keep a file's time to two seconds.
+FILE_TIME_SECONDS = 2.0
+
+
+def is_this_homes(home: Path, body: Any) -> bool:
+    """Whether what answered `GET /health` at the address in this home's file is the server that
+    wrote it. It gives the lab's own health document, and it started before the file was
+    written: a server that took the port later, another home's say, started after."""
+    if not _is_health(body):
+        return False
+    try:
+        started = datetime.fromisoformat(body["started_at"])
+        return started.timestamp() <= os.stat(home / ADDRESS_NAME).st_mtime + FILE_TIME_SECONDS
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+
+
+def listening(port: int, *, timeout: float = 1.0) -> bool:
+    """Whether a program listens at this port on either loopback address. The server takes
+    `127.0.0.1`, and its links say `localhost`, which a browser may read as `::1` first."""
+    import socket
+
+    for host in ("127.0.0.1", "::1"):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except TimeoutError:
+            return True                 # something is there, and slow to take the connection
+        except OSError:
+            continue
     return False
 
 
@@ -118,9 +155,11 @@ def health(port: int, *, timeout: float = 1.0) -> dict[str, Any] | None | bool:
 
 def state(home: Path | None = None) -> dict[str, Any]:
     """The server's state as `poisson doctor` reports it: `state`, `address`, `started_at`,
-    `contract`, `version`, each `None` where it does not apply."""
+    `contract`, `version`, each `None` where it does not apply. It is `running` only for this
+    home's own server, as `poisson up` and `poisson down` find it (`is_this_homes`)."""
     out: dict[str, Any] = {"state": "stopped", "address": None, "started_at": None, "contract": None, "version": None}
-    held = read_address(home_folder() if home is None else home)
+    base = home_folder() if home is None else home
+    held = read_address(base)
     if held is None:
         return out
     address, port = held
@@ -130,13 +169,15 @@ def state(home: Path | None = None) -> dict[str, Any]:
     found = health(port)
     if found is None:
         return out
-    served = ask(port, "/api/v1/contract") if found is not False else None
+    # The lab's server of another home, on a port this home's had, is another program here.
+    own = found if isinstance(found, dict) and is_this_homes(base, found) else None
+    served = ask(port, "/api/v1/contract") if own is not None else None
     document = served[1] if served is not None and served[0] == 200 else None
     backend = document.get("backend") if document is not None else None
-    if found is False or document is None or document.get("schema") != "poisson.api.contract/1" or not isinstance(backend, dict):
+    if own is None or document is None or document.get("schema") != "poisson.api.contract/1" or not isinstance(backend, dict):
         out["state"] = "other_program"
         return out
-    out.update(state="running", started_at=found.get("started_at") if isinstance(found.get("started_at"), str) else None,
+    out.update(state="running", started_at=own.get("started_at") if isinstance(own.get("started_at"), str) else None,
                contract=document.get("contract") if isinstance(document.get("contract"), str) else None,
                version=backend.get("version") if isinstance(backend.get("version"), str) else None)
     return out

@@ -229,6 +229,7 @@ A test reaches the lab through these alone.
 | `test_kd_demo_screen.py` | KD.58 to KD.61: 92 columns, no home folder or user name, no figure, under 120 seconds |
 | `test_kd_demo_yes.py` | KD.62 to KD.66: where the command starts a run itself and where it still asks, no key looked for, no terminal, the MCP client, a deleted demo's waiting plans |
 | `test_kd_only_what_was_laid.py` | the folders `poisson demo` starts a run in without asking, those it asks about, and whose acceptance the lay keeps |
+| `test_kd_says_what_next.py` | where the demo cannot go on, or waits: what it says and the one thing to do; run inside its own folder |
 | `test_kd_not_the_demos_result.py` | which comparison `poisson demo` shows again when others were made after the demo's |
 | `test_kd_demo_browser.py` | KD.67, KD.72: when the browser is opened, and the command run from uv's cache |
 | `test_kd_demo_export.py` | KD.71: the export script's five pieces |

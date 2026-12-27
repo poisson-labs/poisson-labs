@@ -10,6 +10,9 @@ basis and the file as it stands.
 A change's `old` is the key's own lines in the file as it stands, found exactly once; `new` is the
 same lines with only that key's values set. A change whose every difference is inside a `cited`
 list or a `cites` table is citation-only. The cap is never the subject of a change.
+
+One change needs no other evidence than the file: the agent's `paths` named from the setup's own
+folder, where they are counted from the top of the git checkout, and so miss the agent's code.
 """
 
 from __future__ import annotations
@@ -264,6 +267,15 @@ class _Look:
         old = toml_text.text_of(self.lines, table.start, until)
         return old, toml_text.set_keys(self.lines, table, [("paths", want.get("paths"))], until=until), equal
 
+    def misplaced(self) -> list[str]:
+        """The agent's `paths` that name its code from the setup's own folder, in a file whose
+        paths, counted from the checkout's top as they are, do not hold all of that code."""
+        want, have = self._depends(self.found.agent)
+        held = [one.rstrip("/") for one in have.get("paths") or [] if isinstance(one, str)] if isinstance(have.get("paths"), list) else []
+        if all(any(one == h or one.startswith(h + "/") for h in held) for one in want.get("paths") or []):
+            return []
+        return [one for one in self.found.paths if self.found.place and one in held]
+
     def depends(self, name: str) -> tuple[str | None, str, bool, bool]:
         """`(old, new, values_equal, citations_equal)` for one `[depends]` table and its `cites`."""
         want, have = self._depends(name)
@@ -320,6 +332,9 @@ def _sentence(key: str, look: _Look, citation_only: bool) -> str:
         return "the scenarios in the repo are not the ones poisson.toml holds."
     if key == "outcomes":
         return "the outcomes the entry can end with are not the ones poisson.toml holds."
+    if key == "agent.paths" and look.misplaced():
+        return (f"the paths of poisson.toml are counted from the top of the git checkout, and {', '.join(look.misplaced())} is counted "
+                f"from this folder: the agent's code is in {', '.join(found.from_top(one) for one in found.paths)}.")
     if key == "agent.paths":
         return f"the agent's code is in {', '.join(found.paths)}, and poisson.toml says otherwise."
     if key == f"depends.{found.agent}":
@@ -367,7 +382,7 @@ def pending(folder: str | os.PathLike[str], accepted: str | None) -> list[dict[s
             citation_only = equal and not cites_equal
         if equal and not citation_only:
             continue                                   # the file holds what the evidence proposes
-        if not citation_only and key in basis and basis[key] == digests.get(key):
+        if not citation_only and key in basis and basis[key] == digests.get(key) and not (key == "agent.paths" and look.misplaced()):
             continue                                   # the person's own value, the repo unchanged
         if old is not None and old == new:
             continue

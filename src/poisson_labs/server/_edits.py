@@ -58,6 +58,7 @@ def taken(folder: Path, before: Any, after: str | None, changed: str | None, key
     keys = [value for value in keys if value]
     out: Edit = []
     held = 0
+    folder = tools.checkout_top(folder) or folder           # git names a file from the checkout's top
     with tempfile.TemporaryDirectory(prefix="poisson-edit-") as made:
         work = Path(made)
         old = [name for name in asked if name not in added]

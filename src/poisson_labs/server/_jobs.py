@@ -29,6 +29,7 @@ from typing import Any
 from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
+from . import _measured as measured
 from . import _new as new
 from . import _runs as runs
 from . import _setup as setups
@@ -54,6 +55,9 @@ STOPPED_BY_COST = "max_cost"
 #: One rule (`uncaptured`) for every kind of paid job, the demo recording among them.
 FIRST_VARIABLE = "POISSON_LABS_FIRST_CONVERSATION"
 FIRST_NAME = "first_conversation.json"
+#: The model a run on another model puts the agent on, for the rollout to import the agent under
+#: (`harness/generic.py`). The gateway puts the same model on each of the agent's calls.
+AGENT_MODEL_VARIABLE = "POISSON_LABS_AGENT_MODEL"
 NO_AGENT_STEP = "no_agent_step"
 
 
@@ -747,6 +751,8 @@ class Worker:
         # The rows a person agreed may be sent a key, for this job's gateway: it starts no run
         # that could send on a file with a row that asks and is not among them.
         env[AGREED_VARIABLE] = setups.agreed_variable(setups.read_hosts_agreed(self.lab.home, folder))
+        # Only a job on another model names one, after this: never what the server was started with.
+        env.pop(AGENT_MODEL_VARIABLE, None)
         return env
 
     def watch_the_first(self, name: str, path: Path, ended: threading.Event) -> None:
@@ -796,11 +802,7 @@ class Worker:
         if lost is not None:
             return self._failed(held, "no_recording", lost)
         doc = specs.read(folder / files.SETUP_NAME) or {}
-        commit = tools.commit(folder)
-        changed = tools.changed_files(folder) if commit is not None else None
-        # What the tree holds beyond its commit as the run starts: a later plan tells from it
-        # whether the code has changed since. A side that runs an exported commit has none.
-        tree = tools.tree_digest(folder) if commit is not None and export is None else None
+        changed = tools.changed_files(folder) if tools.is_checkout(folder) else None
         # The change itself, read before anything runs: what the folder holds later is not it.
         edit = edits.taken(folder, baseline["runs"][0].get("commit"), arm.get("commit") if export is not None else None, changed,
                            key_values_in_reach(setup, folder)) if kind == "compare" and baseline is not None and arm.get("kind") in ("working_tree", "ref") else None
@@ -823,16 +825,16 @@ class Worker:
         record = bool(plan.get("record")) and not replay
 
         # The code the run reads: the person's folder, or a commit exported into the job's own.
-        code, setup_file = folder, folder / files.SETUP_NAME
+        code, setup_file, sha = folder, folder / files.SETUP_NAME, None
         if export is not None:
             sha = arm.get("commit")
             if not isinstance(sha, str) or not arms.export(folder, sha, export):
-                return self._failed(held, "tool_failed", arms.why_not(folder, "The commit could not be exported from git."))
+                return self._failed(held, "tool_failed", arms.why_not(folder, "The commit could not be exported from git.", sha))
             # The setup is the person's file as it stands now; the code beside it is the export's.
-            if not arms.place_setup(export, setup_file):
+            code = arms.code_in(folder, export)
+            if not arms.place_setup(code, setup_file):
                 return self._failed(held, "tool_failed", "The setup file could not be put beside the exported commit.")
-            code, setup_file = export, export / setup_file.name
-            commit = {"sha": sha, "branch": None, "dirty": False}
+            setup_file = code / setup_file.name
 
         one = demo_smoke(folder, kind, plan.get("scenarios")) if demo is not None else None
         # A smoke is one conversation of each scenario, whatever the setup's replicates.
@@ -844,7 +846,8 @@ class Worker:
                                replicates=replicates, cost=cost)
         if spec is None:
             return self._failed(held, "setup_invalid", "The setup file could not be read.")
-        core_sha = core.digest(code, setup.data, store=store, repo=setups.checkout_repo(folder), export=export is not None)
+        core_sha = core.digest(code, setup.data, store=store, repo=setups.checkout_repo(folder), export=export is not None,
+                               top=export)
 
         # The gateway, for the life of this job: every model call passes it, recorded or not.
         recording = plan.get("recording")
@@ -855,6 +858,9 @@ class Worker:
         env = self._environment(folder, setup, names, replay=replay)
         env["POISSON_LABS_SETUP"] = str(setup_file)
         env["POISSON_LABS_JOB"] = str(job_folder)       # an evaluation package's home
+        arm_model = arm.get("model") if arm_kind in ("model", "local") else None
+        if arm_model:
+            env[AGENT_MODEL_VARIABLE] = str(arm_model)
         # A paid run whose setup asks for a capture looks at its first conversation. A replay
         # pays for nothing, a smoke is one conversation, and a setup that names no instrument
         # asked for no capture. A pull request's check is a compare job, and is looked at as one.
@@ -866,11 +872,14 @@ class Worker:
             env.pop(FIRST_VARIABLE, None)
         tape = importlib.import_module("poisson_labs.tape")
         pinned = runs.manifest_date(tapes) if replay else pin_date(doc, lab.now())
+        # What the run is about to measure: a later plan tells from it whether the code has
+        # changed since.
+        start = measured.at_start(folder, setup_file, exported=sha, pinned=pinned)
         try:
             session = tape.gateway(
                 mode="replay" if replay else "record" if record else "live", folder=job_folder, side=runs.SIDE, environ=env,
-                cap_usd=str(plan["cap_usd"]), tapes=tapes, commit=commit["sha"] if commit is not None else None,
-                model=arm.get("model") if arm_kind in ("model", "local") else None,
+                cap_usd=str(plan["cap_usd"]), tapes=tapes, commit=start.commit["sha"] if start.commit is not None else None,
+                model=arm_model,
                 local=tape.local_address(os.environ) if arm_kind == "local" else None, pinned_date=pinned,
                 # Each conversation's line says what scenario it ran, as the setup it ran on had it.
                 scenario_sha256=runs.digests(code, setup_file),
@@ -933,19 +942,6 @@ class Worker:
             if seen[theirs] is not None:
                 progress[ours] = seen[theirs]
         progress["spent_usd"] = spent(session)
-        with lab.lock:
-            job["progress"] = progress
-            if run_id is not None:
-                held["runs"] = [{"name": run_name, "role": ROLE[kind], "prove_run": str(run_id), "commit": commit,
-                                 "core_sha256": core_sha, "arm": arm_kind, "spent_usd": progress["spent_usd"],
-                                 **({"tree": tree} if tree is not None else {})}]
-        with self.wake:
-            self.child = None
-            why = self.stopping.get(name)
-            unpriced = self.unpriced.get(name)
-        if out.strip():
-            files.write_atomic(job_folder / "sweep.json", out)        # as printed, whatever comes of it
-
         # What the run left: its rows, read once through Prove's own reader.
         rows: list[dict[str, Any]] | None = None
         if run_id is not None:
@@ -953,6 +949,18 @@ class Worker:
                 rows = stores.rows(store, str(run_id))
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 rows = None
+        with lab.lock:
+            job["progress"] = progress
+            if run_id is not None:
+                held["runs"] = [measured.kept(start, rows, spec, name=run_name, role=ROLE[kind], prove_run=str(run_id), core_sha256=core_sha,
+                                              arm=arm_kind, spent_usd=progress["spent_usd"])]
+        with self.wake:
+            self.child = None
+            why = self.stopping.get(name)
+            unpriced = self.unpriced.get(name)
+        if out.strip():
+            files.write_atomic(job_folder / "sweep.json", out)        # as printed, whatever comes of it
+
         for host in stores.refused_hosts(rows or []):
             lab.log(name, f"A conversation called a host no [[hosts]] row names: {host}")
         for line in stores.left_out(rows or []):

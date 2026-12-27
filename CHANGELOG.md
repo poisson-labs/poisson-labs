@@ -8,6 +8,47 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Changed
 
+- **A run on another model gives the agent that model's name before its code is loaded**, so what a
+  module picks by the name as it is imported is picked for the model that answers.
+- **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing
+  of a file marked `assume-unchanged` or `skip-worktree`, which is every file a sparse checkout
+  leaves out. A run with one edited, or not there, records a commit with changes, and does not
+  stand as a run of that commit. In a sparse checkout that is every run.
+- **`poisson init` names the files of `[depends]` from the top of the git checkout**, as the map and
+  Poisson Graph read them. In a folder of a larger repository, `poisson setup` shows a
+  `poisson.toml` that names them from its own folder what to change.
+- `poisson results preview` shows this folder's own result: that of the system of the folder it is
+  run in, or of the nearest `poisson.toml` above.
+
+### Fixed
+
+- `poisson mcp install` leaves a config file that appears while it runs as it is, removes only the
+  temporary file it made, and refuses a JSON file with a number it would write back rounded. It
+  then prints the entry to add by hand.
+- `poisson doctor` says that another program answers when another home's server has the port this
+  home's server had, in words and in `--json`.
+- The heading of a smoke's plan names the scenario it runs.
+- `poisson demo` refuses a folder that was copied from another machine or home before its first
+  step, with the folder's path and what to do.
+
+## 0.1.4 — 2026-12-26
+
+A release of fixes, most of them to `poisson demo` and the local server. The demo waits for a busy
+machine, starts on a free port when another program has the usual one, and says what to do about a
+folder it cannot use and what it leaves running when it stops. `poisson up` and `poisson down` act
+on your own server, whatever else answers at its address. A system in a folder of a larger git
+repository can be compared with an earlier commit, a comparison that could not run a commit's own
+code stops before it starts, and every run records what code it measured. To upgrade: `pip install
+--upgrade poisson-labs`, or `uv tool upgrade poisson-labs`. Then restart the local server, with
+`poisson down` and `poisson up`: a server still running from an earlier version answers as that
+version does. A team server takes this version with `upgrade`, run with this version's image.
+
+Tested with: poisson-graph 0.2.5, poisson-prove 0.7.4, poisson-trace 0.6.2, poisson-tasks 0.5.0,
+poisson-break 0.3.7, poisson-labs-demo 0.1.0, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
+3.11 to 3.13.
+
+### Changed
+
 - **Every number the local server writes is a JSON number, or `null` where there is none.** In a
   result record, a conversation with no outcome has `null` for `t` and `horizon`.
 - **With `tool_names = "keyed"`, a Break hunt's rows in a result record are keyed too.** `row` and
@@ -17,6 +58,47 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   `#` and what follows them.** A secret in an address's path cannot be told from the path, and
   stays. Two names that would be written alike because of this are kept apart by ` (2)`, ` (3)` at
   the end. `poisson results format` states the rule.
+- **Every run records what code it measured.** Its record holds a digest of the repository's
+  uncommitted changes, the digest of the setup file it loaded, the date its conversations ran on,
+  where the other repositories your setup declares stood, and how many repeats of each conversation
+  finished. Each is `null` where it is not known, as on runs made by earlier versions. The result
+  file of a pull request check leaves out where the other repositories stood.
+- **A system in a folder of a larger git repository is read as part of it.** Its runs record a
+  commit, and comparisons, fix checks and experiments can run an earlier commit.
+- **A comparison, fix check or experiment on a commit stops before anything runs when git would not
+  copy that commit whole**: an `export-ignore` or `export-subst` attribute, or a submodule. The
+  message says which.
+- **`poisson pin verify` says why the code before your change was not run** when its commit could
+  not be copied.
+- **In a pull request check's workflow, a first baseline and the measuring before it share one
+  cap.** Together they spend at most the cap in `poisson.yml`, and each is held to what is left of
+  the month's. A baseline that does not fit what the measuring left is not started, and the status
+  says what the measuring spent.
+
+### Fixed
+
+- The one-time link opens the page you asked for on every kind of page: one that names a system by
+  its id, a run that is planned or going, and either side of a fix check or an experiment. A page
+  another web site asks for is not remembered.
+- The one-time link is used only when you open it. A browser that asks for the page ahead of time
+  leaves it as it was.
+- `poisson up`, `poisson down` and the other commands check that the lab's own server for this home
+  is the one answering before they use it. After a server ended without stopping cleanly, `poisson
+  up` starts a new one and `poisson down` clears what it left, whatever else has the port.
+- `poisson demo` moves to a free port when any other program has the usual one, on either loopback
+  address.
+- A `poisson up` that gives up leaves no server behind, and a demo that stops leaves no run going.
+- Ctrl-C stops `poisson up --foreground` when it is pressed as the server starts, too.
+- `poisson down` says that the server is stopped, and how many jobs it stopped, on a busy machine
+  too: the server sends its answer before it closes.
+- `poisson demo`, stopped or refused, says that the dashboard is still running and how to stop it.
+- With a file of your own in the demo's folder, `poisson demo` says before its first run that it
+  cannot make its edit there and what to do. A `.DS_Store` that Finder writes is no such file.
+- `poisson demo` refuses a folder copied from elsewhere with what to do next.
+- `poisson demo` waits for its plans for as long as the local server is there, and says so when it
+  takes long, as the first one can on a busy machine.
+- Run inside its own folder, `poisson demo` calls it "this folder", and the commands it prints work
+  there.
 
 ## 0.1.3 — 2026-12-25
 

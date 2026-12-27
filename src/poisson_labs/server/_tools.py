@@ -794,47 +794,150 @@ def changed_files(folder: Path) -> str | None:
     does not match a file, and refreshes that data in memory only, so a copied, synced or
     restored checkout, whose stat data matches none of its files, lists only what changed.
     (`git diff --name-only HEAD`, asked without refreshing the index, names every such file.)"""
+    changed = _changed(folder)
+    return None if changed is None else "".join(f"{path}\n" for path in changed)
+
+
+def _changed(folder: Path) -> list[str] | None:
+    """The paths of `changed_files`, each whole: a name may hold a line break."""
     said = git(folder, "status", "--porcelain", "-z", "--untracked-files=no", "--no-renames")
+    return None if said is None else [entry[3:] for entry in said.split("\0") if len(entry) > 3]
+
+
+def _overlooked(top: Path) -> list[str] | None:
+    """The paths git was told to overlook that are not as its index has them: edited, or not
+    there. git's status says nothing of a file marked `assume-unchanged` or `skip-worktree`
+    (every file a sparse checkout leaves out), so each is read here. `None` when git cannot
+    say."""
+    said = git(top, "ls-files", "-v", "--stage", "-z")
     if said is None:
         return None
-    return "".join(f"{entry[3:]}\n" for entry in said.split("\0") if len(entry) > 3)
+    out = []
+    for entry in said.split("\0"):
+        about, tab, path = entry.partition("\t")
+        if not tab:
+            continue
+        tag, mode, ident, _ = about.split(" ")
+        # `S` is `skip-worktree`; a small letter, whichever it is, is `assume-unchanged`.
+        if (tag == "S" or tag.islower()) and not _as_indexed(top, path, mode, ident):
+            out.append(path)
+    return out
+
+
+def _as_indexed(top: Path, path: str, mode: str, ident: str) -> bool:
+    """Whether the working tree holds at a path what git's index names there: a link by where it
+    points, a submodule by the commit it stands on (one never fetched stands on none, and is as
+    it was), and a file by its bytes, where a text may have the line endings git writes on some
+    machines. No filter a checkout names is started for it, so a file git keeps in another form
+    than the folder's is read as an edit."""
+    at = top / path
+    if mode == "160000":
+        return checkout_top(at) != Path(os.path.realpath(at)) or (git(at, "rev-parse", "HEAD") or "").strip() == ident
+    try:
+        if at.is_symlink() != (mode == "120000"):
+            return False
+        data = os.fsencode(os.readlink(at)) if mode == "120000" else at.read_bytes()
+    except OSError:
+        return False
+    kept = hashlib.sha1 if len(ident) == 40 else hashlib.sha256          # git's own name for a content, not a safeguard
+    texts = [data] if mode == "120000" or b"\0" in data else [data, data.replace(b"\r\n", b"\n")]
+    return any(kept(b"blob %d\0" % len(one) + one, usedforsecurity=False).hexdigest() == ident for one in texts)
+
+
+def _overlooks(top: Path) -> bool:
+    """Whether the checkout, or a submodule in it, holds a file that `_overlooked` names."""
+    return bool(_overlooked(top)) or any(_overlooks(top / one) for one in _submodules(top)
+                                         if checkout_top(top / one) == Path(os.path.realpath(top / one)))
 
 
 #: What the lab and Python write into a folder as it runs: never part of the code a run reads.
 _NOT_CODE = (".poisson/", "__pycache__/")
 
 
-def tree_digest(folder: Path) -> str | None:
+#: The digest of a tree that holds nothing beyond its commit, as every export of a commit does.
+CLEAN = hashlib.sha256().hexdigest()
+#: What a tree digest says is at a path where the tree holds nothing to read.
+GONE = "gone"
+
+
+def tree_digest(folder: Path, *, store: str | None = None) -> str | None:
     """A digest of what the working tree holds beyond its commit: each tracked file whose
-    content differs from HEAD and each file git would add (untracked, not ignored), by path
-    and content. Two trees on one commit with the same digest hold the same code. `None`
-    when git cannot say. The lab's own folder and Python's caches are left out: a run writes
-    them."""
-    changed = changed_files(folder)
-    others = git(folder, "ls-files", "--others", "--exclude-standard", "-z")
-    if changed is None or others is None:
+    content differs from HEAD, one git was told to overlook among them, and each file git
+    would add (untracked, not ignored), by path and content. Two trees on one commit with the
+    same digest hold the same code, and a tree with nothing beyond its commit has the digest
+    `CLEAN`. `None` when git cannot say.
+
+    It is of the whole repository, whatever folder of it is asked about, with paths from its
+    top: a system's code may be anywhere in it. A submodule counts by the commit it stands on
+    and by its own tree. Left out are what a run writes: the lab's own folder, Python's caches,
+    and the system's Prove store (`store`, else the one of `folder`)."""
+    top = checkout_top(folder)
+    if top is None:
         return None
-    paths = sorted({*[one for one in changed.splitlines() if one], *[one for one in others.split("\0") if one]})
+    store = store_of(folder) if store is None else store
+    changed, overlooked = _changed(top), _overlooked(top)
+    others = git(top, "ls-files", "--others", "--exclude-standard", "-z")
+    if changed is None or overlooked is None or others is None:
+        return None
+    paths = {*changed, *overlooked, *[one for one in others.split("\0") if one]}
+    here = os.path.relpath(os.path.realpath(store), os.path.realpath(top)).replace(os.sep, "/")
     whole = hashlib.sha256()
-    for rel in paths:
+    # git's status does not say that a submodule holds a file nobody added, so each is asked.
+    for rel in sorted(paths | _submodules(top)):
         if rel.endswith(".pyc") or any(rel.startswith(part) or f"/{part}" in rel for part in _NOT_CODE):
             continue
-        try:
-            held = hashlib.sha256((folder / rel).read_bytes()).hexdigest()
-        except OSError:
-            held = "gone"
+        if rel.startswith(f"{here}/"):
+            continue
+        held = _held_at(top / rel, store)
+        if rel not in paths and (held == GONE or held.endswith(CLEAN)):
+            continue                     # a submodule just as the commit has it, or never fetched
         whole.update(f"{rel}\0{held}\n".encode("utf-8", "surrogateescape"))
     return whole.hexdigest()
 
 
+def _submodules(top: Path) -> set[str]:
+    """The paths of the checkout's submodules, or none where it declares none."""
+    if not (top / ".gitmodules").is_file():
+        return set()
+    listed = git(top, "ls-files", "--stage", "-z") or ""
+    return {one.partition("\t")[2] for one in listed.split("\0") if one.startswith("160000 ")}
+
+
+def _held_at(path: Path, store: str) -> str:
+    """What the working tree holds at one path, as a digest: a file's bytes, where a link
+    points with the bytes of the file it reaches, and for a repository inside this one its
+    commit with its own tree's digest."""
+    if path.is_dir() and not path.is_symlink():
+        if checkout_top(path) != Path(os.path.realpath(path)):
+            return GONE                  # a folder where a file was, or a submodule nobody fetched
+        return f"{(git(path, 'rev-parse', 'HEAD') or '').strip()} {tree_digest(path, store=store)}"
+    try:
+        link = os.readlink(path) if path.is_symlink() else None
+        data = b"" if link is not None and not path.is_file() else path.read_bytes()
+    except OSError:
+        return GONE
+    return ("" if link is None else f"-> {link} ") + hashlib.sha256(data).hexdigest()
+
+
+def checkout_top(folder: Path) -> Path | None:
+    """The top of the git checkout the folder is in, or `None` when it is in none."""
+    said = git(folder, "rev-parse", "--show-toplevel")
+    held = said.rstrip("\r\n") if said else ""
+    return Path(os.path.realpath(held)) if held else None
+
+
 def is_checkout(folder: Path) -> bool:
-    """Whether the system's folder is the top of a git checkout."""
-    top = git(folder, "rev-parse", "--show-toplevel")
-    return top is not None and os.path.realpath(top.strip()) == os.path.realpath(folder)
+    """Whether the system's folder is a git checkout's: its top, or a folder of it that the
+    checkout keeps. A folder the repository around it ignores whole is no part of it."""
+    from poisson_labs.runs import _git as local
+
+    return local.is_checkout(folder)
 
 
 def commit(folder: Path) -> dict[str, Any] | None:
-    """`{sha, branch, dirty}` of the system's folder as it stands, or `None` outside a checkout."""
+    """`{sha, branch, dirty}` of the system's folder as it stands, or `None` outside a checkout.
+    A tracked file that is not as the commit has it makes it dirty, also one git was told to
+    overlook: the code there is not the commit's."""
     if not is_checkout(folder):
         return None
     sha = git(folder, "rev-parse", "HEAD")
@@ -842,8 +945,9 @@ def commit(folder: Path) -> dict[str, Any] | None:
         return None
     branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
     status = git(folder, "status", "--porcelain", "--untracked-files=no")
+    top = checkout_top(folder)
     return {"sha": sha.strip(), "branch": None if branch is None or branch.strip() == "HEAD" else branch.strip(),
-            "dirty": None if status is None else bool(status.strip())}
+            "dirty": None if status is None else bool(status.strip()) or (top is not None and _overlooks(top))}
 
 
 def branch(folder: Path) -> str | None:

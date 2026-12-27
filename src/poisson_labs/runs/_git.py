@@ -1,5 +1,9 @@
-"""The five git commands a local run may ask, and no other: `archive`, `rev-parse`,
-`ls-files`, `status --porcelain` and `diff --name-only`. Each only reads the person's checkout.
+"""The seven git commands a local run may ask, and no other: `archive`, `rev-parse`, `ls-files`,
+`ls-tree`, `cat-file`, `status --porcelain` and `diff --name-only`. Each only reads the person's
+checkout.
+
+A system's folder may be the top of its checkout or any folder of it. `top` says where the
+checkout is and `place` where the folder is in it.
 """
 
 from __future__ import annotations
@@ -8,6 +12,8 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from poisson_labs import _git as gits
@@ -15,7 +21,12 @@ from poisson_labs import _git as gits
 GIT = "git"
 #: git is only asked to read. These keep it from refreshing its own index as a side effect.
 READS_ONLY = ("--no-optional-locks", "-c", "diff.autoRefreshIndex=false")
-ALLOWED = ("archive", "rev-parse", "ls-files", "status", "diff")
+ALLOWED = ("archive", "rev-parse", "ls-files", "ls-tree", "cat-file", "status", "diff")
+#: An archive follows the attributes of the repository alone. The attributes file the person's
+#: own configuration names (or git's own place for one) and the machine's are switched off:
+#: they are on no other machine, and what they leave out or rewrite is not the commit's.
+NO_ATTRIBUTES = ("-c", f"core.attributesFile={os.devnull}")
+NO_MACHINE_ATTRIBUTES = {"GIT_ATTR_NOSYSTEM": "1"}
 TIMEOUT = 60
 #: How a repository's own configuration says it is a partial clone: a remote that promises what
 #: is not here, or the extension that names one.
@@ -37,23 +48,102 @@ def environment() -> dict[str, str]:
     return gits.environment()
 
 
-def ask(folder: Path, *args: str) -> str | None:
-    """What git prints for one question about a folder, or `None` when git is not there, the
-    folder is no checkout, or git refuses."""
+def _asked(folder: Path, args: tuple[str, ...], given: bytes | None = None) -> bytes | None:
+    """The bytes git prints for one question, with `given` as what it reads, or `None`."""
     _checked(args)
     if shutil.which(GIT) is None or not folder.is_dir():
         return None
     try:
-        done = gits.run([*READS_ONLY, *args], cwd=folder, timeout=TIMEOUT)
+        done = gits.run([*READS_ONLY, *args], cwd=folder, timeout=TIMEOUT, **({} if given is None else {"input": given}))
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+    return bytes(done.stdout) if done.returncode == 0 else None
+
+
+def ask(folder: Path, *args: str) -> str | None:
+    """What git prints for one question about a folder, or `None` when git is not there, the
+    folder is no checkout, or git refuses."""
+    said = _asked(folder, args)
+    return None if said is None else said.decode("utf-8", "replace")
+
+
+def top(folder: Path) -> Path | None:
+    """The top of the checkout the folder is in, or `None` when it is in none."""
+    said = ask(folder, "rev-parse", "--show-toplevel")
+    held = said.rstrip("\r\n") if said else ""
+    return Path(held) if held else None
+
+
+def place(folder: Path) -> str:
+    """Where the folder is in its checkout, as a path from the top: `""` for the top itself, and
+    for a folder in no checkout."""
+    return (ask(folder, "rev-parse", "--show-prefix") or "").rstrip("\r\n").rstrip("/")
 
 
 def is_checkout(folder: Path) -> bool:
-    """Whether the folder is the top of a git checkout."""
-    top = ask(folder, "rev-parse", "--show-toplevel")
-    return top is not None and os.path.realpath(top.strip()) == os.path.realpath(folder)
+    """Whether the folder is a git checkout's: its top, or a folder of it that the checkout
+    keeps. A folder the repository around it ignores whole is no part of that repository: its
+    commit says nothing of the code in the folder."""
+    held = top(folder)
+    if held is None:
+        return False
+    if os.path.realpath(held) == os.path.realpath(folder):
+        return True
+    kept = ("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--")
+    # The setup file answers for nearly every system, without a listing of the whole folder.
+    return bool(ask(folder, *kept, "poisson.toml") or ask(folder, *kept, "."))
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One path of a commit: its mode as git writes it, and the id of what it holds."""
+
+    mode: str
+    id: str
+
+
+def tree(folder: Path, commit: str) -> dict[str, Entry] | None:
+    """Every path a commit holds, from the top of the repository, or `None` when git cannot
+    say. The names are git's own bytes, never quoted."""
+    said = _asked(folder, ("ls-tree", "-r", "-z", "--full-tree", commit))
+    if said is None:
+        return None
+    out: dict[str, Entry] = {}
+    for one in said.split(b"\0"):
+        about, tab, name = one.partition(b"\t")
+        if tab:
+            mode, _, ident = about.decode("ascii").split(" ")
+            out[name.decode("utf-8", "surrogateescape")] = Entry(mode, ident)
+    return out
+
+
+def blobs(folder: Path, ids: Sequence[str]) -> list[bytes] | None:
+    """The bytes git holds under each id, asked for at once, or `None` when it does not hold
+    them all."""
+    if not ids:
+        return []
+    said = _asked(folder, ("cat-file", "--batch"), "".join(f"{one}\n" for one in ids).encode("ascii"))
+    out: list[bytes] = []
+    at = 0
+    while said is not None and at < len(said):
+        end = said.find(b"\n", at)
+        words = said[at:end].split(b" ")
+        if end < 0 or len(words) != 3 or words[1] != b"blob":
+            return None                 # `<id> missing`: a partial clone does not hold it
+        size = int(words[2])
+        out.append(said[end + 1:end + 1 + size])
+        at = end + 1 + size + 1
+    return out if len(out) == len(ids) else None
+
+
+def own_attributes(folder: Path) -> str:
+    """The attributes the repository keeps outside its commits, in its `info/attributes`, or
+    `""` when it keeps none."""
+    said = (ask(folder, "rev-parse", "--git-path", "info/attributes") or "").rstrip("\r\n")
+    try:
+        return (Path(folder) / said).read_text(encoding="utf-8", errors="replace") if said else ""
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
 
 
 def partial(folder: Path) -> bool:
@@ -71,6 +161,8 @@ def partial(folder: Path) -> bool:
 
 
 def stream(folder: Path, *args: str) -> subprocess.Popen[bytes]:
-    """One of the five, started with its output left to be read as it comes (an archive)."""
+    """One of the seven, started with its output left to be read as it comes (an archive), and
+    with no attributes but the repository's own."""
     _checked(args)
-    return gits.start([*READS_ONLY, *args], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return gits.start([*READS_ONLY, *NO_ATTRIBUTES, *args], cwd=folder, more=NO_MACHINE_ATTRIBUTES,
+                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)

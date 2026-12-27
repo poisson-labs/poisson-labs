@@ -103,13 +103,16 @@ def held_but_slow(done: subprocess.CompletedProcess, command: str) -> None:
 
 
 def test_down_keeps_the_address_of_a_port_that_takes_a_call_and_never_answers(box: Box) -> None:
-    """Something holds the server's port and gives no answer: `down` keeps the address file and
-    says the server did not answer in time, never that it is not running."""
+    """The home's lock is held, as its server holds it, and the server's port gives no answer:
+    `down` keeps the address file and says the server did not answer in time, never that it is
+    not running."""
+    fcntl = pytest.importorskip("fcntl", reason="the home's lock is a file lock, which this platform does not have")
     box.home.mkdir(mode=0o700)
     (box.home / "service.token").write_text("a" * 64 + "\n", encoding="utf-8")
     line = f"http://127.0.0.1:{box.port}/api/v1\n"
     box.address_file.write_text(line, encoding="utf-8")
-    with socket.socket() as held:
+    with socket.socket() as held, open(box.home / "check.lock", "a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         held.bind(("127.0.0.1", box.port))
         held.listen()
         done = box.run("down")

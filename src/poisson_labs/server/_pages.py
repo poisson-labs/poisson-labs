@@ -1,6 +1,6 @@
 """What a browser is answered outside `/api/v1`.
 
-Two fixed pages for a browser with no session, which hold no data. A browser with a session gets
+Three fixed pages for a browser with no session, which hold no data. A browser with a session gets
 the dashboard's own document, `src/poisson_labs/dashboard/index.html`, on every route, and its
 scripts, styles and fonts under `/_dashboard/` (`_http.py`); `DOCUMENT` here is said only if that
 file is missing from the package.
@@ -33,6 +33,12 @@ USED_OR_OLD = _page(
     "Poisson Labs",
     "<h1>Poisson Labs</h1>\n<p>This link has been used or is more than a minute old.</p>\n"
     "<p>Run <code>poisson up</code> for a new one.</p>")
+
+#: A dashboard page, or a one-time link, that a browser asked for ahead of time. Browsers drop it
+#: and ask again when the person opens the page; it is read only in one that shows it as it came.
+ASKED_AHEAD = _page(
+    "Poisson Labs",
+    "<h1>Poisson Labs</h1>\n<p>Your browser asked for this page before you opened it. Reload the page to open it.</p>")
 
 #: What a browser with a session gets on every route if the dashboard's own document is missing.
 DOCUMENT = _page(

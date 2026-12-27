@@ -31,7 +31,8 @@ PLAN = {"system", "kind", "arm", "from_node", "scenarios", "where", "does", "cal
 JOB = {"system", "kind", "status", "started", "started_at", "ended_at", "progress", "result", "stop_reason", "queued_behind", "where",
        "record"}                                                           # contract 1.3: the result record the job made
 RUN = {"system", "role", "episodes", "cost_usd", "captured", "started", "commit", "prove",
-       "agent_version", "not_versioned"}                                   # contract 1.2: the agent version
+       "agent_version", "not_versioned",                                   # contract 1.2: the agent version
+       "tree", "setup_sha256", "pinned_date", "repos", "repeats"}          # what the run measured
 COMPARISON = {"runs", "arm", "started", "label", "files", "verdict", "sentence", "prove", "tested", "setup_behind", "stopped",
               "ran", "not_read"}
 ROW = {"id", "config_hash", "replicate", "seed", "scenario", "outcome", "ended_at", "tools_called", "rule", "error_type", "cost_usd",

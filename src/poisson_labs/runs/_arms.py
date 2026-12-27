@@ -4,6 +4,14 @@ exported read-only into the job's own folder.
 The person's folder is never changed to run old code: no checkout, stash, branch, commit or
 worktree is made in it. The export holds exactly the files git holds at the commit, and is
 removed when the job ends, whatever its end.
+
+`git archive` does not always give the commit: it leaves out what an `export-ignore` attribute
+names, rewrites a file under `export-subst`, and leaves a submodule's folder empty. A run on
+such an export would not be a run of its commit, so none is made: `in_the_way` says which of
+the three it is, before anything runs.
+
+An export is of the whole repository, from its top. A system in a folder of it is at the same
+place in the export: `code_in`.
 """
 
 from __future__ import annotations
@@ -13,16 +21,35 @@ import re
 import shutil
 import tarfile
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from . import _git as git
 
 _COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 EXPORT_NAME = "ref"
+#: The pattern of an attributes line written in quotes, as C writes a string.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 #: Said when a commit could not be exported from a partial clone. git is never left to fetch
 #: what is missing, so the commit's files have to be here already.
 NOT_HELD = "This clone does not hold that commit's files, and the lab does not fetch them."
+#: The two attributes that make an archive differ from its commit.
+ATTRIBUTES = ("export-ignore", "export-subst")
+SUBMODULE = "submodule"
+#: git's mode of a submodule among a commit's paths.
+_SUBMODULE_MODE = "160000"
+#: What is said for each thing in the way of an export.
+IN_THE_WAY = {
+    "export-ignore": "This repository's git attributes mark files export-ignore, so git leaves them out when the lab copies a commit.",
+    "export-subst": "This repository's git attributes mark files export-subst, so git rewrites them when the lab copies a commit.",
+    SUBMODULE: "That commit holds a submodule, and git leaves its folder empty when the lab copies a commit.",
+}
+#: What the person can do next, for each.
+MEASURE_IT = {
+    "export-ignore": "To measure that commit, check it out and start a full run there.",
+    "export-subst": "To measure that commit, check it out and start a full run there.",
+    SUBMODULE: "To measure that commit, check it out, fetch its submodules with git, and start a full run there.",
+}
 
 
 def resolve(folder: Path, ref: str) -> str | None:
@@ -35,17 +62,83 @@ def resolve(folder: Path, ref: str) -> str | None:
     return found if _COMMIT.fullmatch(found) else None
 
 
+def _names_in(text: str) -> set[str]:
+    """Which of the two attributes a git attributes file sets. A macro that sets one counts:
+    another line may use it. A line that only takes one away (`-export-ignore`) does not."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        quoted = _QUOTED.match(line)            # a pattern with a space in it is written in quotes
+        words = line[quoted.end():].split() if quoted else line.split()[1:]
+        found.update(word for word in words if word in ATTRIBUTES)
+    return found
+
+
+def _attributes(folder: Path, held: Mapping[str, git.Entry]) -> set[str]:
+    """Which of the two attributes is set for a commit with these paths: in any attributes file
+    the commit holds, at the top or below it, or in the repository's own. Raises `OSError`
+    where one of them cannot be read: then it is not known."""
+    files = git.blobs(folder, [entry.id for path, entry in held.items() if path.rsplit("/", 1)[-1] == ".gitattributes"])
+    if files is None:
+        raise OSError("an attributes file of the commit is not held")
+    texts = [*(data.decode("utf-8", "replace") for data in files), git.own_attributes(folder)]
+    return set().union(*map(_names_in, texts))
+
+
+def _reason(folder: Path, held: Mapping[str, git.Entry]) -> str | None:
+    """What stands between a commit with these paths and an export that is the commit, or
+    `None`. Raises `OSError` where that is not known."""
+    if any(entry.mode == _SUBMODULE_MODE for entry in held.values()):
+        return SUBMODULE
+    named = _attributes(folder, held)
+    return next((word for word in ATTRIBUTES if word in named), None)
+
+
+def in_the_way(folder: Path, commit: str) -> str | None:
+    """What keeps an export of this commit from being the commit: `export-ignore` or
+    `export-subst`, set in any attributes file the commit holds or in the repository's own, or
+    `submodule`. `None` when nothing does, and when git cannot say: `export` then makes none."""
+    held = git.tree(folder, commit) if _COMMIT.fullmatch(commit) else None
+    if held is None:
+        return None
+    try:
+        return _reason(folder, held)
+    except OSError:
+        return None
+
+
+def _paths_in(into: Path) -> set[str]:
+    """Every file and link of an export, by its path from the top."""
+    found: set[str] = set()
+    for at, below, names in os.walk(into):
+        links = [one for one in below if os.path.islink(os.path.join(at, one))]
+        found.update(os.path.relpath(os.path.join(at, one), into).replace(os.sep, "/") for one in [*names, *links])
+    return found
+
+
 def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = None) -> bool:
-    """Export a commit with `git archive` into `into`, which is made new: the whole of it, or
-    the files `paths` names, each of which the commit must hold. `False` when the archive could
-    not be made or read; what was written is then removed."""
-    if not _COMMIT.fullmatch(commit):
-        return False
+    """Export a commit with `git archive` into `into`, which is made new: the whole repository
+    from its top, or the files `paths` names from there, each of which the commit must hold.
+
+    The export is the commit or there is none. `False` when something is in the way
+    (`in_the_way`), when the archive could not be made or read, and when the paths it gave are
+    not exactly the ones asked for; what was written is then removed."""
+    top = git.top(folder) if _COMMIT.fullmatch(commit) else None
     remove(into)
+    if top is None:
+        return False
+    try:
+        wanted = _wanted(top, commit, paths)
+    except OSError:
+        return False
+    if wanted is None:
+        return False
     into.mkdir(mode=0o700, parents=True)
     try:
         only = [] if paths is None else ["--", *[f":(literal){path}" for path in paths]]
-        child = git.stream(folder, "archive", "--format=tar", commit, *only)
+        child = git.stream(top, "archive", "--format=tar", commit, *only)
     except OSError:
         remove(into)
         return False
@@ -65,15 +158,45 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
             child.kill()
             child.wait()
             code = 1
-    if not ok or code != 0:
+    if not ok or code != 0 or _paths_in(into) != wanted:
         remove(into)
         return False
     return True
 
 
-def why_not(folder: Path, otherwise: str) -> str:
-    """The sentence for a commit that could not be exported: that the clone does not hold its
-    files, in a partial clone, and `otherwise` in any other checkout."""
+def _wanted(top: Path, commit: str, paths: Sequence[str] | None) -> set[str] | None:
+    """The paths an export has to hold, or `None` when it could not be the commit's. An export
+    of some files is held to those files alone: a rule about another file is not in its way."""
+    held = git.tree(top, commit)
+    if held is None:
+        return None
+    if paths is None:
+        return None if _reason(top, held) is not None else set(held)
+    named = {path: held[path] for path in paths if path in held}
+    if len(named) != len(set(paths)) or "export-subst" in _attributes(top, held):
+        return None
+    return set(named)
+
+
+def code_in(folder: Path, export: Path) -> Path:
+    """Where a system's own folder is in an export: the export's top, or the same folder of it
+    as the system's is of its repository."""
+    place = git.place(folder)
+    return export / place if place else export
+
+
+def refusal(reason: str) -> str:
+    """What a job that needed the export says as it ends, before it ran anything."""
+    return f"{IN_THE_WAY[reason]} Nothing was run. {MEASURE_IT[reason]}"
+
+
+def why_not(folder: Path, otherwise: str, commit: str | None = None) -> str:
+    """The sentence for a commit that could not be exported: what is in the way of one, when
+    `commit` is given and something is; that the clone does not hold its files, in a partial
+    clone; and `otherwise` in any other checkout."""
+    reason = in_the_way(folder, commit) if commit is not None else None
+    if reason is not None:
+        return refusal(reason)
     return NOT_HELD if git.partial(folder) else otherwise
 
 

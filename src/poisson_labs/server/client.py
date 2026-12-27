@@ -6,8 +6,9 @@ The server's address, token and install id are read from the home folder, as `po
 them. Each call carries the client's word (`cli`, `chat`, `mcp` or `action`), the contract
 version, the token and, for a call that makes something, the install id and a fresh
 `Idempotency-Key`; a caller that keys its own calls (the pull request check's run) hands the
-key in, and the install id goes with it. No proxy is used and no redirect followed; an address
-that is not this machine's loopback is never called. The token is never printed.
+key in, and the install id goes with it. `GET /health`, which asks who is there, carries no
+token. No proxy is used and no redirect followed; an address that is not this machine's loopback
+is never called. The token is never printed.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from collections.abc import Callable
 from typing import Any
 
 CONTRACT = "1.1"
+#: The call that asks who is at an address. It needs no token, and is never sent one.
+HEALTH = "/health"
 _ADDRESS = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/api/v1")
 #: The calls that make something, which carry an `Idempotency-Key`.
 _MAKES = (("POST", re.compile(r"/systems")), ("POST", re.compile(r"/systems/[^/]+/setup/proposals")),
@@ -93,13 +96,15 @@ class Lab:
             return {"by": None}
         return {"by": name} if name else {}
 
-    def call(self, method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float = 120.0,
+    def call(self, method: str, path: str, body: dict[str, Any] | None = None, *, timeout: float | None = 120.0,
              key: str | None = None, headers: dict[str, str] | None = None) -> Reply:
         """One call. `key` is the caller's own `Idempotency-Key`, sent with the install id;
-        `headers` are more headers the call asks with (`X-Poisson-Content`). `OSError` when
-        nothing answers (`Unanswered` when what answered was not HTTP)."""
+        `headers` are more headers the call asks with (`X-Poisson-Content`). With a `timeout` of
+        `None` the call waits for as long as the server is there. `OSError` when nothing answers
+        (`Unanswered` when what answered was not HTTP)."""
         more = headers or {}
-        headers = {"X-Poisson-Client": self.client, "X-Poisson-Contract": CONTRACT, "Authorization": f"Bearer {self.token}",
+        headers = {"X-Poisson-Client": self.client, "X-Poisson-Contract": CONTRACT,
+                   **({"Authorization": f"Bearer {self.token}"} if path != HEALTH else {}),
                    "Host": f"127.0.0.1:{self.port}", "Accept": "application/json", **more}
         if body is not None and body.get("by") is not None and self.on_team():
             # The one place a call leaves from: no call site, built or to come, sends a
@@ -175,7 +180,11 @@ def _read(file: Path) -> str | None:
 
 
 def find(client: str, *, home: Path | None = None, timeout: float = 1.0) -> Lab | None:
-    """The local server that is running, or `None` when none answers."""
+    """The local server of this home that is running, or `None`. What answers at the address in
+    the home's file is asked who it is, with no token, and is this home's server only when it
+    says so as the lab does and started before the file was written (`_probe.is_this_homes`)."""
+    from . import _probe as probe
+
     base = home or home_folder()
     address, token, install = _read(base / "service.address"), _read(base / "service.token"), _read(base / "install")
     found = _ADDRESS.fullmatch(address or "")
@@ -183,10 +192,10 @@ def find(client: str, *, home: Path | None = None, timeout: float = 1.0) -> Lab 
         return None
     lab = Lab(int(found.group(1)), token, install, client, base)
     try:
-        health = lab.get("/health", timeout=timeout)
+        health = lab.get(HEALTH, timeout=timeout)
     except OSError:
         return None
-    return lab if health.status == 200 else None
+    return lab if health.status == 200 and probe.is_this_homes(base, health.body) else None
 
 
 #: What a command prints when it started the server itself: the server outlives the command.
@@ -235,25 +244,27 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
 
 def a_free_port() -> tuple[int | None, int | None]:
     """The port `poisson up` would take, and a free one to take in its place when another
-    program is listening there; `None` for the second when the first is free, or none was found."""
+    program is listening there; `None` for the second when the first is free, or none was found.
+    A port is free when nothing listens there on either loopback address."""
     import socket
 
-    from . import command
+    from . import _probe as probe, command
 
     wanted = command._default_port()
     if wanted is None:
         return None, None
-    try:
-        with socket.create_connection(("127.0.0.1", wanted), timeout=1.0):
-            pass
-    except OSError:
+    if not probe.listening(wanted):
         return wanted, None             # nothing answers there: it is free, or `poisson up` will say what is wrong
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.bind(("127.0.0.1", 0))
-            return wanted, int(probe.getsockname()[1])
-    except OSError:
-        return wanted, None
+    for _ in range(10):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as given:
+                given.bind(("127.0.0.1", 0))
+                port = int(given.getsockname()[1])
+        except OSError:
+            break
+        if not probe.listening(port):
+            return wanted, port
+    return wanted, None
 
 
 def ask_for_the_page(port: int, page: str) -> None:

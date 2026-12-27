@@ -233,7 +233,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         planted = trees.plant(into, patch)
     except trees.Refused as refused:
         if refused.reason != "patch_refused":
-            raise gate_1_failed("tool_failed", arms.why_not(folder, "The commit could not be exported from git.")) from refused
+            raise gate_1_failed("tool_failed", arms.why_not(folder, "The commit could not be exported from git.", commit)) from refused
         raise gate_1_failed("patch_refused") from refused
     if planted != file:
         raise gate_1_failed("patch_refused")
@@ -306,6 +306,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         env["POISSON_PROVE_STORE"] = str(store)
         env.pop(PACKAGES_VARIABLE, None)
         env.pop(FIRST_VARIABLE, None)
+        env.pop(jobs.AGENT_MODEL_VARIABLE, None)
         return env
 
     def watch_the_first(path: Path, ended: threading.Event) -> None:

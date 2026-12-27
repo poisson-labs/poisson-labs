@@ -49,7 +49,8 @@ TAPE_SUFFIX = ".jsonl.gz"
 EDITED = ("The demo's recorded replies cover its own two versions. To measure your edit, set a key for the system's model and run it "
           "live, or undo the edit.")
 MADE_EDIT = "The demo has now made one edit for you to measure: {label}, in {file}."
-NOT_MADE = "The demo's one edit was not made: the folder holds changes of your own. To make it yourself: {command}"
+EDIT_NOT_MADE = "The demo's one edit was not made: the folder holds changes of your own."
+NOT_MADE = EDIT_NOT_MADE + " To make it yourself: {command}"
 NO_GIT = "Laying the demo down needs git, and git was not found on this machine. Nothing was written."
 TAKEN = ("{folder} is already there and is not this demo, so nothing was written. Run the chat somewhere else, or use a folder of "
          "your own with poisson --dir FOLDER.")
@@ -278,11 +279,11 @@ def lay(where: Path, *, registration: Any) -> tuple[Installed, Path, bool]:
             done = _git(target, *step)
             if done is None or done.returncode != 0:
                 raise NotLaid("failed", NOT_LAID.format(folder=found.system))
-        # What the lab and Prove keep in the folder is no change of the person's, whatever the
-        # repo's own ignore list says.
+        # What the lab, Prove and Finder keep in the folder is no change of the person's, whatever
+        # the repo's own ignore list says.
         exclude = target / ".git" / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
-        exclude.write_text(".poisson/\nprove-runs/\n", encoding="utf-8")
+        exclude.write_text(".poisson/\nprove-runs/\n.DS_Store\n", encoding="utf-8")
         registration(target)
         _write_record(target, {"demo": found.system, "version": found.version, "change_applied_at": None})
         if not clean(target):

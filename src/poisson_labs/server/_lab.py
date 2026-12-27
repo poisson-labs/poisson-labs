@@ -80,7 +80,6 @@ class Lab:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.logs: dict[str, list[dict[str, Any]]] = {}
         self.codes: dict[str, datetime] = {}
-        self.asked_page: tuple[str, datetime] | None = None
         self.keys: dict[str, dict[str, Any]] = {}
         self.answers: dict[str, dict[str, Any]] = {}
         self._created: dict[str, str | None] = {}
@@ -363,24 +362,6 @@ class Lab:
             code = secrets.token_urlsafe(24)
             self.codes[code] = now
             return code, now
-
-    def remember_page(self, where: str) -> None:
-        """A browser with no session asked for this page. It is told to open from the terminal,
-        and the next one-time link that names no page of its own lands here: so the address a
-        person was given opens what it names, with no code in it. Kept in memory only, one
-        address at a time, for ten minutes. It lets nobody in: a session is still made only by
-        a one-time code."""
-        if 1 < len(where) <= PAGE_LONGEST:
-            with self.lock:
-                self.asked_page = (where, self.clock())
-
-    def take_page(self) -> str | None:
-        """The page remembered, once: it is forgotten as it is given."""
-        with self.lock:
-            held, self.asked_page = self.asked_page, None
-        if held is None or (self.clock() - held[1]).total_seconds() > PAGE_SECONDS:
-            return None
-        return held[0]
 
     def use_code(self, code: str) -> bool:
         with self.lock:
@@ -764,7 +745,8 @@ class Lab:
         """Every run Prove lists for the system's store, each with what the lab knows of it: its
         name, its role, who started it and the commit it ran on, all from the job that made it. A
         run the lab did not make has none of these, and is named from Prove's own number."""
-        from . import _versions as versions     # here, not above: the families read this module
+        from . import _measured as measured     # here, not above: the families read this module
+        from . import _versions as versions
 
         doc = tools.runs_document(folder)
         made = self.run_names(slug)
@@ -791,7 +773,10 @@ class Lab:
                           episodes=episodes, cost_usd=self.run_cost(known, entry),
                           captured={"steps": read["steps"], "text": read["text"]},
                           started=job.get("started") if job else None, commit=known.get("commit") if known else None,
-                          prove=entry)
+                          prove=entry,
+                          # What the run measured. `null` is not known: a run the lab did not
+                          # make, or one an earlier version made. It is never worked out later.
+                          **{key: known.get(key) if known else None for key in measured.KEYS})
             # The agent version the run recorded, `{id, short, tags}`,
             # or `null` with the reason word in `not_versioned`.
             record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)

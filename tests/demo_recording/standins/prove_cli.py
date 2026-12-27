@@ -43,6 +43,10 @@ sweep: the command line, the working folder, whether it was a dry run, the spec'
 replicates, the gateway's mode, the setup file named, the digest of every file in the working
 folder, the exit code, the run made, and when the run began and ended. Each document it prints is
 kept, as printed, under `$POISSON_STANDIN_HOME/dr-printed/`.
+
+The lab stops a job by interrupting its Prove, at whatever moment that falls. The line is written
+all the same: an interrupt after the run's last conversation is ignored, and one before its first
+ends the sweep with a line that says 130.
 """
 
 from __future__ import annotations
@@ -53,6 +57,7 @@ import importlib.util
 import io
 import json
 import os
+import signal
 import sys
 import time
 import tomllib
@@ -117,8 +122,30 @@ def _design(paired: bool) -> dict:
     return {**DESIGN, "test": "mcnemar" if paired else "fisher", **(_how().get("design") or {})}
 
 
+def _hear_no_more() -> None:
+    """The run is over, and what is left is to write it down."""
+    for name in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(name, signal.SIG_IGN)
+
+
+def _deaf_after_the_run(f11: Any) -> None:
+    """From the moment the runs stand-in ends, nothing interrupts what is written after it."""
+    runs = f11.main
+
+    def main(argv: list[str]) -> int:
+        try:
+            return runs(argv)
+        except KeyboardInterrupt:
+            return 130                  # it came between two of the run's own steps
+        finally:
+            _hear_no_more()
+
+    f11.main = main
+
+
 def sweep(kd: Any, argv: list[str]) -> int:
     f11 = kd._f11()
+    _deaf_after_the_run(f11)
     frozen = f11._frozen()
     opts, words = frozen._options(argv)
     dry = bool(opts.get("--dry-run"))
@@ -142,6 +169,15 @@ def sweep(kd: Any, argv: list[str]) -> int:
             f.write(json.dumps(entry) + "\n")
         return code
 
+    try:
+        return _swept(kd, f11, frozen, argv, opts, words, dry, entry, end)
+    except KeyboardInterrupt:
+        _hear_no_more()
+        return end(130)
+
+
+def _swept(kd: Any, f11: Any, frozen: Any, argv: list[str], opts: dict, words: list[str], dry: bool, entry: dict[str, Any],
+           end: Any) -> int:
     how = _how()
     if opts.get("--salt") and opts.get("--pair-with"):
         frozen._record("poisson-prove")

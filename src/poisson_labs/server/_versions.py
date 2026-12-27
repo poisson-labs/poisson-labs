@@ -304,7 +304,7 @@ def commits(version: dict[str, Any]) -> list[dict[str, Any]]:
 
 def requested_at(folder: Path, sha: str) -> str | None:
     """`[model] requested` of the setup file a commit holds, or `None` when it cannot be read."""
-    text = tools.git(folder, "cat-file", "blob", f"{sha}:{files.SETUP_NAME}")
+    text = tools.git(folder, "cat-file", "blob", f"{sha}:./{files.SETUP_NAME}")
     try:
         model = tomllib.loads(text or "").get("model")
     except (tomllib.TOMLDecodeError, RecursionError):

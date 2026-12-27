@@ -3,18 +3,20 @@
 A result record is what the lab would send to Poisson Cloud for one comparison, baseline or run.
 The lab's local server builds it on this machine, by allowlist, and never sends it. These two
 commands are how a person reads it: `preview` prints the record of one named result exactly as
-the server builds it, and `format` prints the record's published format, every field with what
+the server builds it, from this folder's own system, and `format` prints the record's published format, every field with what
 it is and where it comes from, and what never leaves.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Sequence
 from urllib.parse import quote
 
 USAGE = "poisson results preview NAME | poisson results format"
 NOT_REACHED = "The lab's local server could not be reached. Run poisson up, then try again."
+NOT_KNOWN = "This folder's system is not on the local server yet. Run poisson setup, then try again."
 
 
 class WrongLine(Exception):
@@ -38,8 +40,18 @@ def main(rest: Sequence[str]) -> int:
     if lab is None:
         sys.stderr.write(f"poisson results: {NOT_REACHED}\n")
         return 1
+    # The result is the one of the system this folder is in. In a folder of no system there is
+    # none to ask with, and the server finds the result by its name or id alone.
+    from poisson_labs import cli
+
+    setup = cli._find_setup(os.getcwd())
+    system = None if setup is None else lab.system_of(os.path.dirname(setup))
+    if setup is not None and system is None:
+        sys.stderr.write(f"poisson results: {NOT_KNOWN}\n")
+        return 1
+    asked = "" if system is None else f"?system={quote(system, safe='')}"
     try:
-        reply = lab.get(f"/results/{quote(args[1], safe='')}/preview")
+        reply = lab.get(f"/results/{quote(args[1], safe='')}/preview{asked}")
     except OSError:
         sys.stderr.write(f"poisson results: {NOT_REACHED}\n")
         return 1

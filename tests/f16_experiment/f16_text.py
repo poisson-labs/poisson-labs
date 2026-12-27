@@ -165,6 +165,6 @@ def asked_holds(shown: str, question: str) -> bool:
 # --- the contract's and the MCP server's fixed text the MCP lane reads ----------------------------
 
 #: The git subcommands the lab may run in the developer's folder, and no other.
-GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files")
+GIT_ALLOWED = ("archive", "rev-parse", "diff", "status", "log", "ls-files", "ls-tree", "cat-file")
 MONEY = re.compile(r"^[0-9]+(\.[0-9]{1,6})?$")
 NAME = re.compile(r"^[a-z0-9-]+-experiment-[0-9]+$")

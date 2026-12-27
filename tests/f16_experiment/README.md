@@ -81,7 +81,7 @@ Everything `tests/f0_server/README.md` says, and:
 - A `ref` side is exported with `git archive` under `<home>/jobs/<job>/`, in a folder whose name
   the tests do not hold, and Prove runs that side with the export as its working folder. The
   only git commands run in the developer's folder are `archive`, `rev-parse`,
-  `diff --name-only`, `status --porcelain` and `log`.
+  `diff --name-only`, `status --porcelain`, `log`, `ls-files`, `ls-tree` and `cat-file`.
 
 ### The words (EX.11, EX.21 to EX.23)
 

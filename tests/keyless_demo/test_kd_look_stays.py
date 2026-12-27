@@ -242,18 +242,22 @@ def test_run_again_where_both_runs_are_recorded_it_runs_nothing_more(staying: An
     """Run a second time in the same folder, and from inside the demo's own folder, the command
     finds the demo it laid down, says it has already run there, and prints its result again:
     step 6 and the closing from the recorded comparison, and no other step. It asks nothing and
-    starts nothing. At a terminal it opens the change's page again."""
+    starts nothing. At a terminal it opens the change's page again. Inside its own folder it
+    calls the folder "this folder", and the result reads the same otherwise."""
     looker = staying()
     first = run_through(looker)
     folder = first.cwd / system_of(fixture_demo)
     result = [line for line in first.shown().steps[6] if line.strip()]
     for cwd in (first.cwd, folder):
+        named = "this folder" if cwd == folder else f"./{folder.name}"
         done = looker.run("--demo", cwd=cwd, env=env_of(looker))
         assert done.code == 0, done.text[-1500:]
         shown = kd.Shown(done.out)
-        assert kd.ALREADY_RUN.format(folder=folder.name) in " ".join(done.out.split()), done.out[:1500]
+        assert f"This demo has already run in {named}. Here is its result again." in " ".join(done.out.split()), done.out[:1500]
         assert sorted(shown.steps) == [6], f"a step other than the result was printed again: {shown.headings}"
-        assert [line for line in shown.steps[6] if line.strip()] == result, "the result printed again is not the first run's"
+        assert shown.flat(6) == " ".join(" ".join(result).split()).replace(f"./{folder.name}", named), "the result printed again is not the first run's"
+        if cwd == first.cwd:
+            assert [line for line in shown.steps[6] if line.strip()] == result, "the result is laid out another way"
         assert shown.address()[1:3] == (looker.port, folder.name) and kd.OPEN_IT in " ".join(shown.closing)
         assert s.RUN_IT not in done.out
     assert len(looker.opened()) == 1, "with no terminal the page was opened"
