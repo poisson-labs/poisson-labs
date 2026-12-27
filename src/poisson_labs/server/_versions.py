@@ -375,13 +375,13 @@ def measured_alike(one: dict[str, Any], other: dict[str, Any]) -> tuple[bool | N
 
 def _measured_with(entry: dict[str, Any]) -> tuple[str, dict[str, str | None]] | None:
     """The digests of the rules and of each scenario a run was measured with, or `None` when it
-    recorded none of the rules or says nothing of a scenario it simulated. A scenario's digest is
-    `None` when its files could not all be read."""
+    recorded none of the rules or says nothing of a scenario it simulated, or of which those were. A
+    scenario's digest is `None` when its files could not all be read."""
     said = (entry.get("agent_version") or {}).get("measured_with")
     rules, scenarios = (said.get("rules"), said.get("scenarios")) if isinstance(said, dict) else (None, None)
     if not isinstance(rules, str) or not isinstance(scenarios, dict) or not scenarios:
         return None
-    if not set(entry.get("repeats") or ()) <= set(scenarios):
+    if not entry.get("repeats") or not set(entry["repeats"]) <= set(scenarios):
         return None
     return rules, {name: digest if isinstance(digest, str) else None for name, digest in scenarios.items()}
 

@@ -173,7 +173,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
                 model=arm_model,
                 local=tape.local_address(os.environ) if kind == "local" else None, pinned_date=pinned,
                 # Each conversation's line says what scenario it ran, as the code it ran on had it.
-                scenario_sha256=runs.digests(code, setup_file),
+                scenario_sha256=runs.digests(folder, setup_file, commits[side] if kind == "ref" else None),
                 on_cap=lambda: worker._on_cap(name), on_fault=lambda reason, model=None: worker._on_fault(name, str(reason), model))
         except Exception as refused:  # noqa: BLE001 - a setup the gateway cannot start on
             return _failed(worker, held, "setup_invalid", f"The gateway could not start on this setup file: {runs._plain(str(refused), folder)}")

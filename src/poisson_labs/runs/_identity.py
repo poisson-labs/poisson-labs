@@ -14,9 +14,11 @@ the folder as it stands, a commit's export on the disk, or a commit in git's own
 document, or one reason word where there is none. `read` gives the same with what the start of a
 run needs beside it. Nothing is written, and no program but git is started.
 
-Every path is counted from the top of the checkout, also where the system is in a folder of it. A
-module, a prompt file and the settings are found through the source's links, and a link that leads
-to a file of the agent is the agent's too: led elsewhere, it is another agent.
+Every path is counted from the top of the checkout, also where the system is in a folder of it.
+Every link git lists is code, by its text, whatever it leads to: an agent that follows one opens the
+file and never the link, so nothing would tell that it led elsewhere before. A link is followed to
+find a module, the files a part names and the settings, and where one of those cannot be followed
+there is no version.
 """
 
 from __future__ import annotations
@@ -31,11 +33,10 @@ from typing import Any
 
 from poisson_labs import _disk as disk
 from poisson_labs import scenario_files
-from poisson_labs._disk import folded
 
 from . import _digest as digests
 from . import _sources as sources
-from ._sources import Checkout, Commit, Export, Files, Source, Unread, composed
+from ._sources import Astray, Checkout, Commit, Export, File, Files, Source, Unread, above
 
 SCHEMA = "poisson.lab.agent_version_identity/1"
 SETUP_NAME = "poisson.toml"
@@ -115,9 +116,9 @@ def _judges(doc: Mapping[str, Any]) -> list[str]:
 def repo_of(doc: Mapping[str, Any], here: str | None) -> str | None:
     """Which declared repo a checkout is: the name a person recorded (`here`); with none, the
     agent's, when the setup puts its agents in one repo and names no other. `None` when neither
-    says."""
+    says, or a person recorded two (`""`)."""
     if here is not None:
-        return here
+        return here or None
     named = [(part.get("kind"), part["repo"]) for part in _parts(doc) if "repo" in part]
     if not named or not all(isinstance(repo, str) for _, repo in named) or len({repo for _, repo in named}) != 1:
         return None
@@ -150,121 +151,81 @@ def _own_folders(checkout: Checkout, store: Path, files: Files) -> tuple[str, ..
         except (ValueError, RecursionError):
             named = None
         out.append(_join(checkout.place, named if isinstance(named, str) and named else BREAK_FOLDER))
-    out = [composed(one) for one in out if one not in ("", ".", "..") and not one.startswith(("../", "/"))]
-    out += [composed(end) for end in (files.followed(one)[1] for one in out) if end]
-    return tuple(one for one in dict.fromkeys(out) if not _within(composed(checkout.place), [one]))
+    inside = [one for one in out if one not in ("", ".", "..") and not one.startswith(("../", "/"))]
+    places = dict.fromkeys(at for one in inside for at in (files.at(one), files.follow(one).at))
+    return tuple(one for one in places if one and not _within(files.follow(checkout.place).at, [one]))
 
 
-def _is_own(path: str, own: Iterable[str]) -> bool:
-    return "__pycache__" in path.split("/")[:-1] or _within(path, own)
+def _is_own(at: str, own: Iterable[str]) -> bool:
+    return "__pycache__" in at.split("/")[:-1] or _within(at, own)
 
 
-def _above(path: str) -> Iterable[str]:
-    """Each folder a path is in, from the top down."""
-    at = path.find("/")
-    while at > 0:
-        yield path[:at]
-        at = path.find("/", at + 1)
+def _folders(doc: Mapping[str, Any], place: str) -> list[str]:
+    """The folders the agent's modules are looked for in, in Python's order."""
+    return [*(os.path.join(place, one) for one in _texts(_table(doc, "entry").get("pythonpath"))), place]
 
 
-@dataclass(frozen=True)
-class _Named:
-    """What a setup names among the files of a source."""
+def _named(doc: Mapping[str, Any], place: str, files: Files, repo: str, own: tuple[str, ...],
+           setup: Collection[str]) -> tuple[set[str], set[str], dict[str, str | None]] | None:
+    """The files of the code; the `__init__.py` files that are read with them and are nobody else's;
+    and each prompt file as the setup writes it with the file whose content it is (`None` for a
+    folder). `None` where the entry's file is not known."""
+    folders = _folders(doc, place)
 
-    #: The file the entry is in.
-    entry: str | None
-    #: The files of the code.
-    code: list[str]
-    #: Each prompt file as the setup writes it, and the file whose content it is.
-    prompts: dict[str, str]
-    #: Each judge's module: the links on the way to its file, and the file.
-    judges: dict[str, list[str]]
-
-
-def _named(doc: Mapping[str, Any], place: str, files: Files, repo: str, own: tuple[str, ...], setup: Collection[str]) -> _Named:
-    folders = [*(f"{place}/{one}" if place and not one.startswith("/") else one for one in _texts(_table(doc, "entry").get("pythonpath"))), place]
-
-    def way_to(module: str | None) -> list[str]:
-        """The first match in the setup's own folders, in the order Python looks in them, among the
-        files that are there."""
-        relative = (module or "").replace(".", "/")
-        tried = (f"{folder}/{one}" if folder else one for folder in folders for one in (f"{relative}/__init__.py", f"{relative}.py"))
-        return next(filter(None, map(files.way, tried)), []) if module else []
-
-    def turn_way() -> list[str]:
-        """The way to the turn function's file: the one beside the setup file goes first, as the
-        harness imports it from there."""
+    def turn() -> list[str]:
+        """The turn function's file: the one beside the setup file goes first, as the harness
+        imports it from there."""
         module = _module(_table(doc, "conversation").get("turn_target"))
-        beside = files.way(_join(place, f"{module}.py")) if module and "." not in module else []
-        return beside or way_to(module)
+        beside = files.file(os.path.join(place, f"{module}.py")) if module and "." not in module else None
+        return [beside] if beside else files.module(module, folders)
 
     # The harness calls `[entry] target` where there is one, and the turn function elsewhere.
     target = _module(_table(doc, "entry").get("target"))
-    turn = turn_way()
-    entry = way_to(target) if target else turn
+    try:
+        entry = files.module(target, folders) if target else turn()
+    except Astray:
+        entry = []
+    if not entry:
+        return None
     symbols = [*_texts(_table(doc, "pin").get("date_symbols")), *(_table(axis, "apply").get("symbol") for axis in _table(doc, "axes").values())]
-    always = {*entry, *turn, *(one for symbol in symbols for one in way_to(_module(symbol)))}
+    ways = [entry, *([turn()] if target else ()), *(files.module(_module(symbol), folders) for symbol in symbols)]
+    always = {way[-1] for way in ways if way}
 
-    whole, paths, prompts = False, set(), set()
+    # A path that names a link names what is there too, so each is taken where it ends.
+    whole, ends, prompts = False, set(), {}
     for part in _parts(doc):
         if part.get("repo") != repo:
             continue
         if part.get("kind") in CODE_KINDS:
-            held = {one.rstrip("/") for one in _texts(part.get("paths"))} - {""}
+            held = [files.follow(one.lstrip("/")) for one in _texts(part.get("paths"))]
             whole = whole or not held
-            paths |= held
+            ends |= {end.at for end in held if end.known}
         for version in (part, *_table(part, "versions").values()):
-            prompts.update(_texts(version.get("files")) if isinstance(version, Mapping) else ())
-    paths |= set(map(composed, paths))
-    of_the_lab = [one for one in paths if LAB_FOLDER in one.split("/")]
-    content_of = {path: files.name(path) or next(iter(files.way(path)[-1:]), path) for path in sorted(prompts)}
-    not_code = {*prompts, *content_of.values(), *setup}
+            prompts.update({one: files.follow(one.lstrip("/")) for one in _texts(version.get("files"))} if isinstance(version, Mapping) else {})
+    ends |= {end.at for end in prompts.values() if end.kind == sources.FOLDER and end.known}
+    content_of = {path: None if end.kind == sources.FOLDER else files.content_at(end) for path, end in sorted(prompts.items())}
+    of_the_lab = [one for one in ends if LAB_FOLDER in one.split("/")]
+    not_code = {*content_of.values(), *setup}
     measured = _scenarios(digests.tables(doc).values(), place, files)
 
-    def may_be(path: str) -> bool:
-        """Whether nothing but what a part names keeps this file from being code."""
+    def is_code(file: File) -> bool:
+        if file.name in not_code or file.name in always:
+            return file.name not in not_code
         # Another system's own folder of the lab's is no code, unless a path names that folder.
-        others = LAB_FOLDER in path.split("/")[:-1] and not _within(path, of_the_lab)
-        return not (path in not_code or path in measured or others or _is_own(path, own))
-
-    def is_code(path: str) -> bool:
-        if path in not_code:
+        if _is_own(file.at, own) or (LAB_FOLDER in file.at.split("/")[:-1] and not _within(file.at, of_the_lab)):
             return False
-        if path in always:
+        if file.kind == sources.LINK or file.at in ends:
             return True
-        if path in paths:
-            return not _is_own(path, own)
-        return (whole or any(one in paths for one in _above(path))) and may_be(path)
+        return (whole or "" in ends or any(one in ends for one in above(file.at))) and file.name not in measured
 
-    code = set(filter(is_code, files.listed))
-    return _Named(entry[-1] if entry else None, sorted(code | _leading_to({*code, *content_of.values()}, files, may_be)), content_of,
-                  {module: way_to(module) for module in _judges(doc)})
-
-
-def _leading_to(held: Iterable[str], files: Files, may_be: Any) -> set[str]:
-    """The links that lead to one of these files, or to a folder that holds one. An agent that
-    follows a link by itself opens the file it leads to and never the link, so nothing would tell
-    which file it chose."""
-    reached = {folded(one) for path in held for one in ("", *_above(path), path)}
-    ends = {path: end for path, end in ((path, files.followed(path)[1]) for path in files.links if may_be(path)) if end is not None}
-    out: set[str] = set()
-    while more := {path for path, end in ends.items() if path not in out and folded(end) in reached}:
-        out |= more                             # and a link to a folder that holds one of these
-        reached.update(folded(one) for path in more for one in (*_above(path), path))
-    return out
+    code = {file.name for file in files.listed.values() if is_code(file)}
+    return code, {one for way in ways for one in way} - code - not_code, content_of
 
 
 def _scenarios(tables: Iterable[Mapping[str, Any]], place: str, files: Files) -> frozenset[str]:
     """The listed files that are these scenarios' own, by the patterns of their tables."""
     patterns = scenario_files.patterns({"scenarios": list(tables)})
-    beneath = files.beneath(place) if patterns else {}
-    return frozenset(beneath[path] for path in scenario_files.found(patterns, sorted(beneath)))
-
-
-def _with_their_ends(paths: Collection[str], files: Files) -> frozenset[str]:
-    """These files, and for each that is a link what it goes through and leads to."""
-    followed = [files.followed(path) for path in files.links if path in paths]
-    return frozenset({*paths, *(files.name(one) or one for links, end in followed for one in (*links, end) if one)})
+    return frozenset(files.matching(patterns, place).values() if patterns else ())
 
 
 # --- one reading ----------------------------------------------------------------------------------
@@ -284,12 +245,11 @@ class Reading:
     rules: str | None = None
     scenarios: Mapping[str, str | None] = field(default_factory=dict)
     _doc: Mapping[str, Any] = field(default_factory=dict)
-    #: The setup file and the links on the way to it, and the digest of its bytes.
+    #: The setup file and, where it is a link, the file it leads to, and the digest of its bytes.
     _setup: tuple[tuple[str, ...], str] = ((), "")
     _place: str = ""
-    _files: Files | None = None
+    _files: Files = field(default_factory=lambda: Files(None))
     _contents: Mapping[str, str | None] = field(default_factory=dict)
-    _judges: Mapping[str, list[str]] = field(default_factory=dict)
     _own: tuple[str, ...] = ()
     #: The files a run is measured with: those of the scenarios it simulates, and its judges'.
     _measured: frozenset[str] = frozenset()
@@ -297,7 +257,7 @@ class Reading:
     def as_listed(self, path: str) -> list[str]:
         """The files git lists by this name: itself, or with none, each that a disk may take for
         it. Empty for a file git does not list."""
-        return [] if self._files is None else self._files.as_listed(path)
+        return self._files.as_listed(path)
 
     def covers(self, path: str) -> bool:
         """Whether an edit to this file is another version."""
@@ -306,71 +266,74 @@ class Reading:
     def accounted(self, path: str) -> bool:
         """Whether a run may open this file and keep its version: the version covers it, the run
         is measured with it, it is the setup file, or our own tools write it."""
-        return self.covers(path) or path in self._setup[0] or path in self._measured or _is_own(path, self._own)
+        return self.covers(path) or path in self._setup[0] or path in self._measured or self._is_own(path)
+
+    def _is_own(self, path: str) -> bool:
+        return _is_own(self._files.at(path), self._own)
 
     def changed(self, setup_file: Path) -> list[str]:
         """The files of the version that are not as they were read: edited, gone, or no longer to
         be read. The files are not listed again: a run may write files of its own."""
         def now(path: str) -> str | None:
             try:
-                return None if self._files is None else self._files.contents([path]).get(path)
+                return self._files.contents([path]).get(path)
             except Unread:
                 return None
 
         edited = [path for path, held in sources.each(now, self._contents).items() if held != self._contents[path]]
-        return sorted([*edited, *([] if _bytes_digest(setup_file) == self._setup[1] else self._setup[0][:1])])
+        return sorted([*edited, *([] if file_digest(setup_file) == self._setup[1] else self._setup[0][:1])])
 
     def measured_with(self) -> dict[str, Any]:
         """What the run was measured with, read a second time: a digest that is not what it was
         is `None`."""
-        rules, made = (None, {}) if self._files is None else _measuring(self._doc, self._place, self._files, self._contents, self._judges, self.scenarios)
+        self._files.forget()
+        rules, made, _ = _measuring(self._doc, self._place, self._files, self._contents, self.scenarios)
         return {"rules": self.rules if self.rules == rules else None,
                 "scenarios": {one: held if made.get(one) == held else None for one, held in self.scenarios.items()}}
 
 
-def _bytes_digest(file: Path) -> str | None:
+def file_digest(file: Path) -> str | None:
+    """The hex SHA-256 of a file's bytes, or `None` for one that cannot be read."""
     try:
         return hashlib.sha256(disk.regular(file)).hexdigest()
     except OSError:
         return None
 
 
-def _measuring(doc: Mapping[str, Any], place: str, files: Files, contents: Mapping[str, str | None], judges: Mapping[str, list[str]],
-               scenarios: Collection[str]) -> tuple[str | None, dict[str, str]]:
-    """The digest of the rules, with the content of each judge's file, and these scenarios' digests
-    by the lab's one rule for them."""
-    ends = {module: way[-1] if way else None for module, way in judges.items()}
+def _measuring(doc: Mapping[str, Any], place: str, files: Files, contents: Mapping[str, str | None],
+               scenarios: Collection[str]) -> tuple[str | None, dict[str, str], frozenset[str]]:
+    """The digest of the rules, with the content of each judge's file and of the packages above it;
+    these scenarios' digests by the lab's one rule for them; and the judges' files."""
+    rules, judged = None, frozenset[str]()
     try:
-        held = {**files.contents(sorted({path for path in ends.values() if path is not None and path not in contents})), **contents}
-        rules = digest({**measuring_tables(doc), "judges": [[module, None if path is None else held.get(path)] for module, path in ends.items()]})
+        ways = {module: files.module(module, _folders(doc, place)) for module in _judges(doc)}
+        judged = frozenset(path for way in ways.values() for path in way)
+        held = {**files.contents(judged - contents.keys()), **contents}
+        rules = digest({**measuring_tables(doc), "judges": [[module, *(map(held.get, reversed(way)) if way else [None])] for module, way in ways.items()]})
     except Unread:
-        rules = None
-
-    def listed() -> dict[str, str]:
-        return {path: files.listed[name].at for path, name in files.beneath(place).items()}
-
-    return rules, digests.of_files(doc, listed, only=scenarios)
+        pass
+    return rules, digests.of_files(doc, lambda: (files, place), only=scenarios), judged
 
 
 def read(checkout: Checkout | None, *, here: str | None, store: Path, source: Source = None, setup_file: Path | None = None,
-         model: str | None = None, scenarios: Iterable[str] = (), known: Mapping[tuple[str, str], str] | None = None) -> Reading:
+         model: str | None = None, scenarios: Iterable[str] = ()) -> Reading:
     """Read a source as one agent. `here` is the name a person recorded for the checkout and
     `store` the system's Prove store. `setup_file` is the file a run is given, `None` for the
     source's own; `model` the model a run puts the agent on, `None` for the one the setup asks
-    for; `scenarios` the ones a run simulates, of a source that is on the disk; and `known` what
-    another reading's files held. Whatever cannot be read is said as a reason and never raised."""
+    for; and `scenarios` the ones a run simulates, of a source that is on the disk. Whatever cannot
+    be read is said as a reason and never raised."""
     if checkout is None:
         return Reading(reason=NOT_A_CHECKOUT)
     try:
-        return _read(checkout, here, store, source, setup_file, model, scenarios, known or {})
+        return _read(checkout, here, store, source, setup_file, model, scenarios)
     except (Unread, OSError, ValueError):       # a `ValueError` is a name no file can have
         return Reading(reason=FILES_NOT_READ)
 
 
 def _read(checkout: Checkout, here: str | None, store: Path, source: Source, setup_file: Path | None, model: str | None,
-          scenarios: Iterable[str], known: Mapping[tuple[str, str], str]) -> Reading:
+          scenarios: Iterable[str]) -> Reading:
     place, setup_path = checkout.place, _join(checkout.place, SETUP_NAME)
-    files = sources.files_of(checkout, source, known=known)
+    files = sources.files_of(checkout, source)
     if setup_file is None and source is None:
         setup_file = checkout.folder / SETUP_NAME
     try:
@@ -382,34 +345,35 @@ def _read(checkout: Checkout, here: str | None, store: Path, source: Source, set
     if not isinstance(system.get("id"), str) or not system["id"]:
         return Reading(reason=SETUP_UNREADABLE)
     repo = repo_of(doc, here)
-    own, setup = _own_folders(checkout, store, files), tuple(dict.fromkeys([composed(setup_path), *files.way(setup_path)]))
+    own = _own_folders(checkout, store, files)
+    setup = tuple(dict.fromkeys(map(files.name, (files.at(setup_path), files.follow(setup_path).at))))
     named = None if repo is None else _named(doc, place, files, repo, own, setup)
-    if named is None or named.entry is None:
+    if named is None:
         return Reading(reason=REPO_UNKNOWN)
-    if source is None:
-        # A prompt file is named by the setup, so it is read where it is, also when git ignores it.
-        for path in named.prompts:
-            if named.prompts[path] not in files.listed and _join("", path) == path and not path.startswith(("/", "../")):
-                files.add(path)
-    contents = {**dict.fromkeys([*named.code, *named.prompts.values()]), **files.contents([*named.code, *named.prompts.values()])}
-    code = [[path, contents[path]] for path in sorted(named.code) if contents[path] is not None]
+    names, packages, prompts = named
+    covered = sorted({*names, *packages, *(held for held in prompts.values() if held is not None)})
+    contents = {**dict.fromkeys(covered), **files.contents(covered)}
+    # An empty `__init__.py` that no part names is watched, and says nothing of the agent.
+    names |= {path for path in packages if contents[path] != sources.EMPTY}
+    code = [[path, contents[path]] for path in sorted(names) if contents[path] is not None]
     document = {"schema": SCHEMA, "system": system["id"], "code": digest(code),
                 "setup": digest(agents_tables(doc)), "models": {"agent": model if model is not None else _table(doc, "model").get("requested")},
-                "prompt_files": [{"path": path, "content": contents[held]} for path, held in named.prompts.items()]}
+                "prompt_files": [{"path": path, "content": None if held is None else contents[held]} for path, held in prompts.items()]}
     asked = list(scenarios)
-    rules, made = _measuring(doc, place, files, contents, named.judges, asked) if asked else (None, {})
+    rules, made, judged = _measuring(doc, place, files, contents, asked) if asked else (None, {}, frozenset())
     # Nothing is written down of a scenario the run does not simulate, so an agent that opens such a
     # one's file has used a file nobody named.
-    cases = _with_their_ends(_scenarios([table for one, table in digests.tables(doc).items() if one in asked], place, files), files)
+    cases = _scenarios([table for one, table in digests.tables(doc).items() if one in asked], place, files)
+    ends = {files.name(files.follow(files.listed[path].at).at) for path in cases}
     return Reading(document, None, {key: system[key] if isinstance(system.get(key), str) else None for key in ("version", "parent")},
                    rules, {one: made.get(one) for one in asked}, doc, (setup, hashlib.sha256(data or b"").hexdigest()), place, files,
-                   contents, named.judges, own, cases.union(*named.judges.values()))
+                   contents, own, cases | ends | judged)
 
 
 def lists_any(checkout: Checkout, reading: Reading, paths: Iterable[str]) -> bool:
     """Whether git lists one of these files in the person's checkout, where a run of a commit's
     copy has none of its files: the setup file and what our own tools write are not counted."""
-    wanted = {path for path in paths if path not in reading._setup[0] and not _is_own(path, reading._own)}
+    wanted = {path for path in paths if path not in reading._setup[0] and not reading._is_own(path)}
     if not wanted:
         return False
     here = sources.files_of(checkout)
@@ -427,9 +391,9 @@ def identity(folder: Path, *, here: str | None, store: Path) -> dict[str, Any] |
 
 def is_home(reading: Reading, checkout: Checkout, commit: str, *, here: str | None, store: Path, model: str | None) -> bool:
     """Whether a commit, read by itself with its own setup file, is the version of a reading."""
-    held = read(checkout, here=here, store=store, source=Commit(commit), model=model, known=reading._files.known if reading._files is not None else None)
+    held = read(checkout, here=here, store=store, source=Commit(commit), model=model)
     return held.document is not None and held.document == reading.document
 
 
 __all__ = ["CODE_KINDS", "FILES_NOT_READ", "NOT_A_CHECKOUT", "REPO_UNKNOWN", "SCHEMA", "SETUP_NAME", "SETUP_UNREADABLE", "Checkout", "Commit", "Export",
-           "Reading", "Source", "Unread", "agents_tables", "digest", "identity", "is_home", "lists_any", "measuring_tables", "read", "repo_of"]
+           "Reading", "Source", "Unread", "agents_tables", "digest", "file_digest", "identity", "is_home", "lists_any", "measuring_tables", "read", "repo_of"]

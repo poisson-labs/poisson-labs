@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,7 +79,7 @@ def listing(folder: Path, command: str, *args: str, more: Mapping[str, str] | No
 def top(folder: Path) -> Path | None:
     """The top of the checkout the folder is in, or `None` when it is in none or git cannot say."""
     said = _asked(folder, ("rev-parse", "--show-toplevel"))
-    held = os.fsdecode(said.removesuffix(b"\n").removesuffix(b"\r")) if said else ""
+    held = os.fsdecode(said.removesuffix(b"\n")) if said else ""
     return Path(held) if held else None
 
 
@@ -132,23 +133,17 @@ def tree(folder: Path, commit: str) -> dict[str, Entry] | None:
     return out
 
 
-def blobs(folder: Path, ids: Sequence[str]) -> list[bytes] | None:
-    """The bytes git holds under each id, asked for at once, or `None` when it does not hold
-    them all."""
+def blobs(folder: Path, ids: Sequence[str], paths: Sequence[str] | None = None) -> list[bytes] | None:
+    """The bytes git holds under each id, asked for at once, or `None` when it does not hold them
+    all. With `paths`, the path each has, they are as git lays them in a folder: with the ends of
+    lines and the filters the repository's attributes name."""
     if not ids:
         return []
-    said = _asked(folder, ("cat-file", "--batch"), "".join(f"{one}\n" for one in ids).encode("ascii"))
-    out: list[bytes] = []
-    at = 0
-    while said is not None and at < len(said):
-        end = said.find(b"\n", at)
-        words = said[at:end].split(b" ")
-        if end < 0 or len(words) != 3 or words[1] != b"blob":
-            return None                 # `<id> missing`: a partial clone does not hold it
-        size = int(words[2])
-        out.append(said[end + 1:end + 1 + size])
-        at = end + 1 + size + 1
-    return out if len(out) == len(ids) else None
+    mark = uuid.uuid4().hex
+    asked = "".join(f"{one}\n" if paths is None else f"{one} {path}\n" for one, path in zip(ids, paths or ids, strict=True))
+    said = _asked(folder, ("cat-file", f"--batch={mark}", *(() if paths is None else ("--filters",))), asked.encode("utf-8", "surrogateescape"))
+    out = [one[:-1] for one in (said or b"").split(f"{mark}\n".encode())[1:]]
+    return out if len(out) == len(ids) else None        # `<id> missing`: a partial clone does not hold it
 
 
 def holds(folder: Path, ids: Sequence[str]) -> bool:
@@ -166,7 +161,7 @@ def own_attributes(folder: Path) -> str:
     if not said:
         raise OSError("git does not say where the repository's own attributes are")
     try:
-        return disk.regular(Path(folder) / said.rstrip("\r\n")).decode("utf-8", "replace")
+        return disk.regular(Path(folder) / said.removesuffix("\n")).decode("utf-8", "replace")
     except (FileNotFoundError, NotADirectoryError):
         return ""
 
@@ -176,10 +171,10 @@ def partial(folder: Path) -> bool:
     Read from the repository's own configuration file, where `git clone --filter` writes it;
     `False` when the folder is no checkout or the file cannot be read."""
     said = ask(folder, "rev-parse", "--git-common-dir")
-    if not said or not said.strip():
+    if not said:
         return False
     try:
-        held = (Path(folder) / said.strip() / "config").read_text(encoding="utf-8", errors="replace")
+        held = (Path(folder) / said.removesuffix("\n") / "config").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
     return _PARTIAL.search(held) is not None

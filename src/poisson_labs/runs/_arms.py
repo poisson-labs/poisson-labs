@@ -7,11 +7,9 @@ removed when the job ends, whatever its end.
 
 `git archive` does not always give the commit: it leaves out what an `export-ignore` attribute
 names, rewrites a file under `export-subst`, and leaves a submodule's folder empty. A run on
-such an export would not be a run of its commit, so none is made: `in_the_way` says which of
-the three it is, before anything runs.
-
-Nor would one on an export whose link leads out of the commit: what it finds there is of no
-commit. Every other link is in the export with the text the commit has.
+such an export would not be a run of its commit, so none is made. Nor would one on an export whose
+link leads out of the commit: what it finds there is of no commit. `in_the_way` says which of the
+four it is, before anything runs. Every other link is in the export with the text the commit has.
 
 An export is of the whole repository, from its top. A system in a folder of it is at the same
 place in the export: `code_in`.
@@ -27,8 +25,6 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from poisson_labs import _disk as disk
-
 from . import _git as git
 from . import _sources as sources
 
@@ -41,19 +37,19 @@ _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 NOT_HELD = "This clone does not hold that commit's files, and the lab does not fetch them."
 #: The two attributes that make an archive differ from its commit.
 ATTRIBUTES = ("export-ignore", "export-subst")
-SUBMODULE = "submodule"
-#: git's modes of a submodule and of a link among a commit's paths.
-_SUBMODULE_MODE, _LINK_MODE = "160000", "120000"
+SUBMODULE, LINK = "submodule", "link"
+#: git's mode of a submodule among a commit's paths.
+_SUBMODULE_MODE = "160000"
 #: What is said for each thing in the way of an export.
 IN_THE_WAY = {
     "export-ignore": "This repository's git attributes mark files export-ignore, so git leaves them out when the lab copies a commit.",
     "export-subst": "This repository's git attributes mark files export-subst, so git rewrites them when the lab copies a commit.",
     SUBMODULE: "That commit holds a submodule, and git leaves its folder empty when the lab copies a commit.",
+    LINK: "A link in that commit leads out of the repository, so the lab does not copy the commit.",
 }
 #: What the person can do next, for each.
 MEASURE_IT = {
-    "export-ignore": "To measure that commit, check it out and start a full run there.",
-    "export-subst": "To measure that commit, check it out and start a full run there.",
+    **dict.fromkeys((*ATTRIBUTES, LINK), "To measure that commit, check it out and start a full run there."),
     SUBMODULE: "To measure that commit, check it out, fetch its submodules with git, and start a full run there.",
 }
 
@@ -93,24 +89,37 @@ def _attributes(folder: Path, held: Mapping[str, git.Entry]) -> set[str]:
     return set().union(*map(_names_in, texts))
 
 
-def _reason(folder: Path, held: Mapping[str, git.Entry]) -> str | None:
+def _links(top: Path, held: Mapping[str, git.Entry]) -> dict[str, str] | None:
+    """The text of each link among these paths, or `None` where one leads out of them, by a whole
+    path or to a folder above. One that leads nowhere, or round in a circle, does so in the export
+    as in the commit. Raises `OSError` where git does not give them."""
+    try:
+        files = sources.stored(top, held)
+        return None if any(files.follow(path).kind == sources.OUTSIDE for path in files.links) else files.links
+    except sources.Unread as wrong:
+        raise OSError("a link of the commit is not held") from wrong
+
+
+def _reason(top: Path, held: Mapping[str, git.Entry]) -> str | None:
     """What stands between a commit with these paths and an export that is the commit, or
     `None`. Raises `OSError` where that is not known."""
     if any(entry.mode == _SUBMODULE_MODE for entry in held.values()):
         return SUBMODULE
-    named = _attributes(folder, held)
-    return next((word for word in ATTRIBUTES if word in named), None)
+    named = _attributes(top, held)
+    return next((word for word in ATTRIBUTES if word in named), LINK if _links(top, held) is None else None)
 
 
 def in_the_way(folder: Path, commit: str) -> str | None:
     """What keeps an export of this commit from being the commit: `export-ignore` or
-    `export-subst`, set in any attributes file the commit holds or in the repository's own, or
-    `submodule`. `None` when nothing does, and when git cannot say: `export` then makes none."""
-    held = git.tree(folder, commit) if _COMMIT.fullmatch(commit) else None
-    if held is None:
+    `export-subst`, set in any attributes file the commit holds or in the repository's own,
+    `submodule`, or a `link` that leads out of it. `None` when nothing does, and when git cannot
+    say: `export` then makes none."""
+    top = git.top(folder) if _COMMIT.fullmatch(commit) else None
+    held = None if top is None else git.tree(top, commit)
+    if top is None or held is None:
         return None
     try:
-        return _reason(folder, held)
+        return _reason(top, held)
     except OSError:
         return None
 
@@ -159,7 +168,10 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
         for path, to in links.items():
             at = os.path.join(os.fsencode(into), path.encode("utf-8", "surrogateescape"))
             os.makedirs(os.path.dirname(at), exist_ok=True)
-            os.symlink(to, at)
+            os.symlink(to.encode("utf-8", "surrogateescape"), at)
+        # This disk may take one name for another, and so lead a link where the commit does not.
+        copy = os.path.realpath(into)
+        ok = all(os.path.commonpath((copy, os.path.realpath(into / os.fsdecode(path.encode("utf-8", "surrogateescape"))))) == copy for path in links)
     except (tarfile.TarError, OSError, ValueError):
         ok = False
     finally:
@@ -178,34 +190,14 @@ def export(folder: Path, commit: str, into: Path, paths: Sequence[str] | None = 
 
 
 def takes(folder: Path, commit: str) -> bool:
-    """Whether `export` would copy this commit: nothing is in the way of it, no link leads out of
-    it, and this clone holds its files. Nothing is copied."""
+    """Whether `export` would copy this commit: nothing is in the way of it, and this clone holds
+    its files. Nothing is copied."""
     top = git.top(folder) if _COMMIT.fullmatch(commit) else None
-    if top is None:
-        return False
     try:
-        wanted = _wanted(top, commit, None)
-        if wanted is None or _links(top, wanted) is None:
-            return False
+        wanted = None if top is None else _wanted(top, commit, None)
     except OSError:
         return False
-    return not git.partial(top) or git.holds(top, [entry.id for entry in wanted.values()])
-
-
-def _links(top: Path, wanted: Mapping[str, git.Entry]) -> dict[str, bytes] | None:
-    """The text of each link among these paths, or `None` where one leads out of them, by a whole
-    path or to a folder above. One that leads nowhere, or round in a circle, does so in the export
-    as in the commit. Raises `OSError` where git does not give them."""
-    names = [path for path, entry in wanted.items() if entry.mode == _LINK_MODE]
-    held = git.blobs(top, [wanted[path].id for path in names])
-    if held is None:
-        raise OSError("a link of the commit is not held")
-    texts = {f"/{path}": to.decode("utf-8", "surrogateescape") for path, to in zip(names, held, strict=True)}
-    for path in texts:
-        links, end = disk.followed(path, texts.get, closed=True)
-        if end is None and len(links) <= disk.MOST_LINKS:
-            return None
-    return dict(zip(names, held, strict=True))
+    return top is not None and wanted is not None and (not git.partial(top) or git.holds(top, [entry.id for entry in wanted.values()]))
 
 
 def _wanted(top: Path, commit: str, paths: Sequence[str] | None) -> dict[str, git.Entry] | None:

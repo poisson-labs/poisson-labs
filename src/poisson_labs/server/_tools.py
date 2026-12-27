@@ -922,7 +922,7 @@ def _held_at(path: Path, store: str) -> str:
 def checkout_top(folder: Path) -> Path | None:
     """The top of the git checkout the folder is in, or `None` when it is in none."""
     said = git(folder, "rev-parse", "--show-toplevel")
-    held = said.rstrip("\r\n") if said else ""
+    held = said.removesuffix("\n") if said else ""
     return Path(os.path.realpath(held)) if held else None
 
 

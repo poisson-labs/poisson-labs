@@ -846,12 +846,10 @@ class Setup:
 
 
 def folder_files(folder: Path) -> list[str] | None:
-    """The files of a system's folder as the setup reader lists them: the ones git lists, tracked
-    and untracked but not ignored, less any reached through a link that leaves the folder; each
-    a path from the folder. `None` when the reader cannot say, which checks no pattern."""
+    """The files of a system's folder that a scenario may name: the ones its digest is looked for
+    in, each a path from the folder. `None` when that is not known, which checks no pattern."""
     try:
-        reader = importlib.import_module("poisson_labs.setup")
-        return list(reader.files_of(str(folder)))
+        return importlib.import_module("poisson_labs.runs._sources").files_in(folder).paths("")
     except Exception:  # noqa: BLE001 - a listing that cannot be made is not a problem of the text
         return None
 
@@ -976,14 +974,16 @@ def read_registration_or_none(folder: Path) -> dict[str, Any] | None:
 
 
 def checkout_repo(folder: Path) -> str | None:
-    """The declared repo the registration says this checkout is (`here`), or `None` when it says
-    none or cannot be read: the repo Graph's `core_paths` is asked about."""
-    try:
-        record = read_registration(folder)
-    except wire.Refuse:
-        return None
-    here = record.get("here") if record else None
-    return here if isinstance(here, str) and here else None
+    """The declared repo the registration says this checkout is, told as the downstream layer tells
+    it: the one of its `repos` that is at this checkout's top, or `here`. `None` when it says none or
+    cannot be read, and `""` when it says two."""
+    record = read_registration_or_none(folder) or {}
+    top = importlib.import_module("poisson_labs.downstream._record").checkout_top(str(folder / files.SETUP_NAME))
+    here, repos = record.get("here"), record.get("repos") or {}
+    named = [name for name, root in repos.items() if os.path.realpath(root) == top]
+    if len(named) > 1 or (here and (named or [here]) != [here]) or (here in repos and not named):
+        return ""
+    return named[0] if named else here or None
 
 
 def accepted_at(record: dict[str, Any] | None) -> str | None:

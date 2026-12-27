@@ -204,7 +204,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         gateway = {"environ": env, "cap_usd": cap_text, "commit": start.commit["sha"] if start.commit is not None else None,
                    "pinned_date": pinned,
                    # Each conversation's line says what scenario it ran, as the code it ran on had it.
-                   "scenario_sha256": runs.digests(code, setup_file),
+                   "scenario_sha256": runs.digests(folder, setup_file, exported),
                    "on_cap": lambda: worker._on_cap(name), "on_fault": lambda reason, model=None: worker._on_fault(name, str(reason), model)}
         session: Any = None
         try:

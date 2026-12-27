@@ -22,7 +22,6 @@ of the code a folder holds now: it needs the commit, the tree, the setup file an
 
 from __future__ import annotations
 
-import hashlib
 import itertools
 import json
 import shutil
@@ -32,7 +31,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from poisson_labs import _disk as disk
 from poisson_labs.runs import _identity as identities
 from poisson_labs.runs import _sources as sources
 
@@ -78,17 +76,10 @@ def at_start(folder: Path, setup_file: Path, *, exported: str | None, pinned: st
     else:
         commit = tools.commit(folder)
         tree = tools.tree_digest(folder) if commit is not None else None
-    said = {"tree": tree, "setup_sha256": setup_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder)}
+    said = {"tree": tree, "setup_sha256": identities.file_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder)}
     version = Version.at_start(folder, setup_file, commit=commit, export=export if exported is not None else None, model=model, spec=spec,
                                watch=job / f"{WATCH}{side}")
     return Start(commit, {key: value for key, value in said.items() if value is not None}, version)
-
-
-def setup_digest(setup_file: Path) -> str | None:
-    try:
-        return hashlib.sha256(disk.regular(setup_file)).hexdigest()
-    except OSError:
-        return None
 
 
 def other_repos(folder: Path) -> dict[str, Any] | None:
@@ -168,9 +159,8 @@ class Version:
             known = checkout_of(folder)
             source = None if export is None or commit is None else identities.Export(commit["sha"], export)
             reading = identities.read(checkout, source=source, setup_file=setup_file, model=model, scenarios=_simulated(spec), **known)
-            if checkout is None:
-                return cls(reading)
-            home = reading.document is not None and commit is not None and identities.is_home(reading, checkout, commit["sha"], model=model, **known)
+            if checkout is not None and commit is not None and reading.document is not None:
+                home = identities.is_home(reading, checkout, commit["sha"], model=model, **known)
         except Exception:  # noqa: BLE001 - whatever stops the reading, the run goes on
             reading = identities.Reading(reason=FILES_NOT_READ)
         try:
@@ -328,5 +318,5 @@ def stands(run: Any, folder: Path) -> bool:
     if not isinstance(then, dict) or not all(run.get(key) for key in NEEDED):
         return False
     now = tools.commit(folder)
-    return (now is not None and now["sha"] == then.get("sha") and setup_digest(folder / files.SETUP_NAME) == run["setup_sha256"]
+    return (now is not None and now["sha"] == then.get("sha") and identities.file_digest(folder / files.SETUP_NAME) == run["setup_sha256"]
             and tools.tree_digest(folder) == run["tree"])

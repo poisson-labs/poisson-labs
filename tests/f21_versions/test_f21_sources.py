@@ -306,22 +306,17 @@ def test_a_module_behind_a_link_is_found(desks: Desks, tmp_path: Path, what: str
     desk = desks(files={"real/tools/bot.py": "def answer(message):\n    return 'ok'\n\n\ndef ok(sample):\n    return True\n"})
     link(desk.top, "src", "real")
     link(desk.top, "bot_here.py", "real/tools/bot.py")
-    code = {*CODE, "src", "real/tools/bot.py"}
+    links = {"src", "bot_here.py"}
+    code = {*CODE, *links, "real/tools/bot.py"}
     if what == "the entry":
         desk.doc["entry"].update(target="tools.bot:answer", pythonpath=["src"])
     elif what == "the turn function":
         desk.doc["entry"]["kind"] = "turn"
         desk.doc["conversation"] = {"turn_target": "bot_here:answer"}
-        code = {*CODE, "bot_here.py", "real/tools/bot.py"}
     else:
         desk.doc["rule"] = [{"outcome": "resolved", "when": "custom", "target": "bot_here:ok"}]
-        code = {*CODE}
+        code = {*CODE, *links}
     desk.write()
-    if what == "the entry":
-        code.add("bot_here.py")                     # it leads to the entry's own file
-    if what == "the turn function":
-        code.discard("src")
-        code.add("src")                             # and so does the folder's link
     agrees(desk, code)
     first, second, third = three(desk, tmp_path)
     assert first == second == third
@@ -367,21 +362,24 @@ def test_a_link_that_leads_to_the_agents_files_is_the_agents(desks: Desks, tmp_p
     link(desk.top, "current", "desk/app.py")
     assert rules.moved(before, agrees(desk, code)) == {"code"}
     link(desk.top, "current", NOBODYS)
-    assert rules.moved(before, agrees(desk, code[:-2] + ("second",) if to == "second" else CODE)) == {"code"}
+    assert rules.moved(before, agrees(desk, code)) == {"code"}
 
 
 def test_a_link_that_has_nothing_to_do_with_the_agent(desks: Desks, tmp_path: Path) -> None:
-    """Links to files nobody named, out of the repository, to nothing, and in a circle change no
-    version and cost none, and neither do the ones of a scenario or of our own tools."""
+    """Every link git lists is in the version by its text, whatever it leads to: files nobody named, out
+    of the repository, nothing, a circle, a scenario's own. It costs a run nothing. The ones of our own
+    tools are in none."""
     desk = desks(files={"AGENTS.md": "Made up.\n", "cases/shared.txt": "a case\n"})
     desk.doc["scenarios"][0]["files"] = ["cases/link.txt"]
     desk.write()
+    links = {"CLAUDE.md": "AGENTS.md", "bin/python": "/usr/bin/env", "notes/gone": "nowhere", "notes/round": "round", "notes/up": "../../..",
+             "cases/link.txt": "../desk/words.py", "docs/notes": "../notes"}
     before = agrees(desk)
-    for name, to in {"CLAUDE.md": "AGENTS.md", "bin/python": "/usr/bin/env", "notes/gone": "nowhere", "notes/round": "round", "notes/up": "../../..",
-                     "cases/link.txt": "../desk/words.py", "prove-runs/latest": "../desk", "docs/notes": "../notes"}.items():
+    for name, to in {**links, "prove-runs/latest": "../desk"}.items():
         link(desk.top, name, to)
-    assert agrees(desk) == before
-    assert ran(desk, tmp_path) == (rules.digest(before), None, None)
+    after = agrees(desk, (*CODE, *links))
+    assert rules.moved(before, after) == {"code"}
+    assert ran(desk, tmp_path) == (rules.digest(after), None, None)
 
 
 def test_an_entry_behind_a_link_git_ignores(desks: Desks) -> None:
@@ -418,13 +416,13 @@ def test_a_prompt_behind_a_linked_folder(desks: Desks, tmp_path: Path) -> None:
 
 
 def test_a_link_to_a_folder_of_the_agents_links(desks: Desks) -> None:
-    """What such a link leads to holds a link of the agent's, and so is the agent's as well."""
+    """Each link is in the version by its own text, also the one that leads to a folder of others."""
     desk = desks()
     link(desk.top, "chosen/words.py", "../desk/words.py")
     link(desk.top, "now", "chosen")
     before = agrees(desk, (*CODE, "chosen/words.py", "now"))
     link(desk.top, "now", "notes")
-    assert rules.moved(before, agrees(desk, (*CODE, "chosen/words.py"))) == {"code"}
+    assert rules.moved(before, agrees(desk, (*CODE, "chosen/words.py", "now"))) == {"code"}
 
 
 def test_what_our_tools_write_behind_a_link_is_no_code(desks: Desks) -> None:
