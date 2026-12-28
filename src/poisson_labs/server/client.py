@@ -273,8 +273,10 @@ def current(lab: Lab, *, tell: Callable[[str], None] | None = None, failed: Call
 
     from . import command
 
-    old = command.of_another_version(lab.port)
-    if old is None or lab.on_team():
+    told = lab.get("/contract").body
+    backend = told.get("backend") if isinstance(told, dict) else None
+    old = backend.get("version") if isinstance(backend, dict) else None
+    if not isinstance(old, str) or old in ("", __version__) or lab.on_team() or not command.serving(lab.home):
         return lab
     return _again(lab, command.free(lab.home, lab.port), command.RENEWED.format(old=old, new=__version__), command.STILL_OLD.format(old=old), tell, failed)
 
@@ -288,7 +290,7 @@ def with_keys(lab: Lab, names: list[str], *, tell: Callable[[str], None] | None 
     from . import command
 
     here = [name for name in names if os.environ.get(name)]
-    if not here or lab.on_team():
+    if not here or lab.on_team() or not command.serving(lab.home):
         return lab
     said = " and ".join(here)
     return _again(lab, command.free(lab.home, lab.port), command.WITH_KEYS.format(names=said), command.NO_KEYS_YET.format(names=said), tell, failed)

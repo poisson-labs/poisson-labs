@@ -55,6 +55,7 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
     monkeypatch.setattr(client, "find", lambda word, **_: Lab(7878, "token", "install", word, tmp_path) if held["up"] else None)
     monkeypatch.setattr(command, "end_server", end)
+    monkeypatch.setattr(command, "serving", lambda home: True)
     monkeypatch.setattr(command, "free", lambda home, port: not held["going"])
     monkeypatch.setattr("subprocess.run", run)
     monkeypatch.delenv(client.TEAM_VARIABLE, raising=False)

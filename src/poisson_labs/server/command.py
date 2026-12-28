@@ -230,6 +230,15 @@ def keys_it_lacks(home: Path, port: int) -> list[str]:
             and isinstance(one.get("name"), str) and os.environ.get(one["name"])] if isinstance(listed, list) else []
 
 
+def serving(home: Path) -> bool:
+    """Whether a server process holds this home: it keeps the home's lock for as long as it serves.
+    What answers at the home's address and holds no lock, a proxy say, is not one to stop. (A
+    server of 0.1.2 or earlier takes no lock: `poisson up` moves that one.)"""
+    held = files.take_home(home)
+    files.release_home(held)
+    return held is files.HELD_ELSEWHERE
+
+
 def free(home: Path, port: int) -> bool:
     """Whether this home's running server can be stopped now: no run is going on."""
     token = files.read_token(home)

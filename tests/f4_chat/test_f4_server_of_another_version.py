@@ -21,10 +21,15 @@ LEFT = "The lab's server is still version 0.0.9 and a run is going on. When the 
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """One running server, as the chat's client finds it, and what was done to it."""
-    held: dict[str, Any] = {"up": True, "version": "0.0.9", "going": False, "did": []}
+    held: dict[str, Any] = {"up": True, "version": "0.0.9", "going": False, "holds": True, "did": []}
+
+    class Lab(client.Lab):
+        def get(self, path: str, *_: Any, **__: Any) -> Any:
+            assert path == "/contract", path
+            return client.Reply(200, {"backend": {"name": "poisson-labs", "version": held["version"]}})
 
     def find(word: str, **_: Any) -> Any:
-        return client.Lab(7878, "token", "install", word, tmp_path) if held["up"] else None
+        return Lab(7878, "token", "install", word, tmp_path) if held["up"] else None
 
     def end(home: Path, port: int) -> bool:
         held["did"].append("stopped")
@@ -38,7 +43,7 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
     monkeypatch.setattr(client, "find", find)
     monkeypatch.setattr(command, "end_server", end)
-    monkeypatch.setattr(command, "of_another_version", lambda port: None if held["version"] == NOW else held["version"])
+    monkeypatch.setattr(command, "serving", lambda home: held["holds"])
     monkeypatch.setattr(command, "free", lambda home, port: not held["going"])
     monkeypatch.setattr("subprocess.run", run)
     monkeypatch.delenv(client.TEAM_VARIABLE, raising=False)
@@ -62,9 +67,10 @@ def test_one_with_a_run_going_on_is_left(server: dict[str, Any], tmp_path: Path)
     assert opened(tmp_path) == [LEFT] and server["did"] == []
 
 
-@pytest.mark.parametrize("state", ["this version", "none running"])
-def test_nothing_is_said_or_started_otherwise(server: dict[str, Any], tmp_path: Path, state: str) -> None:
-    server.update(version=NOW) if state == "this version" else server.update(up=False)
+@pytest.mark.parametrize("state", [{"version": NOW}, {"up": False}, {"holds": False}],
+                         ids=["this version", "none running", "no server holds this home"])
+def test_nothing_is_said_or_started_otherwise(server: dict[str, Any], tmp_path: Path, state: dict[str, Any]) -> None:
+    server.update(state)
     assert opened(tmp_path) == [] and server["did"] == []
 
 
