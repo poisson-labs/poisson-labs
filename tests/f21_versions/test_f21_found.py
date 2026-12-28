@@ -121,6 +121,8 @@ def test_a_link_in_a_circle_is_a_file_that_is_not_there(desks: Desks, tmp_path: 
     before = digests.of_folder(desk.doc, desk.folder)
     link(desk.top, "cases/round.txt", "round.txt")
     assert digests.of_folder(desk.doc, desk.folder) == before == digests.of_commit(desk.doc, desk.folder, desk.commit())
+    (desk.top / CASES["two"]).unlink()
+    assert not {"cases/round.txt", CASES["two"]} & set(setups.folder_files(desk.folder) or ())
 
 
 def test_a_copy_reads_the_setup_it_was_given(desks: Desks, tmp_path: Path) -> None:
@@ -193,13 +195,11 @@ def test_a_pattern_finds_a_renamed_file_by_either_name(desks: Desks, tmp_path: P
         pytest.skip("this disk tells the two names apart")
     git(desk.top, "config", "core.ignorecase", "false")
     os.rename(desk.top / "cases/test.txt", desk.top / "cases/Test.txt")
-    scenario(desk, CASES["one"])
-    without = digests.of_folder(desk.doc, desk.folder)["one"]
     for name in ("cases/Test.txt", "cases/test.txt"):
         scenario(desk, CASES["one"], name)
-        found = digests.of_folder(desk.doc, desk.folder)["one"]
-        scenario(desk, CASES["one"])
-        assert found != without, name
+        before = digests.of_folder(desk.doc, desk.folder)["one"]
+        put(desk.top, "cases/Test.txt", f"another case for {name}\n")
+        assert digests.of_folder(desk.doc, desk.folder)["one"] != before, name
     desk.names("cases/Test.txt")
     assert ran(desk, tmp_path, "open('cases/Test.txt').read()")[1] is None
 
@@ -231,16 +231,17 @@ def test_a_link_to_a_name_in_another_letter_case(desks: Desks, tmp_path: Path) -
     assert isinstance(first, dict) and first == second == third
 
 
+@pytest.mark.parametrize(("name", "pattern"), [(TWO, ONE), (ONE, TWO)], ids=["the file has two letters", "the pattern has"])
 @pytest.mark.parametrize("composed", ["true", "false"])
-def test_an_accent_in_a_scenarios_pattern(desks: Desks, composed: str) -> None:
+def test_an_accent_in_a_scenarios_pattern(desks: Desks, composed: str, name: str, pattern: str) -> None:
     """The scenario's file is the scenario's, and never the agent's, however git writes the name."""
     desk = desks()
     git(desk.top, "config", "core.precomposeunicode", composed)
-    put(desk.top, f"cases/{TWO}.txt", "a case\n")
+    put(desk.top, f"cases/{name}.txt", "a case\n")
     desk.names("cases")
-    scenario(desk, f"cases/{ONE}.txt")
+    scenario(desk, f"cases/{pattern}.txt")
     before, one = identity(desk.folder), digests.of_folder(desk.doc, desk.folder)["one"]
-    put(desk.top, f"cases/{TWO}.txt", "another case\n")
+    put(desk.top, f"cases/{name}.txt", "another case\n")
     assert identity(desk.folder) == before and digests.of_folder(desk.doc, desk.folder)["one"] != one
 
 
@@ -257,7 +258,12 @@ def test_nothing_is_below_a_link(desks: Desks, tmp_path: Path) -> None:
     link(desk.top, "lib", "new")
     before = agrees(desk, (*CODE, "lib", "new/tool.py"))
     assert ran(desk, tmp_path, "open('lib/tool.py').read()")[1] is None
+    desk.names(".")
+    whole = identity(desk.folder)
     git(desk.top, "add", "-A")
+    assert identity(desk.folder) == whole
+    desk.agent["paths"].remove(".")
+    desk.write()
     assert identity(desk.folder) == before
 
 
@@ -315,6 +321,30 @@ def test_what_a_named_link_leads_to_is_named_with_it(desks: Desks, tmp_path: Pat
 # --- the packages above a module ------------------------------------------------------------------
 
 
+def test_a_turn_function_named_beside_an_entry_is_the_agents(desks: Desks) -> None:
+    """The setup names both. The lab calls the entry, and an edit to the turn function's file is
+    another agent all the same: the setup says it is the agent's."""
+    desk = desks(files={"turns.py": "def turn(history, message):\n    return 'ok'\n"})
+    desk.doc["conversation"] = {"turn_target": "turns:turn", "horizon": 2, "simuser_model": repos.MODEL}
+    desk.write()
+    before = agrees(desk, (*CODE, "turns.py"))
+    put(desk.top, "turns.py", "def turn(history, message):\n    return 'no'\n")
+    assert rules.moved(before, agrees(desk, (*CODE, "turns.py"))) == {"code"}
+
+
+def test_a_turn_functions_file_that_moved_is_found_where_it_is(desks: Desks) -> None:
+    """It is looked for beside the setup file first. git still lists it there, and the disk no longer
+    has it: Python imports the one in the setup's own folder."""
+    desk = desks(files={"turns.py": BOT})
+    desk.doc["entry"] = {"kind": "conversation", "pythonpath": ["src"]}
+    desk.doc["conversation"] = {"turn_target": "turns:answer", "horizon": 2, "simuser_model": repos.MODEL}
+    desk.write()
+    agrees(desk, (*CODE, "turns.py"))
+    (desk.top / "src").mkdir()
+    (desk.top / "turns.py").rename(desk.top / "src/turns.py")
+    agrees(desk, (*CODE, "src/turns.py"))
+
+
 @pytest.mark.parametrize("what", ["the entry", "the turn function", "a symbol"])
 def test_the_packages_above_a_module_are_read_with_it(desks: Desks, tmp_path: Path, what: str) -> None:
     """Python runs each `__init__.py` on the way to a module. One with nothing in it, that no part names,
@@ -355,6 +385,17 @@ def test_which_of_two_packages_runs_is_pythons_order(desks: Desks) -> None:
     assert read(desk, scenarios=["one"]).rules != after.rules
 
 
+def test_a_package_goes_before_a_module_of_its_name(desks: Desks) -> None:
+    """Both are in one folder. Python imports the package, so its file is the agent's and the module's is
+    nobody's."""
+    desk = desks(files={"kit.py": "def answer(message):\n    return 'the module'\n", "kit/__init__.py": "def answer(message):\n    return 'the package'\n"})
+    found = subprocess.run([sys.executable, "-c", "import kit; print(kit.answer(''))"], cwd=desk.top, capture_output=True, text=True, check=True).stdout
+    assert found == "the package\n"
+    desk.doc["entry"].update(target="kit:answer")
+    desk.write()
+    agrees(desk, (*CODE, "kit/__init__.py"))
+
+
 def test_a_judge_nothing_would_tell_of(desks: Desks) -> None:
     """The way to a judge goes through a link git ignores: the rules are not known, and the agent is."""
     desk = desks(files={"real/strict.py": "def ok(sample):\n    return True\n"})
@@ -393,14 +434,15 @@ def test_the_files_are_read_again_together(desks: Desks, monkeypatch: pytest.Mon
 # --- the lists git makes --------------------------------------------------------------------------
 
 
-def test_a_list_git_could_not_make_is_not_walked(desks: Desks, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("asked", ["--stage", "--show-toplevel"], ids=["the files", "the checkout"])
+def test_a_list_git_could_not_make_is_not_walked(desks: Desks, monkeypatch: pytest.MonkeyPatch, asked: str) -> None:
     """The folder walked would hold files git ignores. The scenarios that name no file have a digest."""
     desk = desks()
     desk.doc["scenarios"][1].pop("files")
     real = _git._asked
 
     def failing(folder: Path, args: tuple[str, ...], *more: Any, **how: Any) -> bytes | None:
-        return None if "--stage" in args else real(folder, args, *more, **how)
+        return None if asked in args else real(folder, args, *more, **how)
 
     whole = digests.of_folder(desk.doc, desk.folder)
     monkeypatch.setattr(_git, "_asked", failing)

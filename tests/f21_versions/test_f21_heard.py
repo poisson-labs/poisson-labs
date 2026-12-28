@@ -5,6 +5,8 @@ started."""
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -72,7 +74,8 @@ def test_nothing_is_written_once_a_line_is_lost(desks: Desks, tmp_path: Path) ->
 # --- whose an error is ----------------------------------------------------------------------------
 
 
-def test_an_error_of_pythons_own_class_raised_in_a_thread(desks: Desks, tmp_path: Path) -> None:
+@pytest.mark.parametrize("error", ["TimeoutError", "ConnectionError", "OSError"])
+def test_an_error_of_pythons_own_class_raised_in_a_thread(desks: Desks, tmp_path: Path, error: str) -> None:
     """A library ends a thread's work by an error it has Python raise there, of one of Python's own
     classes. The system's own come with a number, and this one has none."""
     code = """
@@ -85,17 +88,17 @@ def paused(number):
 def work():
     try:
         open("notes/readme.txt").read()
-    except TimeoutError:
+    except ERROR:
         said.append("in time")
 os.fstat = paused
 one = threading.Thread(target=work)
 one.start()
 assert ready.wait(5)
-ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(one.ident), ctypes.py_object(TimeoutError))
+ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(one.ident), ctypes.py_object(ERROR))
 go.set()
 one.join()
 os.fstat = real
-print(*said)"""
+print(*said)""".replace("ERROR", error)
     run = Watched(desks(), tmp_path)
     assert run.agent(code) == "in time\n"
     assert run.ended()[1] is None
@@ -225,3 +228,14 @@ def test_where_a_program_the_agent_starts_keeps_its_bytecode(desks: Desks, tmp_p
     at = f"{kept}{tmp_path.resolve()}/packages" if theirs else f"{tmp_path.resolve()}/packages/__pycache__"
     assert package.startswith(f"{at}/package.") and package.endswith(".pyc True")
     assert run.ended()[1] is None
+
+
+@pytest.mark.parametrize("own", [None, "kept"], ids=["beside the file", "a folder of its own"])
+def test_a_module_from_bytecode_the_agent_had_saved(desks: Desks, tmp_path: Path, own: str | None) -> None:
+    """The agent has Python keep its bytecode from one run to the next. The import opens the saved file
+    alone, and the file that was made from counts as used."""
+    desk = desks(files={"notes/again.py": "SAID = 1\n", ".gitignore": "__pycache__/\n"})
+    code = f"sys.pycache_prefix = {own and str(tmp_path.resolve() / own)!r}\nimport notes.again"
+    subprocess.run([sys.executable, "-c", f"import sys\nsys.dont_write_bytecode = False\n{code}"], cwd=desk.folder, check=True)
+    assert len([*(tmp_path / "kept").rglob("again.*.pyc"), *desk.top.rglob("again.*.pyc")]) == 1
+    assert ran(desk, tmp_path, code) == unnamed("notes/again.py")
