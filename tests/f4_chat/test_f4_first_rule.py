@@ -85,7 +85,7 @@ def walk(keys: str, *typed: str | None, script: bool = False) -> tuple[bool, str
 
 
 @pytest.mark.parametrize("keys", ["aaaa", "A"], ids=["block by block", "accept all"])
-@pytest.mark.parametrize(("phrase", "success", "kind"), [("on its way", "resolved", "result_contains"), ("", "answered", "result_regex"),
+@pytest.mark.parametrize(("phrase", "success", "kind"), [("on its way", "resolved", "result_regex"), ("", "answered", "result_regex"),
                                                          ("   ", "answered", "result_regex")])
 def test_the_chat_asks_and_writes_the_file(keys: str, phrase: str, success: str, kind: str) -> None:
     done, said, out, lab = walk(keys, phrase, "2.00")
@@ -105,4 +105,4 @@ def test_the_end_of_input_at_the_question_writes_nothing() -> None:
 def test_script_mode_asks_nothing_and_shows_what_to_add() -> None:
     done, said, out, lab = walk("", script=True)
     assert not done and out.asked == [] and lab.wrote == []
-    assert HEARD in said and 'when = "result_contains"' in said
+    assert HEARD in said and "value = '(?i)a word or phrase that every good answer holds'" in said

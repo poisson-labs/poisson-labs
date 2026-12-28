@@ -3,8 +3,8 @@
 A setup file needs a rule for what a good answer is, and such an agent has no fixed reply to make one
 from. The person setting it up is asked for a word or phrase that every good answer holds, by
 `poisson init` and by the chat in the same words, and this module writes the outcomes block from what
-they said: an answer that holds it is the success and any other the failure, or, with nothing said,
-any answer is the success and an empty one the failure.
+they said: an answer that holds it, in any capitals, is the success and any other the failure, or,
+with nothing said, any answer is the success and an empty one the failure.
 
 That second start tells very little, so it is known again in a setup file for as long as it is the
 only rule (`any_answer`), and the results made under it say so.
@@ -13,6 +13,7 @@ only rule (`any_answer`), and the results made under it say so.
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -28,6 +29,8 @@ IN_ITS_PLACE = "# in the place of [outcomes] and each [[rule]] it has now"
 #: every string is a key or is empty.
 EMPTY = r"^\s*$"
 EMPTY_DICT = r'^([^"]|"[^"]*":|"\s*")*$'
+#: What a pattern reads as something other than itself.
+_SPECIAL = re.compile(r"[\\.^$*+?{\[(|)]")
 
 
 def _table(text: str) -> dict[str, Any]:
@@ -53,14 +56,28 @@ def _rule(outcome: str, when: str, value: str) -> list[str]:
     return ["[[rule]]", f"outcome = {outcome}", f'when = "{when}"', f"value = {value}"]
 
 
+def _in_any_capitals(said: str, in_a_dict: bool) -> str:
+    """The rule's value for a phrase, as it stands in the file: a pattern that finds the phrase in any
+    capitals and nothing else. Only what a pattern would read otherwise is written another way. A dict
+    is searched as its JSON, where a quote or a letter with an accent has another form, and a small
+    and a capital letter with an accent have two."""
+    parts = []
+    for letter in said:
+        forms = [letter] if letter.isascii() or not in_a_dict else [one for one in (letter, letter.lower(), letter.upper()) if len(one) == 1]
+        written = [_SPECIAL.sub(r"\\\g<0>", json.dumps(one)[1:-1] if in_a_dict else one) for one in dict.fromkeys(forms)]
+        parts.append(written[0] if len(written) == 1 else f"(?:{'|'.join(written)})")
+    value = "(?i)" + "".join(parts)
+    # In single quotes a backslash is one backslash, so the pattern stands in the file as it is.
+    return f"'{value}'" if "'" not in value and value.isprintable() else json.dumps(value, ensure_ascii=False)
+
+
 def block(lines: Sequence[str], phrase: str, *, in_a_dict: bool = False) -> list[str]:
     """The outcomes block `lines` with the first rule in it: `phrase` as the person typed it, or
     nothing for any answer at all. A rule the block has, for an exception, stays above it."""
     said = phrase.strip()
     if said:
-        # A dict is searched as its JSON, where a quote or a letter with an accent is written another way.
         table = ['success = "resolved"', 'failure = ["unresolved"]', 'default = "unresolved"']
-        rule = _rule('"resolved"', "result_contains", json.dumps(json.dumps(said)[1:-1] if in_a_dict else said, ensure_ascii=False))
+        rule = _rule('"resolved"', "result_regex", f"{_in_any_capitals(said, in_a_dict)}   # (?i): in any capitals")
     else:
         table = ['success = "answered"', 'failure = ["no_answer"]', 'default = "answered"']
         rule = _rule('"no_answer"   # an answer with no text in it', "result_regex", f"'{EMPTY_DICT if in_a_dict else EMPTY}'")
