@@ -26,7 +26,7 @@ from f21_watched import Watched, ran, unnamed
 from f21_world import kept
 from f21_world import said as record_said
 
-from poisson_labs import downstream
+from poisson_labs import downstream, look
 from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _core as core
 from poisson_labs.server import _map as maps
@@ -193,6 +193,20 @@ def test_neither_is_ever_a_changed_file(desks: Desks, what: str, committed: bool
     put(desk.top, "desk/words.py", 'HELLO = "hi"\n')
     changed = _standing(desk)
     assert changed[:2] == ("desk/words.py\n", True) and changed[2] != clean[2] and changed[3] != clean[3]
+
+
+def test_a_look_at_a_folder_copies_no_environment_and_counts_no_file_of_it(desks: Desks, tmp_path: Path) -> None:
+    """`poisson look` works on a copy of the checkout, with the edits of its person in it."""
+    desk = _whole(desks())
+    desk.commit()
+    _environment(desk.top)
+    put(desk.top, "prove-runs/run-a/rows.jsonl", "kept\n")
+    put(desk.top, "desk/words.py", 'HELLO = "hi"\n')
+    work = tmp_path / "work"
+    work.mkdir()
+    _, edits, _ = look._Look()._clone(desk.top, work, work / "copy")
+    assert edits == 1 and (work / "copy" / "desk" / "words.py").read_text(encoding="utf-8") == 'HELLO = "hi"\n'
+    assert not (work / "copy" / "env311").exists() and not (work / "copy" / "prove-runs").exists()
 
 
 def test_the_map_shows_no_part_changed_by_an_environment_or_a_run(desks: Desks) -> None:
