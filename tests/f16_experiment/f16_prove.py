@@ -12,8 +12,8 @@ What a test scripts here:
   shared files under `tests/action_loop/documents/prove/` that the fix plan tests read too;
 - `each`, and `dry`: one entry for each side's dry run (`each`, `total_usd`), taken in turn;
 - `run`: for side `a` (the sweep with no `--pair-with`) and side `b` (the one with it), the
-  price of each conversation (`cost_each`), its delay (`delay_ms`), and `fail` (the target could
-  not be loaded).
+  price of each conversation (`cost_each`), its delay (`delay_ms`), its `outcome`, and `fail` (the
+  target could not be loaded).
 
 `refusal_underpowered.json` holds Prove's gate refusal under `--json` as Prove prints it: a JSON
 document on standard output that names `replicates_needed`, an `error:` line and `next:` commands
@@ -65,7 +65,7 @@ DATA = HOME / "data"
 DRY_LOG = HOME / "f16-dry.jsonl"
 DEFAULTS = {"replicates": 3, "gate": None, "each": "0.04", "dry": [{}, {}],
             "run": {"a": {}, "b": {}}}
-RUN_DEFAULTS = {"cost_each": "0.04", "delay_ms": 0, "fail": False}
+RUN_DEFAULTS = {"cost_each": "0.04", "delay_ms": 0, "fail": False, "outcome": "resolved"}
 
 
 def config() -> dict[str, Any]:
@@ -178,7 +178,7 @@ def conversation(sweep: Any, k: int, scenario: str, replicate: int, seed: int) -
     spans = [base._span(f"m{k}-0", None, "agent", "answer", start, start + 900_000_000),
              base._span(f"m{k}-1", f"m{k}-0", "llm", "greet", start + 10_000_000, start + 300_000_000),
              base._span(f"m{k}-2", f"m{k}-0", "tool", "lookup_order", start + 310_000_000, start + 600_000_000)]
-    return {"outcome": "resolved", "t": 1.0, "horizon": 12.0, "meta": {"trace": base._trace(spans)}, "error": None,
+    return {"outcome": held["outcome"], "t": 1.0, "horizon": 12.0, "meta": {"trace": base._trace(spans)}, "error": None,
             "wall_time": held["delay_ms"] / 1000, "price": Decimal(str(held["cost_each"]))}
 
 

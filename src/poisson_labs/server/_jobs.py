@@ -1054,15 +1054,17 @@ class Worker:
         elif code_ == 0 and run_id is not None and kind == "smoke" and not replay and (errored := all_errored(rows)) is not None:
             # A live smoke asks whether the system runs, and it did not: every conversation
             # ended in the system's own error. A replay gives back what its recording holds.
-            said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1],
-                                                                             limit=stores.call_limit((rows or [{}])[0]))
+            first_limit = stores.call_limit((rows or [{}])[0])
+            said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1], limit=first_limit)
+            if first_limit is None and (later := call_limit(rows)) is not None:
+                said = f"{said} {later}"         # the first ended another way, and a later one at the limit
             status, fields, line = self._failed(held, "all_errored", said, errored[0])
         elif code_ == 0 and run_id is not None:
             status, fields, line = "done", {}, "Prove's sweep finished."
             if kind == "baseline" and (errored := all_errored(rows)) is not None:
                 # A baseline of a system that errors every time is still a baseline a fix can
                 # be measured against: it is done, and its last line says what it holds.
-                if call_limit(rows) is None:         # else that is the reason, and is said below
+                if stores.call_limit((rows or [{}])[0]) is None:        # else that is the reason, and is said below
                     line = f"{line} {importlib.import_module('poisson_labs.words').all_errored(errored[0], getattr(session, 'rejected', None), errored[1], fix=False)}"
         elif code_ in (1, 3):
             status, fields, line = self._failed(held, "prove_failed", self._last_line(err, setup, folder=folder, names=names, replay=replay))
@@ -1103,13 +1105,12 @@ class Worker:
                 fields["result"] = {"kind": "comparison", "id": lab.comparison_id(slug, held), "name": name,
                                     "verdict": said["verdict"], "sentence": said["sentence"]}
         limited = call_limit(rows)
-        if status == "done" and limited is not None:
+        if status in ("done", "stopped") and limited is not None:
             # Some conversations were stopped at the limit on their model calls. The job says so as
             # it ends, and holds the sentence for whoever shows its result.
             line = f"{line} {limited}"
-            fields["result"]["call_limit"] = limited
-        if status == "done" and kind in ("baseline", "compare") and any(run.get("any_answer") for run in held.get("runs") or []):
-            fields["result"]["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
+        if status == "done":
+            fields["result"].update(notes(held if kind != "smoke" else {}, limited))
         fields["ended_at"] = lab.stamp()
         if status in ("done", "stopped"):
             # What became of the runs file is the end of the job's last line, so a file that was
@@ -1354,6 +1355,16 @@ def call_limit(rows: list[dict[str, Any]] | None) -> str | None:
     limit = next((held for row in rows or [] if (held := stores.call_limit(row)) is not None), None)
     said = importlib.import_module("poisson_labs.words").call_limit(limit)
     return said if isinstance(said, str) else None
+
+
+def notes(held: dict[str, Any], limited: str | None) -> dict[str, str]:
+    """What a finished job's result says beside itself, in the words layer's own sentences:
+    `call_limit`, that a conversation was stopped at the limit on its model calls, and
+    `any_answer`, that the runs of `held` were made while any answer at all was a success."""
+    said = {"call_limit": limited} if limited is not None else {}
+    if any(isinstance(run, dict) and run.get("any_answer") is True for run in held.get("runs") or []):
+        said["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
+    return said
 
 
 def spent(session: Any, sweep: Any = None) -> str | None:

@@ -1844,7 +1844,7 @@
         h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
 
     const calls = plan.calls ? [plan.calls.client, plan.calls.model].filter(Boolean).join(" · ") : null;
-    const resultSheet = ended && found ? experimentResult(s, found, runNames, (sideRows || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : [])), success) : null;
+    const resultSheet = ended && found ? experimentResult(s, found, job, runNames, (sideRows || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : [])), success) : null;
     return show(ctx, "P4", pageState,
       head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), title, [badgeWord, h("span", { class: "sp" }), action, primary]),
       words,
@@ -1874,7 +1874,7 @@
    * scenario, how many of each side's conversations ended on the setup's success, with the side's
    * conversations drawn beside the count and Prove's word for the scenario. The counts are of the
    * conversations each side's run holds; the words are Prove's own. */
-  function experimentResult(s, record, runNames, sides, success) {
+  function experimentResult(s, record, job, runNames, sides, success) {
     const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
     const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
     const event = prove ? eventOf(prove) : null;
@@ -1900,6 +1900,7 @@
         word ? badge(word, toneOf(word)) : badge("no verdict", "outline"),
         h("p", { class: "sentence", "data-piece": "sentence" }, word ? (record.sentence || "") : noVerdict),
         word ? h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict, from side a to side b") : null),
+      record.stopped ? null : anyAnswer(record), callLimit(job),
       ids.length ? h("div", { class: "scroll" }, h("table", { "data-piece": "sides" },
         h("thead", {}, h("tr", {}, h("th", {}, "Scenario"),
           ...["a", "b"].map((name, i) => h("th", {}, `Side ${name}`, h("small", {}, ` · ${armShort({ arm: arms[name] })}`),

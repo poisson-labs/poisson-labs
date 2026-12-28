@@ -171,6 +171,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     progress = dict(job["progress"])
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
+    limits: list[str] = []            # what a side's conversations stopped at their limit say
 
     def sweep(side: str, code: Path, exported: str | None, picked: list[str] | None, cap_text: str) -> Ending | None:
         """One side's sweep, from its sweep file to its sealed tapes: on the commit `exported`, or
@@ -312,6 +313,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             lab.log(name, line)
         if (limited := jobs.call_limit(rows)) is not None:
             lab.log(name, limited)
+            limits.append(limited)
         # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         if record and run_id is not None:
             seal(worker, name, recorder, tapes, store, str(run_id), rows)
@@ -418,7 +420,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
 
     from poisson_labs.server import _fixes
 
-    return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("fix", held), "name": name}}, "The fix check finished."))
+    return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("fix", held), "name": name,
+                                      **jobs.notes(held, limits[0] if limits else None)}}, "The fix check finished."))
 
 
 def session_close(session: Any) -> None:

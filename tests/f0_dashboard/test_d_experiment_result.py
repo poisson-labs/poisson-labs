@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 import d_support as d
+import pytest
 from d_support import S, SWAP, SWAP_RUN, Dash, Standin
 
 NAME = f"{S}-experiment-6"
@@ -203,3 +204,20 @@ def test_a_smokes_page_says_how_its_conversations_ended(dash: Dash, standin: Sta
     noun = "conversation" if len(rows) == 1 else "conversations"
     assert d.text_of(d.part(page, "ended")) == f"{len(rows)} of {len(rows)} {noun} ended forbidden_action."
     assert "no change" not in d.main_text(page).replace("not read for a change", "")
+
+
+@pytest.mark.parametrize("about", ["any-answer", "call-limit"])
+def test_what_more_the_result_says_is_under_it(dash: Dash, standin: Standin, about: str) -> None:
+    """In the words every other result has, and not under one that says nothing of it."""
+    from poisson_labs import words
+
+    record = experiment(standin)
+    said = {"any-answer": words.ANY_ANSWER, "call-limit": words.call_limit(20)}[about]
+    page = dash.open(f"/{S}/runs/{NAME}", ready="P4")
+    assert page.query_selector_all(f"[data-piece={about}]") == []
+    if about == "any-answer":
+        record["any_answer"] = True
+    else:
+        standin.get(f"/jobs/{NAME}")["result"]["call_limit"] = said
+    page = dash.open(f"/{S}/runs/{NAME}", ready="P4")
+    assert [d.text_of(one) for one in page.query_selector_all(f"[data-piece=experiment-result] [data-piece={about}]")] == [said]
