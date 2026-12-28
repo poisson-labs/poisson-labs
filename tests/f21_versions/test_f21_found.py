@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -375,6 +376,18 @@ def test_the_rules_are_read_again_by_the_way_to_the_judge(desks: Desks, tmp_path
     assert run.version.reading.measured_with()["rules"] == run.version.reading.rules is not None
     put(desk.top, "first/judge.py", "def ok(sample):\n    return False\n")
     assert run.version.reading.measured_with()["rules"] is None
+
+
+def test_the_files_are_read_again_together(desks: Desks, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As a run ends every file of its agent is read again: by a few threads, never by some for each."""
+    desk = desks(files={f"desk/more/module{n:03}.py": f"VALUE = {n}\n" for n in range(250)})
+    reading, started = read(desk), []
+    start = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", lambda self: (started.append(self), start(self))[1])
+    assert reading.changed(desk.folder / "poisson.toml") == []
+    assert len(started) <= 10
+    put(desk.top, "desk/more/module007.py", "VALUE = 0\n")
+    assert reading.changed(desk.folder / "poisson.toml") == ["desk/more/module007.py"]
 
 
 # --- the lists git makes --------------------------------------------------------------------------

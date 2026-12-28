@@ -164,9 +164,10 @@ EMPTY = content(PLAIN, b"")
 def each(read: Callable[[str], str | None], paths: Iterable[str]) -> dict[str, str | None]:
     """What `read` says of each path; many paths are read several at once."""
     asked = list(paths)
-    at_once = _AT_ONCE if len(asked) >= _MANY else 1
-    with ThreadPoolExecutor(at_once) as pool:
-        parts = pool.map(lambda first: [(path, read(path)) for path in asked[first::at_once]], range(at_once))
+    if len(asked) < _MANY:
+        return {path: read(path) for path in asked}
+    with ThreadPoolExecutor(_AT_ONCE) as pool:
+        parts = pool.map(lambda first: [(path, read(path)) for path in asked[first::_AT_ONCE]], range(_AT_ONCE))
         return {path: held for part in parts for path, held in part}
 
 
