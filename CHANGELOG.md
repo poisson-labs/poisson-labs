@@ -166,6 +166,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   which capture package is missing, with the command that installs it, or which key was not found and
   where to put it. With `--json` these are `capture_missing` and `keys_missing`, there only when
   something is missing. `poisson init` says the capture package's command as it writes the file.
+- A tool call reads as the same step whether its capture stored it as `execute_tool` or `tool`, so a
+  model call inside a tool is named by the tool under both, and a run stored under one word compares
+  with a run stored under the other.
 
 ## 0.1.4 — 2026-12-26
 

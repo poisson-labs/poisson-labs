@@ -614,6 +614,11 @@ def steps_of(spans: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
 _NAMED_BY = ("graph.node.id", "gen_ai.agent.name", "agent.name")
 
 
+#: The two words a capture stores as the `operation` of a tool call's span: one conversation stored
+#: under each is the same steps.
+_TOOL_CALLED = ("execute_tool", "tool")
+
+
 def _written_name(value: Any) -> str | None:
     """A name as Trace prints it: text that is printable, at most 80 characters and has no
     space at either end, as it is; any other text as `sha256:` and 16 hex of its digest. `None`
@@ -627,14 +632,14 @@ def _written_name(value: Any) -> str | None:
 
 def _own_name(span: dict[str, Any]) -> str | None:
     """A span's own name as Trace reads one: its step name; a tool span's `tool.name`, or the
-    span's name when it is an `execute_tool` span; else its `graph.node.id`, `gen_ai.agent.name`
+    span's name when its operation is a tool call's; else its `graph.node.id`, `gen_ai.agent.name`
     or `agent.name`. `None` when it has none."""
     if isinstance(span.get("step_name"), str):
         return span["step_name"]
     attrs = span.get("attrs") if isinstance(span.get("attrs"), dict) else {}
     if span.get("kind") == "tool":
         found = _written_name(attrs.get("tool.name"))
-        if found is None and span.get("operation") == "execute_tool":
+        if found is None and span.get("operation") in _TOOL_CALLED:
             found = _written_name(span.get("name"))
         if found is not None:
             return found
