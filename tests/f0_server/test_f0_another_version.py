@@ -161,6 +161,7 @@ def test_a_server_whose_runs_cannot_be_read_is_left(monkeypatch: pytest.MonkeyPa
 
     for answer, going in ((None, True), ((500, None), True), ((200, {"items": []}), False),
                           ((200, {"items": [{"status": "done"}, {"status": "queued"}]}), True),
+                          ((200, {"items": [{"status": "running"}, {"status": "done"}]}), True),
                           ((200, {"items": [{"status": "failed"}, {"status": "stopped"}]}), False)):
         monkeypatch.setattr(command, "_call", lambda *_, _answer=answer, **__: _answer)
         assert command.run_going(1, "token", "install") is going, answer
