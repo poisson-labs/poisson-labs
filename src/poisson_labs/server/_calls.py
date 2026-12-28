@@ -2251,6 +2251,9 @@ def o40(lab: labs.Lab, req: Request, run: str, row: str) -> Any:
             if held is not None and held != "":
                 items.append({"step": place.get(id(span)), "span_id": tools.written_id(span.get("span_id")), "role": role,
                               "content": wrapped(held)})
+    # What the agent's own code answered is an output of its turn's last step, and of no span.
+    for step, answer in tools.own_answers(stored, spans, steps):
+        items.append({"step": step, "span_id": None, "role": "output", "content": wrapped(answer)})
     if stored.get("error") and not any(span.get("error") for span in spans):
         items.append({"step": None, "span_id": None, "role": "error", "content": wrapped(stored["error"])})
     return 200, {"schema": "poisson.api.content/1", "captured": True, "items": items, "setting": None}

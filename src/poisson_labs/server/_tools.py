@@ -740,6 +740,37 @@ def texts_of(spans: list[dict[str, Any]]) -> dict[int, tuple[Any, Any]]:
     return out
 
 
+def own_answers(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[dict[str, Any]]) -> list[tuple[int | None, str]]:
+    """What the customer was told in the turns where no model wrote it: the agent's own code did.
+    Each is given with the last step of its turn, counted from 0, or `None` for a turn of no
+    step. A turn is what runs between two messages of the customer. The run's record holds what
+    each turn answered (`meta.lab.answers`) where text is kept; an earlier version kept none.
+
+    A reply that a model's own words are in, or that is in them, is the model's: the agent's code
+    may have trimmed it or added to it."""
+    meta = row.get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    told = lab.get("answers") if isinstance(lab, dict) else None
+    if not isinstance(told, list) or not all(isinstance(one, str) for one in told):
+        return []
+    place = {id(span): n for n, span in enumerate(spans)}
+    customers = [n for n, span in enumerate(spans) if is_customer_turn(span)]
+    turn_of = [sum(1 for at in customers if at < place[id(step)]) for step in steps]
+    texts = texts_of(spans)
+    out: list[tuple[int | None, str]] = []
+    for turn, answer in enumerate(told):
+        mine = [n for n, held in enumerate(turn_of) if held == turn]
+        said = " ".join(answer.split())
+        written = [" ".join(_ROLE.sub("", str(texts[id(steps[n])][1] or "")).split()) for n in mine if steps[n].get("kind") == "llm"]
+        if not any(one and said and (said in one or one[:200] in said) for one in written):
+            out.append((mine[-1] if mine else None, answer))
+    return out
+
+
+#: The role a model's message is written after.
+_ROLE = re.compile(r"^\s*(?:assistant|agent)\s*:\s*", re.I)
+
+
 def scenario_of(row: dict[str, Any]) -> str | None:
     config = row.get("config")
     scenario = config.get("scenario") if isinstance(config, dict) else None

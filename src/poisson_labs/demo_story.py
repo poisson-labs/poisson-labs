@@ -413,27 +413,36 @@ def _result_of(content: Mapping[str, Any], step: int) -> str | None:
 def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence[int], turn: int) -> dict[str, Any]:
     """One side of a pair in one customer turn: the customer's message, the agent's reply in
     words (its last of that turn) with the step it was written at, and each tool it called in
-    that turn before the reply, with what the tool gave back."""
+    that turn before the reply, with what the tool gave back. `own` is whether the agent's own code
+    wrote the reply and no model, and `silent` whether that code answered with nothing."""
     mine = [n for n, held in enumerate(turns) if held == turn]
     customer: str | None = None
     reply: tuple[int, str] | None = None
+    own = silent = False
     for item in content.get("items") or []:
-        if not isinstance(item, Mapping) or item.get("step") not in mine:
+        if not isinstance(item, Mapping):
+            continue
+        # An output of no span is what the agent's own code answered, after the turn's last step. A
+        # conversation of no step has one turn, and what it answered is at no step.
+        answered = item.get("role") == "output" and "span_id" in item and item["span_id"] is None
+        if item.get("step") not in mine and not (answered and not turns):
             continue
         if item.get("role") == "prompt" and customer is None and not _cut_short(item):
             said = _USER.findall(_text(item) or "")
             if said and said[-1].strip():
                 customer = said[-1].strip()
         elif item.get("role") == "output":
-            words = _words(item)
-            if words is not None:
-                reply = (item["step"], words)
+            words = (_text(item) or "").strip() if answered else _words(item)
+            if words:
+                reply, own = (item["step"], words), answered
+            elif answered:
+                silent = True
     steps = doc.get("steps") or []
     called = {str(one) for one in doc.get("tools_called") or []}
     tools = [{"name": str(steps[n].get("name")), "step": n, "result": _result_of(content, n)}
              for n in mine if isinstance(steps[n], Mapping) and steps[n].get("kind") == "tool" and str(steps[n].get("name")) in called
-             and (reply is None or n < reply[0])]
-    return {"customer": customer, "reply": reply[1] if reply else None, "step": reply[0] if reply else None, "tools": tools,
+             and (reply is None or n < reply[0] + own)]
+    return {"customer": customer, "reply": reply[1] if reply else None, "step": reply[0] if reply else None, "own": own, "silent": silent, "tools": tools,
             "turns": turns[-1] + 1 if turns else 0}
 
 

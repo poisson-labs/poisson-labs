@@ -255,7 +255,8 @@ def setup_text(*, provider: str, orders: str, name: str = NAME, system_id: str |
                credential: str = "query", hosts: Sequence[Mapping[str, Any]] | None = None, instrument: Sequence[str] = ("openai",),
                extra: str = "", comment: str = "", reverse: bool = False, cited: str = "cs-agents:agent/app.py:12",
                result_kind: str | None = None, pin: Mapping[str, Any] | None = None, axes: Mapping[str, Any] | None = None,
-               env: Mapping[str, str] | None = None, drop: Sequence[str] = (), core: bool = True) -> str:
+               env: Mapping[str, str] | None = None, drop: Sequence[str] = (), core: bool = True,
+               capture: Mapping[str, Any] | None = None) -> str:
     """The setup file's text. `comment`, `reverse` and `cited` change nothing that reaches a
     request; `extra` is appended as given (a `[cloud]` table, an unknown name)."""
     if scenarios is None:
@@ -273,7 +274,7 @@ def setup_text(*, provider: str, orders: str, name: str = NAME, system_id: str |
         ("cap", _table("[cap]", {"usd": cap})),
         ("entry", _table("[entry]", entry)),
         ("model", _table("[model]", {"client": client, "requested": model, "model_env": MODEL_ENV})),
-        ("capture", _table("[capture]", {"instrument": list(instrument)})),
+        ("capture", _table("[capture]", {"instrument": list(instrument), **(capture or {})})),
         ("hosts", "".join(_table("[[hosts]]", h) for h in hosts)),
         ("scenarios", "".join(_table("[[scenarios]]", s) for s in scenarios)),
         ("outcomes", _table("[outcomes]", outcomes or {"success": "resolved", "failure": ["wrong_refund", "escalated"], "default": "escalated"})),
