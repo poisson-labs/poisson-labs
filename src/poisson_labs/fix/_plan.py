@@ -176,6 +176,19 @@ def newest_selecting(lab: labs.Lab, slug: str, folder: Path, events: list[str]) 
     return str(record["name"]), record
 
 
+def made_worse(lab: labs.Lab, name: str | None) -> list[str]:
+    """The scenarios a change made worse, as its answer names them. None for a run that is no
+    change's."""
+    from poisson_labs.words._found import found
+
+    try:
+        _, held = lab.comparison(str(name))
+    except wire.Refuse:
+        return []
+    prove = lab.verdict_of(held)["prove"]
+    return [one.scenario for one in found(wire.plain(prove)).of("worse")] if prove is not None else []
+
+
 def in_setup_order(names: list[str], setup_order: list[str]) -> list[str]:
     return [one for one in setup_order if one in names] + [one for one in names if one not in setup_order]
 
@@ -530,11 +543,11 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
 
     # 4. The old commit: `base`, else the commit the selecting run ran on, clean.
     old_commit: dict[str, Any] | None = None
+    ran_on = selecting_record.get("commit") if selecting_record is not None else None
     if spec.get("base") is not None:
         sha = arms.resolve(folder, spec["base"]) if git.is_checkout(folder) else None
         old_commit = None if sha is None else {"sha": sha, "from": "base"}
     elif selecting_record is not None:
-        ran_on = selecting_record.get("commit")
         if isinstance(ran_on, dict) and isinstance(ran_on.get("sha"), str) and ran_on.get("dirty") is False:
             sha = arms.resolve(folder, ran_on["sha"]) if git.is_checkout(folder) else None
             old_commit = None if sha is None else {"sha": sha, "from": "selecting_run"}
@@ -570,7 +583,13 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     if old_commit is None:
         # On a demo system the reason is the demo's own: its planted change is never committed.
         on_demo = runs.demo_of(folder, None) is not None
-        held_back("old_commit_unknown", said.REASONS["old_commit_unknown_demo"] if on_demo else None)
+        edited = spec.get("base") is None and isinstance(ran_on, dict) and ran_on.get("dirty") is True
+        if edited and not on_demo:
+            # The edit was measured from the folder and its commit holds none of it. The working
+            # tree can still be measured against the baseline, which needs no old side.
+            held_back("old_commit_unknown", said.never_committed(made_worse(lab, selecting_name)), said.NEXT_COMPARE)
+        else:
+            held_back("old_commit_unknown", said.REASONS["old_commit_unknown_demo"] if on_demo else None)
     elif setup_changed(folder, old_commit["sha"]):
         held_back("setup_changed")
     elif old_entry_outside(lab, folder, name, old_commit["sha"]):
