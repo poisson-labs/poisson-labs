@@ -254,7 +254,7 @@ class Lab:
         files.write_json(folder / f"{name}.json", {"schema": files.PLAN_FILE_SCHEMA, "plan": held["plan"],
                                                    "idempotency_key": held.get("idempotency_key"),
                                                    "body_sha256": held.get("body_sha256"),
-                                                   **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
+                                                   **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates", "sized") if key in held}})
 
     def drop_plan(self, name: str) -> None:
         """Forget a plan nobody started: the plan, its file, and the key that made it, so the

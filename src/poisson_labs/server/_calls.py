@@ -1045,6 +1045,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     told: dict[str, Any] | None = None       # a reason that carries its own sentence and data
     measure: Any = None
     no_price: list[str] = []
+    sized: int | None = None                 # the size Prove gave a baseline nobody chose one for
     if where == "own_cloud":
         not_ready = "where_not_here"
     elif smaller and whole and not covers:
@@ -1094,9 +1095,19 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             no_price = runs.unpriced(lab, slug, folder, scenarios=list(measure["unmeasured"]), made_at=made_at, models=side,
                                      held=held_digests) if measure["unmeasured"] else []
         cost = specs_cost(found.replay, measure)
-        dry = jobs.plan_dry_run(lab, folder, name, cost=cost, scenarios=picked, replicates=replicates,
-                                baseline=baseline if kind == "compare" else None, quiet=not_ready is not None,
-                                more=runs.run_words(demo, kind))
+
+        def dry_at(size: int) -> Any:
+            return jobs.plan_dry_run(lab, folder, name, cost=cost, scenarios=picked, replicates=size,
+                                     baseline=baseline if kind == "compare" else None, quiet=not_ready is not None,
+                                     more=runs.run_words(demo, kind))
+
+        dry = dry_at(replicates)
+        if kind == "baseline" and asked_replicates is None and demo is None and replicates == runs.PLACEHOLDER_SIZE and dry.needed is not None:
+            # Nobody chose the size the file holds, and Prove says which would do: asked again at
+            # it, once. A size Prove refuses too leaves the plan as the file has it.
+            again = dry_at(dry.needed)
+            if again.reason is None and again.sweep is not None:
+                dry, sized = again, dry.needed
         sweep, ran = dry.sweep, dry.ran
         printed = sweep.get("cost") if isinstance(sweep, dict) and isinstance(sweep.get("cost"), dict) else {}
         estimate = wire.money(printed.get("total_usd"))
@@ -1191,6 +1202,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # own says the cap does not count it.
         hosts = setup.plan_hosts() if found is not None and not found.replay else []
         says = list(found.says) if found is not None else []
+        size_line = runs.sized_line(sized, sweep) if sized is not None else None
+        if size_line is not None:
+            says.append(size_line)
         if any(host["for"] == "tool" for host in hosts):
             says.append(runs.CAP_LINE)
         given = setup.agent_env() if found is not None and not found.replay else []
@@ -1218,10 +1232,12 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         record.update(preview=True, approve_with=None, expires_at=None)
         return record
     lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
-    if asked_replicates is not None:
+    if asked_replicates is not None or sized is not None:
         # Kept beside the plan, not in it: the job runs the baseline at this size, and a revised
         # plan asks for it again.
-        lab.plans[name]["replicates"] = asked_replicates
+        lab.plans[name]["replicates"] = asked_replicates if asked_replicates is not None else sized
+    if sized is not None:
+        lab.plans[name]["sized"] = True
     if smaller:
         # So is the choice of the smaller comparison: made again, it is still the smaller one.
         lab.plans[name]["all"] = False
@@ -1551,9 +1567,10 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
     if old["plan"].get("kind") == FIX:
         # A fix plan's own keys are read back from its `fix` block.
         spec.update(wire.plain(importlib.import_module("poisson_labs.fix").revised(old["plan"])))
-    if old["plan"].get("kind") == "baseline" and isinstance(find_plan(lab, plan).get("replicates"), int):
-        # A baseline asked at a size is revised at that size.
-        spec["replicates"] = find_plan(lab, plan)["replicates"]
+    if old["plan"].get("kind") == "baseline" and isinstance(old.get("replicates"), int) and not old.get("sized"):
+        # A baseline asked at a size is revised at that size. One that was given Prove's is given it
+        # again, by the setup file as it stands now.
+        spec["replicates"] = old["replicates"]
     if old["plan"].get("kind") == DEMO_RECORDING:
         # A demo recording plan's own keys are read back from its block, and its patch from the plan.
         spec.update({key: held for key, held in wire.plain(importlib.import_module("poisson_labs.demo_recording").revised(old["plan"])).items()
