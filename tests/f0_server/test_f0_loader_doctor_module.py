@@ -390,13 +390,14 @@ def test_f0_75_the_wheels_requirements_gain_nothing(lab: Lab) -> None:
     for the server."""
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     # The requirements are the lab's first two (`poisson-graph`, `mcp`) and the open harness's
-    # five, none for the server. The demo's wheel is the eighth, at one exact version. Trace is
-    # the ninth: the lab reads one scenario of a run through its `--scenario`, so it is required
+    # six, none for the server. The demo's wheel is the ninth, at one exact version. Trace is
+    # the tenth: the lab reads one scenario of a run through its `--scenario`, so it is required
     # from the release that holds it. One install then brings the other tools: Prove, Tasks (left
-    # out on Python 3.14, which it does not support) and Break, each from its floor. Twelve in all, and still none for the server.
+    # out on Python 3.14, which it does not support) and Break, each from its floor. Thirteen in all, and still none for the server.
     assert project["dependencies"] == [
         "poisson-graph>=0.1.0", "mcp>=2.3,<3", "opentelemetry-api>=1.45", "opentelemetry-sdk>=1.45",
-        "httpx>=0.29", "requests>=2.34.2", "openai>=3.60", "poisson-prove>=0.6.0",
+        "httpx>=0.29", "requests>=2.34.2", "openai>=3.60",
+        "openinference-instrumentation-openai>=0.1.61", "poisson-prove>=0.6.0",
         "poisson-trace>=0.4.0",
         'poisson-tasks>=0.4.5; python_version < "3.14"',
         "poisson-break>=0.3.1", "poisson-labs-demo==0.1.1",
