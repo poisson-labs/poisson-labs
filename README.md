@@ -195,6 +195,7 @@ This release's tests ran against exactly these versions.
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
 | openai | 3.76.1 |
+| openinference-instrumentation-openai | 0.1.81 |
 | poisson-prove | 0.7.4 |
 | poisson-trace | 0.6.2 |
 | poisson-tasks | 0.5.0 |

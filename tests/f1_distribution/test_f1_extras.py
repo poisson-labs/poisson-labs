@@ -90,18 +90,19 @@ def test_f1_s2_the_wheel_and_the_sdist_define_exactly_the_two_extras(lab: Lab) -
 
 
 def test_f1_s2_the_plain_installs_requirements_are_still_exactly_two(lab: Lab) -> None:
-    # Twelve, whatever the test's name says: `poisson-graph` and `mcp`, the open harness's five
+    # Thirteen, whatever the test's name says: `poisson-graph` and `mcp`, the open harness's six
     # (`openai` among them, never `anthropic`), the demo's wheel at one exact version, and the
     # four other tools. Tasks carries the one marker.
-    twelve = sorted([s.SDK, s.UPSTREAM, "httpx", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-labs-demo", "requests",
+    thirteen = sorted([s.SDK, s.UPSTREAM, "httpx", "openai", "openinference-instrumentation-openai", "opentelemetry-api",
+                     "opentelemetry-sdk", "poisson-labs-demo", "requests",
                      "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break"])
     plain = [one for one in lab.wheel.requires if not s.for_an_extra(one)]
-    assert sorted(canonicalize_name(one.name) for one in plain) == twelve
+    assert sorted(canonicalize_name(one.name) for one in plain) == thirteen
     for required in plain:
         marked = canonicalize_name(required.name) in s.MARKED
         assert (str(required.marker) == s.MARKER) if marked else (required.marker is None), str(required)
         assert not required.extras and required.url is None, str(required)
-    assert lab.wheel.requirement_names == set(twelve)
+    assert lab.wheel.requirement_names == set(thirteen)
 
 
 def test_f1_s2_each_extra_brings_one_requirement_the_providers_own_package(lab: Lab) -> None:
@@ -115,8 +116,8 @@ def test_f1_s2_each_extra_brings_one_requirement_the_providers_own_package(lab: 
     # Four extras' lines: these two and `deepeval`'s and `ragas`'s.
     every = [one for one in lab.wheel.requires if s.for_an_extra(one)]
     assert len(every) == 4, [str(one) for one in every]
-    # Sixteen lines in all, with the plain install's twelve.
-    assert len(lab.wheel.metadata.get_all("Requires-Dist") or []) == 16
+    # Seventeen lines in all, with the plain install's thirteen.
+    assert len(lab.wheel.metadata.get_all("Requires-Dist") or []) == 17
 
 
 def test_f1_s2_each_extra_has_a_floor_at_the_tested_version_and_no_cap(lab: Lab) -> None:

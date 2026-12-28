@@ -137,13 +137,14 @@ def test_f1_3_the_entry_point_names_something_the_wheel_holds(lab: Lab) -> None:
 
 def test_f1_4_requires_dist_is_exactly_two_lines(lab: Lab) -> None:
     # The lines are the plain install's. A line that only an extra brings in is held by
-    # test_f1_extras.py. Twelve, whatever the test's name says: `poisson-graph` and `mcp`, the
-    # open harness's five and the demo's wheel at one exact version (test_f1_dependencies.py
+    # test_f1_extras.py. Thirteen, whatever the test's name says: `poisson-graph` and `mcp`,
+    # the open harness's six and the demo's wheel at one exact version (test_f1_dependencies.py
     # holds their lines), and the four other tools (test_f1_one_install_built.py holds theirs).
     lines = [one for one in lab.wheel.requires if not s.for_an_extra(one)]
-    assert len(lines) == 12, [str(one) for one in lines]
+    assert len(lines) == 13, [str(one) for one in lines]
     assert sorted(canonicalize_name(one.name) for one in lines) == sorted(
-        [s.SDK, s.UPSTREAM, "httpx", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-labs-demo", "requests",
+        [s.SDK, s.UPSTREAM, "httpx", "openai", "openinference-instrumentation-openai", "opentelemetry-api", "opentelemetry-sdk",
+         "poisson-labs-demo", "requests",
          "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break"]
     )
 

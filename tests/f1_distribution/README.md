@@ -40,6 +40,7 @@ installer is run with `--no-index`.
 | `httpx` in the index | 0.29.0 (`>=0.29`), with `httpcore` 1.x and `certifi` |
 | `requests` in the index | 2.34.2 (`>=2.34.2`), with `urllib3`, `charset-normalizer` and `certifi` |
 | `openai` in the index (also the `openai` extra) | 3.60.0 (`>=3.60`) |
+| `openinference-instrumentation-openai` in the index | 0.1.61, the floor (`>=0.1.61`) |
 | `anthropic` in the index (the `anthropic` extra) | the extra's floor |
 
 The extras `deepeval` (`>=4.3`, tested on 4.3.6) and `ragas` (`>=0.4`, tested on 0.4.4) are read
@@ -94,7 +95,8 @@ from the metadata only: no test installs them, and the folder need not hold them
   the wheel requires: Claude Code's from another folder with `CLAUDE_PROJECT_DIR` set, Cursor's
   from another folder with `${workspaceFolder}` filled in, Codex's in the project.
 - **`f1_releases.json`** lists each release and the names it requires (F1.15), and the names
-  that may carry an upper bound (F1.16). Each release adds its own row and changes no other.
+  that may carry an upper bound (F1.16). Each release adds its own row and changes no other. `next`
+  holds the names the source requires since the newest release, until a row holds them.
 - **The one install** (F1.21 to F1.39): one `pip install poisson-labs` brings Prove, Trace,
   Tasks, Break, Graph and the demo wheel. `f1_versions.json` holds the version each of them
   needs (a letter each: U, P, T, K, B, D, and L for this release), each `null` until that
@@ -114,7 +116,7 @@ from the metadata only: no test installs them, and the folder need not hold them
 | `test_f1_extras.py` | the extras and the lab's model access |
 | `test_f1_server.py` | the lab's local server in the wheel, and what it may import |
 | `test_f1_dashboard.py` | the lab's dashboard files in the wheel and the sdist |
-| `test_f1_dependencies.py` | the open harness's five requirements, `deepeval` and `ragas` |
+| `test_f1_dependencies.py` | the open harness's six requirements, `deepeval` and `ragas` |
 | `test_f1_open_harness.py` | the edges of `poisson_labs/harness/`, `poisson_labs/tape/` and `poisson_labs/runs/`, the three folders with import rules of their own |
 | `test_f1_release_check.py` | the release workflow's waits for what an index lists after an upload, against a stand-in index and the real pip |
 | `test_f1_one_install_built.py` | F1.21 to F1.24, F1.30 to F1.32: the one install's wheel and sdist, read as data |

@@ -153,6 +153,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - Every conversation a page links to opens, and every scenario has its count, in a run of more than
   200 conversations. The conversation, Scenarios, scenario and run pages read only the first 200. The
   end of a long log and the list of runs are whole too.
+- `poisson init` needs no second install for an agent on the plain OpenAI client:
+  `openinference-instrumentation-openai`, which records its steps, comes with the lab.
 
 ## 0.1.4 — 2026-12-26
 
