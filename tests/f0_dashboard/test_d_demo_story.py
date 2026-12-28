@@ -155,7 +155,7 @@ def test_kd_68_the_banner_and_the_edit_are_the_demos_own(story: Ran, browser: An
 
 
 def test_kd_68_what_ran_and_what_it_did_are_the_servers_and_the_terminals(story: Ran, browser: Any) -> None:
-    """KD.68: "what ran" gives the conversations and requests of the comparison; "what it did"
+    """KD.68: "what ran" gives the conversations and scenarios of the comparison; "what it did"
     shows the one pair the rows give (the first request Prove called worse, the first pair that
     ended in the success outcome before and not after), with each side's reply taken from that
     row's text, its outcome, and the line of the rule that decided it. The counts, both quoted
@@ -165,7 +165,7 @@ def test_kd_68_what_ran_and_what_it_did_are_the_servers_and_the_terminals(story:
     told, stage, comparison = story.told(), story.stage, story.comparison()
     cells = comparison["prove"]["by_event"][told.success]["cells"]
     ran_text = d.text_of(d.part(page, "what-ran"))
-    assert str(comparison["tested"]["conversations"]) in d.numbers_in(ran_text) and f"{len(cells)} requests" in ran_text, ran_text
+    assert str(comparison["tested"]["conversations"]) in d.numbers_in(ran_text) and f"{len(cells)} scenarios" in ran_text, ran_text
     scenario, pair = kd.picked_pair(stage, comparison, told.success)
     did = d.part(page, "what-it-did")
     shown = d.part(page, "pair", did)
@@ -173,7 +173,7 @@ def test_kd_68_what_ran_and_what_it_did_are_the_servers_and_the_terminals(story:
         (shown.get_attribute("data-scenario"), shown.get_attribute("data-seed"), scenario, pair["seed"])
     cell = next(c for c in cells if c["config"]["scenario"] == scenario)
     counts = d.text_of(did)
-    assert f"{told.success} {cell['events_a']} of {cell['n_a']} before" in counts and f"{cell['events_b']} of {cell['n_b']} after" in counts, counts
+    assert f"{told.success} fell from {cell['events_a']} of {cell['n_a']} to {cell['events_b']} of {cell['n_b']}" in counts, counts
     terminal = story.shown.steps[6]
     for side, label in (("before", "Before"), ("after", "After")):
         on_page = shown.locator(f'[data-side="{side}"]')

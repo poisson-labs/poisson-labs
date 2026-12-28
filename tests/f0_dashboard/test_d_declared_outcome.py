@@ -23,9 +23,9 @@ def relay(standin: Standin, success: str) -> None:
         if not isinstance(prove, dict):
             return
         held = copy.deepcopy(next(iter(prove["by_event"].values())))
-        held.update(event=success, kind="success", max_mde=0.375)
+        held.update(event=success, kind="success", max_mde=0.375, max_mde_unchanged=0.375)
         failure = copy.deepcopy(held)
-        failure.update(event="app_error", kind="failure", max_mde=0.0625)
+        failure.update(event="app_error", kind="failure", max_mde=0.0625, max_mde_unchanged=0.0625)
         for cell in failure["cells"]:
             cell.update(verdict="unchanged", mde_fall=0.0625, mde_rise=0.0625)
         for cell in held["cells"]:
