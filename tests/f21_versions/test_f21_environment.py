@@ -33,7 +33,6 @@ from poisson_labs.server import _map as maps
 from poisson_labs.server import _measured as measured
 from poisson_labs.server import _setup as setups
 from poisson_labs.server import _tools as tools
-from poisson_labs.server import command
 from poisson_labs.setup import _listing as listing
 
 Desks = Callable[..., Any]
@@ -271,16 +270,18 @@ def test_a_folder_its_person_keeps_is_left_as_it_is(desks: Desks, monkeypatch: p
     assert {str(file): file.read_bytes() for file in desk.top.rglob("*") if file.is_file() and ".git/" not in str(file)} == before
 
 
-def test_a_first_run_and_a_start_of_the_server_do_it(worlds: Any) -> None:
+def test_a_first_run_and_a_plan_of_a_comparison_do_it(worlds: Any) -> None:
     """The first run of a system, a smoke, makes its store. One that an earlier version left is seen
-    to as the server starts."""
+    to before the change library is asked which files a comparison is of."""
     world = worlds(store="prove-runs")
     world.smoke()
     ignore = world.folder / "prove-runs/.gitignore"
     assert ignore.read_text() == "*\n"
     assert not [one for one in _untracked(world.top) if one.startswith("prove-runs/")]
     ignore.unlink()
-    command.overlook_folders(world.backend.home)
+    world.baseline()
+    assert not ignore.exists(), "a full run writes its run and nothing else"
+    world.plan(kind="compare", arm={"kind": "working_tree"}, scenarios=["one"])
     assert ignore.read_text() == "*\n"
 
 

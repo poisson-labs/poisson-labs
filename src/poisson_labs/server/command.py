@@ -352,18 +352,6 @@ def bind_engines() -> None:
     engines.read_result = result_file.read_result        # `poisson open` reads a check's result
 
 
-def overlook_folders(home: Path) -> None:
-    """Have git overlook the stores and the environment that an earlier version of the lab left in
-    this home's checkouts. A folder that cannot be read or written is left as it is."""
-    from . import _tools as tools
-
-    for folder in files.pointers(home).values():
-        try:
-            tools.overlook(folder)
-        except (OSError, ValueError):
-            continue
-
-
 def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> int:
     """Serve in this process until it is interrupted or asked to stop, then remove the address
     file. This is `up --foreground`, and it is what a background `up` starts. The home's lock is
@@ -388,7 +376,6 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
     except OSError:
         files.release_home(held)
         return _taken(port)
-    overlook_folders(home)
     files.write_address(home, port)
     by_down = False
     try:

@@ -894,9 +894,10 @@ def overlook(folder: Path, *, make: bool = False) -> None:
     and the environment the lab runs in. Each is given the ignore file that uv and Python 3.13 give
     an environment they make. One that has an ignore file, or that git holds a file of, is left as
     its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
-    before it is asked: as the server starts, as a folder is registered, and before a system's
-    first run, which is a smoke and would `make` its store. Later runs find the store as that one
-    left it. Nothing that goes wrong here stops anything: git then lists what it listed before."""
+    as a folder is registered, before a system's first run, which is a smoke and would `make` its
+    store, and before a plan of a comparison asks it, for a store that an earlier version left. A
+    start of the server writes nothing into a checkout. Nothing that goes wrong here stops
+    anything: git then lists what it listed before."""
     top = checkout_top(folder)
     if top is None:
         return

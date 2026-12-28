@@ -1001,7 +1001,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     # an answer that is not the whole answer covers every scenario, since "not known" is never
     # "nothing". The answer is of the working tree's own edits: a comparison of a commit or of
     # another model is of another change, whose reach was not asked.
-    whole, outcomes, not_seen = reach(lab, folder) if kind == "compare" and arm["kind"] == "working_tree" else (False, None, None)
+    whole, outcomes, not_seen = False, None, None
+    if kind == "compare" and arm["kind"] == "working_tree":
+        tools.overlook(folder)          # a store that an earlier version left is none of those edits
+        whole, outcomes, not_seen = reach(lab, folder)
     smaller = kind == "compare" and scenarios is None and every is False
     if scenarios is None and not whole:
         # Every scenario is covered, whichever comparison was asked for: none is left out, and

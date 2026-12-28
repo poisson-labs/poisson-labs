@@ -113,7 +113,8 @@ def test_a_server_with_a_run_going_on_is_left_and_the_line_says_what_to_do(boxes
     assert after.stdout.splitlines()[0] == MOVED and version(box) == NOW, said(after)
 
 
-def test_a_first_start_after_the_upgrade_writes_the_ignore_file_of_a_store_it_finds(boxes: Any, old_source: Path, tmp_path: Path) -> None:
+def test_a_start_writes_nothing_into_a_checkout(boxes: Any, old_source: Path, tmp_path: Path) -> None:
+    """Also not the ignore file of a store that an earlier version left there: a plan sees to that."""
     box = boxes()
     store = tmp_path / "desk"
     (store / "prove-runs").mkdir(parents=True)
@@ -121,9 +122,9 @@ def test_a_first_start_after_the_upgrade_writes_the_ignore_file_of_a_store_it_fi
     subprocess.run(["git", "init", "-q", str(store)], check=True)
     left_running(box, old_source)
     files.write_pointer(box.home, "desk", store, time.time())
-    assert not (store / "prove-runs" / ".gitignore").exists()
+    before = sorted(store.rglob("*"))
     assert box.run("up").returncode == 0
-    assert (store / "prove-runs" / ".gitignore").is_file()
+    assert version(box) == NOW and sorted(store.rglob("*")) == before
 
 
 STARTED = """
