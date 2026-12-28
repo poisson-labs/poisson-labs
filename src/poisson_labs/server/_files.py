@@ -252,6 +252,19 @@ def write_address(home: Path, port: int) -> None:
     os.utime(home / ADDRESS_NAME, (now, now))
 
 
+#: How long a process about to serve a home asks for its lock. A command that looks whether the
+#: home is served holds the lock for an instant, and is not a server.
+TAKE_SECONDS = 0.5
+
+
+def take_home_to_serve(home: Path) -> Any:
+    """`take_home`, asked again for a moment while another process holds it."""
+    deadline = time.monotonic() + TAKE_SECONDS
+    while (held := take_home(home)) is HELD_ELSEWHERE and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return held
+
+
 def remove_address(home: Path) -> None:
     try:
         os.unlink(home / ADDRESS_NAME)

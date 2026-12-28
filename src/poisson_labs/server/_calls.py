@@ -545,6 +545,7 @@ def engine_job(lab: labs.Lab, req: Request, kind: str, slug: str | None, asks: A
     """A job with no plan and no cap: a `propose` or `import` job, which calls an engine that is
     another module's, and the jobs the calls of contract 1.2 start (`_new`), each under
     the name its family gives it. `asks` is what the job was asked, kept for its runner."""
+    lab.worker.takes_jobs()
     name = lab.next_name(slug, kind) if name is None else name
     stamp = lab.stamp()
     record = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))
@@ -1750,6 +1751,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
             raise wire.Refuse("refused", "running")
         if month_cap is not None:
             action_month(lab, month_cap, record["cap_usd"])
+    lab.worker.takes_jobs()
 
     name, stamp = record["name"], lab.stamp()
     job = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))

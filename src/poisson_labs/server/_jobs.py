@@ -376,6 +376,14 @@ class Worker:
 
     # ---- in and out of the queue
 
+    def takes_jobs(self) -> None:
+        """Refuse a job once the server has begun to stop. Asked before a job is made, under the
+        lab's lock, which the stop takes too: a job is made and will run, or it is refused, and
+        none is taken by a server that ends without it."""
+        with self.wake:
+            if self.closing:
+                raise wire.Refuse("unavailable", "stopping")
+
     def submit(self, name: str) -> None:
         with self.wake:
             self.queue.append(name)
@@ -422,6 +430,16 @@ class Worker:
                     tools.signal_group(child, getattr(signal, "SIGKILL", signal.SIGTERM))
 
         threading.Thread(target=see_it_end, name="poisson-lab-stop", daemon=True).start()
+
+    def close_if_idle(self) -> bool:
+        """Take no further job, when none waits or runs: whether that was so. The look and the
+        close are one step, under the lock a job is made with."""
+        with self.wake:
+            if self.queue or self.now is not None:
+                return False
+            self.closing = True
+            self.wake.notify_all()
+            return True
 
     def close(self) -> int:
         """Stop every job, as `poisson down` does, and wait for the one in hand to end. Returns
