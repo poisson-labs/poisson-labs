@@ -311,7 +311,7 @@ def _run(app: AppWrapper, gateway: str, cfg: Mapping[str, Any], scenario: str, s
 
     import poisson_labs
 
-    from . import guard
+    from . import guard, seen
     from .keys import SENTINEL
 
     proc = process_token()
@@ -429,6 +429,11 @@ def _run(app: AppWrapper, gateway: str, cfg: Mapping[str, Any], scenario: str, s
         lab.setdefault(key, value)
     if error is not None:
         lab["error"] = error
+    # Whether this process wrote down every file of the checkout it opened. Without this word no
+    # one can say which agent the conversation was with.
+    lab.pop("files_seen", None)
+    if seen.whole():
+        lab["files_seen"] = True
     # The cost is also at the top of the row's meta, under the plain name, for a reader that
     # knows nothing of the lab's own keys. The two are one value.
     return Episode(outcome, t, horizon=app.HORIZON, meta={"lab": lab, "cost_usd": lab["cost_usd"]})

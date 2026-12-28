@@ -299,7 +299,7 @@ TOP_TABLES = (
 )
 TOP_OPTIONAL = ("conversation", "env", "pin")
 #: Top-level tables the loader accepts and does not read: the lab's other parts read them.
-TOP_IGNORED = ("cloud", "depends", "agent")
+TOP_IGNORED = ("cloud", "depends", "agent", "audit")
 #: What every file holds at its top level: no folder, no commit.
 TOP_REQUIRED = ("schema", "system", "cap", *TOP_TABLES)
 TOP_KEYS = frozenset((*TOP_REQUIRED, *TOP_OPTIONAL, *TOP_IGNORED))
@@ -1163,10 +1163,11 @@ def search_path(setup: Setup, repo: Path) -> list[str]:
 
 
 def extend_sys_path(setup: Setup, repo: Path) -> None:
-    """Put `search_path`'s entries first on `sys.path`, each once."""
-    for entry in reversed(search_path(setup, repo)):
-        if entry not in sys.path:
-            sys.path.insert(0, entry)
+    """Put `search_path`'s entries first on `sys.path`, in their order, each once. One that was
+    there already is moved: which of two modules of one name runs is the setup's to say, and not
+    what was on the path before."""
+    first = list(dict.fromkeys(search_path(setup, repo)))
+    sys.path[:] = [*first, *(entry for entry in sys.path if entry not in first)]
 
 
 # ---------- the turn file beside the setup ----------

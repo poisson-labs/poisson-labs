@@ -374,10 +374,28 @@ def _resolved_line(baseline_doc: Any, system: Any, names: bool) -> Line | None:
     return Line(text=line, tool=text.PROVE, about="resolved")
 
 
+def _no_version_line(run: Any, names: bool) -> Line | None:
+    """Why a full run has no agent version, when it is for files a person can name in the setup
+    or leave as they are while a run goes on. Any other reason is told where the run is asked
+    for. With no names, a file is told by its place in the list."""
+    reason, behind = get(run, "not_versioned"), get(run, "not_versioned_files")
+    n, listed = count(get(behind, "count")), [one for one in items(get(behind, "first")) if isinstance(one, str)]
+    if reason not in ("files_not_named", "version_changed") or n is None or not listed or n < len(listed):
+        return None
+    shown = [clean(one) if names else f"file {at}" for at, one in enumerate(listed[: text.FILES_SHOWN], 1)]
+    if n > len(shown):
+        first = f"{', '.join(shown)} and {fmt('count', n - len(shown))} more"
+    else:
+        first = " and ".join([", ".join(shown[:-1]), shown[-1]]) if n > 1 else shown[0]
+    template = text.VERSION_CHANGED if reason == "version_changed" else text.FILE_NOT_NAMED if n == 1 else text.FILES_NOT_NAMED
+    return Line(text=template.format(n=fmt("count", n), first=first), tool=None, about="no_version")
+
+
 def _baseline_lines(baseline_doc: Any, system: Any, names: bool = True) -> list[Line]:
-    """The baseline's lines: the resolved line, when Prove's document gives the count, then the
-    parts changed since the baseline. There is no figure for a scenario and no word of chance."""
-    lines = [line for line in (_resolved_line(baseline_doc, system, names),) if line is not None]
+    """The baseline's lines: the resolved line, when Prove's document gives the count, then why
+    the run has no agent version, when there is something to do about it, then the parts changed
+    since the baseline. There is no figure for a scenario and no word of chance."""
+    lines = [line for line in (_resolved_line(baseline_doc, system, names), _no_version_line(get(baseline_doc, "run"), names)) if line is not None]
     parts = [part for part in items(get(system, "changed_parts")) if part is not None]
     if parts:
         lines.append(Line(text=text.PARTS_CHANGED.format(parts=things(len(parts), "part", "parts")), tool=None, about="parts_changed"))

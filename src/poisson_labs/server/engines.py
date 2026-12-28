@@ -89,10 +89,18 @@ case_masker: Callable[..., Any] | None = _case_masker          # the pinned test
 
 # --- agent versions, tags and boards --------------------------------------------------------------
 
+def _identity(folder: Any) -> Any:
+    from pathlib import Path
+
+    from . import _measured as measured         # at the call: it reads the setup and git's modules
+
+    return measured.identity(Path(folder))
+
+
 #: `identity(folder) -> document or reason`: the identity of a system's folder as it stands, worked
-#: out by the agent versions module's own rule: the `poisson.lab.agent_version_identity/1` document,
-#: or one of its reason words (`not_a_checkout`, `repo_unknown`, `setup_unreadable`) for a folder
-#: that cannot be given one. It reads and writes nothing of the lab's. While it is `None`,
+#: out by the rule a run's own is (`runs/_identity.py`): the `poisson.lab.agent_version_identity/1`
+#: document, or one of its reason words (`not_a_checkout`, `repo_unknown`, `setup_unreadable`,
+#: `files_not_read`) for a folder that cannot be given one. It writes nothing. While it is `None`,
 #: `GET /systems/{system}/agent-version` is not served, and a reference of `here` (in
 #: `GET /systems/{system}/agent-versions/{ref}` and the tag call) answers 503 `unavailable`.
-identity: Callable[[Any], Any] | None = None
+identity: Callable[[Any], Any] | None = _identity              # the runs layer's, landed

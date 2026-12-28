@@ -158,9 +158,12 @@ missing: `GET /notices` (C38), `GET /installs` (C35), and `GET /exports`, one pa
 `GET /deletions` (C36). Five tests take them in (OT3, OT5, LT17, FT124, FT128). A call also says
 whether a session alone makes it and whether it needs the client headers. `task_summary.py` is new:
 one worked example of the summary a run is sent as.
+1.3.9 is the same contract with one field added to the tests' list of what a result record may hold:
+`runs[].agent_version`, which the contract has named since 1.2. OT67 allows it, OT89 asks that
+`/results/format` name it, and the stand-in cloud takes a record that holds it.
 """
 
-__version__ = "1.3.8"
+__version__ = "1.3.9"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

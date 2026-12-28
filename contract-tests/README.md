@@ -574,3 +574,14 @@ is added, removed or renamed.
 - **New in the package:** `task_summary.py`, with one worked example of the summary a run is sent as.
 - **The harness:** six mistakes planted in a backend, one or more for each of LT17, FT124 and FT128
   (`harness/proofs_cloud.py`).
+
+**Version 1.3.9 (2026-12-26) is contract 1.3 still, with one field added to the tests' list of what a
+result record may hold:** `runs[].agent_version`, the digest of the agent version that ran, or `null`.
+The contract has named the field since 1.2, and the list did not. No test's own text changed; three
+things read the list:
+
+- **OT67** allows the field in a record. A record without it passes as before.
+- **OT89** asks that `/results/format` name it, as it asks of every field on the list. A backend whose
+  format does not name it fails.
+- **The stand-in cloud** (`cloud.py`) takes a record that holds it, and names it in its own format. It
+  refused one until now.

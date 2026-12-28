@@ -24,7 +24,6 @@ from . import _drift as drift
 from . import _read as reads
 from . import _render as render
 from ._drift import BASIS_SCHEMA, MEANING, NEVER_ACCEPTED, NOT_PLACED
-from . import _listing as listing
 from ._listing import LIMIT
 from ._read import ROUTE
 
@@ -37,7 +36,7 @@ BLOCKS = ("system", "scenarios", "outcomes", "cap")
 FIXED_KEYS = ("system.entry", "system.model", "scenarios", "outcomes", "agent.paths")
 
 __all__ = ["BASIS_SCHEMA", "BLOCKS", "CONFIRM", "FIXED_KEYS", "MEANING", "NEVER_ACCEPTED", "NOT_PLACED", "PROPOSAL_SCHEMA",
-           "ROUTE", "SETUP_SCHEMA", "digests", "entries_to_choose", "files_of", "is_decision_key", "pending", "propose"]
+           "ROUTE", "SETUP_SCHEMA", "digests", "entries_to_choose", "is_decision_key", "pending", "propose"]
 
 
 def is_decision_key(key: Any) -> bool:
@@ -84,13 +83,6 @@ def entries_to_choose(proposal: Any) -> list[dict[str, Any]]:
 def pending(folder: str | os.PathLike[str], accepted_sha256: str | None) -> list[dict[str, Any]]:
     """Each change `{key, hunk: {old, new} | None, evidence, alters, citation_only}`."""
     return drift.pending(folder, accepted_sha256)
-
-
-def files_of(folder: str | os.PathLike[str]) -> list[str]:
-    """The folder's files as the read lists them (tracked, and untracked but not ignored; in no
-    checkout, the folder walked), each a path from the folder, less any file reached through a
-    link that leaves the folder. Nothing is opened."""
-    return listing.inside(listing.listing(folder))
 
 
 def digests(folder: str | os.PathLike[str]) -> dict[str, str]:

@@ -265,7 +265,7 @@ class Runs:
         elif after is not None:
             session.aside(items, after=lambda: after(lab))
         else:
-            session.aside(items, after=lambda: session.ended(lab, demo))
+            session.aside(items, after=lambda: session.ended(lab, demo, job.get("kind")))
         session.send_results()
 
     def _ran(self, lab: Any, job: Mapping[str, Any]) -> str | None:

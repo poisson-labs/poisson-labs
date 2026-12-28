@@ -197,13 +197,14 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             env[jobs.FIRST_VARIABLE] = str(first)
         else:
             env.pop(jobs.FIRST_VARIABLE, None)
-        start = measured.at_start(folder, setup_file, exported=exported, pinned=pinned)
+        start = measured.at_start(folder, setup_file, exported=exported, pinned=pinned, job=job_folder, side=side, spec=spec, export=export)
+        env.update(start.version.environ())
         watched = threading.Event()
         tapes = job_folder / "tapes" / side
         gateway = {"environ": env, "cap_usd": cap_text, "commit": start.commit["sha"] if start.commit is not None else None,
                    "pinned_date": pinned,
                    # Each conversation's line says what scenario it ran, as the code it ran on had it.
-                   "scenario_sha256": runs.digests(code, setup_file),
+                   "scenario_sha256": runs.digests(folder, setup_file, exported),
                    "on_cap": lambda: worker._on_cap(name), "on_fault": lambda reason, model=None: worker._on_fault(name, str(reason), model)}
         session: Any = None
         try:
@@ -289,13 +290,15 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                 rows = stores.rows(store, str(run_id))
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 rows = None
+        # Its files are read a second time here, which nobody else's call has to wait for.
+        ended = measured.at_end(start, rows, spec)
         with lab.lock:
             job["progress"] = dict(progress)
             if run_id is not None:
                 held["runs"] = [*(held.get("runs") or []),
                                 # The run is listed at what this side's own gateway tallied.
-                                measured.kept(start, rows, spec, name=run_name, role=side, prove_run=str(run_id), core_sha256=core_sha,
-                                              arm="ref" if side == "old" else "working_tree", spent_usd=side_spent)]
+                                measured.kept(ended, name=run_name, role=side, prove_run=str(run_id), core_sha256=core_sha, arm="ref" if side == "old" else "working_tree",
+                                              spent_usd=side_spent)]
         if out.strip():
             files.write_atomic(job_folder / SWEEP_NAME[side], out)          # as printed, whatever comes of it
         ran[side] = {"run_id": run_id, "spent": Decimal(side_spent) if side_spent is not None else Decimal(0), "doc": printed}

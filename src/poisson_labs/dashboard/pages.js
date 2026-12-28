@@ -319,6 +319,20 @@
       h("td", {}, when(item.created_at)));
   }
 
+  /** Why a full run has no agent version, in the words the chat has (`words._verdict`), when it is
+   * for files a person can see to: ones `poisson.toml` does not name, or ones edited as it ran. */
+  function noVersion(run) {
+    const why = run.not_versioned, behind = run.not_versioned_files || {}, listed = behind.first || [], n = behind.count;
+    if ((why !== "files_not_named" && why !== "version_changed") || !listed.length) return null;
+    const shown = listed.slice(0, 3).map((path) => h("code", {}, path)), rest = n - shown.length;
+    const first = shown.flatMap((one, at) => (at === 0 ? [one] : [at === shown.length - 1 && !rest ? " and " : ", ", one]));
+    if (rest) first.push(` and ${rest} more`);
+    const [they, differ] = n === 1 ? ["it is", "it differs"] : ["they are", "they differ"];
+    return h("p", { class: "pad small soft", "data-piece": "no-version" }, why === "version_changed"
+      ? [...first, " changed while this run went on, so the run has no agent version."]
+      : [`This run used ${plural(n, "file")} poisson.toml does not name: `, ...first, `. Until ${they} added to the agent's paths there, the lab cannot tell this agent from one where ${differ}, so the run has no agent version.`]);
+  }
+
   function baseRow(s, baseline, width, others) {
     const run = baseline.run;
     if (width === 4) {
@@ -1551,7 +1565,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ])),
+      ]), noVersion(run)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
@@ -2033,7 +2047,7 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      ]), noVersion(run), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
       typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),

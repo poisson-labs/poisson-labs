@@ -570,6 +570,8 @@ class Worker:
         find its log line there and no write of its folder still under way."""
         if line:
             self.lab.log(name, line)
+        if self.lab.jobs[name].get("plan") is not None:         # only a plan's job makes runs
+            measured.tidy(self.lab.job_folder(name))
         fields = dict(fields)
         progress = fields.get("progress", job.get("progress"))
         if self.lab.jobs[name].get("plan") is not None and isinstance(progress, dict):
@@ -873,8 +875,10 @@ class Worker:
         tape = importlib.import_module("poisson_labs.tape")
         pinned = runs.manifest_date(tapes) if replay else pin_date(doc, lab.now())
         # What the run is about to measure: a later plan tells from it whether the code has
-        # changed since.
-        start = measured.at_start(folder, setup_file, exported=sha, pinned=pinned)
+        # changed since, and its record which agent ran.
+        start = measured.at_start(folder, setup_file, exported=sha, pinned=pinned, job=job_folder, side=runs.SIDE, spec=spec, export=export,
+                                  model=measured.model_of(arm))
+        env.update(start.version.environ())
         try:
             session = tape.gateway(
                 mode="replay" if replay else "record" if record else "live", folder=job_folder, side=runs.SIDE, environ=env,
@@ -882,7 +886,7 @@ class Worker:
                 model=arm_model,
                 local=tape.local_address(os.environ) if arm_kind == "local" else None, pinned_date=pinned,
                 # Each conversation's line says what scenario it ran, as the setup it ran on had it.
-                scenario_sha256=runs.digests(code, setup_file),
+                scenario_sha256=runs.digests(folder, setup_file, sha),
                 on_cap=lambda: self._on_cap(name), on_fault=lambda reason, model=None: self._on_fault(name, str(reason), model))
         except Exception as refused:  # noqa: BLE001 - a setup the gateway cannot start on
             return self._failed(held, "setup_invalid", f"The gateway could not start on this setup file: {runs._plain(str(refused), folder)}")
@@ -949,11 +953,13 @@ class Worker:
                 rows = stores.rows(store, str(run_id))
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 rows = None
+        # Its files are read a second time here, which nobody else's call has to wait for.
+        ended = measured.at_end(start, rows, spec)
         with lab.lock:
             job["progress"] = progress
             if run_id is not None:
-                held["runs"] = [measured.kept(start, rows, spec, name=run_name, role=ROLE[kind], prove_run=str(run_id), core_sha256=core_sha,
-                                              arm=arm_kind, spent_usd=progress["spent_usd"])]
+                held["runs"] = [measured.kept(ended, name=run_name, role=ROLE[kind], prove_run=str(run_id), core_sha256=core_sha, arm=arm_kind,
+                                              spent_usd=progress["spent_usd"])]
         with self.wake:
             self.child = None
             why = self.stopping.get(name)

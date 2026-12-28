@@ -186,6 +186,9 @@ class Lab:
                     # The two trees a demo recording runs on are removed on every end, this one among
                     # them.
                     shutil.rmtree(self.job_folder(name) / "trees", ignore_errors=True)
+                from . import _measured as measured     # here, not above: the families read this module
+
+                measured.tidy(self.job_folder(name))
                 self.save_job(name)
                 self.log(name, STOPPED_UNDER)
         for kind, held_by_name in (("plan", self.plans), ("job", self.jobs)):
@@ -778,8 +781,9 @@ class Lab:
                           # make, or one an earlier version made. It is never worked out later.
                           **{key: known.get(key) if known else None for key in measured.KEYS})
             # The agent version the run recorded, `{id, short, tags}`,
-            # or `null` with the reason word in `not_versioned`.
+            # or `null` with the reason word in `not_versioned`, and the files behind it.
             record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)
+            record["not_versioned_files"] = versions.files_behind(known, record["not_versioned"])
             out.append(record)
         return out
 

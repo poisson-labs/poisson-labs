@@ -753,7 +753,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
                 session = importlib.import_module("poisson_labs.tape").gateway(
                     mode="replay", folder=job_folder, side=side, environ=env, cap_usd=cap_text, tapes=tapes,
                     commit=commit["sha"] if isinstance(commit, dict) else None, pinned_date=runs.manifest_date(tapes),
-                    scenario_sha256=runs.digests(code, setup_file), on_cap=lambda: worker._on_cap(name),
+                    scenario_sha256=runs.digests(folder, setup_file, at), on_cap=lambda: worker._on_cap(name),
                     on_fault=lambda reason, model=None: worker._on_fault(name, str(reason), model))
             else:
                 session = _record_session(recorder, tapes=job_folder / "tapes" / side, scenarios=[scenario], environ=env,

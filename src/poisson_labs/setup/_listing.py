@@ -63,7 +63,7 @@ def place(folder: str | os.PathLike[str]) -> str:
         done = gits.run(["-C", str(root), "rev-parse", "--show-prefix"], timeout=60)
     except (OSError, subprocess.SubprocessError):
         return ""
-    return os.fsdecode(done.stdout).rstrip("\r\n").rstrip("/") if done.returncode == 0 else ""
+    return os.fsdecode(done.stdout).removesuffix("\n").rstrip("/") if done.returncode == 0 else ""
 
 
 def _from_git(folder: Path) -> list[str] | None:

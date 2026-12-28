@@ -166,7 +166,7 @@ def test_an_unknown_key_in_a_table_the_loader_reads_is_a_problem_at_its_line(ser
     assert len(mine) == 1 and mine[0]["line"] == at + 2, problems
 
 
-@pytest.mark.parametrize("table", ["depends", "agent", "cloud"])
+@pytest.mark.parametrize("table", ["depends", "agent", "cloud", "audit"])
 def test_a_table_the_labs_other_parts_read_passes(served, tmp_path: Path, table: str) -> None:
     from poisson_labs.harness import setup as loader
 

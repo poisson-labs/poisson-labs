@@ -66,7 +66,7 @@ from poisson_prove.chaos import position
 
 import poisson_labs
 
-from . import guard, redirect
+from . import guard, redirect, seen
 from .frameworks import FRAMEWORKS, MODEL_HOSTS, Framework
 from .keys import SENTINEL
 from .lifecycle import (
@@ -537,6 +537,8 @@ class GenericApp(AppWrapper):
                 return
             if self._prepare_fault is not None:
                 raise self._prepare_fault
+            # The watch goes on first: what is loaded before it is on is not seen.
+            seen.start()
             # Outside a Prove sweep, with no SDK tracer provider, the harness installs one and the
             # instrumentors the setup's `[capture] instrument` names, as Prove does for a sweep.
             install_tracer(self.setup.capture.instrument)
@@ -583,6 +585,7 @@ class GenericApp(AppWrapper):
         extend_sys_path(setup, setup.repo)
         self._import_turn_file()
         self.entry = self._import_entry()
+        seen.entry_from(split_symbol(self._entry_ref())[0])
         for rule in setup.rules:
             if rule.when == "custom" and rule.target and rule.target not in self.custom:
                 self.custom[rule.target] = self._import_judge(rule.target)

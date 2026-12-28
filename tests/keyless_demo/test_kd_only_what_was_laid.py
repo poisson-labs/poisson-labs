@@ -192,14 +192,17 @@ def test_a_compiled_file_put_in_place_of_the_demos_is_not_run(stages: Any, story
 # ---------------------------------------------------------------- what still asks nothing, and what goes on
 
 def test_run_again_after_its_first_run_it_asks_nothing(stages: Any, story_demo: Any) -> None:
-    """Stopped between its two runs, with what the first left in the folder (compiled files among
-    it), the demo goes on to its end with no question."""
+    """Stopped between its two runs, with what the first left in the folder, and compiled files as
+    Python leaves them there when a person runs the agent by hand, the demo goes on to its end with
+    no question."""
     stage = stages(story_demo)
+    module, _ = entry((story_demo.root / "repo" / "poisson.toml").read_text(encoding="utf-8"))
     env = stage.env(**stage.hold(kd.PLAN_MADE_AT, 2))
     env.pop("PYTHONDONTWRITEBYTECODE", None)
     screen = stage.screen("--no-open", env=env)
     stage.held(2, screen)
-    assert list(stage.folder().rglob("*.pyc")), "the first run left no compiled file, so this test shows nothing"
+    py_compile.compile(str(stage.folder().joinpath(*module.split(".")).with_suffix(".py")), doraise=True)
+    assert list(stage.folder().rglob("*.pyc")), "the folder holds no compiled file, so this test shows nothing"
     (stage.folder() / ".DS_Store").write_bytes(b"Finder's own")
     screen.interrupt()
     screen.end(90)
