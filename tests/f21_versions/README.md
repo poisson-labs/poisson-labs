@@ -39,6 +39,9 @@ tell which agent ran, the run has no version and the record says why. These test
 - **The lines a person reads** (`test_f21_words.py`), word for word, and in the chat as a full run
   ends. Their places on a page and in a pull request's summary are held in `tests/f0_dashboard` and
   `tests/f10_checks`.
+- **An environment and the runs' folder** (`test_f21_environment.py`). What is installed for Python and
+  what runs leave behind are never the agent's files, whatever git says of them: not in the version,
+  not in what changed, not in what a run used. A real environment of this Python is made for one test.
 - **The time it takes** (`test_f21_time.py`), on a repository of a few thousand files.
 
 A test's name starts with the check it holds.

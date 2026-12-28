@@ -119,6 +119,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - After `uv tool install poisson-labs`, the lab's server finds Prove and Trace. That install puts
   neither on `PATH`, where the server alone looked. It now looks beside the lab first, as
   `poisson prove` does.
+- An environment in your repository costs no run its agent version, also where git lists it, as it
+  lists one made with `python -m venv` on Python 3.11 or 3.12. What is installed for Python is not
+  part of the version, not a changed file, and not a file that a run used.
+- `prove-runs/`, the folder your runs are kept in, is never one of your changed files. The lab puts
+  a `.gitignore` in it that has git overlook it, and one in the environment it runs in, as `uv` and
+  Python 3.13 do in those they make. A folder that has an ignore file, or that you committed, is left
+  as you have it.
 
 ## 0.1.4 — 2026-12-26
 

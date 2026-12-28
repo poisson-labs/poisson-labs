@@ -184,6 +184,8 @@ class Version:
             told["POISSON_LABS_FILES"] = self.watch / "files"
         if self.checkout is not None and self.top != self.checkout.top:
             told["POISSON_LABS_FILES_ELSEWHERE"] = self.checkout.top
+        if self.checkout is not None and self.checkout.place:
+            told["POISSON_LABS_FILES_PLACE"] = self.checkout.place
         return {name: str(value) for name, value in told.items()}
 
     def at_end(self, rows: list[Mapping[str, Any]] | None) -> dict[str, Any]:

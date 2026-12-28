@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from poisson_labs import _environments as environments
 from poisson_labs import _git as gits
 from poisson_labs.demo_story import START_OVER, STILL_UP, UP_AGAIN
 
@@ -670,6 +671,9 @@ class _Look:
         else:
             code, out = self._source(top, "ls-files", "--cached", "--others", "--exclude-standard", "-z", filters=filters)
         listed += [("?", path) for path in out.split("\x00") if path] if code == 0 else []
+        # What is installed in an environment, and what earlier runs left, is nobody's edit.
+        installed = environments.in_checkout(top, top, [path for _, path in listed])
+        listed = [(status, path) for status, path in listed if not environments.within(path, installed) and not path.startswith(EXCLUDED[1:])]
 
         empty = work / "empty"
         empty.mkdir()

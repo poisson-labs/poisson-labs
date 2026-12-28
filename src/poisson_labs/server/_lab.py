@@ -145,6 +145,7 @@ class Lab:
         for folder in self.folders().values():
             try:
                 setups.move_setup_accepted(self.home, folder)
+                tools.overlook(folder)
             except OSError:
                 continue
         for file in sorted((self.home / "plans").glob("*.json")):
@@ -425,6 +426,7 @@ class Lab:
         which is what is read, and in the checkout's record, which the downstream layer and the
         commands read. With no accept time given the digest follows only a file that is accepted."""
         setups.write_registration(folder, record, setup_sha256=setup_sha256, accepted=accepted)
+        tools.overlook(folder)
         if accepted is not setups._KEEP:
             setups.write_setup_accepted(self.home, folder, setup_sha256, accepted)
             return

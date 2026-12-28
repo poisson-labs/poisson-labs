@@ -15,6 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from poisson_labs import _environments as environments
 from poisson_labs import _git as gits
 
 LIMIT = 20_000
@@ -101,6 +102,8 @@ def listing(folder: str | os.PathLike[str]) -> Listing:
         top = []
     names = sorted(set(names) | {name for name in top if env_like(name) and os.path.isfile(root / name)})
     kept = [name for name in names if not (set(name.split("/")[:-1]) & SKIPPED) and os.path.lexists(root / name)]
+    installed = environments.in_checkout(root, root, kept)
+    kept = [name for name in kept if not environments.within(name, installed)]
     if len(kept) > LIMIT:
         return Listing(root, tuple(kept[:LIMIT]), False, "too_many_files")
     return Listing(root, tuple(kept), True, None)

@@ -19,6 +19,8 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from poisson_labs import _environments as environments
+
 from . import _git as git
 
 #: Never core, whatever the tables say: the lab's own folder and Prove's store.
@@ -118,6 +120,8 @@ def core_files(tree: Path, setup: str | bytes, *, store: Path | None = None, rep
 def _core_files(tree: Path, setup: str | bytes, *, store: Path | None, repo: str | None, export: bool,
                 top: Path | None) -> tuple[Path, list[str]]:
     base, names = _listed(tree, setup, repo, export, top)
+    installed = environments.in_checkout(base, tree, names)
+    names = [name for name in names if not environments.within(name, installed)]
     if store is not None:
         try:
             inside = store.resolve().relative_to(base.resolve()).as_posix() + "/"

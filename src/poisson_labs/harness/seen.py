@@ -16,6 +16,10 @@ added, when the job asks for one by these variables:
     POISSON_LABS_FILES_TOP        the top of the code the run was given
     POISSON_LABS_FILES_ELSEWHERE  the person's checkout, for a run of a commit's copy
     POISSON_LABS_FILES_BYTECODE   an empty folder of the job's, for the bytecode of the checkout's
+    POISSON_LABS_FILES_PLACE      where the system's folder is under each top, when it is not the top
+
+What is installed for the Python that runs is no part of an agent, so no file of it is written down,
+also where its environment lies in the checkout.
 
 A line holds a path from the top under one word: `read` for a file opened, `early` for a module
 loaded before the watch was on, `entry` for the file the entry came from (empty when it is none
@@ -43,11 +47,13 @@ import urllib.parse
 from typing import Any
 
 from poisson_labs import _disk as disk
+from poisson_labs import _environments as environments
 
 FILES_VARIABLE = "POISSON_LABS_FILES"
 TOP_VARIABLE = "POISSON_LABS_FILES_TOP"
 ELSEWHERE_VARIABLE = "POISSON_LABS_FILES_ELSEWHERE"
 BYTECODE_VARIABLE = "POISSON_LABS_FILES_BYTECODE"
+PLACE_VARIABLE = "POISSON_LABS_FILES_PLACE"
 #: The part of an open's flags that says whether it reads, writes or does both.
 _ACCESS = getattr(os, "O_ACCMODE", 3)
 
@@ -128,11 +134,24 @@ class _Top:
         return at == self.folder or self.inside(at) is not None
 
 
+class _Python:
+    """The Python that runs, and what is installed for it. Its environment may lie in the checkout."""
+
+    def __init__(self, tops: list[_Top], place: str) -> None:
+        folders, links = environments.running([os.path.realpath(os.path.join(top.folder, place)) for top in tops], passed)
+        self.folders = [_Top(one) for one in folders]
+        #: The links on the way to it: `.venv` may be one.
+        self.links = set(links)
+
+    def holds(self, at: str) -> bool:
+        return at in self.links or any(folder.holds(at) for folder in self.folders)
+
+
 class Watch:
     """One process's list. A forked child goes on with its parent's, and writes its own lines."""
 
-    def __init__(self, record: str, tops: list[tuple[str, _Top]]) -> None:
-        self.record, self.tops, self.whole, self.heard = record, tops, True, False
+    def __init__(self, record: str, tops: list[tuple[str, _Top]], python: _Python) -> None:
+        self.record, self.tops, self.python, self.whole, self.heard = record, tops, python, True, False
         self.seen: set[tuple[str, str]] = set()
         #: Whether the run has yet to be told that this list is not whole.
         self.owed = False
@@ -181,6 +200,8 @@ class Watch:
                 inside = top.inside(at)
                 if inside is None:
                     continue
+                if self.python.holds(at):
+                    break
                 said = word if name == "read" else name
                 if (said, inside) not in self.seen:
                     self.write({said: _text(inside)})
@@ -313,20 +334,14 @@ class _Bytecode:
     is not the checkout's goes on using the bytecode where Python had it. The packages of the running
     Python may lie in the checkout too."""
 
-    def __init__(self, tops: list[_Top], theirs: str | None) -> None:
-        #: The folder the person had Python keep its bytecode in, where they named one.
-        self.tops, self.theirs = tops, theirs
-        prefixes = {_whole(prefix) for prefix in (sys.prefix, sys.exec_prefix)}
-        pythons = [_Top(prefix) for prefix in prefixes]
-        self.pythons = [one for one in pythons if not any(one.holds(top.folder) for top in tops)]
-        #: The links on the way to the running Python: `.venv` may be one.
-        self.to_python = {link for prefix in prefixes for link in passed(prefix)[:-1]}
+    def __init__(self, tops: list[_Top], python: _Python, theirs: str | None) -> None:
+        #: `theirs` is the folder the person had Python keep its bytecode in, where they named one.
+        self.tops, self.python, self.theirs = tops, python, theirs
 
     def is_the_checkouts(self, source: str) -> bool:
         """Whether a module's source is of the checkout, by any link on the way to it or by where it
         ends. Its bytecode beside it could be of what the file held before, or would be left there."""
-        return any(at not in self.to_python and any(top.holds(at) for top in self.tops) and not any(python.holds(at) for python in self.pythons)
-                   for at in passed(_whole(source)))
+        return any(any(top.holds(at) for top in self.tops) and not self.python.holds(at) for at in passed(_whole(source)))
 
 
 _bytecode: _Bytecode | None = None
@@ -366,7 +381,7 @@ def _details(source: Any) -> tuple[Any, ...]:
     return ((held.ExtensionFileLoader, held.EXTENSION_SUFFIXES), (source, held.SOURCE_SUFFIXES), (held.SourcelessFileLoader, held.BYTECODE_SUFFIXES))
 
 
-def _own_bytecode(folder: str, tops: list[_Top]) -> None:
+def _own_bytecode(folder: str, tops: list[_Top], python: _Python) -> None:
     """Have Python keep its bytecode in the job's folder, but for the modules that are not the
     checkout's. The lab's finder takes the place of Python's own among the hooks, so every other
     tool's stays before or after it as it was, and one that is made of Python's own is made of the
@@ -374,7 +389,7 @@ def _own_bytecode(folder: str, tops: list[_Top]) -> None:
     agent starts reads what bytecode there is and saves none, or goes on with the person's folder."""
     global _bytecode
     machinery, theirs = importlib.machinery, sys.pycache_prefix
-    _bytecode = _Bytecode(tops, theirs.rstrip(os.sep) if theirs else None)
+    _bytecode = _Bytecode(tops, python, theirs.rstrip(os.sep) if theirs else None)
     sys.pycache_prefix = folder
     if not theirs:
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -407,10 +422,11 @@ def start() -> None:
         return
     try:
         tops = [("read", _Top(top)), *([("elsewhere", _Top(elsewhere))] if elsewhere else [])]
+        python = _Python([held for _, held in tops], os.environ.get(PLACE_VARIABLE, ""))
         if folder:
-            _own_bytecode(folder, [held for _, held in tops])
+            _own_bytecode(folder, [held for _, held in tops], python)
         if record:
-            watch = Watch(record, tops)
+            watch = Watch(record, tops, python)
             watch.watch()
             _watch = watch
     except (OSError, MemoryError) as error:
@@ -444,5 +460,5 @@ def whole() -> bool:
     return _watch is not None and _watch.whole
 
 
-__all__ = ["BYTECODE_VARIABLE", "ELSEWHERE_VARIABLE", "FILES_VARIABLE", "TOP_VARIABLE", "Watch", "entry_from", "passed", "start", "whole"]
+__all__ = ["BYTECODE_VARIABLE", "ELSEWHERE_VARIABLE", "FILES_VARIABLE", "PLACE_VARIABLE", "TOP_VARIABLE", "Watch", "entry_from", "passed", "start", "whole"]
 

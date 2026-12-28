@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from poisson_labs import _disk as disk
+from poisson_labs import _environments as environments
 from poisson_labs import scenario_files
 
 from . import _digest as digests
@@ -139,10 +140,10 @@ def _within(path: str, folders: Iterable[str]) -> bool:
 
 
 def _own_folders(checkout: Checkout, store: Path, files: Files) -> tuple[str, ...]:
-    """The folders our own tools write in: the lab's beside the setup file, the system's Prove
-    store, and Break's output folder where its settings lie beside the setup file; and where one of
-    these is a link, the folder it leads to. A folder that holds the system's own is none of them:
-    the agent's code is in it."""
+    """The folders that are no agent's. Our own tools write in some: the lab's beside the setup file,
+    the system's Prove store, and Break's output folder where its settings lie beside the setup file;
+    and where one of these is a link, the folder it leads to. The others are Python environments. A
+    folder that holds the system's own is none of them: the agent's code is in it."""
     out = [_join(checkout.place, LAB_FOLDER), os.path.relpath(os.path.realpath(store), os.path.realpath(checkout.top)).replace(os.sep, "/")]
     settings = files.data(_join(checkout.place, "break.toml"))
     if settings is not None:
@@ -153,7 +154,8 @@ def _own_folders(checkout: Checkout, store: Path, files: Files) -> tuple[str, ..
         out.append(_join(checkout.place, named if isinstance(named, str) and named else BREAK_FOLDER))
     inside = [one for one in out if one not in ("", ".", "..") and not one.startswith(("../", "/"))]
     places = dict.fromkeys(at for one in inside for at in (files.at(one), files.follow(one).at))
-    return tuple(one for one in places if one and not _within(files.follow(checkout.place).at, [one]))
+    kept = [one for one in places if one and not _within(files.follow(checkout.place).at, [one])]
+    return (*kept, *environments.in_checkout(checkout.top, checkout.folder, [file.at for file in files.listed.values()], listed=True))
 
 
 def _is_own(at: str, own: Iterable[str]) -> bool:
