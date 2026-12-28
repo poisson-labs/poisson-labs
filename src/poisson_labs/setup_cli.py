@@ -12,9 +12,9 @@
   under the cap typed. Then it asks `Run it? [y/N]`, and only `y` typed at that question starts
   it (`POST /plans/{plan}/start`).
 
-Keys are read one at a time, and only from a terminal: `a` accept, `e` edit in `$EDITOR`, `s` skip,
-`A` accept all remaining. With input not a terminal nothing is sent that writes or starts.
-Exit codes are the `poisson` command's: 0 written or shown, 1 refused, 2 the command line,
+Keys are read one at a time, and only from a terminal: `a` accept, `e` edit in `$EDITOR` or `vi`,
+`s` skip, `A` accept all remaining. With input not a terminal nothing is sent that writes or
+starts. Exit codes are the `poisson` command's: 0 written or shown, 1 refused, 2 the command line,
 3 unexpected, 130 Ctrl-C.
 """
 
@@ -24,7 +24,6 @@ import difflib
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -34,6 +33,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from poisson_labs import _editor as editors
 from poisson_labs._terminal import at_terminal, typed_line
 from poisson_labs.server import client as lab_client
 from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
@@ -52,7 +52,7 @@ HELPS = {
 Sets this repo up: reads it, proposes a poisson.toml in four blocks with the lines each comes
 from, and writes the file once you have accepted all four. It runs nothing of the repo.
 
-  a   accept this block        e   edit it in $EDITOR
+  a   accept this block        e   edit it in $EDITOR, or vi
   s   skip it                  A   accept all that remain
 The spending cap has no default: you type it.
 
@@ -217,15 +217,15 @@ def typed_cap() -> str:
 
 
 def edited(text: str) -> str | None:
-    """A block opened in `$VISUAL` or `$EDITOR`, in a file of its own outside the repo."""
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-    if not editor:
+    """A block opened in the person's editor, in a file of its own outside the repo."""
+    editor = editors.command()
+    if editor is None:
         _say("  no editor: set $EDITOR to edit a block here, or edit poisson.toml after it is written.")
         return None
     with tempfile.TemporaryDirectory(prefix="poisson-edit-") as folder:
         file = Path(folder) / "block.toml"
         file.write_text(text, encoding="utf-8")
-        done = subprocess.run([*shlex.split(editor), str(file)], check=False)  # noqa: S603
+        done = subprocess.run([*editor, str(file)], check=False)  # noqa: S603
         if done.returncode != 0:
             _say("  the editor stopped with an error. the block is as it was.")
             return None
@@ -768,11 +768,11 @@ def setup(folder: str) -> int:
                     return 0
             if choice == "e":
                 edited_file = os.path.join(folder, "poisson.toml")
-                editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-                if not editor:
+                editor = editors.command()
+                if editor is None:
                     _say("  no editor: set $EDITOR, or edit poisson.toml yourself. this change stays pending.")
                 else:
-                    subprocess.run([*shlex.split(editor), edited_file], check=False)  # noqa: S603
+                    subprocess.run([*editor, edited_file], check=False)  # noqa: S603
                     _say("  edited by hand. this change stays pending until the next look.")
                 break
             if choice == "s":

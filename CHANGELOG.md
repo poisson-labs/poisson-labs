@@ -133,6 +133,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - A run whose conversations were stopped by that limit says so, and names the line of `poisson.toml`
   to change. It said that the first error was a `CallCap`. The chat, a terminal, the `plan` tool, the
   pages and a pull request's summary all say it.
+- With neither `$VISUAL` nor `$EDITOR` set, `e` opens `vi`, in `poisson init`, in `poisson setup` and
+  in the chat's review. It opened nothing. An editor that is not on the machine is answered in words
+  and the review goes on, where the command stopped with an error.
 
 ## 0.1.4 — 2026-12-26
 

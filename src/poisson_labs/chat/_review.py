@@ -6,22 +6,23 @@ poisson.toml is behind this repo are shown one at a time, each with its evidence
 and, when it alters what is measured, the words "changes what your results mean".
 
 Keys, read one at a time from the terminal: `a` accepts (the whole file at the end of a walk, or
-one change), `e` opens it in `$EDITOR`, `s` skips (one change; at a walk, nothing is written),
-`A` accepts all that remain. Only those keys write, and only at a terminal: in script mode the
-review is shown and nothing is sent. Enter, Esc or Ctrl-C ends it with nothing more written.
+one change), `e` opens it in `$EDITOR` or `vi`, `s` skips (one change; at a walk, nothing is
+written), `A` accepts all that remain. Only those keys write, and only at a terminal: in script
+mode the review is shown and nothing is sent. Enter, Esc or Ctrl-C ends it with nothing more
+written.
 """
 
 from __future__ import annotations
 
 import difflib
 import os
-import shlex
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from poisson_labs import _editor as editors
 from poisson_labs.chat import _text as text
 from poisson_labs.chat._screen import BLANK, Item, clean
 
@@ -314,15 +315,15 @@ class Review:
             self.say(Item(prefix="  ", text=CAP_AGAIN))
 
     def _edit_block(self, body: str) -> str | None:
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if not editor:
+        editor = editors.command()
+        if editor is None:
             self.say(Item(prefix="  ", text="no editor: set $EDITOR to edit a block here."))
             return None
         with tempfile.TemporaryDirectory(prefix="poisson-edit-") as folder:
             file = Path(folder) / "block.toml"
             file.write_text(body, encoding="utf-8")
             with self.session.out.outside():
-                done = subprocess.run([*shlex.split(editor), str(file)], check=False)  # noqa: S603
+                done = subprocess.run([*editor, str(file)], check=False)  # noqa: S603
             if done.returncode != 0:
                 self.say(Item(prefix="  ", text="the editor stopped with an error. the block is as it was."))
                 return None
@@ -402,12 +403,12 @@ class Review:
         self.say(*items)
 
     def _edit_file(self) -> None:
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if not editor:
+        editor = editors.command()
+        if editor is None:
             self.say(Item(prefix="  ", text=NO_EDITOR))
             return
         with self.session.out.outside():
-            subprocess.run([*shlex.split(editor), os.path.join(self.session.folder, "poisson.toml")], check=False)  # noqa: S603
+            subprocess.run([*editor, os.path.join(self.session.folder, "poisson.toml")], check=False)  # noqa: S603
         self.say(Item(prefix="  ", text=EDITED))
 
     # --- the keys --------------------------------------------------------------------------------------
