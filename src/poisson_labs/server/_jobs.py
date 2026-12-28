@@ -897,7 +897,8 @@ class Worker:
             env.update({key: str(value) for key, value in dict(session.environ).items()})
             words = [*sweep_words(plan, run_name), str(spec), *pairing(baseline, replicates), *runs.run_words(demo, kind)]
             args = tools.prove(folder, *words)
-            tools.overlook(folder, run=True)
+            if kind == "smoke":
+                tools.overlook(folder, make=True)
             try:
                 before = set(os.listdir(store))
             except OSError:

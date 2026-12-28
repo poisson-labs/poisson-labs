@@ -884,12 +884,14 @@ def nobodys(top: Path, folder: Path, names: Iterable[str], *, store: str | None 
     return said
 
 
-def overlook(folder: Path, *, run: bool = False) -> None:
+def overlook(folder: Path, *, make: bool = False) -> None:
     """Have git overlook two folders of a system's checkout that are nobody's edit: its Prove store,
     and the environment the lab runs in. Each is given the ignore file that uv and Python 3.13 give
     an environment they make. One that has an ignore file, or that git holds a file of, is left as
-    its person has it. A store that is not there yet is made for a `run` that is about to fill it.
-    Nothing that goes wrong here stops anything: git then lists what it listed before."""
+    its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
+    before it is asked: as the server starts, as a folder is registered, and before a system's
+    first run, which is a smoke and would `make` its store. Later runs find the store as that one
+    left it. Nothing that goes wrong here stops anything: git then lists what it listed before."""
     top = checkout_top(folder)
     if top is None:
         return
@@ -901,9 +903,9 @@ def overlook(folder: Path, *, run: bool = False) -> None:
                 continue
             if git(top, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, top)}") != "":
                 continue
-            if run and at == store:
+            if make and at == store:
                 os.makedirs(at, exist_ok=True)
-            if os.path.isdir(at):
+            if os.path.isdir(at) and (make or os.listdir(at)):      # git lists nothing of an empty one
                 files.write_atomic(Path(at) / files.IGNORE_NAME, b"*\n")
         except (OSError, ValueError):
             continue

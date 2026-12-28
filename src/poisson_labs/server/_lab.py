@@ -145,7 +145,6 @@ class Lab:
         for folder in self.folders().values():
             try:
                 setups.move_setup_accepted(self.home, folder)
-                tools.overlook(folder)
             except OSError:
                 continue
         for file in sorted((self.home / "plans").glob("*.json")):

@@ -267,7 +267,7 @@ def test_a_tool_started_with_git_dir_set_reads_the_systems_folder(tmp_path: Path
     fake.mkdir()
     (fake / tools.TRACE).write_text('#!/bin/sh\nexec git rev-parse --show-toplevel\n', encoding="utf-8")
     (fake / tools.TRACE).chmod(0o755)
-    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(importlib.import_module("poisson_labs._tools"), "script_folder", lambda: str(fake))
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(other))
     monkeypatch.setenv("GIT_COMMON_DIR", str(other / ".git"))
