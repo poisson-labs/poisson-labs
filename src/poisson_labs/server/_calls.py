@@ -1544,13 +1544,15 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         if found.reason is not None:
             return {"names": None, **runs.not_ready(found)}
     replay = runs.planned_replay(plan)
-    # A plan that was ready had its hosts agreed to. Where that was taken back since, its job is told so
-    # by its own gateway, which names the row and sends nothing.
-    if not replay and not plan.get("ready") and (hosts := hosts_held_back(lab, folder, setup, name)) is not None:
+    # Two checks a plan that was ready has passed are left to its job: its gateway names a host's row
+    # whose agreement was taken back and sends nothing, and a run is made where Prove cannot be read,
+    # with a line in its log that the runs file was not updated.
+    was_ready = bool(plan.get("ready"))
+    if not replay and not was_ready and (hosts := hosts_held_back(lab, folder, setup, name)) is not None:
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
-    if not replay and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
+    if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read
     if kind not in (PIN, DEMO_RECORDING) and (capture := once("capture", lambda: runs.capture_missing(setup.table))) is not None:
         return capture  # type: ignore[no-any-return]

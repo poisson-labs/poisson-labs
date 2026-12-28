@@ -205,12 +205,13 @@ def prove_gone(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
     return "tool_missing"
 
 
-CHANGES = [package, unaccepted, another_accepted, nothing_reads_the_address, prove_gone]
+CHANGES = [package, unaccepted, another_accepted, nothing_reads_the_address]
 
 
-# A plan that was ready had its hosts agreed to: where that was taken back since, its job says so
-# itself and sends nothing (`tests/server_review/test_sr_hosts_keys.py`).
-@pytest.mark.parametrize("change, waited", [(hosts, True), *((one, waited) for one in CHANGES for waited in (True, False))])
+# Two of these a plan that was ready leaves to its job, which says them itself: an agreement that was
+# taken back (`tests/server_review/test_sr_hosts_keys.py`) and a Prove that cannot be read
+# (`tests/f11_runs/test_f11_runs_file.py`).
+@pytest.mark.parametrize("change, waited", [(hosts, True), (prove_gone, True), *((one, waited) for one in CHANGES for waited in (True, False))])
 def test_a_plan_is_never_ready_where_a_start_is_refused(pair: Any, monkeypatch: pytest.MonkeyPatch, change: Any, waited: bool) -> None:
     """A plan that was ready, and one whose key came back, are asked every check of a new plan: what
     changed since is said when the plan is read, and it starts nothing."""
