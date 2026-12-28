@@ -273,6 +273,8 @@ file.
 | `test_f15_chat.py` | FP.43, FP.44, and FP.40 in the chat |
 | `test_f15_capture.py` | a fix job stops when its first conversation captured no step of the agent |
 | `test_f15_capture_missing.py` | a fix plan whose capture package is not installed is not ready |
+| `test_f15_approved.py` | a fix check runs on the setup file its plan was made from, on both sides |
+| `test_f15_what_more_it_says.py` | the limit on model calls and the "any answer" line, under a fix check's result |
 | `test_f15_child_keys.py` | a fix job's Prove holds no key |
 | `test_f15_fix_check_events.py` | the events a fix job names to Trace's `fix-check` |
 | `test_f15_old_target.py` | the old side's code is checked before anything is spent |

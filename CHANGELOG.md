@@ -181,6 +181,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   the first scenario each time it was typed, so that baseline could not be started from the chat. The plan
   now says `/plan smoke`, and that runs the scenarios it named. After it, Enter offers the baseline as it
   would start, at the size Prove asked for, and no more as the line that was refused.
+- **A run is the plan you approved.** Its size, the baseline it is compared with and the files it was made
+  from are kept with the plan, also when the server is started again. A job looks at those files as it
+  starts, and a run of two sides before each of them. When `poisson.toml`, a file of one of its
+  scenarios or the finding of a pin is another one by then, the job ends there, says to plan again and
+  spends nothing.
+- **A plan says ready only where a start would start it.** Each time a plan is read it gets the checks a
+  new one gets, and the plan of a demo recording does too: one that waited for a key is ready once the
+  key is there.
+- A server that a command would restart is asked to stop only if no job waits or runs, and answers in one
+  step. A job that comes after that is refused, and says that the server is stopping. A server of 0.1.4
+  or earlier cannot be asked this: every one of its jobs is looked at first.
+- A command that stops a server takes away that server's address, and leaves the address of one that was
+  started since.
+- **A rule on what an agent that answers with a dict says reads its text as it is**: an accent or a dash is
+  that letter, and no longer a code such as `\u2014`. The word or phrase `poisson init` asks for is looked
+  for in what the dict says and not in the names of its keys.
+- The line that a conversation was stopped by the limit on its model calls, and the line that the results
+  only tell an answer from no answer, are under an experiment and a fix check too. The first is there
+  also when `poisson.toml` names `call_cap` as an outcome, and when the first error was another.
+- **The pages of a long run ask for what they show.** One conversation of a run of 5,000 is there before
+  the rest of the run is read, and a run that is going on is read on from where it was. The page of
+  systems lists more than 200.
+- **`poisson doctor` asks the server for every key a run needs**: that of the model a simulated customer or
+  a judge runs on as well as the agent's. So does `/keys` in the chat. What `doctor` found out by itself
+  it says also when the server does not answer.
 
 ## 0.1.4 — 2026-12-26
 
