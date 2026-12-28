@@ -344,7 +344,8 @@ def held_back_now(lab: labs.Lab, plan: dict[str, Any], folder: Path) -> dict[str
         return {"reason": reason, "sentence": said.REASONS.get(reason) or wire.Refuse("refused", reason).sentence,
                 "next": said.NEXT.get(reason), "names": None, **data}
 
-    if not clean(folder):
+    # A plan that was ready was made on a clean checkout: its job's first gate says when it no longer is.
+    if not plan.get("ready") and not clean(folder):
         return told("not_a_clean_checkout")
     if not isinstance(commit, str) or arms.resolve(folder, commit) != commit:
         return told("old_commit_unknown")

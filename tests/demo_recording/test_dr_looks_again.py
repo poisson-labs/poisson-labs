@@ -49,13 +49,17 @@ def test_a_key_taken_away_holds_a_ready_plan_back(world: Any) -> None:
     world.start(plan["name"]).must_be_error(409, "refused", "not_ready")
 
 
-def test_a_checkout_that_is_no_longer_clean_holds_it_back(world: Any) -> None:
+def test_one_that_waited_is_not_ready_on_a_checkout_that_is_no_longer_clean(world: Any) -> None:
+    held = keys_away(world, [key["name"] for key in world.planned_recording()["keys"]])
     plan = world.planned_recording()
+    for name, value in held.items():
+        world._setenv(name, value)
     file = Path(world.folder) / "poisson.toml"
     text = file.read_text(encoding="utf-8")
     file.write_text(text + "\n# Another line.\n", encoding="utf-8")
     now = read(world, plan)
     assert now["ready"] is False and now["not_ready"]["reason"] == "not_a_clean_checkout", now["not_ready"]
+    world.start(plan["name"]).must_be_error(409, "refused", "not_ready")
     file.write_text(text, encoding="utf-8")
     assert dr.run_git(Path(world.folder), "status", "--porcelain").stdout.strip() in ("", b"")
     assert read(world, plan)["ready"] is True
