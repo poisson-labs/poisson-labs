@@ -832,6 +832,17 @@ def refused(err: str) -> tuple[str, str]:
     return line, SENTENCES["prove_refused"].format(line=line)
 
 
+def size_needed(out: str) -> int | None:
+    """The replicates Prove's refusal says would pass its power gate: the number of its `--json`
+    document, `replicates_needed`, never one in a command's text. `None` when it holds none."""
+    try:
+        told = json.loads(out)
+    except ValueError:
+        return None
+    needed = told.get("replicates_needed") if isinstance(told, dict) and told.get("schema") == SWEEP_SCHEMA else None
+    return needed if isinstance(needed, int) and not isinstance(needed, bool) and needed > 0 else None
+
+
 def dry_run(folder: Path, spec: Path, pairing: list[str]) -> Dry:
     """Prove's `sweep/1` for a plan, from a dry run of the job's own spec, asked once.
 
@@ -839,7 +850,9 @@ def dry_run(folder: Path, spec: Path, pairing: list[str]) -> Dry:
     the cap while a job runs, and the plan itself compares the estimate with the cap.
 
     Prove's exit 1 is its refusal: the plan is not ready, with Prove's own `error:` line, never
-    the `next:` step after it. Any other failure is 503 `tool_failed`. A document whose schema
+    the `next:` step after it. Where the refusal says how many replicates would do, the plan's next
+    step is a baseline at that size: a comparison runs at its baseline's, so there it is the same
+    command. Any other failure is 503 `tool_failed`. A document whose schema
     this version does not know is not read: the plan is not ready, and shows no figure of it."""
     plain = tools.prove(folder, "sweep", "--dry-run", str(spec), *pairing)
     ran = tools.run(tools.PROVE, plain, folder)
@@ -847,7 +860,9 @@ def dry_run(folder: Path, spec: Path, pairing: list[str]) -> Dry:
         # Prove's own sentence for its refusal is its `error:` line: the plan's sentence quotes it,
         # and it is kept in a key of its own so a surface that must say it verbatim can.
         line, sentence = refused(ran.err)
-        return Dry(reason="prove_refused", sentence=sentence, data={"line": line})
+        needed = size_needed(ran.out)
+        step = {} if needed is None else {"next": f"/plan baseline --replicates {needed}"}
+        return Dry(reason="prove_refused", sentence=sentence, data={"line": line, **step})
     if ran.code != 0:
         raise wire.Refuse("unavailable", "tool_failed")
     try:

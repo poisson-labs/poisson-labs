@@ -83,6 +83,14 @@ def how(sweep: Any) -> dict[str, Any]:
 
 
 def replicates(sweep: Any) -> int:
+    """The size a sweep that names none runs at: what the test scripted, else the sweep file's own."""
+    import tomllib
+
+    if not scripted("replicates"):
+        for text in sweep.files.values():
+            held = tomllib.loads(text).get("replicates")
+            if isinstance(held, int):
+                return held
     return int(config()["replicates"])
 
 
@@ -92,7 +100,7 @@ def refusal(sweep: Any) -> dict[str, Any] | None:
         return None
     file = "refusal_underpowered.json" if gate.get("refusal") == "released" else "refusal_text_only.json"
     return shared.document(file, needed=int(gate["needs"]), offered="null", run="null", earlier_replicates="null",
-                           max_mde=shared.value(sweep.opts, "--max-mde"))
+                           max_mde=shared.value(sweep.opts, "--max-mde") or "0.2")      # Prove's own, when none is named
 
 
 def scripted(key: str) -> bool:

@@ -1756,6 +1756,7 @@
         const missing = (plan.keys || []).filter((k) => k.found === false);
         words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " Nothing has run and nothing has been spent."),
           h("div", { class: "callout" }, h("b", {}, "Not ready"), h("span", {}, (plan.not_ready || {}).sentence || "This plan is not ready."),
+            nextStep((plan.not_ready || {}).next),
             missing.length ? h("span", {}, missing.map((k) => [h("code", {}, k.name), PL.team && PL.team.on() ? PL.team.KEY_NOT_SET : " is not set where poisson up was started. "])) : null));
       }
     } else if (pageState === "expired") {
@@ -1920,6 +1921,13 @@
         h("tbody", {}, ids.map((id) => h("tr", { "data-row": id }, h("td", {}, scenarioChip(s, id)),
           h("td", { "data-side": "a" }, side(0, id)), h("td", { "data-side": "b" }, side(1, id)),
           h("td", { "data-piece": "word" }, wordOf(id) ? badge(wordOf(id), toneOf(wordOf(id))) : h("span", { class: "mut" }, "none"))))))) : null);
+  }
+
+  // A not-ready plan's next step, as the terminal and the chat print it. One that is not a line to
+  // type (the smoke that measures a plan) is a button of the page.
+  function nextStep(next) {
+    if (typeof next !== "string" || !next) return null;
+    return h("span", {}, next.startsWith("/") ? "Next, in the chat: " : "Next: ", h("code", {}, next));
   }
 
   /** Change the plan: its scenarios and its cap, planned again (`/plans/{plan}/revise`). It starts nothing. */
