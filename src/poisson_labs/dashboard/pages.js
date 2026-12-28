@@ -1383,7 +1383,7 @@
       ctx.all(`/systems/${enc(s)}/runs`),
       ctx.all(`/systems/${enc(s)}/plans`),
       ctx.all("/jobs", { system: s }),
-      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.all(`/systems/${enc(s)}/comparisons`),
       ctx.maybe(`/systems/${enc(s)}`),
     ]);
     if (!ctx.alive) return;
@@ -1556,7 +1556,7 @@
       if (system && system.baseline && system.baseline.name === run.name) return baselinePage(ctx, r, run.name, true);
     }
     if (!ctx.alive) return;
-    const listed = new Set(((await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] })) || { items: [] }).items.map((x) => x.name));
+    const listed = new Set(((await ctx.maybeAll(`/systems/${enc(s)}/comparisons`)) || { items: [] }).items.map((x) => x.name));
     const isCompare = /-arm-\d+$/.test(run.name);
     // A run read for no change (one conversation of each scenario) still ended some way: its
     // conversations' outcomes, counted from the run's own rows.
@@ -1597,14 +1597,20 @@
     }
     const running = pageState === "running" || pageState === "queued";
     const runNames = runsOfPlan(plan);
+    const setupRead = ctx.maybe(`/systems/${enc(s)}/setup`);
+    // How each of its runs is looked at while it goes on, for the conversations finished so far.
+    // Both sides of a fix check do not simulate the same scenarios, so its count says nothing of one side's.
+    const goes = !running ? [] : plan.covers || plan.scenarios || setupIds(await setupRead);
+    const tries = plan.kind === "fix" ? 0 : Math.ceil(plan.episodes / (goes.length * runNames.length)) || 0;
+    const looks = !running ? [] : runNames.map((name) => PL.finishedSoFar(name, goes, tries));
     const [map, touched, log, setup, sofar] = await Promise.all([
       ctx.maybe(`/systems/${enc(s)}/map`),
       plan.kind === "compare" && !plan.from_node && (!plan.arm || plan.arm.kind === "working_tree")
         ? ctx.post(`/systems/${enc(s)}/downstream`, { ask: "working_tree" }).catch(() => null) : Promise.resolve(null),
       job && job.status === "failed" ? ctx.maybeAll(`/jobs/${enc(job.name)}/log`) : Promise.resolve(null),
-      ctx.maybe(`/systems/${enc(s)}/setup`),
-      // Each of its runs' conversations finished so far: a side not started yet has none.
-      running ? Promise.all(runNames.map((name) => ctx.maybeAll(`/runs/${enc(name)}/rows`))) : Promise.resolve(null),
+      setupRead,
+      // A side not started yet has none.
+      Promise.all(looks.map((look) => look((path, query) => ctx.get(path, query)))),
     ]);
     if (!ctx.alive) return;
     // An experiment that has ended: its record, with Prove's word and sentence, and each side's
@@ -1777,7 +1783,7 @@
             h("td", { class: "small" }, count ? `${count} finished` : ""));
         }));
       };
-      fill((sofar || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : null)));
+      fill(sofar);
       const runsHead = runNames.length > 1
         ? h("thead", {}, h("tr", {}, h("th", {}, "Scenario"), ...runNames.map((name) => h("th", {}, h("code", {}, name))), h("th", {})))
         : null;
@@ -1791,7 +1797,7 @@
             h("span", {}, spent, " of ", money((progress && progress.cap_usd) ?? plan.cap_usd))),
           pageState === "queued" ? h("p", { class: "soft" }, job.queued_behind ? `Queued behind ${job.queued_behind}.` : "Queued: it starts when the run before it ends.") : null),
           h("div", { class: "scroll" }, h("table", {}, runsHead, filling))));
-      poll(ctx, job, runNames, (p, done) => {
+      poll(ctx, job, looks, (p, done) => {
         if (p) {
           count.textContent = `${p.episodes_done} of ${p.episodes_total} conversations`;
           if (p.episodes_total) bar.style.width = `${Math.min(100, (100 * p.episodes_done) / p.episodes_total)}%`;
@@ -1960,22 +1966,17 @@
   }
 
   /** While a job runs, ask for the job (`/jobs/{job}`) every 2 seconds and no faster; when its state changes, read the
-   * page again. Otherwise the conversations each of its runs has finished so far are read with it,
-   * and `draw` is given the job's progress and those conversations, one list a run (`null` for a
-   * run that could not be read). */
-  function poll(ctx, job, runNames, draw) {
+   * page again. Otherwise each of its runs is looked at for the conversations finished so far
+   * (`looks`, a `PL.finishedSoFar` for each), and `draw` is given the job's progress and those
+   * conversations, one list a run (`null` for a run that could not be read). */
+  function poll(ctx, job, looks, draw) {
     PL.after(async function again() {
       if (!ctx.alive || PL.state.stopped || PL.state.expired) return;
       let now;
       try { now = await PL.call(null, "GET", `/jobs/${enc(job.name)}`); } catch (e) { return; }
       if (!ctx.alive) return;
       if (now.status !== job.status) { PL.render(); return; }
-      const rows = await Promise.all(runNames.map(async (name) => {
-        try {
-          const list = await PL.wholeList((path, query) => PL.call(null, "GET", path, { query }), `/runs/${enc(name)}/rows`);
-          return list && Array.isArray(list.items) ? list.items : null;
-        } catch (e) { return null; }
-      }));
+      const rows = await Promise.all(looks.map((look) => look((path, query) => PL.call(null, "GET", path, { query }))));
       if (!ctx.alive) return;
       draw(now.progress || null, rows);
       PL.after(again, 2000);
@@ -2011,7 +2012,7 @@
           primaryLink("See the runs that are here", routes.runs(s))));
     }
     const [list, rows, setup, map] = await Promise.all([
-      ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
+      ctx.all(`/systems/${enc(s)}/comparisons`),
       ctx.all(`/runs/${enc(name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
@@ -2329,22 +2330,28 @@
   PL.page("P8", async (ctx, r) => {
     const s = r.system;
     const runName = r.run;
-    const [rows, run, setup, map] = await Promise.all([
-      ctx.all(`/runs/${enc(runName)}/rows`),
+    const at = `/runs/${enc(runName)}/rows`;
+    const [first, run, setup, map] = await Promise.all([
+      ctx.get(at, { limit: 200 }),
       ctx.maybe(`/runs/${enc(runName)}`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
     ]);
     if (!ctx.alive) return;
-    const items = rows.items || [];
+    // The conversation is asked for by its own call. One of a long run is found among its own
+    // scenario's, and the run's others are read once this one is on the page.
+    const long = typeof first.next_cursor === "string";
     const m = /^(.*):(\d+)$/.exec(r.row);
-    const row = items.find((x) => x.id === r.row) || (m ? items.find((x) => x.scenario === m[1] && String(x.seed) === m[2]) : null);
+    const here = (items) => items.find((x) => x.id === r.row) || (m ? items.find((x) => x.scenario === m[1] && String(x.seed) === m[2]) : null);
+    let row = here(first.items || []);
+    if (!row && long) row = m ? here((await ctx.all(at, { scenario: m[1] })).items || []) : await ctx.maybe(`${at}/${enc(r.row)}`);
+    if (!ctx.alive) return;
     if (!row) {
       return show(ctx, "P8", "not-here", head(crumbs(s, h("a", { href: routes.run(s, runName) }, runName)), PL.titleOf(r)),
         empty("This run has no conversation with that seed on this machine.", ["A conversation is named by its scenario and its seed. Its run lists the ones it has."],
           [primaryLink("Open its run", routes.run(s, runName)), h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")]));
     }
-    const doc = await ctx.get(`/runs/${enc(runName)}/rows/${enc(row.id)}`);
+    const doc = await ctx.get(`${at}/${enc(row.id)}`);
     let comparison = null;
     if (/-arm-\d+$/.test(runName)) comparison = await ctx.maybe(`/comparisons/${enc(compareOf(runName))}`);
     if (comparison && comparison.runs && comparison.runs.after && comparison.runs.after.name !== runName) comparison = null;
@@ -2359,17 +2366,23 @@
       pairComparison = await ctx.maybe(`/comparisons/${enc(compareOf(doc.pair.run))}`);
       if (pairComparison && !(pairComparison.runs && pairComparison.runs.before && pairComparison.runs.before.name === runName)) pairComparison = null;
     }
-    const list = await ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }, { items: [] });
+    const list = await ctx.maybeAll(`/systems/${enc(s)}/comparisons`);
     if (!ctx.alive) return;
     const success = successOf(setup);
     const listed = new Set(((list && list.items) || []).map((x) => x.name));
     const seedKnown = doc.seed !== null && doc.seed !== undefined;
     const title = seedKnown ? `${doc.scenario} seed ${doc.seed}` : `${doc.scenario} try ${doc.replicate}`;
-    const failing = items.filter((x) => x.outcome !== success);
-    const at = items.indexOf(row);
-    const next = items.slice(at + 1).concat(items.slice(0, at)).find((x) => x.outcome !== success && x.id !== row.id);
-    const place = failing.findIndex((x) => x.id === row.id);
-    const primary = next ? primaryLink("Next failing conversation", routes.conversation(s, runName, next.scenario, next.seed, next.id)) : null;
+    // Its place among the run's conversations that did not resolve, and the next of them.
+    const place = h("span", { class: "small", "data-piece": "place" });
+    const primary = h("span", {});
+    const drawPlace = (items) => {
+      const failing = items.filter((x) => x.outcome !== success);
+      const mine = items.findIndex((x) => x.id === row.id);
+      const next = items.slice(mine + 1).concat(items.slice(0, Math.max(mine, 0))).find((x) => x.outcome !== success);
+      const nth = failing.findIndex((x) => x.id === row.id);
+      if (nth >= 0) place.replaceChildren(`${nth + 1} of ${failing.length} that did not resolve`); else place.remove();
+      if (next) primary.replaceWith(primaryLink("Next failing conversation", routes.conversation(s, runName, next.scenario, next.seed, next.id))); else primary.remove();
+    };
     const tab = r.q.get("tab") === "timeline" ? "timeline" : "transcript";
     const captured = !run || !run.captured || run.captured.text !== false;
     const isBase = run && run.role === "baseline";
@@ -2443,8 +2456,7 @@
     const shown = show(ctx, "P8", "shown",
       head(crumbs(s, h("a", { href: routes.run(s, runName) }, runName)), title,
         [badge(resolved ? success : "not resolved", resolved ? "neutral" : "worse"), h("span", { class: "sp" }),
-          place >= 0 && failing.length ? h("span", { class: "small", "data-piece": "place" }, `${place + 1} of ${failing.length} that did not resolve`) : null,
-          copyAsText, primary]),
+          place, copyAsText, primary]),
       sideLine,
       toolLine ? h("div", { class: "sheet" }, toolLine, callLimit(null, [doc])) : null,
       h("div", { class: "sheet" }, band([
@@ -2462,7 +2474,10 @@
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "The path it took"),
         PL.pathDrawing(s, map, { ids, ended, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part on its path." })),
       h("div", { class: "sheet" }, tablist, panel));
-    if (shown) drawTab(tab);
+    if (!shown) return shown;
+    if (long) ctx.maybeAll(at).then((rows) => { if (ctx.alive) { drawPlace(rows ? rows.items : []); PL.applyStopped(); } });
+    else drawPlace(first.items || []);
+    drawTab(tab);
     return shown;
   });
 
@@ -2863,7 +2878,7 @@
   // ================================================================== Systems on this machine
 
   PL.page("P11", async (ctx, r) => {
-    const list = await ctx.get("/systems", { limit: 200 });
+    const list = await ctx.all("/systems");
     if (!ctx.alive) return;
     const items = list.items || [];
     if (!items.length) {
@@ -2912,7 +2927,7 @@
   const CLOUD_PAGE = "https://poissonlabs.ai/platform/";
 
   PL.page("P12", async (ctx, r) => {
-    const list = await ctx.maybe("/systems", { limit: 200 }, { items: [] });
+    const list = await ctx.maybeAll("/systems", undefined, { items: [] });
     if (!ctx.alive) return;
     const items = (list && list.items) || [];
     const asked = r.q.get("system");
@@ -2934,7 +2949,7 @@
   // ================================================================== no page at this address
 
   PL.page("none", async (ctx, r) => {
-    const list = await ctx.maybe("/systems", { limit: 200 }, { items: [] });
+    const list = await ctx.maybeAll("/systems", undefined, { items: [] });
     if (!ctx.alive) return;
     const items = (list && list.items) || [];
     const s = r.system && items.some((x) => x.name === r.system) ? r.system : items.length ? items[0].name : null;

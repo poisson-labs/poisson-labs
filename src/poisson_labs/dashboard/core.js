@@ -348,6 +348,47 @@
   }
   PL.wholeList = wholeList;
 
+  /** The conversations a run going on has finished so far, a look at a time. Gives a function that
+   * makes one look with `read(path, query)` and answers every conversation finished, `null` when
+   * the run could not be read. A look asks for what an earlier one could not have seen: a run of
+   * one page is asked for whole, and a longer one a scenario at a time, from the end of what can
+   * no longer change, and not at all for a scenario all of whose `tries` are finished. */
+  function finishedSoFar(run, scenarios, tries) {
+    const path = `/runs/${encodeURIComponent(run)}/rows`;
+    const seen = scenarios.map((id) => ({ id, kept: [], rest: [], from: null }));
+    let long = false;
+    async function on(one, read) {
+      const rest = [];
+      let cursor = one.from;
+      for (;;) {
+        const page = await read(path, Object.assign({ scenario: one.id, limit: 200 }, cursor ? { cursor } : {}));
+        const items = (page && page.items) || [];
+        cursor = page && typeof page.next_cursor === "string" && items.length ? page.next_cursor : null;
+        // A full page of the first tries, with none missing between them, stays as it is.
+        if (cursor && !rest.length && items.every((x, i) => x.replicate === one.kept.length + i)) {
+          one.rest = [];
+          one.kept.push(...items);
+          one.from = cursor;
+        } else rest.push(...items);
+        if (!cursor) break;
+      }
+      one.rest = rest;
+    }
+    return async function look(read) {
+      try {
+        if (!long) {
+          const first = await read(path, { limit: 200 });
+          if (!first || !Array.isArray(first.items)) return null;
+          if (typeof first.next_cursor !== "string") return first.items;
+          long = true;
+        }
+        await Promise.all(seen.filter((one) => !(tries > 0 && one.kept.length + one.rest.length >= tries)).map((one) => on(one, read)));
+        return seen.flatMap((one) => [...one.kept, ...one.rest]);
+      } catch (e) { return null; }
+    };
+  }
+  PL.finishedSoFar = finishedSoFar;
+
   // ------------------------------------------------------------------ one render's context
 
   class Ctx {
@@ -585,7 +626,7 @@
   function demoStarts(ctx, m, page) {
     const s = ctx.route && ctx.route.system;
     if (!s || !m.querySelector('[data-started="cli"][data-plan]')) return;
-    Promise.all([ctx.maybe(`/systems/${enc(s)}`), ctx.maybe(`/systems/${enc(s)}/plans`, { limit: 200 })]).then(([system, plans]) => {
+    Promise.all([ctx.maybe(`/systems/${enc(s)}`), ctx.maybeAll(`/systems/${enc(s)}/plans`)]).then(([system, plans]) => {
       if (!ctx.alive || m.dataset.page !== page || !system || !system.demo || !plans) return;
       const own = new Set((plans.items || []).filter(demoOwn).map((plan) => plan.name));
       for (const said of m.querySelectorAll('[data-started="cli"][data-plan]')) {
@@ -739,7 +780,7 @@
    * are its own; these only fill the frame, and a failure here leaves the frame plainer. */
   function frame(ctx) {
     const r = ctx.route;
-    const systems = ctx.maybe("/systems", { limit: 200 });
+    const systems = ctx.maybeAll("/systems");
     systems.then((list) => { if (ctx.alive) topbar(r, list && list.items); });
     ctx.maybe("/doctor").then((doc) => { if (ctx.alive) footer(doc); });
     if (!r.system || r.page === "P11" || r.page === "P12" || r.page === "none") { tabs(r, null); return; }
@@ -753,7 +794,7 @@
       draw();
     });
     ctx.maybe(`/systems/${enc(s)}`);
-    ctx.maybe(`/systems/${enc(s)}/comparisons`, { limit: 200 }).then((list) => { if (list) { counts.changes = list.items.length; draw(); } });
+    ctx.maybeAll(`/systems/${enc(s)}/comparisons`).then((list) => { if (list) { counts.changes = list.items.length; draw(); } });
     ctx.maybe(`/systems/${enc(s)}/setup`).then((setup) => {
       if (setup) {
         counts.scenarios = ((setup.parsed || {}).scenarios || {}).ids ? setup.parsed.scenarios.ids.length : undefined;
@@ -797,7 +838,7 @@
         // An address that names the system by its id, as the verdict tool's does: every page
         // reads by the system's name, so the address is taken to the name's own before
         // anything is read. A name is a slug and never has the id's form.
-        const list = await ctx.maybe("/systems", { limit: 200 });
+        const list = await ctx.maybeAll("/systems");
         if (!ctx.alive) return;
         const held = list && list.items.find((x) => x.id === r.system);
         if (held && held.name && held.name !== r.system) {
@@ -806,7 +847,7 @@
         }
       }
       if (r.page === "root" || r.page === "system") {
-        const list = await ctx.get("/systems", { limit: 200 });
+        const list = await ctx.all("/systems");
         if (!ctx.alive) return;
         const names = list.items.map((x) => x.name);
         if (r.page === "root") go(names.length === 1 ? routes.changes(names[0]) : routes.systems(), true);

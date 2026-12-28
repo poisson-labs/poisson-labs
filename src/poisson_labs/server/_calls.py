@@ -2206,13 +2206,14 @@ def o38(lab: labs.Lab, req: Request, run: str) -> Any:
         return 200, paged(lab, req, "row", kept, records=False, extra={"ran": None})
     items = []
     for row, served in lab.rows(folder, record):
-        steps = tools.steps_of(tools.spans_of(row))
         if scenario is not None and served["scenario"] != scenario:
             continue
         if outcome is not None and served["outcome"] != outcome:
             continue
-        if step is not None and not (served["ended_at"] == step or (step.isdigit() and steps and len(steps) - 1 == int(step))):
-            continue
+        if step is not None and served["ended_at"] != step:
+            steps = tools.steps_of(tools.spans_of(row)) if step.isdigit() else None
+            if not steps or len(steps) - 1 != int(step):
+                continue
         items.append(served)
     # `ran`: the rows are read through Prove's own Python reader,
     # which is no command, so there is no line to give.

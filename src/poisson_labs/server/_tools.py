@@ -521,16 +521,47 @@ def runs_document(folder: Path) -> Any:
 def rows(folder: Path, run_id: str) -> list[dict[str, Any]]:
     """One run's conversations from Prove's own reader, read only through
     `to_dict("records")`."""
+    return _read_rows(folder, run_id)
+
+
+def _read_rows(folder: Path, run_id: str, **which: Any) -> list[dict[str, Any]]:
     try:
         store = importlib.import_module("poisson_prove.store")
     except ImportError as error:
         raise wire.Refuse("unavailable", "prove_missing") from error
     try:
-        frame = store.Store(store_of(folder)).read(run_id, trace="full")
+        frame = store.Store(store_of(folder)).read(run_id, **{"trace": "full", **which})
         records = frame.to_dict("records")
     except Exception as error:  # noqa: BLE001 - whatever stops the reader, the rows cannot be read
         raise wire.Refuse("unavailable", "tool_failed") from error
     return [r for r in records if isinstance(r, dict)]
+
+
+def _row_key(row: dict[str, Any]) -> tuple[str, int]:
+    return str(row["config_hash"]), int(row["replicate_index"])
+
+
+def rows_since(folder: Path, run_id: str, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same list, of a run whose conversations of `held` were read before and stand as they
+    did: which conversations there are is read without what they captured, and only the ones not
+    held are read whole. The order is the reader's."""
+    known = {_row_key(row): row for row in held}
+    order = [_row_key(row) for row in _read_rows(folder, run_id, meta=False, trace="none")]
+    new = [key for key in order if key not in known]
+    if new:
+        known.update((_row_key(row), row) for row in _read_rows(folder, run_id, keys=new))
+    return [known[key] for key in order if key in known]
+
+
+def run_files(folder: Path, run_id: str) -> dict[str, Any] | None:
+    """The files a run's conversations are in, each with its state as it stands (`tree_scan`), or
+    `None` when it cannot be given. Prove writes a run in parts, each put in place whole and never
+    changed after. The run's manifest holds no conversation, and a part being written is none yet."""
+    scanned = tree_scan(os.path.join(store_of(folder), run_id))
+    if scanned is None:
+        return None
+    return {place: state for place, state in scanned[0]
+            if state[0] != "folder" and os.path.basename(place) != "manifest.json" and not place.endswith(".tmp")}
 
 
 # --- what one conversation says, as facts ---------------------------------------------------------
