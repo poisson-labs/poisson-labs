@@ -700,8 +700,11 @@ def init(folder: str) -> int:
         _say(line)
     plan = lab.post(f"/systems/{name}/plans", {"kind": "smoke"})
     if plan.status == 201:
-        _plan_lines(plan.body)
-        return _first_conversation(lab, plan.body)
+        lab, made = _with_keys(lab, plan.body, "poisson init")
+        if lab is None:
+            return 1
+        _plan_lines(made)
+        return _first_conversation(lab, made)
     return 0
 
 
@@ -1252,6 +1255,25 @@ def _typed_cap(text: str) -> str | None:
     return _read_as_the_server_does(text).cap_usd
 
 
+def _with_keys(lab: lab_client.Lab, plan: dict[str, Any], command: str) -> tuple[lab_client.Lab | None, dict[str, Any]]:
+    """A plan that waits for a key this shell has and the running server, started before it was set,
+    does not: the server is started again with it, one line says so, and the same plan is read
+    again. Any other plan is given back as it is. No lab when the server did not come back, which
+    is said."""
+    held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+    if held.get("reason") != "key_missing" or plan.get("job") is not None:
+        return lab, plan
+    again = lab_client.with_keys(lab, [one for one in held.get("names") or [] if isinstance(one, str)],
+                                 tell=lambda line: _say(f"{command}: {line}"))
+    if again is None:
+        _say(NO_SERVER)
+        return None, plan
+    if again is lab:
+        return lab, plan
+    read = again.get(f"/plans/{plan['name']}")
+    return again, read.body if read.ok else plan
+
+
 def approve(name: str, cap: str | None = None) -> int:
     lab = lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
     if lab is None:
@@ -1264,18 +1286,9 @@ def approve(name: str, cap: str | None = None) -> int:
             _say(f"next  {found.body['next']}")
         return 1
     plan = found.body
-    held_back = plan.get("not_ready") or {}
-    if held_back.get("reason") == "key_missing" and plan.get("job") is None:
-        # The key may be in this shell and not in the server, which was started before it was set.
-        again = lab_client.with_keys(lab, [one for one in held_back.get("names") or [] if isinstance(one, str)],
-                                     tell=lambda line: _say(f"poisson approve: {line}"))
-        if again is None:
-            _say(NO_SERVER)
-            return 1
-        if again is not lab:
-            lab = again
-            found = lab.get(f"/plans/{name}")
-            plan = found.body if found.ok else plan
+    lab, plan = _with_keys(lab, plan, "poisson approve")
+    if lab is None:
+        return 1
     terminal = at_terminal()
     if cap is not None and not terminal:
         # A cap is raised by a person, at a terminal: a script or a coding agent's shell sends none.
@@ -1322,10 +1335,13 @@ def approve(name: str, cap: str | None = None) -> int:
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
             return 1
+        lab, again = _with_keys(lab, revised.body, "poisson approve")
+        if lab is None:
+            return 1
         # The plan made again after the file was accepted is still the one that client planned:
         # it is shown as planned by whoever made the plan this command was given.
-        shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
-        plan = revised.body
+        shown = {**again, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = again
         _plan_lines(shown)
     if (plan.get("not_ready") or {}).get("reason") == "hosts_unagreed" and plan.get("job") is None:
         # The run would send a key where no person has agreed it may go: asked here, once, and
@@ -1343,6 +1359,9 @@ def approve(name: str, cap: str | None = None) -> int:
             agreed = None
         if agreed is None:
             return 1
+        lab, agreed = _with_keys(lab, agreed, "poisson approve")
+        if lab is None:
+            return 1
         shown = {**agreed, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
         plan = agreed
         _plan_lines(shown)
@@ -1353,8 +1372,11 @@ def approve(name: str, cap: str | None = None) -> int:
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
             return 1
-        shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
-        plan = revised.body
+        lab, again = _with_keys(lab, revised.body, "poisson approve")
+        if lab is None:
+            return 1
+        shown = {**again, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = again
         _plan_lines(shown)
     while True:
         if not plan.get("ready"):
