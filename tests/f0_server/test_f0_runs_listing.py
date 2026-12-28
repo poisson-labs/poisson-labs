@@ -76,6 +76,7 @@ class World:
         self.bin.mkdir()
         self.monkeypatch = monkeypatch
         self.install()
+        monkeypatch.setattr("poisson_labs._tools.script_folder", lambda: str(self.bin))
         monkeypatch.setenv("PATH", str(self.bin) + os.pathsep + os.environ.get("PATH", ""))
         monkeypatch.setenv("LISTING_HOME", str(self.home))
         monkeypatch.delenv("POISSON_PROVE_STORE", raising=False)

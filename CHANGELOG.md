@@ -116,6 +116,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   error.
 - `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when
   its tokenizer is not fetched yet.
+- After `uv tool install poisson-labs`, the lab's server finds Prove and Trace. That install puts
+  neither on `PATH`, where the server alone looked. It now looks beside the lab first, as
+  `poisson prove` does.
 
 ## 0.1.4 — 2026-12-26
 

@@ -241,8 +241,8 @@ def o4(lab: labs.Lab, req: Request) -> Any:
         "backend": {"name": "poisson-labs", "version": __version__},
         "contract": wire.CONTRACT,
         "tools": [
-            tool("prove", tools.installed("poisson-prove"), shutil.which(tools.PROVE) is not None, "not_found"),
-            tool("trace", tools.installed("poisson-trace"), shutil.which(tools.TRACE) is not None, "not_found"),
+            tool("prove", tools.installed("poisson-prove"), tools.there(tools.PROVE) is not None, "not_found"),
+            tool("trace", tools.installed("poisson-trace"), tools.there(tools.TRACE) is not None, "not_found"),
             tool("graph", tools.installed("poisson-graph"), has_library, "not_found"),
             tool("git", git, git is not None, "not_found"),
         ],

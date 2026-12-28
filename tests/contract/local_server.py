@@ -509,6 +509,7 @@ class Backend:
         if str(self.tools.bin) not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = str(self.tools.bin) + os.pathsep + env.get("PATH", "")
         env.update({"POISSON_PROVE_STORE": str(self.tools.store), "POISSON_STANDIN_HOME": str(self.tools.folder),
+                    "POISSON_STANDIN_BESIDE": str(self.tools.bin),
                     "POISSON_LAB_HOME": str(self.home), "PYTHONDONTWRITEBYTECODE": "1"})
         return env
 
@@ -518,6 +519,11 @@ class Backend:
         for name, value in self._environ.items():
             self._setenv(name, value)
         self._setenv("PATH", str(self.tools.bin) + os.pathsep + os.environ.get("PATH", ""))
+        # The lab looks for Prove and Trace beside itself first: there too it finds the stand-ins.
+        own = importlib.import_module("poisson_labs._tools")
+        installed = own.script_folder
+        own.script_folder = lambda: str(self.tools.bin)
+        self._undo.append(lambda: setattr(own, "script_folder", installed))
         self._setenv("POISSON_PROVE_STORE", str(self.tools.store))
         self._setenv("POISSON_STANDIN_HOME", str(self.tools.folder))
         self._setenv("POISSON_LAB_HOME", str(self.home))

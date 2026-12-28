@@ -38,6 +38,8 @@ DATA = HOME / "data"
 
 
 def _record(tool: str) -> None:
+    if "POISSON_STANDIN_HOME" not in os.environ:
+        return          # started without a home, as `poisson doctor` asks a version: nowhere to keep it
     line = json.dumps({"tool": tool, "argv": sys.argv[1:], "cwd": os.getcwd()})
     with open(HOME / "commands.jsonl", "a", encoding="utf-8") as f:
         f.write(line + "\n")

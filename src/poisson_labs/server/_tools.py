@@ -1,10 +1,10 @@
 """How the server reads the tools.
 
-Prove's and Trace's commands and git are found by name on `PATH` and run as child processes in
-the system's folder; Prove's rows come from its own Python reader; the change library is called
-in this process with the downstream layer's inputs. Each is looked up when it is used, never when
-the server is imported. A tool that is missing, or stops with an error, is 503 `unavailable` with
-its name in the reason, never an empty answer.
+Prove's and Trace's commands are found in the lab's own environment and then on `PATH`, git on
+`PATH`, and each is run as a child process in the system's folder; Prove's rows come from its own
+Python reader; the change library is called in this process with the downstream layer's inputs.
+Each is looked up when it is used, never when the server is imported. A tool that is missing, or
+stops with an error, is 503 `unavailable` with its name in the reason, never an empty answer.
 
 From a tool's document the server reads `schema`, `verdict` and `sentence`, and carries the rest
 as printed. From Prove's rows it takes facts and never a statistic.
@@ -29,6 +29,7 @@ from collections.abc import Callable
 from typing import Any
 
 from poisson_labs import _git as gits
+from poisson_labs import _tools as own
 
 from . import _wire as wire
 
@@ -49,9 +50,17 @@ class Ran:
         self.argv, self.code, self.out, self.err = argv, code, out, err
 
 
+def there(tool: str) -> str | None:
+    """The tool's command, as it stands now, or `None`. Prove's and Trace's are looked for beside
+    the lab first, where the one install puts them and `poisson prove` runs them: `uv tool install`
+    puts none of them on `PATH`. git is the person's own, on `PATH` alone."""
+    beside = None if tool == GIT else shutil.which(tool, path=own.script_folder())
+    return beside or shutil.which(tool)
+
+
 def find(tool: str) -> str:
-    """The tool's command on `PATH`, as it stands now; 503 when it is not there."""
-    found = shutil.which(tool)
+    """The tool's command; 503 when it is nowhere."""
+    found = there(tool)
     if found is None:
         raise wire.Refuse("unavailable", MISSING[tool])
     return found
