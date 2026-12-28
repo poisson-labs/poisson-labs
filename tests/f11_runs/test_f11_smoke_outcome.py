@@ -75,3 +75,12 @@ def test_approve_prints_what_a_done_run_found() -> None:
     assert lines[1].startswith("result") and lines[1].endswith("worse · Planted: Prove's sentence."), lines
     plain = {"name": "desk-base-1", "status": "done", "progress": progress, "result": {"kind": "baseline", "id": "run_y", "name": "desk-base-1"}}
     assert not any(line.startswith("result") for line in followed(plain))
+
+
+def test_approve_prints_that_conversations_were_stopped_at_the_limit_on_model_calls() -> None:
+    from poisson_labs import words
+
+    said = words.call_limit(20)
+    job = {"name": "desk-base-1", "status": "done", "progress": {}, "result": {"kind": "baseline", "id": "run_y", "name": "desk-base-1", "call_limit": said}}
+    assert [line.strip() for line in followed(job)].count(said) == 1
+    assert "horizon" not in " ".join(followed({**job, "result": {**job["result"], "call_limit": None}}))

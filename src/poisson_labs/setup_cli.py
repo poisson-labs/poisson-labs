@@ -1426,6 +1426,9 @@ def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then
         if isinstance(sentence, str) and sentence:
             shown = "".join(ch for ch in sentence if ch.isprintable())
             _say(f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{shown}")
+        limited = runs.call_limit(held)
+        if limited is not None:
+            _say(f"{'':<10}  {limited}")
         if then is not None:
             _say(f"{'next':<10}  {then}")
     failures = runs.failures_line(held.get("progress"))

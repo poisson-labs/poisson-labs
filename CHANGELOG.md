@@ -130,6 +130,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   wrote `horizon = 1` for an agent that is one function, which stopped its second call. It writes
   `horizon = 20`. A file that holds 1 is left as it is. No price changes, and neither does what a cap
   leaves room for: both come from measured conversations.
+- A run whose conversations were stopped by that limit says so, and names the line of `poisson.toml`
+  to change. It said that the first error was a `CallCap`. The chat, a terminal, the `plan` tool, the
+  pages and a pull request's summary all say it.
 
 ## 0.1.4 — 2026-12-26
 

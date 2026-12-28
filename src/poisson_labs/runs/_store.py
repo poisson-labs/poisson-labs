@@ -119,6 +119,8 @@ def facts(store: Path, runs: Iterable[tuple[str, datetime]], make: Any) -> list[
 #: The faults that leave a conversation out for a failure of a provider's: the agent's, or the
 #: simulated customer's.
 PROVIDER_FAULTS = ("ProviderFailed", "CustomerCallError")
+#: The error of a conversation whose agent made more model calls than `[sweep] horizon` allows.
+CALL_LIMIT = "CallCap"
 
 
 def left_out(found: Iterable[dict[str, Any]], side: str | None = None) -> list[str]:
@@ -149,6 +151,18 @@ def left_out(found: Iterable[dict[str, Any]], side: str | None = None) -> list[s
         named = f" ({', '.join(which)})" if which else ""
         lines.append(f"A conversation{'' if scenario is None else ' of ' + scenario} was left out: {reason}{named}.")
     return lines
+
+
+def call_limit(row: dict[str, Any]) -> int | None:
+    """The limit on an agent's model calls (`[sweep] horizon`) that this conversation was stopped
+    at, or `None` for one that was not."""
+    meta = row.get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    error = lab.get("error") if isinstance(lab, dict) else None
+    limit = row.get("horizon")
+    if not isinstance(error, dict) or error.get("type") != CALL_LIMIT or not isinstance(limit, (int, float)):
+        return None
+    return int(limit)
 
 
 def refused_hosts(found: Iterable[dict[str, Any]]) -> list[str]:

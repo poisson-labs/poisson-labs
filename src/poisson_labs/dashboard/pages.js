@@ -333,6 +333,16 @@
       : [`This run used ${plural(n, "file")} poisson.toml does not name: `, ...first, `. Until ${they} added to the agent's paths there, the lab cannot tell this agent from one where ${differ}, so the run has no agent version.`]);
   }
 
+  /** Under a run in which conversations were stopped at the limit on their model calls: the
+   * limit, and the line that sets it. The words layer's `call_limit`, from a job's own sentence
+   * or from the conversations given. */
+  function callLimit(job, rows) {
+    const held = (rows || []).find((row) => typeof row.call_limit === "number");
+    const said = ((job || {}).result || {}).call_limit
+      || (held ? `Your agent made more than ${held.call_limit.toLocaleString("en-US")} model call${held.call_limit === 1 ? "" : "s"} in one conversation. That is the limit set by horizon under [sweep] in poisson.toml. Raise it there and run this again.` : null);
+    return typeof said === "string" ? h("p", { class: "pad small soft", "data-piece": "call-limit" }, said) : null;
+  }
+
   function baseRow(s, baseline, width, others) {
     const run = baseline.run;
     if (width === 4) {
@@ -558,6 +568,7 @@
       did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")),
         story.block,
         story.rest ? h("p", { class: "restline", "data-piece": "rest-line" }, story.rest) : null,
+        callLimit(job),
         h("div", { class: "statsrow" }, toggle), fold);
     }
 
@@ -1555,9 +1566,11 @@
     const isCompare = /-arm-\d+$/.test(run.name);
     // A run read for no change (one conversation of each scenario) still ended some way: its
     // conversations' outcomes, counted from the run's own rows.
-    const smokeRows = run.role === "smoke" ? await ctx.maybe(`/runs/${enc(run.name)}/rows`, { limit: 200 }) : null;
+    const errors = ((((run.prove || {}).outcomes || {}).by_name) || {}).app_error > 0;
+    const smokeRows = run.role === "smoke" || errors ? await ctx.maybe(`/runs/${enc(run.name)}/rows`, { limit: 200 }) : null;
     if (!ctx.alive) return;
-    const ended = endedWords(smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : []);
+    const ownRows = smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : [];
+    const ended = run.role === "smoke" ? endedWords(ownRows) : null;
     const sideOf = experimentOf(run);
     return show(ctx, "P4", "done", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r), badge("done", "neutral")),
       h("p", { class: "lead", "data-lead": true }, isCompare ? "This run finished. Its change is not among the 10 kept on this machine." : "This run finished."),
@@ -1565,7 +1578,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ]), noVersion(run)),
+      ]), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
@@ -2047,7 +2060,7 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), noVersion(run), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      ]), noVersion(run), callLimit(null, all), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
       typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),
@@ -2430,7 +2443,7 @@
           place >= 0 && failing.length ? h("span", { class: "small", "data-piece": "place" }, `${place + 1} of ${failing.length} that did not resolve`) : null,
           copyAsText, primary]),
       sideLine,
-      toolLine ? h("div", { class: "sheet" }, toolLine) : null,
+      toolLine ? h("div", { class: "sheet" }, toolLine, callLimit(null, [doc])) : null,
       h("div", { class: "sheet" }, band([
         ["ended-at", "The step it ended at", doc.ended_at ? h("span", {}, h("code", {}, doc.ended_at), stepAt >= 0 ? h("small", {}, ` step ${stepAt + 1}`) : null) : h("span", { class: "mut" }, "no step recorded")],
         ["steps", "Steps", side ? h("span", { "data-piece": "steps-sides" }, `Before ${(side === "before" ? steps : pairDoc.steps || []).length} · After ${(side === "after" ? steps : pairDoc.steps || []).length}`)

@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -108,6 +109,14 @@ def _money(value: Any) -> Decimal | None:
 
 def _text(amount: Decimal) -> str:
     return format(amount, "f")
+
+
+def result_call_limit(job: Mapping[str, Any]) -> str | None:
+    """What a finished job says of conversations stopped at the limit on their model calls, for
+    the summary; `None` when none was."""
+    result = job.get("result")
+    said = result.get("call_limit") if isinstance(result, dict) else None
+    return said if isinstance(said, str) and said else None
 
 
 def _not_run(reason: str, measuring_spent: Decimal | None, **fields: Any) -> str:
@@ -585,6 +594,7 @@ class Run:
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
             line = self.baseline_line(system, lab.get(f"/systems/{slug}/baseline"))
+            system.report["call_limit"] = result_call_limit(job)
             self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
         self.read(system, job, plan)
@@ -809,6 +819,7 @@ class Run:
         lab, report, settings = self.lab, system.report, self.settings
         assert lab is not None and settings is not None
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        report["call_limit"] = result_call_limit(job)
         name = result.get("name") or job.get("name") or ""
         c = labs.q(name)
         served = lab.get(f"/comparisons/{c}")

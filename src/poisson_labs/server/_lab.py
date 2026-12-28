@@ -878,6 +878,7 @@ class Lab:
 
         spans = tools.spans_of(row)
         steps = tools.steps_of(spans)
+        limit = stores.call_limit(row)
         return {
             "id": self.row_id(run_id, row),
             "config_hash": row.get("config_hash"),
@@ -895,6 +896,8 @@ class Lab:
             # were captured.
             "steps": len(steps) if steps else None,
             "ended_at_step": len(steps) if steps else None,
+            # Only a conversation stopped at the limit on its model calls says what the limit was.
+            **({} if limit is None else {"call_limit": limit}),
         }
 
     def own_runs(self, slug: str, folder: Path, names: tuple[str, ...]) -> dict[str, dict[str, Any]] | None:

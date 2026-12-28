@@ -268,6 +268,8 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             lab.log(name, f"A conversation called a host no [[hosts]] row names: {host}")
         for line in stores.left_out(rows or [], side):
             lab.log(name, line)
+        if (limited := jobs.call_limit(rows)) is not None:
+            lab.log(name, limited)
 
         if why == jobs.NO_AGENT_STEP or (looked_at and why is None and jobs.uncaptured(first)):
             # The first conversation is kept as it came out; nothing after it was paid for.

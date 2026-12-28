@@ -414,6 +414,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             lab.log(name, f"A conversation called a host no [[hosts]] row names: {host}")
         for line in stores.left_out(rows or [], side):
             lab.log(name, line)
+        if (limited := jobs.call_limit(rows)) is not None:
+            lab.log(name, limited)
         read_back: str | None = None
         removed = 0
         if run_id is not None:

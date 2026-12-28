@@ -48,3 +48,16 @@ def test_a_done_experiment_with_a_word_outside_proves_eight_says_none(lab: Lab) 
                                      result={"kind": "experiment", "id": b.make_id("exp", name), "name": name, "verdict": "splendid", "sentence": None}))
     doc = lab.one("job", {"job": name}).doc
     assert doc["finding"]["verdict"] is None and doc["answer"]["word"] is None
+
+
+def test_a_run_with_conversations_stopped_at_the_limit_on_model_calls_says_so(lab: Lab) -> None:
+    from poisson_labs import words
+
+    name, said = f"{b.SYSTEM}-base-9", words.call_limit(20)
+    result = {"kind": "baseline", "id": b.make_id("run", name), "name": name}
+    lab.backend.add_job(b.job_record(name, kind="baseline", status="done", result={**result, "call_limit": said}))
+    lines = lab.one("job", {"job": name}).doc["answer"]["lines"]
+    assert [line["sentence"] for line in lines if line["about"] == "call_limit"] == [said]
+    other = f"{b.SYSTEM}-base-10"
+    lab.backend.add_job(b.job_record(other, kind="baseline", status="done", result={**result, "name": other}))
+    assert not any("horizon" in line["sentence"] for line in lab.one("job", {"job": other}).doc["answer"]["lines"])

@@ -278,9 +278,10 @@ def summary(report: Mapping[str, Any]) -> str:
         on = f", which ran on {code(baseline['commit'])}" if isinstance(baseline.get("commit"), str) else ""
         out.line(f"Head {code(report['head'])} against the baseline {code(baseline['name'])}{on}.")
         out.gap()
-    if isinstance(report.get("no_version"), str):
-        out.line(plain(report["no_version"]))
-        out.gap()
+    for note in ("no_version", "call_limit"):
+        if isinstance(report.get(note), str):
+            out.line(plain(report[note]))
+            out.gap()
     behind = count(report.get("behind"))
     if behind:
         out.line(BEHIND.format(n=things(behind, "commit")))

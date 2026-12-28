@@ -307,6 +307,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             lab.log(name, f"A conversation called a host no [[hosts]] row names: {host}")
         for line in stores.left_out(rows or [], side):
             lab.log(name, line)
+        if (limited := jobs.call_limit(rows)) is not None:
+            lab.log(name, limited)
         # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         if record and run_id is not None:
             seal(worker, name, recorder, tapes, store, str(run_id), rows)

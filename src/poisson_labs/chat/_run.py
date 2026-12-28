@@ -83,6 +83,13 @@ def failures_line(progress: Any) -> str | None:
     return NOT_THE_SYSTEMS.format(n=f"{failed} failure{'' if failed == 1 else 's'}")
 
 
+def call_limit(job: Mapping[str, Any]) -> str | None:
+    """What a finished job says of conversations stopped at the limit on their model calls."""
+    result = job.get("result")
+    said = result.get("call_limit") if isinstance(result, Mapping) else None
+    return clean(said) if isinstance(said, str) and said else None
+
+
 def stopped_sentence(job: Mapping[str, Any]) -> str:
     """A stopped job's sentence: what finished is kept, and there is no verdict. A stop at the
     cap names the cap; one made by a call refused before it was sent, with the tally under the
@@ -257,6 +264,9 @@ class Runs:
             ran = self._ran(lab, job)
             if ran:
                 items += rows("ran", [ran])
+            limited = call_limit(job)
+            if limited is not None:
+                items.append(Item(prefix=" " * 12, text=limited))
         failures = failures_line(job.get("progress"))
         if failures is not None:
             items.append(Item(prefix=" " * 12, text=failures))
