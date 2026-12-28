@@ -326,20 +326,32 @@ def key_lines(folder: Path, keys: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def needed_keys(folder: Path, setup: setups.Setup) -> list[str]:
+    """The variables a live run of this system's own tree needs a key in: the model client's own,
+    then the one of its simulated customer's model and of each judge's. The client's alone for a
+    setup file that does not load."""
+    own = [setup.model_key] if setup.model_key is not None else []
+    harness, _ = runs.load_harness(folder)
+    try:
+        return list(dict.fromkeys([*own, *(runs.live_keys(harness) if harness is not None else [])]))
+    except Exception:  # noqa: BLE001 - a setup whose keys cannot be worked out needs the client's
+        return own
+
+
 def o5(lab: labs.Lab, req: Request) -> Any:
-    """The keys list. Asked for a system (`?system=NAME`), it is that system's own report: what a
-    plan made there finds for its run. Asked for none, it is one row for each key any system
+    """The keys list. Asked for a system (`?system=NAME`), it is that system's own report: every key
+    a live run of its own tree needs, and what a plan made there finds for its run. Asked for none, it is one row for each key any system
     needs, and a key is called found only when every system that needs it finds it: a folder's
     `.env` is that folder's alone, so a key held there is not found for the system beside it."""
     asked = req.one("system")
     if asked is not None:
         _, folder = lab.system(asked)
         setup = setups.read(folder)
-        return 200, {"schema": "poisson.api.keys/1", "keys": key_report(folder, setup) if setup is not None else []}
+        return 200, {"schema": "poisson.api.keys/1", "keys": key_report(folder, setup, needed_keys(folder, setup)) if setup is not None else []}
     rows: dict[str, list[dict[str, Any]]] = {}
     for folder in lab.folders().values():
         setup = setups.read(folder)
-        for key in key_report(folder, setup) if setup is not None else []:
+        for key in key_report(folder, setup, needed_keys(folder, setup)) if setup is not None else []:
             rows.setdefault(key["name"], []).append(key)
     keys = []
     for held in rows.values():
