@@ -21,7 +21,7 @@ The first two lines make an environment and turn it on; in a new terminal, run t
 Or, with [uv](https://docs.astral.sh/uv/), which needs neither and puts the `poisson` command on
 your PATH:
 
-    uv tool install poisson-labs
+    uv tool install --python 3.13 poisson-labs
 
 This is 0.1.4. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.

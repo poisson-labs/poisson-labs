@@ -171,7 +171,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   with a run stored under the other.
 - **The README's first lines work on a Mac with Homebrew's Python**, which refuses `pip install` outside
   an environment. They say which Pythons the lab needs and make the environment first, and
-  `uv tool install poisson-labs` stands beside them for a machine with uv.
+  `uv tool install` stands beside them for a machine with uv, with the Python to take: left to itself uv
+  takes the newest it finds, and on 3.14 an install has no Tasks.
 
 ## 0.1.4 — 2026-12-26
 
