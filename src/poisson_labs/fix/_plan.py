@@ -652,7 +652,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
                 held_back("capture_missing", capture["sentence"], capture["next"], names=capture["names"])
             if any(not one["found"] for one in keys):
                 missing = next(one["name"] for one in keys if not one["found"])
-                held_back("key_missing", calls.not_ready_sentence("key_missing", missing), names=[missing])
+                no_key = calls.key_missing(missing, name, req.client)
+                held_back("key_missing", no_key["sentence"], no_key["next"], names=no_key["names"])
             if calls.over_cap(estimate, cap):
                 held_back("over_cap", calls.over_cap_sentence(estimate, cap), f"poisson approve {name} --cap <amount>")
             # A live side under a cap that cannot hold one call stops before its first call.

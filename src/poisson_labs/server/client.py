@@ -273,23 +273,41 @@ def current(lab: Lab, *, tell: Callable[[str], None] | None = None, failed: Call
 
     from . import command
 
-    if lab.on_team():
+    old = command.of_another_version(lab.port)
+    if old is None or lab.on_team():
         return lab
-    old, free = command.of_another_version(lab.home, lab.port)
-    if old is None:
-        return lab
+    return _again(lab, command.free(lab.home, lab.port), command.RENEWED.format(old=old, new=__version__), command.STILL_OLD.format(old=old), tell, failed)
 
+
+def with_keys(lab: Lab, names: list[str], *, tell: Callable[[str], None] | None = None,
+              failed: Callable[[str], None] | None = None) -> Lab | None:
+    """The running server, started again when this shell has one of the keys named, which the server
+    said it finds nowhere. A run is given the keys of the server that starts it, so a key a person
+    sets after the server started reaches no run otherwise. With a run going on it is left, and
+    `tell` is given what to do. No key is read here but by its name."""
+    from . import command
+
+    here = [name for name in names if os.environ.get(name)]
+    if not here or lab.on_team():
+        return lab
+    said = " and ".join(here)
+    return _again(lab, command.free(lab.home, lab.port), command.WITH_KEYS.format(names=said), command.NO_KEYS_YET.format(names=said), tell, failed)
+
+
+def _again(lab: Lab, can: bool, done: str, left: str, tell: Callable[[str], None] | None, failed: Callable[[str], None] | None) -> Lab | None:
+    """Stop the running server and start it where it was, saying `done`; or leave it, saying `left`."""
+    from . import command
 
     def say(line: str) -> None:
         if tell is not None:
-            tell(re.sub(r"(^|\. )([A-Z])", lambda found: found.group().lower(), line) if lab.client == "cli" else line)
+            tell(re.sub(r"(^|\. )([A-Z])(?=[a-z])", lambda found: found.group().lower(), line) if lab.client == "cli" else line)
 
-    if not free or not command.end_server(lab.home, lab.port):
-        say(command.STILL_OLD.format(old=old))
+    if not can or not command.end_server(lab.home, lab.port):
+        say(left)
         return lab
     again = started(lab.client, failed=failed, on=lab.port)
     if again is not None:
-        say(command.RENEWED.format(old=old, new=__version__))
+        say(done)
     return again
 
 

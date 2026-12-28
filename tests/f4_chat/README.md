@@ -135,6 +135,7 @@ which the tests hand on to every child process.
 | `test_f4_plan_replicates.py` | `/plan baseline --replicates N` |
 | `test_f4_keys_command.py` | `/keys` |
 | `test_f4_server_of_another_version.py` | the chat opening on a server of the version before an upgrade |
+| `test_f4_key_of_this_shell.py` | a plan made in a shell with a key the server was started without |
 | `test_f4_keys_step.py` | the first run's keys step and the macOS keychain |
 | `test_f4_first_run_dashboard.py` | the dashboard opened once after the first run |
 | `test_f4_setup_walk_problems.py` | the setup walk's problems, each at its block |

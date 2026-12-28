@@ -24,7 +24,8 @@ Two more files hold the same behaviour for the plans of two sides:
 and a recording, measured by a real smoke on the registered checkout).
 
 The files without a PP id hold plans that are not ready for another reason
-(`test_pp_capture_missing.py`, `test_pp_tool_missing.py`), a baseline planned at a size
+(`test_pp_capture_missing.py`, `test_pp_tool_missing.py`), a plan that is looked at again once what
+it waited for is there (`test_pp_looks_again.py`), a baseline planned at a size
 (`test_pp_baseline_replicates.py`) and a running job's spend (`test_pp_live_spend.py`).
 
 ## Where each check is held

@@ -38,8 +38,8 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
 
     monkeypatch.setattr(client, "find", find)
     monkeypatch.setattr(command, "end_server", end)
-    monkeypatch.setattr(command, "of_another_version",
-                        lambda home, port: (None, False) if held["version"] == NOW else (held["version"], not held["going"]))
+    monkeypatch.setattr(command, "of_another_version", lambda port: None if held["version"] == NOW else held["version"])
+    monkeypatch.setattr(command, "free", lambda home, port: not held["going"])
     monkeypatch.setattr("subprocess.run", run)
     monkeypatch.delenv(client.TEAM_VARIABLE, raising=False)
     return held

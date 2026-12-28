@@ -64,6 +64,11 @@ ALREADY_SERVED = ("poisson up: another server already serves this home, most lik
 RENEWED = "The lab's server was still version {old}. It now runs {new}."
 STILL_OLD = ("The lab's server is still version {old} and a run is going on. "
              "When the run ends: poisson down, then poisson up.")
+#: Said when this shell has a key that the server found running does not: a run is given the keys of
+#: the server that starts it. It was started again from this shell, or left because a run is going on.
+WITH_KEYS = "The lab's server was started again with {names}."
+NO_KEYS_YET = ("The lab's server started before {names} was set and a run is going on. "
+               "When the run ends: poisson down, then poisson up.")
 #: How `up --foreground` ends when the home is already served, for the `up` that started it.
 ALREADY_SERVED_CODE = 3
 
@@ -209,14 +214,26 @@ def end_server(home: Path, port: int) -> bool:
     return False
 
 
-def of_another_version(home: Path, port: int) -> tuple[str | None, bool]:
-    """The version of this home's running server when it is not this one's, and whether the server
-    can be stopped now: no run is going on."""
+def of_another_version(port: int) -> str | None:
+    """The version of the server running at this port when it is not this one's."""
     old = probe.version(port)
-    if old is None or old == __version__:
-        return None, False
+    return None if old == __version__ else old
+
+
+def keys_it_lacks(home: Path, port: int) -> list[str]:
+    """The keys a system set up here needs that this shell has and this home's running server finds
+    nowhere, by name. A server that does not say lacks none."""
     token = files.read_token(home)
-    return old, token is not None and not run_going(port, token, files.ensure_install(home))
+    answered = _call(port, "GET", "/api/v1/keys", token, files.ensure_install(home)) if token is not None else None
+    listed = answered[1].get("keys") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
+    return [one["name"] for one in listed if isinstance(one, dict) and one.get("found") is False
+            and isinstance(one.get("name"), str) and os.environ.get(one["name"])] if isinstance(listed, list) else []
+
+
+def free(home: Path, port: int) -> bool:
+    """Whether this home's running server can be stopped now: no run is going on."""
+    token = files.read_token(home)
+    return token is not None and not run_going(port, token, files.ensure_install(home))
 
 
 def _end(child: subprocess.Popen[bytes], home: Path, port: int) -> None:
@@ -248,16 +265,18 @@ def up(port: int | None, foreground: bool) -> int:
             return _slow("up", held[1], "and no second server was started")
         if isinstance(found, dict):
             assert held[1] is not None
-            old, free = of_another_version(home, held[1])
-            if old is None:
+            old = of_another_version(held[1])
+            keys = keys_it_lacks(home, held[1]) if old is None else []
+            if old is None and not keys:
                 return _report(home, held[1], folder, ())       # already running: nothing is started
-            if not free:
-                return _report(home, held[1], folder, (STILL_OLD.format(old=old),))
+            said = {"old": old, "new": __version__, "names": " and ".join(keys)}
+            if not free(home, held[1]):
+                return _report(home, held[1], folder, ((STILL_OLD if old is not None else NO_KEYS_YET).format(**said),))
             if not end_server(home, held[1]):
                 return _slow("up", held[1], "and was not stopped")
             # The page a person has open stays at its address.
             wanted = held[1] if port is None else port
-            notes = (RENEWED.format(old=old, new=__version__),)
+            notes = ((RENEWED if old is not None else WITH_KEYS).format(**said),)
         else:
             files.remove_address(home)
             notes = (f"poisson up: {NOT_CLEAN} starting again.",)
@@ -281,10 +300,10 @@ def up(port: int | None, foreground: bool) -> int:
         return _fail(ALREADY_SERVED)
     # One server for a home: asked here, before anything is started, and taken for good by the
     # process that serves.
-    free = files.take_home(home)
-    if free is files.HELD_ELSEWHERE:
+    lock = files.take_home(home)
+    if lock is files.HELD_ELSEWHERE:
         return _fail(ALREADY_SERVED)
-    files.release_home(free)
+    files.release_home(lock)
     if probe.listening(wanted):
         return _taken(wanted)
     child = subprocess.Popen([sys.executable, "-m", "poisson_labs", "up", "--foreground", "--port", str(wanted)],  # noqa: S603

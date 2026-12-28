@@ -1131,8 +1131,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             # show nothing: said after the measure, which a smoke settles first, and before the
             # keys, since installing the capture package is the step that comes first.
             not_ready, told = "capture_missing", missing_capture
-        elif any(not key["found"] for key in keys):
-            not_ready = "key_missing"
+        elif (no_key := next((key["name"] for key in keys if not key["found"]), None)) is not None:
+            not_ready, told = "key_missing", key_missing(no_key, None if preview else name, req.client)
         elif over_cap(estimate, cap):
             # Only a priced plan has an estimate to hold against its cap, so this is looked at last.
             not_ready, told = "over_cap", {"reason": "over_cap", "sentence": over_cap_sentence(estimate, cap),
@@ -1148,7 +1148,6 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
 
     stamp = made_at if made_at is not None else lab.stamp()
     record = lab.record("poisson.api.plan/1", wire.new_id("pln", lab.clock()), name, stamp, lab.by(None, req.client))
-    missing = next((key["name"] for key in keys if not key["found"]), None)
     try:
         behind = lab.behind(slug, folder)
     except wire.Refuse:
@@ -1169,8 +1168,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # `next`: for a file nobody accepted, the one command that accepts it.
         # `{reason, sentence, next, names}`, `names` the variables a reason names.
         not_ready=None if not_ready is None else {"names": None, **told} if told is not None else {
-            "reason": not_ready, "sentence": not_ready_sentence(not_ready, missing), "next": not_ready_next(not_ready, name),
-            "names": [missing] if not_ready == "key_missing" and missing is not None else None},
+            "reason": not_ready, "sentence": not_ready_sentence(not_ready, None), "next": not_ready_next(not_ready, name),
+            "names": None},
         approve_with={"command": f"poisson approve {name}", "url": f"{lab.origin()}/{slug}/runs/{name}"},
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran,
         # New in contract 1.2. `same_conversations`: a comparison pairs with
@@ -1360,6 +1359,22 @@ def same_code(folder: Path, baseline: dict[str, Any] | None) -> bool:
     return isinstance(then, dict) and then.get("dirty") is True and measured.stands(run, folder)
 
 
+#: Where a person puts a key that a run needs and that was not found.
+SET_KEY = "Set {name} in your shell or in this folder's .env, then run this again."
+
+
+def key_missing(key: str, plan: str | None, client: str | None) -> dict[str, Any]:
+    """The not-ready answer of a plan whose key was not found: `{reason, sentence, next, names}`.
+    It says where to put one, and `next` is the command that looks again. A team's container is
+    given its keys as files, and a pull request's check as its workflow's secrets, so neither is
+    sent to a shell or a `.env`."""
+    sentence = not_ready_sentence("key_missing", key)
+    if client == runner.ACTION or os.environ.get(files.KEYS_DIR_VARIABLE):
+        return {"reason": "key_missing", "sentence": sentence, "next": None, "names": [key]}
+    return {"reason": "key_missing", "sentence": f"{sentence} {SET_KEY.format(name=key)}",
+            "next": f"poisson approve {plan}" if plan is not None else None, "names": [key]}
+
+
 def not_ready_sentence(reason: str, missing: str | None) -> str:
     """The fixed sentence of a reason a plan is not ready."""
     if reason == "unknown_scenario":
@@ -1454,9 +1469,59 @@ def plan_answered(plan: dict[str, Any], folder: Path | None) -> dict[str, Any]:
     return importlib.import_module("poisson_labs.demo").held(plan_served(plan), folder)
 
 
+#: What a plan can wait for that is no part of the plan: a package to install, a key to set. Once
+#: it is there the same plan can start.
+WAITS_FOR = ("capture_missing", "key_missing")
+
+
+def looked_again(lab: labs.Lab, plan: dict[str, Any], folder: Path | None, client: str | None, seen: dict[Any, Any] | None = None) -> dict[str, Any]:
+    """A stored plan that waits for a package or a key, as it stands now that both are looked for
+    again. Any other plan is given back as it is, and so is one that was started, replaced or has
+    expired. The size, the price, the cap and the file a person was shown are the plan's own, and
+    none is worked out again: what its cap says of them is asked last, as when a plan is made.
+    Nothing is written here. `seen` keeps what was found, for a call that reads several plans."""
+    reason = (plan.get("not_ready") or {}).get("reason")
+    if reason not in WAITS_FOR or plan.get("kind") not in (*PLAN_KINDS, FIX, EXPERIMENT, PIN) or folder is None:
+        return plan
+    expires = wire.parse_utc(plan.get("expires_at"))
+    if plan.get("job") is not None or plan.get("replaced_by") is not None or expires is None or lab.clock() > expires:
+        return plan
+    setup = setups.read(folder)
+    if setup is None or setup.table is None:
+        return plan
+    seen = {} if seen is None else seen
+    told: dict[str, Any] | None = None
+    if reason == "capture_missing":
+        if "capture" not in seen:
+            seen["capture"] = runs.capture_missing(setup.table)
+        told = seen["capture"]
+    keys = []
+    for name in [key["name"] for key in plan.get("keys") or [] if isinstance(key, dict) and isinstance(key.get("name"), str)]:
+        if name not in seen:
+            seen[name] = key_report(folder, setup, [name])[0]
+        keys.append(dict(seen[name]))
+    no_key = next((key["name"] for key in keys if not key["found"]), None)
+    estimate, cap, name = plan.get("estimate_usd"), plan.get("cap_usd"), plan["name"]
+    if told is None and no_key is not None:
+        told = key_missing(no_key, name, client)
+    if told is None and over_cap(estimate, cap):
+        told = {"reason": "over_cap", "sentence": over_cap_sentence(estimate, cap), "next": f"poisson approve {name} --cap <amount>", "names": None}
+    if told is None and not runs.planned_replay(plan):
+        arms = [arm for arm in ((plan.get("experiment") or {}).get("arms") or {}).values()] if plan["kind"] == EXPERIMENT else [plan.get("arm")]
+        agents = [runs.side_models(folder, arm)[0] for arm in arms if not (isinstance(arm, dict) and arm.get("kind") in ("local", "replay"))]
+        told = cap_under_hold(cap, estimate, agents, runs.named_limits(lab, plan["system"], agents, plan["created_at"]), name,
+                              runs.request_sizes(lab, plan["system"], agents, plan["created_at"]))
+    # The line that says where a key put in the folder's `.env` is read from.
+    lines = [line for line in key_lines(folder, keys) if line not in (plan.get("says") or [])]
+    return {**plan, "keys": keys, "ready": told is None, "not_ready": None if told is None else {"names": None, **told},
+            **({"says": [*(plan.get("says") or []), *lines]} if lines else {})}
+
+
 def o21(lab: labs.Lab, req: Request, system: str) -> Any:
     slug, folder = lab.system(system)
-    return 200, paged(lab, req, "plan", [plan_answered(held["plan"], folder) for held in list(lab.plans.values()) if held["plan"].get("system") == slug])
+    seen: dict[Any, Any] = {}
+    return 200, paged(lab, req, "plan", [plan_answered(looked_again(lab, held["plan"], folder, req.client, seen), folder)
+                                         for held in list(lab.plans.values()) if held["plan"].get("system") == slug])
 
 
 def find_plan(lab: labs.Lab, key: str) -> dict[str, Any]:
@@ -1468,7 +1533,8 @@ def find_plan(lab: labs.Lab, key: str) -> dict[str, Any]:
 
 def o22(lab: labs.Lab, req: Request, plan: str) -> Any:
     held = find_plan(lab, plan)["plan"]
-    return 200, plan_answered(held, lab.folders().get(held["system"]))
+    folder = lab.folders().get(held["system"])
+    return 200, plan_answered(looked_again(lab, held, folder, req.client), folder)
 
 
 def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
@@ -1581,23 +1647,25 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     if expires is None or lab.clock() > expires:
         raise wire.Refuse("refused", "expired")
     slug, folder = lab.system(record["system"])
-    told = plan_answered(record, folder).get("not_ready") or {}
+    # A plan that waited for a package or a key is started as it is now, and is kept so below.
+    now = looked_again(lab, record, folder, req.client)
+    told = plan_answered(now, folder).get("not_ready") or {}
     if told.get("reason") == "no_recording" and not runs.planned_replay(record):
         # A folder another version of the demo laid starts no run that calls a model. A plan that
         # said it replays goes on, and its job ends saying the same, with no model called.
         raise wire.Refuse("refused", "not_ready", sentence=told.get("sentence"))
-    if record.get("ready") and "setup_sha256" in held and held["setup_sha256"] != setup_digest(folder):
+    if now.get("ready") and "setup_sha256" in held and held["setup_sha256"] != setup_digest(folder):
         # The file is read again: a plan made from another file is not the plan a person approved.
         raise wire.Refuse("refused", "setup_changed")
-    if not record.get("ready"):
-        if (record.get("not_ready") or {}).get("reason") == "over_cap":
+    if not now.get("ready"):
+        if (now.get("not_ready") or {}).get("reason") == "over_cap":
             # A plan over its cap says so when it is started, as when it was made.
             raise wire.Refuse("refused", "over_cap")
-        raise wire.Refuse("refused", "not_ready", sentence=(record.get("not_ready") or {}).get("sentence"))
+        raise wire.Refuse("refused", "not_ready", sentence=(now.get("not_ready") or {}).get("sentence"))
     needed = [key["name"] for key in record.get("keys") or [] if isinstance(key, dict) and isinstance(key.get("name"), str)]
     missing = next((key["name"] for key in key_report(folder, lab.setup_of(folder), needed) if not key["found"]), None)
     if missing is not None:
-        raise wire.Refuse("refused", "not_ready", sentence=wire.Refuse("refused", "key_missing", name=missing).sentence)
+        raise wire.Refuse("refused", "not_ready", sentence=key_missing(missing, record["name"], req.client)["sentence"])
     if record.get("cap_usd") is None:
         # A plan with no cap is never ready; one that reads ready all the same starts nothing.
         raise wire.Refuse("refused", "not_ready", sentence=wire.Refuse("refused", "no_cap").sentence)
@@ -1625,7 +1693,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
                result=None, stop_reason=None, queued_behind=None, where=record["where"], record=None)
     lab.jobs[name] = {"job": job, "plan": name, "runs": [], "comparison": None, "idempotency_key": req.key,
                       "body_sha256": req.digest, "call": req.call, **({"commit": sha} if from_action else {})}
-    record["job"] = name
+    record.update(now, job=name)
     lab.save_plan(name)
     lab.save_job(name)
     lab.log(name, "Queued.")

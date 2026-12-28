@@ -347,6 +347,24 @@ class Session:
         except Exception:  # noqa: BLE001, S110 - the chat opens whatever the server is
             pass
 
+    def _with_keys(self, lab: Any, plan: dict) -> tuple[Any, dict]:
+        """A plan that waits for a key this chat's shell has and the running server, started before it
+        was set, does not: the server is started again with it, one dim line says so, and the same
+        plan is read again. With a run going on it is left, and the line says what to do."""
+        from urllib.parse import quote
+
+        from poisson_labs.server import client as lab_client
+
+        held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        if held.get("reason") != "key_missing":
+            return lab, plan
+        again = lab_client.with_keys(lab, [one for one in held.get("names") or [] if isinstance(one, str)],
+                                     tell=lambda line: self.out.emit([Item(text=line, style="dim")]))
+        if again is None or again is lab:
+            return lab, plan
+        read = again.get(f"/plans/{quote(str(plan.get('name')), safe='')}")
+        return again, read.body if read.ok and isinstance(read.body, dict) else plan
+
     def _keys(self) -> list[Item]:
         """The keys step: each key variable by name, found or missing, and what it is for. It
         prints no value. The keys found missing are asked for after it (`_ask_keys`)."""
@@ -850,7 +868,7 @@ class Session:
                           text=clean(made.sentence()))] if isinstance(made.body, dict) or made.body is None else []
             self.emit(items or [Item(text=clean(made.sentence()))])
             return
-        plan = made.body
+        lab, plan = self._with_keys(lab, made.body)
         ready = plan.get("ready") is True
         worded = fix is not None or experiment is not None
         if worded:
@@ -873,6 +891,8 @@ class Session:
             items = [Item(prefix="not ready".ljust(10) + "  ", text=clean(str(held.get("sentence") or "")))]
             if isinstance(held.get("next"), str):
                 items += rows("next", [held["next"]])
+                if held.get("reason") in setup_cli.AFTER_IT:
+                    items += rows("then", [f"poisson approve {plan.get('name')}"])
             self.emit(items)
         if self.out.script:
             self.emit([Item(prefix="note: ", text=SCRIPT_MODE, lead="yellow")])

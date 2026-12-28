@@ -155,6 +155,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   end of a long log and the list of runs are whole too.
 - `poisson init` needs no second install for an agent on the plain OpenAI client:
   `openinference-instrumentation-openai`, which records its steps, comes with the lab.
+- **A plan that waited for a package or a key starts once it is there.** `poisson approve` looks again
+  each time, and so does the plan's page. It used to answer that the package was missing after you had
+  installed it, and only a new plan got past that. What you say yes to is the plan as it was made: its
+  size, price, cap and code are not worked out again, and where the code changed it says so.
+- **A plan that waits for a key says where to put one**: in your shell, or in this folder's `.env`. A
+  key you set after the lab's server started is found too: `poisson approve`, `poisson up` and the chat
+  start the server again with it, or say how to when a run is going on.
 
 ## 0.1.4 — 2026-12-26
 

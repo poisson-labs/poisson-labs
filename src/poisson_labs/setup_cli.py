@@ -691,6 +691,11 @@ OPENED = "The dashboard is open in your browser at that address. Run a baseline 
 NOT_OPENED = "No browser could be opened on this machine. The dashboard is at that address."
 
 
+#: What a plan waits for whose next step is another program's command: the plan made is the one to
+#: approve after it.
+AFTER_IT = ("capture_missing",)
+
+
 def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
     """After `poisson init` writes the file: the plan for one conversation is asked about here,
     at the terminal the four blocks were accepted at. Only `y` starts it; its line is followed
@@ -701,7 +706,10 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
     if not plan.get("ready"):
         held = plan.get("not_ready") or {}
         _say(f"not ready  {held.get('sentence') or ''}")
-        _say(f"next       {held['next']}" if isinstance(held.get("next"), str) and held["next"] else later)
+        step = held.get("next") if isinstance(held.get("next"), str) and held["next"] else None
+        _say(f"next       {step}" if step is not None else later)
+        if held.get("reason") in AFTER_IT:
+            _say(f"then       poisson approve {plan['name']}")
         return 0
     sys.stdout.write(RUN_IT)
     sys.stdout.flush()
@@ -1238,6 +1246,18 @@ def approve(name: str, cap: str | None = None) -> int:
             _say(f"next  {found.body['next']}")
         return 1
     plan = found.body
+    held_back = plan.get("not_ready") or {}
+    if held_back.get("reason") == "key_missing" and plan.get("job") is None:
+        # The key may be in this shell and not in the server, which was started before it was set.
+        again = lab_client.with_keys(lab, [one for one in held_back.get("names") or [] if isinstance(one, str)],
+                                     tell=lambda line: _say(f"poisson approve: {line}"))
+        if again is None:
+            _say(NO_SERVER)
+            return 1
+        if again is not lab:
+            lab = again
+            found = lab.get(f"/plans/{name}")
+            plan = found.body if found.ok else plan
     terminal = at_terminal()
     if cap is not None and not terminal:
         # A cap is raised by a person, at a terminal: a script or a coding agent's shell sends none.
@@ -1324,9 +1344,11 @@ def approve(name: str, cap: str | None = None) -> int:
 
             held_back = plan.get("not_ready") or {}
             _say(f"not ready  {held_back.get('sentence') or ''}")
-            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "tool_missing", "prove_refused") else None)
+            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "key_missing", "tool_missing", "prove_refused") else None)
             if isinstance(step, str) and step:
                 _say(f"next       {step}")
+                if held_back.get("reason") in AFTER_IT:
+                    _say(f"then       poisson approve {plan['name']}")
             return 1
         if not terminal:
             _say(SCRIPT_MODE)

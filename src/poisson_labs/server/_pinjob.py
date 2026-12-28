@@ -509,7 +509,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         not_ready, told = "no_estimate", {"reason": "no_estimate", "sentence": SENTENCES["no_estimate_unpriced"], "next": None,
                                           "names": None}
     if not_ready is None and missing_key is not None:
-        not_ready, names = "key_missing", [missing_key]
+        not_ready, told = "key_missing", calls.key_missing(missing_key, name, req.client)
     if not_ready is None and calls.over_cap(estimate, cap):
         not_ready, told = "over_cap", {"reason": "over_cap", "sentence": calls.over_cap_sentence(estimate, cap),
                                        "next": f"poisson approve {name} --cap <amount>", "names": None}
@@ -529,7 +529,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         covers=[] if scenario is None else [scenario], leaves_out=[], sweep=None if dry is None else dry["new"], keys=keys,
         ready=not_ready is None,
         not_ready=None if not_ready is None else told if told is not None else {
-            "reason": not_ready, "sentence": sentence(not_ready, missing_key),
+            "reason": not_ready, "sentence": sentence(not_ready),
             "next": calls.not_ready_next(not_ready, name) if not_ready in SETUP_STATES else None, "names": names},
         approve_with={"command": f"poisson approve {name}", "url": f"{lab.origin()}/{slug}/runs/{name}"},
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran or None,
