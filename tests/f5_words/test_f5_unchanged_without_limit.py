@@ -5,7 +5,7 @@ showed no significant change has no detection limit in either direction. The new
 `n_unchanged_without_limit` counts those scenarios and `max_mde_unchanged_cell` names the first.
 Such a run did not have every scenario move: a change of any size could have gone unseen in
 that scenario. A count of 0, or a document without the key (0.7.1 and older), keeps the reading
-that a null limit means every scenario moved.
+that a null limit means every scenario moved: there is then no limit to state, and no line of one.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import f5_documents as d
 import f5_fixed_text as t
 import f5_support as s
 
-NO_LIMIT = "Every scenario moved significantly, so there is no scenario left to state a limit from."
 ONE = "{first} showed no significant change but has no detection limit, so there is no limit to state for this {of}."
 MANY = ("{n} scenarios showed no significant change but have no detection limit (the first is {first}), "
         "so there is no limit to state for this {of}.")
@@ -54,6 +53,12 @@ def said(comparison: dict[str, Any], **how: Any) -> list[str]:
     return t.said(t.lab().verdict(comparison, **how))
 
 
+def states_none(lines: list[str]) -> bool:
+    """Whether the lines state no limit and say nothing of having none, or of every scenario having moved."""
+    return not any(words in line.lower() for line in lines
+                   for words in ("catches a change of", "every scenario moved", "moved significantly", "limit from", "no detection limit"))
+
+
 # --- the one sentence ------------------------------------------------------------------------------
 
 
@@ -76,10 +81,11 @@ def test_the_limit_sentence_of_an_experiment() -> None:
 
 
 def test_a_count_of_0_keeps_every_scenario_moved() -> None:
+    """Then no scenario is left to state a limit from, and there is no sentence."""
     lab = s.lab()
-    assert lab.limit_sentence(None, without=0) == NO_LIMIT
-    assert lab.limit_sentence(None, without=0, first="lost_bag") == NO_LIMIT
-    assert lab.limit_sentence(None) == NO_LIMIT
+    assert lab.limit_sentence(None, without=0) is None
+    assert lab.limit_sentence(None, without=0, first="lost_bag") is None
+    assert lab.limit_sentence(None) is None
 
 
 def test_a_number_is_stated_whatever_the_count() -> None:
@@ -105,7 +111,7 @@ def test_verdict_says_an_unchanged_scenario_has_no_limit_and_names_it() -> None:
     assert lines[0].startswith("1 of 4 scenarios got worse")
     assert MOVED_LINE in lines
     assert ONE.format(first="irregular_ops", of="run") in lines
-    assert NO_LIMIT not in lines
+    assert not any("moved significantly" in line for line in lines)
 
 
 def test_verdict_names_the_cell_prove_names_not_the_first_in_its_list() -> None:
@@ -114,7 +120,7 @@ def test_verdict_names_the_cell_prove_names_not_the_first_in_its_list() -> None:
     assert order.index("lost_bag") < order.index("irregular_ops"), "the fixture no longer puts the other first"
     lines = said(d.comparison(prove))
     assert MANY.format(n=2, first="irregular_ops", of="run") in lines
-    assert NO_LIMIT not in lines
+    assert not any("moved significantly" in line for line in lines)
 
 
 def test_verdict_counts_without_a_name_when_the_cell_is_not_in_the_panel() -> None:
@@ -139,31 +145,33 @@ def test_verdict_too_small_to_tell_leads_with_the_new_line() -> None:
                                                  max_mde_unchanged_cell=d.config_hash(d.SCENARIOS[2]), n_unchanged_without_limit=1))
     lines = said(d.comparison(prove))
     assert lines[0] == ONE.format(first=d.SCENARIOS[2], of="run")
-    assert NO_LIMIT not in lines
+    assert not any("moved significantly" in line for line in lines)
 
 
 @pytest.mark.parametrize("count", (0, None, "absent"))
 def test_verdict_keeps_every_scenario_moved_with_a_count_of_0_or_no_count(count: Any) -> None:
-    """Prove 0.7.2 with a count of 0, and 0.7.1 and older, which print no count."""
+    """Prove 0.7.2 with a count of 0, and 0.7.1 and older, which print no count: every scenario
+    moved, so no limit is stated and nothing is said of one."""
     prove = prove_072(count=0 if count == "absent" else count)
     if count == "absent":
         del prove["by_event"]["resolved"]["n_unchanged_without_limit"]
-    lines = said(d.comparison(prove))
-    assert NO_LIMIT in lines
-    assert not any("no detection limit" in line for line in lines)
+    assert states_none(said(d.comparison(prove)))
 
 
 def test_verdict_keeps_todays_limit_when_prove_gives_a_number() -> None:
+    """The one sentence, in `/stats`: a scenario moved here. With none moved it is in the answer."""
     prove = d.worse_diff()
     prove["by_event"]["resolved"]["n_unchanged_without_limit"] = 0
     lab = t.lab()
-    assert lab.limit_sentence(prove["by_event"]["resolved"]["max_mde_unchanged"]) in said(d.comparison(prove))
+    limit = lab.limit_sentence(prove["by_event"]["resolved"]["max_mde_unchanged"])
+    assert limit in t.said(lab.stats(d.comparison(prove))) and limit not in said(d.comparison(prove))
+    still = d.diff("no significant change", d.panel("resolved", [d.cell(name, mde=0.2) for name in d.SCENARIOS], n_unchanged_without_limit=0))
+    assert lab.limit_sentence(0.2) in said(d.comparison(still))
 
 
 @pytest.mark.parametrize("count", (True, -1, 1.5, "1"))
 def test_verdict_reads_a_count_that_is_not_a_whole_number_as_no_count(count: Any) -> None:
-    lines = said(d.comparison(prove_072("irregular_ops", count=count)))
-    assert NO_LIMIT in lines
+    assert states_none(said(d.comparison(prove_072("irregular_ops", count=count))))
 
 
 # --- where(), for the whole run --------------------------------------------------------------------
@@ -173,14 +181,13 @@ def test_where_for_the_whole_run_says_an_unchanged_scenario_has_no_limit() -> No
     held = d.comparison(prove_072("irregular_ops"))
     whole = t.said(t.lab().where(d.worse_where(), comparison=held, chosen="none_moved"))
     assert ONE.format(first="irregular_ops", of="run") in whole
-    assert NO_LIMIT not in whole
+    assert not any("moved significantly" in line for line in whole)
 
 
 def test_where_for_the_whole_run_keeps_every_scenario_moved_with_no_count() -> None:
     prove = prove_072()
     del prove["by_event"]["resolved"]["n_unchanged_without_limit"]
-    whole = t.said(t.lab().where(d.worse_where(), comparison=d.comparison(prove), chosen="none_moved"))
-    assert NO_LIMIT in whole
+    assert states_none(t.said(t.lab().where(d.worse_where(), comparison=d.comparison(prove), chosen="none_moved")))
 
 
 def test_where_for_one_scenario_with_no_limit_keeps_its_own_figure() -> None:

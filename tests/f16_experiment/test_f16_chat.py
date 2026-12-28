@@ -204,3 +204,46 @@ def test_ex_28_it_makes_no_request_but_o50(box: Any, backends: Any) -> None:
     chat(box, backend, f"/verdict {record['name']}")
     assert backend.asked() == [("GET", f"/experiments/{record['name']}")], backend.asked()
     assert not box.model_asked("route") and not box.model_asked("word"), "a slash command called a model"
+
+
+# ---------------------------------------------------------------- what stands behind an experiment's answer
+
+@pytest.mark.parametrize("verdict", ["worse", "no significant change"])
+def test_stats_after_an_experiment_is_that_experiments(box: Any, backends: Any, verdict: str) -> None:
+    """The answer ends `more /stats`. Typed next, it prints the figures behind this experiment, the
+    two runs of its sides, and what it can miss where the answer left that out; it reads no change."""
+    record = documents.record(verdict, question=QUESTION)
+    backend = backends(records=[record])
+    ran = chat(box, backend, f"/verdict {record['name']}", "/stats")
+    asked = [path for _, path in backend.asked()]
+    assert asked.count(f"/experiments/{record['name']}") == 2 and not any(path.startswith("/comparisons/") for path in asked), asked
+    lines = shown(ran)
+    limit = squeezed(text.limit_line("0.0951"))
+    assert [limit in line for line in lines].count(True) == 1, f"the limit is not said once:\n{ran.out}"
+    for side in ("a", "b"):
+        assert holds(lines, record["runs"][side]["run"]), f"the run of side {side} is not named:\n{ran.out}"
+    assert not holds(lines, "Upgrade poisson-labs"), ran.out
+
+
+@pytest.mark.parametrize("verdict", ["worse", "no significant change"])
+def test_an_experiment_ends_at_the_terminal_as_it_does_in_the_chat(box: Any, backends: Any, monkeypatch: Any, capsys: Any, verdict: str) -> None:
+    """`poisson approve` ends on the answer the chat gives for it, and on the chat's next step."""
+    from poisson_labs import setup_cli
+    from poisson_labs.server import client
+
+    record = documents.record(verdict, question=QUESTION)
+    backend = backends(records=[record])
+    job = {"name": record["name"], "status": "done", "system": backend.fx.system, "progress": None,
+           "result": {"kind": "experiment", "name": record["name"], "verdict": verdict, "sentence": "Prove's own."}}
+
+    class At(client.Lab):
+        def get(self, path: str, **options: Any) -> Any:
+            return client.Reply(200, job) if path == f"/jobs/{record['name']}" else super().get(path, **options)
+
+    port = int(backend.address.split(":")[2].split("/")[0])
+    assert setup_cli._follow(At(port, backend.token, backend.fx.install, "cli", box.home), record["name"]) == 0
+    ended = " ".join(capsys.readouterr().out.split())
+    answer = importlib.import_module(text.WORDS_MODULE).experiment(record)
+    for line in answer.lines:
+        assert " ".join(line.text.split()) in ended, (line.text, ended)
+    assert "Prove's own." not in ended and (answer.next is None or f"next poisson, then {answer.next}" in ended), ended

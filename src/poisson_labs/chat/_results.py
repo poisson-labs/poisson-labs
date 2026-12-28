@@ -292,6 +292,9 @@ class Results:
         #: The fix check of this session's last `/fixcheck` answer, when that came after the last
         #: verdict: `/stats` then prints what stands behind it.
         self.last_fix: str | None = None
+        #: The experiment of this session's last answer, when that was an experiment's: `/stats` then
+        #: prints what stands behind it.
+        self.last_experiment: str | None = None
         #: An experiment the probe read this turn, by name, for the command that reads it.
         self._read: tuple[str, Any] | None = None
 
@@ -371,6 +374,14 @@ class Results:
         session.emit(items)
         session.next = None
 
+    @staticmethod
+    def _next(step: str | None, note: str | None = None) -> list[Item]:
+        """What to type next, last of all: the command alone, and under it what is said of it."""
+        if not step:
+            return []
+        printed = rows("next", [step])
+        return [*printed, *([Item(prefix=" " * len(printed[0].prefix), text=clean(note), style="dim")] if note else [])]
+
     def _show(self, api: Any, answer: Any, *, item: str | None, label: Item | None, question: str | None, kind: str,
               above: str | None = None) -> None:
         """One answer in the chat's shape: the label line when something was named, the
@@ -409,16 +420,18 @@ class Results:
             session._worded(question, answer, kind=kind)
 
         tail: list[Item] = []
-        for label_, value in (("next", session.next_line(answer.next)), ("open", self._page(api, answer.open)), ("more", answer.more), ("ran", answer.ran)):
+        for label_, value in (("open", self._page(api, answer.open)), ("more", answer.more), ("ran", answer.ran)):
             if value:
                 tail += rows(label_, [value])
+        tail += self._next(session.next_line(answer.next), answer.next_note)
         if teaches:
             done = [*done, item]
             session.files.write_learn(notes, done)
             listed = session._listed_items()
             tail.append(under(text.learned(len([one for one in listed if one in done]), len(listed)), style="dim"))
         session.emit(tail)
-        session.next = session.next_line(answer.next)
+        # A step for later ("after your next edit") is said, and is not what Enter runs now.
+        session.next = None if answer.next_note else session.next_line(answer.next)
         names = [clean(value).split(" · ")[0][:80] for row in answer.rows for value in row.values]
         session.last = session.f8.LastAnswer(kind=str(answer.kind), label=clean(answer.label or kind)[:80], names=tuple(names[:40]))
 
@@ -481,9 +494,9 @@ class Results:
             self._not_measured(api, made.baseline)
             return
         comparison = made.comparison.doc
-        answer = self.session.words.verdict(comparison, check=made.check.doc, flips={**made.pairs.doc, "items": made.pair_items})
+        answer = made.answer()
         self.last_verdict = comparison.get("name") if isinstance(comparison.get("name"), str) else None
-        self.last_fix = None
+        self.last_fix = self.last_experiment = None
         answered = answer.word in PROVE_VERDICTS
         prove = comparison.get("prove")
         # Prove's own statement that the two runs' seeds did not match.
@@ -505,8 +518,8 @@ class Results:
         held, self._read = self._read, None
         record = reads.need(held[1] if held is not None and held[0] == name else api.experiment(name)).doc
         answer = self.session.words.experiment(record)
-        self.last_verdict = None
-        self.last_fix = None
+        self.last_verdict = self.last_fix = None
+        self.last_experiment = name
         label = word("asked", answer.label, style="dim") if answer.label else None
         self._show(api, answer, item=None, label=label, question=None, kind="experiment")
 
@@ -517,7 +530,12 @@ class Results:
         if change is None and self.last_fix is not None:
             self._fix_stats(api, self.last_fix)
             return
-        made = reads.verdict(api, self.session.system, change if change is not None else self.last_verdict, check=False, pairs=False)
+        if change is None and self.last_experiment is not None:
+            answer = self.session.words.experiment_stats(reads.need(api.experiment(self.last_experiment)).doc)
+            self._show(api, answer, item=None, label=None, question=None, kind="stats")
+            return
+        made = reads.verdict(api, self.session.system, change if change is not None else self.last_verdict, check=False, pairs=False,
+                             more=False)
         if made.comparison is None:
             self._not_measured(api, made.baseline)
             return
@@ -528,57 +546,35 @@ class Results:
     # --- a fix check's answer, and what stands behind it ------------------------------------------
 
     def _fixcheck(self, api: Any, name: str | None, question: str | None) -> None:
-        """`/fixcheck [NAME]`: a fix check's answer in two parts, each marked with its tool. It
-        reads the system's fix checks, the one fix check and its comparison, and nothing else.
-        No model words it: the lines are the tools' own."""
+        """`/fixcheck [NAME]`: whether the scenarios are back, then a fix check's answer in two
+        parts, each marked with its tool. It reads the system's fix checks, the one fix check, its
+        comparison and the one of the change it is for, and nothing else. No model words it: the
+        lines are the tools' own."""
         from poisson_labs import reads
 
         del question
         session = self.session
         made = reads.fix_check(api, session.system, name)
         if made.fix is None:
-            session.emit([Item(text=text.NO_FIX_CHECK), *rows("next", [text.NO_FIX_CHECK_NEXT])])
+            session.emit([Item(text=text.NO_FIX_CHECK), *rows("next", [text.NO_FIX_CHECK_NEXT]), under(text.NO_FIX_CHECK_SIZE)])
             session.next = None
             return
         fix = made.fix.doc
-        comparison = made.comparison.doc if made.comparison is not None else None
-        words = session.words
-        answer = words.fix_check(fix, comparison, success=made.success)
-        # Each part leads with its tool's own word: Trace's for the first, Prove's for the second.
-        theirs = words.verdict(comparison) if isinstance(comparison, Mapping) else None
-        stopped = answer.word == "stopped"
-
-        def lead_of(tool: str | None) -> str | None:
-            if stopped:
-                return "stopped"            # the cap: no verdict word leads any part
-            if tool == "Trace":
-                return answer.word
-            return theirs.word if tool == "Prove" and theirs is not None else None
-
-        parts: list[tuple[Any, list[Any]]] = []
-        for line in answer.lines:
-            if not parts or parts[-1][0] != line.tool:
-                parts.append((line.tool, []))
-            parts[-1][1].append(line)
-        for tool, lines in parts:
-            items = []
-            for at, line in enumerate(lines):
-                lead = lead_of(tool) if at == 0 else None
-                if lead:
-                    items.append(Item(prefix=clean(lead).ljust(10) + "  ", text=clean(line.text), lead="bold", tool=tool))
-                else:
-                    items.append(under(line.text, tool=tool if at == 0 else None))
+        answer = made.answer()
+        for lead, tool, lines in made.parts(answer):
+            items = [Item(prefix=clean(lead).ljust(10) + "  ", text=clean(line), lead="bold", tool=tool) if at == 0 and lead
+                     else under(line, tool=tool if at == 0 else None) for at, line in enumerate(lines)]
             # A tool's name that did not fit at the edge of its line stands under its part.
             unplaced = session.emit(items)
             session.emit([under(one, style="dim") for one in dict.fromkeys(unplaced or [])])
         tail: list[Item] = []
-        for label_, value in (("next", answer.next), ("more", answer.more), ("ran", answer.ran)):
+        for label_, value in (("more", answer.more), ("ran", answer.ran)):
             if value:
                 tail += rows(label_, [value])
-        session.emit(tail)
+        session.emit([*tail, *self._next(answer.next)])
         session.next = answer.next
         held = fix.get("name") if isinstance(fix.get("name"), str) else None
-        self.last_fix, self.last_verdict = held, None
+        self.last_fix, self.last_verdict, self.last_experiment = held, None, None
         session.last = session.f8.LastAnswer(kind=str(answer.kind), label=clean(held or "fixcheck")[:80], names=())
 
     def _fix_stats(self, api: Any, name: str) -> None:

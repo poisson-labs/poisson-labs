@@ -254,33 +254,36 @@ def panel_of(prove: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]]:
     return event, by_event[event]
 
 
+#: The two words whose line holds the run's limit. Under the others something moved, and the limit
+#: is in the summary.
+SAYS_ITS_LIMIT = ("no significant change", "too small to tell")
+
+
 def status_lines(comparison: Mapping[str, Any], *, not_run: int = 0) -> tuple[str, str]:
     """The status line for a comparison, twice: with the bracketed scenario and without it. The
     status is the first when it fits 140 characters and the scenario's name is at most 40;
-    otherwise the second, and nothing else is ever cut."""
+    otherwise the second, and nothing else is ever cut. The limit is in the line of the two words
+    of `SAYS_ITS_LIMIT` alone, and in none where there is no limit to state."""
     word = comparison["verdict"]
     event, p = panel_of(comparison["prove"])
     # Prove's `kind` says whether the event is a failure or a success; with none, `n_safer` and
     # `n_worse` are null and the counts are `n_higher` and `n_lower`.
     n = sum(p[key] for key in (("n_safer", "n_worse", "n_unchanged") if p.get("kind") is not None else ("n_higher", "n_lower", "n_unchanged")))
     limit = p.get("max_mde_unchanged")
-    end = "; every scenario moved, so no limit" if limit is None else f"could not have seen under {points_up(limit)} pts"
+    tail = f"; catches {points_up(limit)} pts 4 times in 5" if limit is not None and word in SAYS_ITS_LIMIT else ""
     first = next((c for c in p["cells"] if c.get("verdict") not in (None, "unchanged")), None)
     moved = None if first is None else f"{first['config']['scenario']} {first['events_a']} → {first['events_b']} of {first['n_b']}"
 
     def line(bracket: str | None) -> str:
         b = f" ({bracket})" if bracket else ""
-        tail = end if limit is None else "; " + end
         if word == "worse":
             out = f"worse: {p['n_worse']} of {n} scenarios{b}{tail}"
         elif word == "safer":
             out = f"safer: {p['n_safer']} of {n} scenarios{b}{tail}"
         elif word == "trade":
             out = f"trade: {p['n_worse']} worse and {p['n_safer']} safer of {n} scenarios{tail}"
-        elif word == "no significant change":
-            out = f"no significant change: {n} scenarios{tail}"
-        elif word == "too small to tell":
-            out = (f"too small to tell: {end}; {n} scenarios" if limit is not None else f"too small to tell: {n} scenarios{end}")
+        elif word in SAYS_ITS_LIMIT:
+            out = f"{word}: {n} scenarios{tail}"
         elif word == "higher":
             out = f"higher: {event} rate in {p['n_higher']} of {n} scenarios{b}{tail}"
         elif word == "lower":

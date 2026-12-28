@@ -78,12 +78,13 @@ def test_the_event_is_the_declared_success(success: str, way: str, prove: str) -
 @each_name
 def test_the_verdict_counts_the_declared_success(success: str, way: str, prove: str) -> None:
     lines = said(t.lab().verdict(d.comparison(document(success, way, prove))))
-    assert lines[0] == {"worse": f"1 of 4 scenarios got worse{AFTER}", "better": f"1 of 4 scenarios got safer{AFTER}",
+    assert lines[0] == {"worse": f"1 of 4 scenarios got worse{AFTER}: {SCENARIO}", "better": f"1 of 4 scenarios got safer{AFTER}: {SCENARIO}",
                         "unchanged": f"4 scenarios showed no significant change{AFTER}"}[way]
     moved = {"worse": f"{SCENARIO}: {success} fell from 11 of 12 to 4 of 12. How sure: very sure.",
              "better": f"{SCENARIO}: {success} rose from 4 of 12 to 11 of 12. How sure: very sure."}.get(way)
     assert [line for line in lines if "How sure" in line] == ([] if moved is None else [moved])
-    assert "This run could not have seen a change smaller than 25.1 points." in lines, "the limit is another outcome's"
+    stated = lines if way == "unchanged" else said(t.lab().stats(d.comparison(document(success, way, prove))))
+    assert t.LIMIT.format(L="25.1") in stated, "the limit is another outcome's"
     assert not any("No success outcome" in line for line in lines)
 
 
@@ -125,21 +126,26 @@ def test_where_never_says_no_scenario_moved_when_another_outcome_did(success: st
 @pytest.mark.parametrize(("way", "verdict"), [("better", "trade"), ("unchanged", "worse")])
 def test_the_lead_never_says_0_got_worse_when_another_outcome_did(success: str, way: str, verdict: str, prove: str, names: bool) -> None:
     """The success rose or held and `timeout` rose too: Prove's word counts both, and the success
-    panel's `n_worse` is 0. `0 of 4 scenarios got worse` is false of the change, so it is not said."""
+    panel's `n_worse` is 0. `0 of 4 scenarios got worse` is false of the change, so it is not said:
+    the first line counts what got worse, and names the outcome it got worse on."""
     held = document(success, way, prove, verdict=verdict, timeout="worse")
     answer = t.lab().verdict(d.comparison(held), names=names)
     assert answer.word == verdict
-    assert not any("0 of 4" in line or "got worse" in line for line in said(answer)), said(answer)
+    on, scenario = ("timeout", SCENARIO) if names else (next(r.ref for r in answer.refs if r.name == "timeout"), "scenario 1")
+    after = AFTER if names else ""
+    assert said(answer)[0] == f"1 of 4 scenarios got worse on {on}{' and 1 got safer' if way == 'better' else ''}{after}: {scenario}", said(answer)
+    assert not any("0 of 4" in line for line in said(answer)), said(answer)
 
 
 @each_name
 def test_the_lead_never_says_0_got_safer(success: str) -> None:
-    """Worse on the success, safer on `timeout`: a trade. The lead counts what got worse and says
-    nothing of 0."""
+    """Worse on the success, safer on `timeout`: a trade. The lead counts both, names the outcome
+    that got safer, and says nothing of 0."""
     held = document(success, "worse", verdict="trade", timeout="safer")
-    assert said(t.lab().verdict(d.comparison(held)))[0] == f"1 of 4 scenarios got worse{AFTER}"
+    assert said(t.lab().verdict(d.comparison(held)))[0] == f"1 of 4 scenarios got worse and 1 got safer on timeout{AFTER}: {SCENARIO}"
     only = document(success, "unchanged", verdict="safer", timeout="safer")
-    assert not any("got safer" in line for line in said(t.lab().verdict(d.comparison(only))))
+    lines = said(t.lab().verdict(d.comparison(only)))
+    assert lines[0] == f"1 of 4 scenarios got safer on timeout{AFTER}: {SCENARIO}" and not any("0 of 4" in line for line in lines), lines
 
 
 # --- no declared success --------------------------------------------------------------------------------
@@ -150,7 +156,7 @@ def test_with_no_declared_success_the_answer_says_so_and_names_what_it_counts() 
     lab = t.lab()
     assert lab.success_of(held) is None and lab.event_of(held)[0] == "timeout", "app_error stood in for the success"
     lines = said(lab.verdict(d.comparison(held)))
-    assert lines[:2] == [f"1 of 4 scenarios got worse{AFTER}", NO_SUCCESS.format(event="timeout")]
+    assert lines[:2] == [f"1 of 4 scenarios got worse{AFTER}: {SCENARIO}", NO_SUCCESS.format(event="timeout")]
     written = said(lab.verdict(d.comparison(held), names=False))
     assert NO_SUCCESS.format(event="outcome 1") in written and not any("timeout" in line for line in written)
     assert NO_SUCCESS.format(event="timeout") in said(lab.stats(d.comparison(held)))

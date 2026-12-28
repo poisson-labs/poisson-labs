@@ -280,8 +280,9 @@ def moved_cell(comparison: dict) -> dict:
 
 def test_f6_72_one_finished_comparison_reads_the_same_on_all_three_surfaces(world: Any) -> None:
     """F6.72: the verdict word, the before and after counts and the limit are the
-    same characters in the `job` tool's `finding` and the chat's answer, and the change's page is
-    served the documents that hold the same word, counts and limit."""
+    same characters in the `job` tool's `finding` and in the chat, and the change's page is
+    served the documents that hold the same word, counts and limit. Where a scenario moved the
+    chat's answer leaves the limit to `/stats`."""
     comparison, tool, chat, page = three_surfaces(world)
     assert comparison["verdict"] == "worse" and tool["result"] == "done"
     limit = s.words().limit_sentence(0.1684)
@@ -290,8 +291,8 @@ def test_f6_72_one_finished_comparison_reads_the_same_on_all_three_surfaces(worl
     for where, text in (("the job tool", in_tool), ("the chat", chat)):
         assert re.search(r"(?<!\w)worse(?!\w)", text), where
         assert counts in text, where
-        assert limit in text, where
         assert s.NOT_SAME not in text, where
+    assert limit in in_tool and limit not in chat and limit in world.chat("/verdict", "/stats").flat
     assert tool["finding"]["verdict"] == comparison["verdict"] == "worse" == tool["answer"]["word"]
     assert tool["finding"]["sentence"] == comparison["sentence"]
     assert limit in [held for held in tool["finding"].values() if isinstance(held, str)]
@@ -313,9 +314,9 @@ def test_f6_73_runs_whose_seeds_did_not_match_say_so_everywhere(worlds: Any) -> 
     assert comparison["prove"]["seed_identity_match"] is False
     said = s.sentences(tool["answer"])
     assert s.NOT_SAME in said and s.NOT_SAME in chat
-    limit = s.words().limit_sentence(0.1684)
-    assert chat.index(s.NOT_SAME) < chat.index(limit), "the line is not above the verdict's lines"
-    assert said.index(s.NOT_SAME) < said.index(limit)
+    counts = "from 22 of 24 to 13 of 24"
+    assert chat.index(s.NOT_SAME) < chat.index(counts), "the line is not above the verdict's lines"
+    assert said.index(s.NOT_SAME) < next(at for at, line in enumerate(said) if counts in line)
     assert tool["finding"]["verdict"] == comparison["verdict"] == "worse" == tool["answer"]["word"]
     assert re.search(r"(?<!\w)worse(?!\w)", chat)
     assert page["prove"]["seed_identity_match"] is False and page["prove"]["unpaired_analysis"] is True

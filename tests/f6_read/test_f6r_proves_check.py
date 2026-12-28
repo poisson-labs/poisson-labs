@@ -1,7 +1,8 @@
-"""The `verdict` tool gives the check for a `fail_on` as Prove prints it: one word.
+"""The `verdict` tool gives the check for a `fail_on` the repo wrote, and for no other.
 
 O35 serves the word of Prove's `check/1` (`worse`, `any`, `higher`, `lower`) when the repo sets
-no list of its own. `lists.check` then holds that word, and the check line is said.
+no list of its own. That word is Prove's default and no rule anyone wrote: `lists.check` is then
+null and no check line is said. A list in poisson.toml gives both.
 """
 
 from __future__ import annotations
@@ -22,10 +23,11 @@ def o35(document: Any, fail_on: Any) -> dict[str, Any]:
     return {"schema": "poisson.api.check/1", "check": document, "fail_on": fail_on}
 
 
-def test_the_check_is_given_for_proves_one_word(tmp_path: Path) -> None:
+def test_the_check_is_given_for_a_list_the_repo_wrote_and_not_for_proves_one_word(tmp_path: Path) -> None:
     world = worse_world()
-    cases = [(o35(d.check(False), "worse"), FAILS, {"fail_on": "worse", "fails": True}),
-             (o35(d.check(True, fail_on="higher"), "higher"), HOLDS, {"fail_on": "higher", "fails": False}),
+    cases = [(o35(d.check(False), "worse"), None, None), (o35(d.check(True, fail_on="higher"), "higher"), None, None),
+             (o35(d.check(False), ["worse"]), FAILS, {"fail_on": ["worse"], "fails": True}),
+             (o35(d.check(True, fail_on="higher"), ["higher"]), HOLDS, {"fail_on": ["higher"], "fails": False}),
              (o35(d.check(False), ""), None, None)]
     for n, (check, _, _) in enumerate(cases):
         world.add_comparison(d.SYSTEM, d.comparison(d.worse_diff(), name=f"cs-agents-compare-{30 + n}"), check=check)

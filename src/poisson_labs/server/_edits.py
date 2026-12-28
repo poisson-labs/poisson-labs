@@ -25,6 +25,7 @@ from typing import Any
 from poisson_labs import _git as gits
 from poisson_labs.runs import _arms as arms
 
+from . import _measured
 from . import _tools as tools
 
 FIELD = "edit"
@@ -77,6 +78,25 @@ def taken(folder: Path, before: Any, after: str | None, changed: str | None, key
             held += len(text or "")
             out.append({"path": name, "text": text})
     return out
+
+
+def since(folder: Path, run: Any, before: Any, measured: Any) -> list[str]:
+    """The files that differ now from what a comparison of the working tree measured, by path:
+    `run` is its run's record, `before` the baseline's commit and `measured` the edit kept with it.
+
+    The files are compared, not the commit: an edit committed as it was measured is the same edit.
+    A file whose text is known on neither side, or on one of them, is left out, and so is every
+    file where git cannot say: none is named that is not known to differ."""
+    if not isinstance(measured, list) or not all(isinstance(run, dict) and run.get(key) for key in _measured.NEEDED) or _measured.stands(run, folder):
+        return []
+    changed = tools.changed_files(folder)
+    if changed is None or tools.commit(folder) is None:
+        return []
+    then = {one["path"]: one.get("text") for one in measured if isinstance(one, dict) and isinstance(one.get("path"), str)}
+    now = {one["path"]: one["text"] for one in taken(folder, before, None, changed, ())}
+    # A path on one side only is an edit made since, or one that was undone.
+    return sorted(path for path in {*then, *now}
+                  if then.get(path, "") is not None and now.get(path, "") is not None and then.get(path, "") != now.get(path, ""))
 
 
 def _names(folder: Path, between: list[str], kind: str | None = None) -> list[str] | None:

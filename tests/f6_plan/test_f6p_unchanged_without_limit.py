@@ -3,8 +3,8 @@
 From poisson-prove 0.7.2 a `diff/1` panel's `max_mde_unchanged` is also null when a scenario that
 showed no significant change has no detection limit in either direction; `n_unchanged_without_limit`
 counts them and `max_mde_unchanged_cell` names the first. A done comparison's finding and answer
-say so, never that every scenario moved. A count of 0, or no count (0.7.1 and older), keeps
-today's line.
+say so, never that every scenario moved. With a count of 0, or no count (0.7.1 and older), every
+scenario moved, and there is no limit to state.
 """
 
 from __future__ import annotations
@@ -62,8 +62,8 @@ def test_the_finding_names_the_scenario_as_the_answer_refers_to_it(lab: Lab) -> 
 
 
 @pytest.mark.parametrize("k", (0, "absent"))
-def test_the_finding_keeps_every_scenario_moved_with_a_count_of_0_or_no_count(lab: Lab, k: Any) -> None:
+def test_the_finding_states_no_limit_with_a_count_of_0_or_no_count(lab: Lab, k: Any) -> None:
     done(lab, k)
     doc = lab.one("job", {"job": NAME}).doc
-    assert doc["finding"]["limit"] == NO_LIMIT
-    assert NO_LIMIT in s.sentences(doc["answer"])
+    assert doc["finding"]["limit"] is None
+    assert not [line for line in s.sentences(doc["answer"]) if "limit" in line or "catches a change of" in line]

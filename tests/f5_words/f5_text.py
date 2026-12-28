@@ -113,8 +113,8 @@ LEARN = {
     "verdict": (
         4,
         "A change is measured by simulating the same scenarios on the same seeds as the baseline and "
-        "comparing them scenario by scenario. The verdict word is Prove's. The last line says the "
-        "smallest change this run could have seen; anything smaller would not have shown.",
+        "comparing them scenario by scenario. The verdict word is Prove's. A run can miss a small "
+        "change: /stats says how small.",
     ),
     "where": (
         4,

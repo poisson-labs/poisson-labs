@@ -2,8 +2,9 @@
 
 From poisson-prove 0.7.2 a `diff/1` panel's `max_mde_unchanged` is also null when a scenario that
 showed no significant change has no detection limit in either direction; `n_unchanged_without_limit`
-counts them and `max_mde_unchanged_cell` names the first. The status and the summary say so,
-never that every scenario moved. A count of 0, or no count (0.7.1 and older), keeps today's line.
+counts them and `max_mde_unchanged_cell` names the first. The summary says so, and the status
+where nothing moved, never that every scenario moved. With a count of 0, or no count (0.7.1 and
+older), every scenario moved, and neither says a limit.
 """
 
 from __future__ import annotations
@@ -51,18 +52,19 @@ def test_the_status_says_unchanged_scenarios_have_no_limit(word: str) -> None:
     doc = without_limit(word, k=2, scenarios=("order-status", "refund-simple", "sc-slow", "lost-bag"), first=2)
     line = words().status_line(doc)
     assert isinstance(line, str)
-    assert "; no limit: 2 unchanged scenarios have none" in line, line
+    # The line of a word that says something moved has no limit in it, and none to be without.
+    assert ("; no limit: 2 unchanged scenarios have none" in line) is (word in t.SAYS_ITS_LIMIT), line
     assert "every scenario moved" not in line
     assert len(line) <= 140
 
 
 def test_the_status_says_one_unchanged_scenario_has_no_limit() -> None:
-    line = words().status_line(without_limit("worse", k=1))
+    line = words().status_line(without_limit("no significant change", k=1))
     assert line.endswith("; no limit: 1 unchanged scenario has none"), line
 
 
 def test_the_status_keeps_not_run_after_the_limit() -> None:
-    line = words().status_line(without_limit("worse", k=1, not_run=3))
+    line = words().status_line(without_limit("no significant change", k=1, not_run=3))
     assert line.endswith("; no limit: 1 unchanged scenario has none; 3 not run"), line
 
 
@@ -73,11 +75,11 @@ def test_too_small_to_tell_says_unchanged_scenarios_have_no_limit() -> None:
 
 @pytest.mark.parametrize("k", (0, None, "absent"))
 @pytest.mark.parametrize("word", ("worse", "no significant change", "mixed"))
-def test_the_status_keeps_every_scenario_moved_with_a_count_of_0_or_no_count(word: str, k: Any) -> None:
+def test_the_status_says_no_limit_at_all_with_a_count_of_0_or_no_count(word: str, k: Any) -> None:
     doc = without_limit(word, k=k)
     line = words().status_line(doc)
     assert line == t.status_line(doc), line
-    assert EVERY_MOVED in line
+    assert EVERY_MOVED not in line and "limit" not in line and "pts" not in line
 
 
 # --- the summary -----------------------------------------------------------------------------------
@@ -100,7 +102,7 @@ def test_the_summary_says_an_unchanged_scenario_has_no_limit_in_both_places() ->
 
 
 @pytest.mark.parametrize("k", (0, "absent"))
-def test_the_summary_keeps_every_scenario_moved_with_a_count_of_0_or_no_count(k: Any) -> None:
+def test_the_summary_says_no_limit_at_all_with_a_count_of_0_or_no_count(k: Any) -> None:
     said = summary_of(without_limit("worse", k=k))
-    assert said.count(NO_LIMIT) == 2, said
+    assert NO_LIMIT not in said and "catches a change of" not in said, said
     assert "no detection limit" not in said

@@ -12,10 +12,10 @@ installed wheel, the demo and nothing else:
 | F | plans, approves and watches: Run it? answered every way, `o`, the plan's page, Start, the chat closed and opened again, Stop | `test_jn_f.py` |
 
 `test_jn_every.py` holds what every journey must keep: no model is called and no key is read, a
-run starts only on a `y` or a Start, every verdict carries its limit, no paid line shows where a
-person cannot pay, no `[object Object]`, the numbers on screen are the numbers in the files, the
-saved states are made by journey A alone, the versions recorded, and the pages drawn the same on
-Firefox and WebKit.
+run starts only on a `y` or a Start, an answer that nothing moved carries its limit and any
+other says where it is, no paid line shows where a person cannot pay, no `[object Object]`, the
+numbers on screen are the numbers in the files, the saved states are made by journey A alone,
+the versions recorded, and the pages drawn the same on Firefox and WebKit.
 
 Each journey runs once a session, step by step, and its tests read what each step saw. A step
 that could not be taken the person's way is taken the nearest way the product offers today, and

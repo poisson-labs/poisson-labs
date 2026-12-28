@@ -1,0 +1,385 @@
+"""What a comparison found, read once from Prove's `diff/1` for every surface that says it.
+
+Prove marks a cell twice: with a word (`worse`, `safer`), and with whether the word counts toward
+the comparison's verdict (`holm_one_sided`; `holm` before 0.7.1). Only a cell that counts is said to
+have moved. One with a word that does not count is said to have moved, but not clearly enough.
+
+A cell's own `events` and `n` are of every conversation of that side. Its test is on the pairs: the
+conversations of one seed that gave an outcome on both sides. So the figures said are the pairs'
+(`share_a`, `share_b`, `pairs`), and the conversations that gave none are said beside them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from . import _text as text
+from ._lines import panel_limit
+from ._numbers import fmt, points_up
+from ._objects import Line
+from ._read import count, get
+from ._refs import (
+    Names,
+    cells_of,
+    counted,
+    event_of,
+    figures,
+    how_sure,
+    items,
+    mappings,
+    moved,
+    moved_line,
+    number,
+    panels_of,
+    scenario_of,
+    things,
+    undeclared_line,
+)
+
+#: How many names one line holds before it counts the rest.
+NAMED = 3
+_KINDED = ("worse", "safer")
+
+
+@dataclass(frozen=True)
+class Mover:
+    """One scenario that moved: the outcome it moved on, Prove's word for it, and Prove's cell."""
+
+    scenario: str
+    event: str
+    way: str
+    cell: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Lost:
+    """The conversations of one scenario that gave no outcome, on each side."""
+
+    scenario: str
+    before: int
+    rows_before: int
+    after: int
+    rows_after: int
+
+    @property
+    def all_before(self) -> bool:
+        return 0 < self.rows_before == self.before
+
+    @property
+    def all_after(self) -> bool:
+        return 0 < self.rows_after == self.after
+
+    @property
+    def gone(self) -> bool:
+        """Whether a whole side of the scenario gave no outcome, so there is nothing to compare."""
+        return bool(self.rows_before and self.rows_after) and (self.all_before or self.all_after)
+
+
+@dataclass(frozen=True)
+class Sides:
+    """How a line names the two sides: a change's before and after, or an experiment's two."""
+
+    before: str
+    after: str
+    not_before: str
+    not_after: str
+    then: str
+
+
+OF_AN_EDIT = Sides("before the edit", "after the edit", "before", "after", "after it")
+OF_A_CHANGE = Sides("before the change", "after the change", "before", "after", "after it")
+
+
+@dataclass(frozen=True)
+class Found:
+    """`event` is the outcome the comparison is about and `compared` how many scenarios have a
+    figure for it. `moves` holds each scenario's moves that count, the comparison's own outcome
+    first and then the others in Prove's order. `unclear` are the scenarios with a move on that
+    outcome that does not count, and no other. `lost` are the scenarios with conversations that
+    gave no outcome."""
+
+    event: str | None
+    panel: Mapping[str, Any]
+    compared: int
+    moves: Mapping[str, tuple[Mover, ...]]
+    unclear: tuple[Mover, ...]
+    lost: tuple[Lost, ...]
+
+    @property
+    def gone(self) -> tuple[Lost, ...]:
+        return tuple(one for one in self.lost if one.gone)
+
+    @property
+    def scenarios(self) -> int:
+        """Every scenario the comparison ran: those with a figure and those with no result."""
+        return self.compared + len(self.gone)
+
+    @property
+    def movers(self) -> tuple[Mover, ...]:
+        """One move for each scenario that moved: the one that made it worse, where one did, and
+        else its first."""
+        return tuple(next((one for one in held if one.way == "worse"), held[0]) for held in self.moves.values())
+
+    @property
+    def others(self) -> int:
+        return max(0, self.compared - len(self.moves) - len(self.unclear))
+
+    def of(self, way: str) -> tuple[Mover, ...]:
+        """The scenarios that moved this way, one move for each. A scenario is worse if it got worse
+        on any outcome. It is safer by its move on the comparison's own outcome or, with none
+        there, by its first; one that also got worse is among them only where no other is."""
+        if way == "worse":
+            return tuple(one for one in self.movers if one.way == way)
+        first = tuple(held[0] for held in self.moves.values() if held[0].way == way and not any(one.way == "worse" for one in held))
+        return first or tuple(next(one for one in held if one.way == way) for held in self.moves.values() if any(one.way == way for one in held))
+
+
+def found(prove: Any) -> Found:
+    """What `prove`, a `diff/1`, found."""
+    event, panel = event_of(prove)
+    panels = panels_of(prove)
+    ordered = ([(event, panel)] if event is not None else []) + [(name, one) for name, one in panels.items() if event is not None and name != event]
+    held: dict[str, list[Mover]] = {}
+    unclear: list[Mover] = []
+    for name, one in ordered:
+        for cell in cells_of(one):
+            scenario = scenario_of(cell)
+            if scenario is None or not moved(cell) or figures(cell) is None:
+                continue
+            mover = Mover(scenario, name, str(get(cell, "verdict")), cell)
+            if counted(cell):
+                # An outcome that is neither a success nor a failure tells nothing got worse.
+                if name == event or mover.way in _KINDED:
+                    held.setdefault(scenario, []).append(mover)
+            elif name == event:
+                unclear.append(mover)
+    order = list(dict.fromkeys(scenario_of(cell) for _, one in ordered for cell in cells_of(one)))
+    moves = {scenario: tuple(held[scenario]) for scenario in order if scenario in held}
+    return Found(event=event, panel=panel, compared=len(cells_of(panel)), moves=moves,
+                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)))
+
+
+def _lost(prove: Any) -> list[Lost]:
+    out = []
+    for one in mappings(get(prove, "coverage")):
+        scenario = scenario_of(one)
+        rows_a, rows_b, none_a, none_b = (count(get(one, key)) or 0 for key in ("rows_a", "rows_b", "no_outcome_a", "no_outcome_b"))
+        if scenario is not None and (none_a or none_b):
+            out.append(Lost(scenario, none_a, rows_a, none_b, rows_b))
+    return out
+
+
+# --- the sentences --------------------------------------------------------------------------------
+
+
+def join(names: Sequence[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def few(names: Sequence[str]) -> str:
+    """The first three names, and how many more there are."""
+    if len(names) <= NAMED:
+        return join(names)
+    return f"{', '.join(names[:NAMED])} and {fmt('count', len(names) - NAMED)} more"
+
+
+def _named(movers: Sequence[Mover], write: Names) -> str:
+    # A name past the third is counted: it is neither written nor referred to.
+    return few([write.scenario(one.scenario) if n < NAMED else "" for n, one in enumerate(movers)])
+
+
+def _on(movers: Sequence[Mover], held: Found, write: Names) -> str:
+    """` on app_error`, where every one of them moved on that outcome and it is not the
+    comparison's own. Their lines say the outcome of each."""
+    events = {one.event for one in movers}
+    return "" if len(events) != 1 or held.event in events else f" on {write.outcome(movers[0].event)}"
+
+
+def headline(word: str, held: Found, write: Names, *, than: str = "", between: str = "", what: str = "run") -> str | None:
+    """The first line for Prove's word: how many scenarios moved, on which outcome where it is not
+    the comparison's own, and their names. `than` and `between` name the two sides. `None` where the
+    document does not hold what the word says."""
+    of = things(held.scenarios, "scenario", "scenarios")
+    if word in ("worse", "safer"):
+        movers = held.of(word)
+        if not movers:
+            return None
+        return f"{fmt('count', len(movers))} of {of} got {word}{_on(movers, held, write)}{than}: {_named(movers, write)}"
+    if word == "trade":
+        worse, safer = held.of("worse"), held.of("safer")
+        if not worse:
+            return None
+        first = f"{fmt('count', len(worse))} of {of} got worse{_on(worse, held, write)}"
+        if not safer:
+            return f"{first}{than}: {_named(worse, write)}"
+        first += f" and {fmt('count', len(safer))} got safer{_on(safer, held, write)}{than}: "
+        if [one.scenario for one in worse] == [one.scenario for one in safer]:
+            return first + _named(worse, write)
+        return first + f"{_named(worse, write)} worse, {_named(safer, write)} safer"
+    if word in ("higher", "lower") and held.event is not None:
+        movers = held.of(word)
+        if not movers:
+            return None
+        return f"{fmt('count', len(movers))} of {of} had a {word} {write.outcome(held.event)} rate{than}: {_named(movers, write)}"
+    if word == "mixed" and held.event is not None:
+        higher, lower = held.of("higher"), held.of("lower")
+        if not higher or not lower:
+            return None
+        return (f"{fmt('count', len(higher))} of {of} had a higher {write.outcome(held.event)} rate and {fmt('count', len(lower))} a lower one{than}: "
+                f"{_named(higher, write)} higher, {_named(lower, write)} lower")
+    if word == "no significant change" and held.compared:
+        return f"{things(held.compared, 'scenario', 'scenarios')} showed no significant change{between or than}"
+    if word == "too small to tell":
+        return text.TOO_SMALL.format(what=what) + (between or than)
+    return None
+
+
+def gone_line(held: Found, write: Names, sides: Sides) -> str | None:
+    """The scenarios with no result, because a whole side of each ended in an error."""
+    gone = held.gone
+    if not gone:
+        return None
+    if all(one.all_after and not one.all_before for one in gone):
+        when = sides.after
+    elif all(one.all_before and not one.all_after for one in gone):
+        when = sides.before
+    else:
+        when = f"{sides.before} or {sides.then}"
+    names = few([write.scenario(one.scenario) if n < NAMED else "" for n, one in enumerate(gone)])
+    return text.GONE.format(n=fmt("count", len(gone)), scenarios=things(held.scenarios, "scenario", "scenarios"), names=names, side=when)
+
+
+def mover_line(one: Mover, write: Names) -> str | None:
+    """The moved line of one scenario, on the outcome it moved on."""
+    event = write.outcome(one.event)
+    gloss = text.CRASHED.format(event=event) if one.event == text.APP_ERROR else ""
+    return moved_line(one.cell, scenario=write.scenario(one.scenario), event=event, gloss=gloss)
+
+
+def lost_lines(held: Found, write: Names, sides: Sides, *, cap: int) -> list[str]:
+    """One line for each scenario that lost some of its conversations, down to `cap` of them, and
+    then how many more did."""
+    some = [one for one in held.lost if not one.gone]
+    out = []
+    for one in some[:cap]:
+        name = write.scenario(one.scenario)
+        if one.before and one.after:
+            out.append(text.LOST_BOTH.format(a=fmt("count", one.before), scenario=name, rows_a=fmt("count", one.rows_before), before=sides.before,
+                                             b=fmt("count", one.after), rows_b=fmt("count", one.rows_after), then=sides.then))
+            continue
+        k, rows, side, other = ((one.after, one.rows_after, sides.after, sides.not_before) if one.after
+                                else (one.before, one.rows_before, sides.before, sides.not_after))
+        out.append(text.LOST.format(k=fmt("count", k), scenario=name, rows=fmt("count", rows), side=side, other=other, are="is" if k == 1 else "are"))
+    if len(some) > cap:
+        out.append(text.MORE_LOST.format(scenarios=things(len(some) - cap, "more scenario", "more scenarios")))
+    return out
+
+
+def unclear_lines(held: Found, write: Names) -> list[str]:
+    """The scenarios whose move Prove marks and does not count, a line for each way."""
+    out = []
+    also = "also " if any(one.event == held.event for one in held.movers) else ""
+    for way in dict.fromkeys(one.way for one in held.unclear):
+        mine = [one for one in held.unclear if one.way == way]
+        a, n_a, b, n_b = figures(mine[0].cell) or (0, 1, 0, 1)
+        verb = "fell" if b * n_a < a * n_b else "rose"
+        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also=also, verb=verb, names=_named(mine, write), way=way))
+    return out
+
+
+def others_line(held: Found) -> str | None:
+    if not held.movers or not held.others:
+        return None
+    return text.OTHERS.format(n=fmt("count", held.others))
+
+
+def lines_of(word: str, prove: Any, held: Found, write: Names, sides: Sides, *, names: bool, than: str = "", between: str = "",
+             what: str = "run", cap: int = 8) -> list[Line]:
+    """What was found, as an answer says it: the first line, what is declared, a line for each
+    scenario that moved, the conversations lost to errors, the moves that do not count, the others.
+    Where nothing got worse, the scenarios with no result come first. The limit is not here: each
+    answer places it."""
+    lines: list[Line] = []
+
+    def add(said: str | None, about: str) -> None:
+        if said is not None:
+            lines.append(Line(text=said, tool=text.PROVE, about=about))
+
+    # A reference is numbered in the order it is first written, so each line is written in its place.
+    worse = bool(held.of("worse"))
+    if not worse:
+        add(gone_line(held, write, sides), "gone")
+    first = headline(word, held, write, than=than, between=between, what=what)
+    add(first, "verdict")
+    if worse:
+        add(gone_line(held, write, sides), "gone")
+    if first is None or word not in text.NAMES_ITS_EVENT:
+        add(undeclared_line(prove, write), "no_success")
+    movers = held.movers
+    for one in movers[:cap]:
+        add(mover_line(one, write), "moved")
+    if len(movers) > cap:
+        add((text.MORE_MOVED if names else text.MORE_MOVED_REF).format(n=fmt("count", len(movers) - cap)), "more_moved")
+    for said in lost_lines(held, write, sides, cap=cap):
+        add(said, "lost")
+    for said in unclear_lines(held, write):
+        add(said, "unclear")
+    add(others_line(held), "others")
+    return lines
+
+
+def with_limit(lines: list[Line], word: str, held: Found, write: Names, *, of: str = "run", beside: Line | None = None, whole: bool = False) -> list[Line]:
+    """The lines with the limit in its place. It is part of the answer where nothing moved and
+    where the run was too small to tell; everywhere else it stands with the statistics, and is
+    here only for a reader that asked for the `whole`. That unchanged scenarios have no limit at
+    all is said whatever moved, and first where the run was too small to tell. `beside` goes with
+    the limit wherever it is said."""
+    stated = get(held.panel, "max_mde_unchanged") is not None
+    if stated and not whole and word not in text.SAYS_ITS_LIMIT:
+        return lines
+    said = panel_limit(held.panel, of=of, scenario=write.scenario)
+    if said is None:
+        return lines
+    limit = [Line(text=said, tool=text.PROVE, about="limit"), *([] if beside is None else [beside])]
+    return [*limit, *lines] if not stated and word == "too small to tell" else [*lines, *limit]
+
+
+def facts(prove: Any, held: Found) -> tuple[list[Any], list[Any], list[tuple[str, str]], list[tuple[str, str]]]:
+    """What a model's sentence on the comparison may use, beside what its lines hold: the names,
+    the words, the numbers and the bounds of Prove's document."""
+    words: list[Any] = []
+    numbers: list[tuple[str, str]] = []
+    for cell in [cell for _, panel in _told(prove, held) for cell in cells_of(panel)]:
+        words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
+        numbers += [(fmt("count", one), "count") for one in (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")) if one is not None]
+        numbers += [(fmt("count", one), "count") for one in figures(cell) or ()]
+        q = number(get(cell, "q"))
+        if q is not None:
+            numbers.append((fmt("q", q), "q"))
+    for key in ("n_safer", "n_worse", "n_unchanged", "n_higher", "n_lower"):
+        value = count(get(held.panel, key))
+        if value is not None:
+            numbers.append((fmt("count", value), "count"))
+    bounds: list[tuple[str, str]] = []
+    limit = get(held.panel, "max_mde_unchanged")
+    if panel_limit(held.panel) is not None and limit is not None:
+        bounds.append((points_up(limit), "limit"))
+        numbers.append((points_up(limit), "points"))
+    return names_in(prove), words, numbers, bounds
+
+
+def _told(prove: Any, held: Found) -> list[tuple[str, Mapping[str, Any]]]:
+    events = {held.event, *(one.event for moves in held.moves.values() for one in moves)}
+    return [(name, panel) for name, panel in panels_of(prove).items() if name in events]
+
+
+def names_in(prove: Any) -> list[Any]:
+    """Every scenario and outcome a line of the comparison can name."""
+    out: list[Any] = []
+    for name, panel in panels_of(prove).items():
+        out += [name, *(scenario_of(cell) for cell in cells_of(panel))]
+    out += [scenario_of(one) for one in items(get(prove, "coverage"))]
+    return list(dict.fromkeys(one for one in out if isinstance(one, str)))

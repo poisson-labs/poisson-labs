@@ -63,12 +63,15 @@ def test_the_summarys_table_is_the_declared_successes(success: str) -> None:
 @pytest.mark.parametrize("success", NAMES)
 def test_neither_says_0_got_worse_or_that_nothing_moved_when_another_outcome_did(success: str) -> None:
     line = words().status_line(comparison(success, "no significant change", verdict="worse", error="worse"))
-    assert line.startswith("worse") and "0 of" not in line and "could not have seen under 16.9 pts" in line, line
+    assert line == "worse: 1 of 3 scenarios on app_error (refund-simple 23 → 13 of 24)", line
     traded = words().status_line(comparison(success, "safer", verdict="trade", error="worse"))
-    assert traded.startswith("trade") and "0 worse" not in traded, traded
+    assert traded == "trade: 1 worse on app_error and 1 safer of 3 scenarios", traded
     said = summary_of(comparison(success, "no significant change", verdict="worse", error="worse"))
     assert "0 of 3" not in said and "No scenario moved significantly.\n" not in said, said
-    assert f"No scenario moved significantly on `{success}`." in said, said
+    # Part 3 names the outcome that moved, and never says that nothing did.
+    assert "No scenario moved significantly" not in said, said
+    found = said.split(t.PARTS[2], 1)[1].split(t.PARTS[3], 1)[0]
+    assert "| `refund-simple` | `app_error` | 23 of 24 | 13 of 24 | very sure |" in found, found
 
 
 def test_the_status_says_when_no_success_is_declared() -> None:

@@ -63,8 +63,7 @@ DEMO_CHOICE = "an airline support system with recorded model replies: no key, $0
 OWN_CHOICE = "2 Use this repo"
 DECISIONS = ("how the system is called", "the scenarios", "what counts as not resolved", "the spending cap")
 REPLAYS = "It replays recorded replies: no key is used and no model is called."
-LIMIT = "This run could not have seen a change smaller than {L} points."
-NO_LIMIT = "Every scenario moved significantly, so there is no scenario left to state a limit from."
+LIMIT = "This run catches a change of {L} points or more at least 4 times in 5, and can miss a smaller one."
 LET_THROUGH = ("Prove's default asks a design to catch a change of 20 points; this demo's {replicates} conversations a scenario a side "
                "were let through at {points} points.")  # fmt: skip
 VERDICT_WORDS = re.compile(r"\b(?:worse|better|mixed|unchanged)\b|too small to tell")
@@ -140,8 +139,7 @@ def limit_sentence(diff: dict[str, Any]) -> str:
     by_event = diff["by_event"]
     panel = by_event["resolved"] if "resolved" in by_event else by_event[diff["events"][0]]
     figure = panel["max_mde_unchanged"]
-    if figure is None:
-        return NO_LIMIT
+    assert figure is not None, "every scenario moved, so the demo's comparison has no limit to state"
     points = (Decimal(str(figure)) * 100).quantize(Decimal("0.1"), rounding=ROUND_CEILING)
     return LIMIT.format(L=f"{points:.1f}")
 
@@ -501,18 +499,21 @@ def test_f1_34_step_20_the_change_page_is_served_proves_verdict_worse_with_the_l
     assert seen["wording"]["status"] == 200, seen["wording"]
     lines = json.loads(seen["wording"]["text"])["lines"]
     limit = limit_sentence(diff)
-    assert limit != NO_LIMIT and limit in lines, f"the page's lines hold no {limit!r}: {lines}"
+    assert limit in lines, f"the page's lines hold no {limit!r}: {lines}"
     assert lines[lines.index(limit) + 1 : lines.index(limit) + 2] == [let_through(demo.manifest)], lines
 
 
-def test_f1_34_step_20_the_chat_says_the_same_verdict_with_the_same_limit_and_let_through_line(lab: Lab) -> None:
+def test_f1_34_step_20_the_chat_says_the_same_verdict_and_its_stats_the_same_limit_and_let_through_line(lab: Lab) -> None:
     demo = the_demo(lab)
     seen = at_step(demo, "20")
     diff = job_of(demo, "compare")["diff"]
     assert diff is not None and diff["verdict"] == "worse", diff and diff["verdict"]
     chat = seen["chat"]
     assert re.search(r"\bworse\b", chat), f"the chat's answer does not say worse:\n{chat}"
-    assert f"{limit_sentence(diff)} {let_through(demo.manifest)}" in chat, f"the limit and the let-through line are not in the chat's answer:\n{chat}"
+    both = f"{limit_sentence(diff)} {let_through(demo.manifest)}"
+    assert both in seen["stats"], f"the limit and the let-through line are not in /stats:\n{seen['stats']}"
+    assert "catches a change of" not in chat and "let through at" not in chat, f"the limit is in an answer that says what got worse:\n{chat}"
+    assert "/stats" in chat, f"the chat's answer does not say where the figures are:\n{chat}"
 
 
 # --- step 21: the checks after step 20 -----------------------------------------------------------------
@@ -591,7 +592,7 @@ def test_f1_34_step_21_the_let_through_lines_figures_are_the_runs_under_the_desi
     assert design["replicates"] == demo.manifest["replicates"]
     line = let_through(demo.manifest)
     seen = at_step(demo, "20")
-    assert line in json.loads(seen["wording"]["text"])["lines"] and line in seen["chat"], line
+    assert line in json.loads(seen["wording"]["text"])["lines"] and line in seen["stats"], line
 
 
 def test_f1_34_step_21_every_job_spent_nothing_and_the_gateways_ledger_holds_no_line(lab: Lab) -> None:

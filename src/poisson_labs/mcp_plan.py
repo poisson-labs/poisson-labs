@@ -1150,7 +1150,7 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         finding = {"kind": kind, "name": name, "verdict": None, "sentence": ended, "limit": None}
         return finding, ([_line("outcome", DONE_OUTCOME)] if ended is not None else []), None, DONE_RUN, None, []
     comparison = _read(api, f"/comparisons/{quote(name, safe='')}").doc
-    f5 = words.verdict(comparison, names=False)
+    f5 = reads.ended(api, str(_get(comparison, "runs", "after", "system")), comparison, names=False)
     word = f5.word if f5.word in mcp_read._VERDICTS else None
     texts = [{"about": line.about or "line", "sentence": line.text, "next": line.next} for line in f5.lines]
     limit = None
@@ -1162,10 +1162,8 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         _, panel = words.event_of(_get(comparison, "prove"))
         # The limit names a scenario as the verdict's lines refer to it.
         refs = {one.name: one.ref for one in f5.refs if one.kind == "scenario"}
-        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario)) or words.limit_sentence(None)
+        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario))
         sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else _get(result, "sentence")
-        if not any(line["sentence"] == limit for line in texts):
-            texts.append({"about": "limit", "sentence": limit, "next": None})
     if word is not None and _get(comparison, "prove", "seed_identity_match") is False:
         texts.insert(0, {"about": "not_same", "sentence": NOT_SAME, "next": None})
     finding = {"kind": kind, "name": name, "verdict": word, "sentence": sentence if isinstance(sentence, str) else None, "limit": limit}

@@ -13,18 +13,22 @@ Only pure functions and strings: nothing here reads a file, the clock or the net
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import _text as text
 from . import _measure as measures
-from ._clean import clean
+from ._again import after_fix
+from ._again import lines as again_lines
+from ._clean import clean, slot
+from ._found import few, found
 from ._numbers import fmt, points_up
-from ._objects import NOTHING_ALLOWED, Answer, Line, Ref, Row
+from ._objects import NOTHING_ALLOWED, Answer, Line, Row
 from ._read import count, get, newer_version, reads
 from ._refs import Names, allowed, items, mappings, number, string, success_of, things
-from ._verdict import verdict
+from ._verdict import change, readable, since_line
 
 PLAN = "poisson.api.plan/1"
 FIX = "poisson.api.fix/1"
@@ -44,13 +48,27 @@ REASONS: Mapping[str, str] = {
     "no_baseline": "There is no baseline yet. A fix check also measures your change against it.",
     "old_commit_unknown": "The run that found these conversations did not run on a commit, so the old code is not known. "
                           "Name it with --base.",
+    "old_commit_unknown_edit": "That edit was never committed, so the lab has no copy of the old code to run beside your fix. "
+                               "/plan compare measures your fix against the baseline{back}. To run both sides, commit the version "
+                               "with the bad edit and name that commit with --base.",
     "old_commit_unknown_demo": "The demo cannot show a fix check as it is laid down: its one change is not committed, so there is "
                                "no commit for the old code. The demo shows a comparison; a fix check is for a repo of your own.",
     "old_side_not_old_code": "The old commit does not hold this setup's entry point, so the old side would not run the old code.",
     "setup_changed": "Your change edits poisson.toml or a scenario file, so the two sides would not simulate the same scenarios.",
 }
+#: What a comparison would say of the scenarios the edit made worse, where there are any.
+SAYS_WHETHER_BACK = " and says whether {scenarios} {are} back"
 NEXT_BASELINE = "/plan baseline"
+NEXT_COMPARE = text.NEXT_COMPARE
 NEXT_BASELINE_AT = "/plan baseline --replicates {replicates}"
+
+
+def never_committed(worse: Sequence[str]) -> str:
+    """Why an edit that was measured and never committed has no old side to run, and what to do:
+    `worse` names the scenarios it made worse."""
+    back = SAYS_WHETHER_BACK.format(scenarios=few([slot(one) for one in worse]), are="is" if len(worse) == 1 else "are") if worse else ""
+    return REASONS["old_commit_unknown_edit"].format(back=back)
+
 
 # --- the plan's lines -----------------------------------------------------------------------------
 
@@ -87,7 +105,7 @@ LEAD = "on the {scenarios} that did not resolve in {selecting}"
 COUNTS = "did not resolve {old_failed} of {old_runs} on the old code and {new_failed} of {new_runs} on your change, {how}{gap} apart."
 SIDE_BY_SIDE = "re-run side by side "
 ON_BASELINE_SEEDS = "re-run on the baseline's seeds, side by side "
-LIMIT = "This check could not have seen a drop smaller than {points} points."
+LIMIT = "This check catches a drop of {points} points or more at least 4 times in 5, and can miss a smaller one."
 NO_LIMIT = "This check has no limit to give on these counts."
 GUIDANCE = "Trace says {repeats} conversations per scenario on each side would let it see a drop of {points} points."
 NO_GUIDANCE = "Trace found no number of conversations that reaches {points} points."
@@ -271,8 +289,9 @@ def read(fix: Any) -> bool:
 
 
 def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
-    """The first part, Trace's: the lead and the counts as one line, the limit, the
-    guidance under *too small to tell*, and what was left out by the person's choice."""
+    """Trace's part: the lead and the counts as one line, the limit where Trace found no
+    difference, the guidance under *too small to tell*, and what was left out by the person's
+    choice."""
     trace = get(fix, "trace")
     word, direction = get(fix, "verdict"), get(fix, "direction")
     scenarios = things(len(items(get(fix, "scenarios"))), "scenario", "scenarios")
@@ -293,8 +312,8 @@ def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
         said += ": " + COUNTS.format(old_failed=old_failed, old_runs=old_runs, new_failed=new_failed, new_runs=new_runs, how=how, gap=apart)
     lines = [Line(text=said, tool=text.TRACE, about="fix_check")]
 
-    drop = number(get(get(trace, "limits"), "drop"))
-    lines.append(Line(text=NO_LIMIT if drop is None else LIMIT.format(points=points_up(drop)), tool=text.TRACE, about="limit"))
+    if word != "different":
+        lines.append(_limit(trace))
     if word == "too small to tell":
         points = points_asked(get(fix, "max_mde"))
         repeats = count(get(get(trace, "guidance"), "repeats"))
@@ -308,49 +327,35 @@ def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
     return lines
 
 
-def _second_part(fix: Mapping[str, Any], comparison: Any, write: _Write, names: bool) -> tuple[list[Line], Answer | None]:
-    """The second part, Prove's: the lines `/verdict` prints for the job's comparison, their
-    text unchanged, each marked as its part is; then, when the baseline did not run on the old
-    commit, the one line that says so."""
+def _limit(trace: Any) -> Line:
+    drop = number(get(get(trace, "limits"), "drop"))
+    return Line(text=NO_LIMIT if drop is None else LIMIT.format(points=points_up(drop)), tool=text.TRACE, about="limit")
+
+
+def _second_part(fix: Mapping[str, Any], comparison: Any, write: _Write, names: bool) -> list[Line]:
+    """Prove's part: the lines `/verdict` prints for the job's comparison, their text unchanged,
+    each marked as its part is; then, when the baseline did not run on the old commit, the one
+    line that says so. Both parts number their references with one writer."""
     if not isinstance(comparison, Mapping):
-        return [], None
-    theirs = verdict(comparison, names=names)
+        return []
+    theirs = change(comparison, names=names, write=write)
     lines = [Line(text=line.text, tool=text.PROVE, about=line.about, next=line.next) for line in theirs.lines]
     baseline = string(get(get(fix, "baseline"), "name"))
     ours, base_sha = _commit_sha(get(fix, "old")), _commit_sha(get(fix, "baseline"))
     if baseline is not None and ours is not None and base_sha is not None and ours != base_sha:
         lines.append(Line(text=COMMIT_LINE.format(baseline=write.run(baseline), theirs=short(base_sha), ours=short(ours)),
                           tool=text.PROVE, about="baseline_commit"))
-    return lines, theirs
+    return lines
 
 
-def _merged(write: _Write, theirs: Answer | None) -> tuple[Ref, ...]:
-    """The references of both parts, each once, Trace's part's first."""
-    held = list(write.refs)
-    for ref in theirs.refs if theirs is not None else ():
-        if ref not in held:
-            held.append(ref)
-    return tuple(held)
-
-
-def _scenario_ref(scenario: str, write: _Write, theirs: Answer | None) -> str:
-    """A scenario's reference that the second part's own references do not already give to
-    another name."""
-    taken = {ref.ref: ref.name for ref in (theirs.refs if theirs is not None else ()) if ref.kind == "scenario"}
-    for ref, name in taken.items():
-        if name == scenario:
-            return ref
-    held = write.scenario(scenario)
-    n = len(taken)
-    while held in taken:
-        n += 1
-        write._refs[("scenario", scenario)] = held = f"scenario {n}"
-    return held
-
-
-def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: bool, success: str) -> str | None:
-    """What comes next: a pinned test after a change that resolved more often, the plan
-    revised with Trace's number after *too small to tell*, else where the new side's runs end."""
+def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, names: bool, success: str) -> str | None:
+    """What comes next: where the conversations of a scenario that is still worse end; a pinned
+    test after a change that resolved more often; the plan revised with Trace's number after
+    *too small to tell*; else where the new side's runs end."""
+    worse = found(get(comparison, "prove")).of("worse") if readable(comparison) else ()
+    if worse:
+        first = next((one.scenario for one in worse if one.scenario in items(get(fix, "scenarios"))), worse[0].scenario)
+        return text.NEXT_WHERE.format(scenario=clean(first)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(first))
     word, direction = get(fix, "verdict"), get(fix, "direction")
     name = string(get(fix, "name"))
     selecting = string(get(get(fix, "failing_from"), "name"))
@@ -371,15 +376,17 @@ def _next(fix: Mapping[str, Any], write: _Write, theirs: Answer | None, names: b
     if not scenarios:
         return None
     if not names:
-        return text.NEXT_WHERE_REF.format(scenario=_scenario_ref(scenarios[0], write, theirs))
+        return text.NEXT_WHERE_REF.format(scenario=write.scenario(scenarios[0]))
     run = string(get(get(fix, "new"), "run"))
     return text.NEXT_WHERE.format(scenario=clean(scenarios[0])) if run is None else NEXT_WHERE_RUN.format(scenario=clean(scenarios[0]), run=clean(run))
 
 
-def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: bool = True) -> Answer:
-    """The answer of a fix check, in two parts, each marked with its tool. `fix` is the fix's
-    record and `comparison` the comparison document for the job's comparison, or `None` when the
-    job made none. `success` is the setup's success outcome where the caller read it; otherwise
+def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: bool = True, broke: Any = None, since: Sequence[str] = ()) -> Answer:
+    """The answer of a fix check. First whether each scenario that `broke`, the comparison of the
+    change the fix is for, made worse is back or still worse; then its two parts, each marked with
+    its tool. `fix` is the fix's record and `comparison` the comparison document for the job's
+    comparison, or `None` when the job made none. `since` names the files edited since the fix was
+    measured. `success` is the setup's success outcome where the caller read it; otherwise
     it is the one the comparison declares, and `resolved` where none does. With `names=False`
     every name slot is a reference and the names are in `refs`.
 
@@ -397,7 +404,7 @@ def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: b
     held_names: list[Any] = [name, selecting, baseline, *[one for one in items(get(fix, "scenarios")) if isinstance(one, str)]]
 
     if get(fix, "stopped") == "cap":
-        second, theirs = _second_part(fix, comparison, write, names)
+        second = _second_part(fix, comparison, write, names)
         lines = second or [Line(text=CAP_NO_COMPARISON, tool=None, about="stopped")]
         points = points_asked(get(fix, "max_mde"))
         next_ = None
@@ -407,8 +414,9 @@ def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: b
         held = allowed(lines, names=held_names)
         return Answer(kind="fix_check", word="stopped", label=None, lines=tuple(lines), rows=(), next=next_, open=None, more=None,
                       ran=said_ran, allowed=type(held)(numbers=held.numbers, verdict_words=(), bounds=(), names=held.names),
-                      refs=_merged(write, theirs))
+                      refs=write.refs)
 
+    lines = again_lines(after_fix(comparison, broke), write)
     if read(fix):
         word: str | None = get(fix, "verdict")
         first = _trace_lines(fix, write)
@@ -417,13 +425,15 @@ def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: b
         # three: no word, no lead and no count are said of it.
         word = None
         first = [_not_read_line(get(fix, "not_read"))]
-    second, theirs = _second_part(fix, comparison, write, names)
-    lines = [*first, *second]
-    next_ = _next(fix, write, theirs, names, success or success_of(get(comparison, "prove")) or text.RESOLVED) if word is not None else None
-    held = allowed(lines, names=held_names)
+    lines += [*first, *_second_part(fix, comparison, write, names)]
+    next_ = _next(fix, write, comparison, names, success or success_of(get(comparison, "prove")) or text.RESOLVED) if word is not None else None
+    if since:
+        lines[0] = replace(lines[0], text=since_line(lines[0].text, since, names))
+        next_ = text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF
+    held = allowed(lines, names=[*held_names, *since])
     return Answer(kind="fix_check", word=word, label=None, lines=tuple(lines), rows=(), next=next_, open=None,
                   more=text.MORE_STATS if names else None, ran=said_ran,
-                  allowed=held if word is not None else NOTHING_ALLOWED, refs=_merged(write, theirs))
+                  allowed=held if word is not None else NOTHING_ALLOWED, refs=write.refs)
 
 
 def _not_read_line(not_read: Any) -> Line:
@@ -469,6 +479,9 @@ def fix_stats(fix: Any, plan: Any, *, names: bool = True) -> Answer:  # noqa: A0
             said = DESIGN_NONE.format(side=SIDE_WORDS[side]) if mde is None else DESIGN.format(side=SIDE_WORDS[side], points=points_up(mde))
             if said not in [line.text for line in lines]:
                 lines.append(Line(text=said, tool=text.PROVE, about="design"))
+    if read(fix) and get(fix, "verdict") == "different":
+        # Beside a difference Trace found, its limit is a figure to ask for.
+        lines.append(_limit(get(fix, "trace")))
     if read(fix) or (reads(get(fix, "trace"), FIX_CHECK) and get(fix, "not_read") is None):
         for sentence in items(get(get(fix, "trace"), "cannot_say")):
             if isinstance(sentence, str) and sentence:

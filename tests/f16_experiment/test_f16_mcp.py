@@ -135,7 +135,7 @@ def test_ex_25_the_labs_sentences_come_first(tmp_path: Path, backends: Any) -> N
     said = json.dumps(answer, ensure_ascii=False)
     for name in (QUESTION, "refunds by 10 points", *documents.SCENARIOS):
         assert name not in said, f"{name!r} is inside the lab's sentences"
-    assert "44 of 48" in said and "31 of 48" in said and "9.6 points" in said
+    assert "44 of 48" in said and "31 of 48" in said and "points" not in said, "the limit is said where something moved"
     raw = result["text"]
     keys = list(made)
     assert keys.index("untrusted") < keys.index("answer")

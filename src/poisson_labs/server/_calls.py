@@ -2411,7 +2411,12 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         return 200, answer
     try:
         words = importlib.import_module("poisson_labs.words")
-        told = words.verdict(comparison)
+        try:
+            beside = known_beside(lab, slug, folder, held, comparison)
+        except Exception as error:  # noqa: BLE001 - what is known beside the document is more to say, and the answer stands without it
+            server_log(lab, f"reading what was edited since a change was measured failed: {type(error).__name__}: {error}")
+            beside = {}
+        told = words.change(comparison, **beside, whole=True)
         answer["lines"] = [line.text for line in told.lines]
     except Exception:  # noqa: BLE001 - with no words layer there are no fixed lines and no sentence check
         words, told = None, None
@@ -2448,6 +2453,22 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         if not failed:
             keep_wording(lab, record, part, answer)
     return 200, answer
+
+
+def known_beside(lab: labs.Lab, slug: str, folder: Path, held: dict[str, Any], comparison: dict[str, Any]) -> dict[str, Any]:
+    """What the answer for a comparison says that is not in its document, as the chat reads it for
+    itself: the files edited since, the changes before it, and whether the demo made its run."""
+    reads = importlib.import_module("poisson_labs.reads")
+    records = {one["job"]["name"]: one for one in lab.listed(slug)}
+    listed = [{"name": name, "verdict": lab.verdict_of(one)["verdict"]} for name, one in records.items()]
+
+    def before(name: str) -> dict[str, Any]:
+        return wire.plain(comparison_record(lab, slug, folder, records[name]))
+
+    plan = (lab.plans.get(held.get("plan") or "") or {}).get("plan")
+    return {"since": reads.edited_since(comparison, listed, folder, lambda: edits.kept(held["comparison"])),
+            "earlier": reads.earlier_changes(comparison, listed, before),
+            "own": "demo" in comparison and reads.demo_own(wire.plain(plan))}
 
 
 def demo_system(folder: Path) -> bool:

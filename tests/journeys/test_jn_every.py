@@ -148,8 +148,21 @@ def diffs_of(run) -> dict[str, dict]:
     return out
 
 
+def says_its_limit(answer: str, words: list[str]) -> bool:
+    """A verdict in the chat or at the terminal: the limit in the answer itself, or, where
+    something moved, where the answer says it is."""
+    moved = any(re.search(rf"^\s*{re.escape(word)}\b", line) for line in c.verdict_lines(answer, words) for word in c.MOVED)
+    return bool(c.LIMIT.search(answer) or (moved and c.WHERE_ITS_LIMIT_IS.search(answer)))
+
+
+def holds_a_limit(doc: object) -> bool:
+    """A tool's answer: the limit sentence, or each scenario's own limit in its list."""
+    return any(c.LIMIT.search(s) for s in c.strings_of(doc)) or any(isinstance(one, dict) and "mde" in one for one in c.find(doc, "limit"))
+
+
 @pytest.mark.parametrize("letter", LETTERS)
 def test_jn_05_every_verdict_shown_carries_its_limit_and_the_demos_power_gate_line(journeys, letter):
+    """On a page the limit and the gate line are read with "How sure" open, as every view is taken."""
     run = ran(journeys, letter)
     words = words_of(run)
     limits = {c.limit_of(d) for d in diffs_of(run).values() if d.get("by_event")}
@@ -167,17 +180,27 @@ def test_jn_05_every_verdict_shown_carries_its_limit_and_the_demos_power_gate_li
             missing.append(f"{view.get('tag')} ({view.get('page')} {view.get('path')}): {shown}")
     for term in [t for machine in machines(run) for t in machine.terms]:
         for answer in re.split(r"\n›", term.flat):
-            if c.verdict_lines(answer, words) and not c.LIMIT.search(answer):
+            if c.verdict_lines(answer, words) and not says_its_limit(answer, words):
                 missing.append(f"the chat: {answer.strip()[:300]}")
     for result in agent_results(run) + list(run.seen.get("end", {}).get("agent") or []):
         doc = result.get("doc") or {}
         said = list(c.strings_of(doc))
-        if any(s in words for s in said) and not any(c.LIMIT.search(s) for s in said):
+        if any(s in words for s in said) and not holds_a_limit(doc):
             missing.append(f"the {result.get('tool')} tool: {json.dumps(doc)[:300]}")
     assert missing == [], "a verdict word is shown without its limit sentence and power-gate line:\n" + "\n".join(missing[:20])
 
 
+def links_to_its_change(badge: str, view: dict) -> bool:
+    """A badge as "worse in #2" on a page that links to change 2, whose "How sure" has the limit; or
+    "moved it: worse", in the row of a change the page links to."""
+    moved = "|".join(c.MOVED)
+    named = re.fullmatch(rf"(?:{moved}) in #(\d+)|moved it: (?:{moved})", badge.strip())
+    hrefs = [str(one.get("href") or "") for key in ("chips", "actions") for one in view.get(key) or []]
+    return named is not None and any(re.search(rf"/changes/{named.group(1) or '[0-9]+'}(?:\D|$)", href) for href in hrefs)
+
+
 def test_jn_05_a_verdict_word_inside_a_badge_carries_its_limit_too(journeys):
+    """In the page's text where nothing moved; one link away, on the change's page, where something did."""
     missing = []
     for letter in LETTERS:
         run = ran(journeys, letter)
@@ -185,7 +208,7 @@ def test_jn_05_a_verdict_word_inside_a_badge_carries_its_limit_too(journeys):
         for view in run.views:
             badges = [b for key in ("badge", "title-badge") for b in (view.get("pieces") or {}).get(key) or []]
             inside = [b for b in badges if b not in words and any(re.search(rf"\b{re.escape(w)}\b", b) for w in words)]
-            if inside and not c.LIMIT.search(str(view.get("text") or "")):
+            if inside and not c.LIMIT.search(str(view.get("text") or "")) and not all(links_to_its_change(b, view) for b in inside):
                 missing.append(f"{letter.upper()} {view.get('tag')} ({view.get('page')}): {inside}")
     assert missing == [], "a verdict word is shown inside a badge without its limit sentence:\n" + "\n".join(missing[:20])
 

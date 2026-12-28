@@ -213,7 +213,7 @@ def test_f4_51_a_refusals_next_is_printed_verbatim(labs: Any) -> None:
 @pytest.mark.parametrize("change", [CHANGE_3, CHANGE_2])
 def test_f4_52_an_answered_verdict_prints_f5s_lines_and_its_rows(lab: Lab, change: str) -> None:
     """F4.52, F4.40: `verdict()`'s chat-form lines for O33's document and O35's, in order; the
-    rows `next`, `open`, `more` and `ran`; no history line (C4 is reserved)."""
+    rows `open`, `more` and `ran`, and `next` at the very end; no history line (C4 is reserved)."""
     lab.quiet()
     ran = lab.script(f"/verdict {change}")
     lines = answer(ran)
@@ -222,12 +222,12 @@ def test_f4_52_an_answered_verdict_prints_f5s_lines_and_its_rows(lab: Lab, chang
     assert made.word in f.PROVE_VERDICTS and len(made.lines) >= 5
     holds("\n".join(lines), lines_of(made))
     assert lines[1].startswith(made.word + "  "), "the word leads the first fixed line"
-    assert row(lines, "next") == made.next
+    assert row(lines, "next") == " ".join(one for one in (made.next, made.next_note) if one)
     assert str(row(lines, "open")).endswith(f"/{d.SYSTEM}{made.open}") and str(row(lines, "open")).startswith("http://")
     assert row(lines, "more") == "/stats"
     assert row(lines, "ran") == held["ran"], "ran is O33's, byte for byte"
     order = [n for n, line in enumerate(lines) if re.match(r"(next|open|more|ran)\s{2,}", line)]
-    assert [lines[n].split()[0] for n in order] == [w for w in ("next", "open", "more", "ran") if row(lines, w)] and order[-1] == len(lines) - 1
+    assert [lines[n].split()[0] for n in order] == [w for w in ("open", "more", "ran", "next") if row(lines, w)] and order[-1] == len(lines) - 1
     assert "history" not in "\n".join(lines).lower() and "before" not in "\n".join(lines).lower().replace("before and after", "")
 
 
@@ -244,27 +244,32 @@ def _no_change() -> Any:
 
 @pytest.mark.parametrize(("prove", "limit"), [(_safer, "16.9"), (_no_change, "22.1"), (d.worse_diff, "33.4")], ids=["safer", "no significant change", "worse"])
 def test_f4_52_the_limit_sentence_is_in_every_answer_with_a_verdict_word(labs: Any, prove: Any, limit: str) -> None:
-    """F4.52: every verdict states its limit, with F5's one sentence, rounded up. (It catches the
-    limit left out when the verdict is `safer`.)"""
+    """F4.52: every verdict's limit is one command away at most, in F5's one sentence, rounded up:
+    in the answer where nothing moved, and in `/stats` after it where something did. (It catches
+    the limit left out when the verdict is `safer`.)"""
     lab = labs(f.with_newest(prove()))
     lab.quiet()
-    text = "\n".join(answer(lab.script("/verdict")))
+    text, behind = ("\n".join(answer(lab.script(line))) for line in ("/verdict", "/stats"))
     panel = prove()["by_event"]["resolved"]
-    assert f.words().limit_sentence(panel["max_mde_unchanged"]) == f"This run could not have seen a change smaller than {limit} points."
-    assert text.count(f"This run could not have seen a change smaller than {limit} points.") == 1
+    sentence = f"This run catches a change of {limit} points or more at least 4 times in 5, and can miss a smaller one."
+    assert f.words().limit_sentence(panel["max_mde_unchanged"]) == sentence
+    still = prove()["verdict"] == "no significant change"
+    assert (squeeze(text).count(sentence), squeeze(behind).count(sentence)) == ((1, 0) if still else (0, 1))
     assert squeeze(text).startswith(prove()["verdict"] + " ")
 
 
-def test_f4_52_a_too_small_answer_leads_with_the_limit(lab: Lab) -> None:
+def test_f4_52_a_too_small_answer_leads_with_so_and_the_limit_follows(lab: Lab) -> None:
     lab.quiet()
     lines = answer(lab.script("/verdict 2"))
-    assert re.fullmatch(r"too small to tell\s{2,}This run could not have seen a change smaller than 55\.1 points\.", lines[1])
+    assert re.fullmatch(r"too small to tell\s{2,}This run was too small to tell whether anything changed( after \".+\")?", lines[1]), lines
+    assert lines[2].strip() == "This run catches a change of 55.1 points or more at least 4 times in 5, and can miss a smaller one."
 
 
 def test_f4_52_the_check_line_is_o35s(labs: Any) -> None:
-    """`/verdict` reads O35 for the change's check."""
+    """`/verdict` reads O35 for the change's check, and says it for a rule poisson.toml lists alone:
+    `worse` as one word is Prove's own default, which nobody wrote."""
     for check, line in ((d.o35(d.check(False)), "fails on this change."), (d.o35(d.check(True)), "does not fail on this change."),
-                        (d.o35(d.check(False), fail_on=None), None)):
+                        (d.o35(d.check(False), fail_on=None), None), ({**d.o35(d.check(False)), "fail_on": "worse"}, None)):
         made = f.world()
         made.checks[CHANGE_3] = check
         lab = labs(made)
@@ -367,7 +372,8 @@ def test_f4_54_a_change_in_which_no_scenario_moved_reads_the_whole_run(lab: Lab)
     assert lab.paths("O37")[0] == f"/comparisons/{CHANGE_2}/where" and "scenario" not in _where_calls(lab)["O37"][0]
     assert re.fullmatch(r"ended\s{2,}No scenario moved in change #2, so this is the whole run\.", lines[0])
     assert any("that did not resolve in this run ended at step 2" in line for line in lines)
-    assert "This run could not have seen a change smaller than 55.1 points." in lines, "for the whole run, the limit sentence"
+    limit = "This run catches a change of 55.1 points or more at least 4 times in 5, and can miss a smaller one."
+    assert limit in lines, "for the whole run, the limit sentence"
     assert str(row(lines, "open")).endswith(f"/{d.SYSTEM}/changes/2")
 
 
@@ -608,7 +614,8 @@ def _same(chat: str, made_chat: Any, made_ref: Any) -> None:
 def test_f4_58_verdicts_word_counts_limit_and_labels_are_the_mcp_tools_characters(lab: Lab, change: str) -> None:
     """F4.58, F6.87: for the same documents, `/verdict`'s verdict word, counts, limit and "How
     sure" labels are the characters of the MCP `verdict` tool's answer, which is F5's reference
-    form. (It catches the chat's limit 16.8 where the tool's is 16.9.)"""
+    form. (It catches the chat's limit 16.8 where the tool's is 16.9.) The limit is in both where
+    nothing moved, and in neither where something did."""
     lab.quiet()
     text = "\n".join(answer(lab.script(f"/verdict {change}")))
     held, check = lab.comparison(change), lab.check(change)
@@ -616,7 +623,8 @@ def test_f4_58_verdicts_word_counts_limit_and_labels_are_the_mcp_tools_character
     assert chat.word == ref.word and re.search(rf"(?m)^{re.escape(ref.word)}\s{{2,}}", text)
     _same(text, chat, ref)
     limit = f.words().limit_sentence(held["prove"]["by_event"]["resolved"]["max_mde_unchanged"])
-    assert limit in lines_of(ref) and text.count(limit) == 1
+    stated = 0 if held["verdict"] == "worse" else 1
+    assert lines_of(ref).count(limit) == lines_of(chat).count(limit) == text.count(limit) == stated
     for sure in re.findall(r"How sure: [^.]+\.", "\n".join(lines_of(ref))):
         assert sure in text
 

@@ -24,7 +24,7 @@ MEASURED = "Estimated at {estimate} from conversations measured on {date}, cappe
 MEASURED_NO_CAP = "Estimated at {estimate} from conversations measured on {date}. No cap is set: setup asks you for one."
 #: The row a measured plan's block gains, and the next step of a plan that is not measured.
 MEASURED_ROW = "costliest of {n} conversations, on {date}; prices of {as_of}"
-SMOKE_NEXT = "one conversation of each scenario not measured, then plan again"
+SMOKE_NEXT = "/plan smoke"
 #: A plan whose estimate is above its cap. `{cost}` carries its own `$`.
 OVER_CAP = "The estimate {cost} is above the cap ${cap}. Nothing was started."
 #: A plan with no cap: the cap clause gives way to one sentence, and no figure stands in for the cap.

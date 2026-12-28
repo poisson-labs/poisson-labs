@@ -579,6 +579,7 @@ PLANTED = [
     ("resolved was higher in 1 of 4 scenarios, which proves the change is better.",),
     ("resolved was higher in 1 of 4 scenarios\nand nothing else moved.",),
     ("The run could not have seen a change smaller than 1 point.",),
+    ("The run catches a change of 1 point or more at least 4 times in 5.",),
     ("x" * 300,),
 ]
 

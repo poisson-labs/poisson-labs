@@ -16,9 +16,10 @@ import f5_support as s
 
 PROVE = "Prove"
 TRACE = "Trace"
-LIMIT = "This run could not have seen a change smaller than {L} points."
-NO_LIMIT = "Every scenario moved significantly, so there is no scenario left to state a limit from."
-OTHERS = "The other {n} showed no significant change."
+LIMIT = "This run catches a change of {L} points or more at least 4 times in 5, and can miss a smaller one."
+#: The two words in whose answer the limit stands. Under the others something moved, and `/stats` has it.
+WITH_THE_LIMIT = ("no significant change", "too small to tell")
+OTHERS = "The other {n} showed no significant change. A run this size can miss a small one."
 MORE_MOVED = "{n} more scenarios moved. /stats lists them."
 MORE_MOVED_REF = "{n} more scenarios moved; they are in the list of scenarios."
 NOT_COMPARED = "Not compared: {names}, declared neither a success nor a failure."
@@ -100,8 +101,7 @@ LEARN = {
     ),
     "verdict": (
         "A change is measured by simulating the same scenarios on the same seeds as the baseline and comparing "
-        "them scenario by scenario. The verdict word is Prove's. The last line says the smallest change this run "
-        "could have seen; anything smaller would not have shown."
+        "them scenario by scenario. The verdict word is Prove's. A run can miss a small change: /stats says how small."
     ),
     "where": (
         "Where runs die follows the conversations that did not resolve and finds the step most of them ended at. "

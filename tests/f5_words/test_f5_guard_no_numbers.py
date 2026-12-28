@@ -205,7 +205,7 @@ def test_f5_41_a_worse_answers_own_others_line_phrase_is_allowed() -> None:
     check 3."""
     lab = t.lab()
     answer = answers()["verdict"]
-    assert answer.word == "worse" and "The other 3 showed no significant change." in t.said(answer)
+    assert answer.word == "worse" and t.OTHERS.format(n=3) in t.said(answer)
     for guard in (lab.guard, lab.guard_no_numbers):
         for sentence in ("The other scenarios showed no significant change.", "refund_request got worse and Prove is very sure."):
             guarded = guard((sentence,), answer)
