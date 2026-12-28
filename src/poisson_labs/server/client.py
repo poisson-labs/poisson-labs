@@ -231,7 +231,7 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     When the server could not be started, `failed` is given what `poisson up` said last. `on` is
     the port to start it on, in place of the one `poisson up` takes by itself.
 
-    A server found running from another version of the lab is started again as this one, and `tell`
+    A server found running from an earlier version of the lab is started again as this one, and `tell`
     is given the line that says so; with a run going on it is left, and the line says that."""
     lab = find(client)
     if lab is not None:
@@ -265,18 +265,25 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     return lab
 
 
+def version_of(lab: Lab) -> str | None:
+    """The version of the lab that the running server says it is; `None` when it does not say."""
+    told = lab.get("/contract").body
+    backend = told.get("backend") if isinstance(told, dict) else None
+    version = backend.get("version") if isinstance(backend, dict) else None
+    return version if isinstance(version, str) else None
+
+
 def current(lab: Lab, *, tell: Callable[[str], None] | None = None, failed: Callable[[str], None] | None = None) -> Lab | None:
-    """The running server as this version of the lab. One of another version is stopped and started
-    again where it was, unless a run is going on; `tell` is given the line that says which, in
-    lower case for a command, whose lines are. `None` when it was stopped and could not be started."""
+    """The running server as this version of the lab. One of an earlier version is stopped and
+    started again where it was, unless a run is going on; `tell` is given the line that says which,
+    in lower case for a command, whose lines are. A later version's is left as it is. `None` when it
+    was stopped and could not be started."""
     from poisson_labs import __version__
 
     from . import command
 
-    told = lab.get("/contract").body
-    backend = told.get("backend") if isinstance(told, dict) else None
-    old = backend.get("version") if isinstance(backend, dict) else None
-    if not isinstance(old, str) or old in ("", __version__) or lab.on_team() or not command.serving(lab.home):
+    old = version_of(lab)
+    if not command.older(old) or lab.on_team() or not command.serving(lab.home):
         return lab
     return _again(lab, command.free(lab.home, lab.port), command.RENEWED.format(old=old, new=__version__), command.STILL_OLD.format(old=old), tell, failed)
 
@@ -286,11 +293,16 @@ def with_keys(lab: Lab, names: list[str], *, tell: Callable[[str], None] | None 
     """The running server, started again when this shell has one of the keys named, which the server
     said it finds nowhere. A run is given the keys of the server that starts it, so a key a person
     sets after the server started reaches no run otherwise. With a run going on it is left, and
-    `tell` is given what to do. No key is read here but by its name."""
+    `tell` is given what to do. A later version's is left. No key is read here but by its name."""
+    from poisson_labs import __version__
+
     from . import command
 
     here = [name for name in names if os.environ.get(name)]
     if not here or lab.on_team() or not command.serving(lab.home):
+        return lab
+    running = version_of(lab)
+    if running != __version__ and not command.older(running):
         return lab
     said = " and ".join(here)
     return _again(lab, command.free(lab.home, lab.port), command.WITH_KEYS.format(names=said), command.NO_KEYS_YET.format(names=said), tell, failed)

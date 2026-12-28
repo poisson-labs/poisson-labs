@@ -2,7 +2,8 @@
 
 `poisson up`, and each command that starts the server for a person, moves it to the version that is
 installed and says so. With a run going on it is left as it is, and the line says what to do when
-the run ends. The other version here is this source with another `__version__`.
+the run ends. Only a newer lab moves an older server: with two installed on one machine, each would
+else take the other's away. The other version here is this source with another `__version__`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ from poisson_labs.server import _files as files
 from f0_support import Box, Lab, answers, free_port, said, shared_support, wait
 
 OLD = "0.0.9"
+#: A server that this version leaves as it is: a later one's, and one whose version has no place in the order.
+LEFT_ALONE = ["99.0.0", "0.0.9+ours"]
 NOW = poisson_labs.__version__
 MOVED = f"The lab's server was still version {OLD}. It now runs {NOW}."
 LEFT = f"The lab's server is still version {OLD} and a run is going on. When the run ends: poisson down, then poisson up."
@@ -43,22 +46,26 @@ def boxes(tmp_path: Path) -> Iterator[Any]:
         box.close()
 
 
-@pytest.fixture
-def old_source(tmp_path: Path) -> Path:
+def source_of(folder: Path, version: str) -> Path:
     """This source, every file a link, but for the one that says its version."""
     here = Path(poisson_labs.__file__).resolve().parent
-    into = tmp_path / "old" / "poisson_labs"
+    into = folder / "poisson_labs"
     into.mkdir(parents=True)
     for one in here.iterdir():
         if one.name not in ("__init__.py", "__pycache__"):
             (into / one.name).symlink_to(one)
     text = (here / "__init__.py").read_text(encoding="utf-8")
     assert f'__version__ = "{NOW}"' in text
-    (into / "__init__.py").write_text(text.replace(f'__version__ = "{NOW}"', f'__version__ = "{OLD}"'), encoding="utf-8")
+    (into / "__init__.py").write_text(text.replace(f'__version__ = "{NOW}"', f'__version__ = "{version}"'), encoding="utf-8")
     return into.parent
 
 
-def left_running(box: Box, old_source: Path) -> str:
+@pytest.fixture
+def old_source(tmp_path: Path) -> Path:
+    return source_of(tmp_path / "old", OLD)
+
+
+def left_running(box: Box, old_source: Path, is_version: str = OLD) -> str:
     """Start the other version's server for this home, and give when it started."""
     now = box.env["PYTHONPATH"]
     source = str(Path(poisson_labs.__file__).resolve().parents[1])
@@ -66,7 +73,7 @@ def left_running(box: Box, old_source: Path) -> str:
     first = box.up()
     box.env["PYTHONPATH"] = now
     assert first.returncode == 0, said(first)
-    assert version(box) == OLD
+    assert version(box) == is_version
     return str(answers(box.port).json["started_at"])
 
 
@@ -155,6 +162,42 @@ def test_a_command_that_needs_the_server_moves_it_too(boxes: Any, labs: Any, old
     else:
         assert held["told"] == [f"the lab's server was still version {OLD}. it now runs {NOW}."]
         assert version(box) == NOW
+
+
+@pytest.mark.parametrize("other", LEFT_ALONE)
+def test_a_later_labs_server_is_left_and_nothing_is_said_of_it(boxes: Any, tmp_path: Path, other: str) -> None:
+    """By `poisson up` and by a command that needs the server: each goes on with the one running."""
+    box = boxes()
+    started = left_running(box, source_of(tmp_path / "other", other), other)
+    time.sleep(1.1)             # `started_at` is to the second: a server started again says another
+    done = box.run("up")
+    assert done.returncode == 0 and done.stdout.startswith("local server") and done.stderr == "", said(done)
+    asked = subprocess.run([sys.executable, "-c", STARTED], env=box.env, cwd=box.cwd, capture_output=True, text=True, timeout=60)
+    assert json.loads(asked.stdout) == {"told": [], "port": box.port}, said(asked)
+    assert version(box) == other and answers(box.port).json["started_at"] == started
+
+
+@pytest.mark.parametrize("other", LEFT_ALONE)
+def test_nor_is_it_started_again_for_a_key_of_this_shell(boxes: Any, labs: Any, tmp_path: Path, other: str) -> None:
+    box = boxes(labs(serve=False))
+    key = "ANOTHER_MODEL_KEY"
+    started = left_running(box, source_of(tmp_path / "other", other), other)
+    time.sleep(1.1)
+    box.env[key] = "PLANTED-another"
+    ask = f"from poisson_labs.server import client\nprint(client.with_keys(client.find('cli'), [{key!r}], tell=print).port)\n"
+    asked = subprocess.run([sys.executable, "-c", ask], env=box.env, cwd=box.cwd, capture_output=True, text=True, timeout=60)
+    assert asked.stdout == f"{box.port}\n", said(asked)
+    assert version(box) == other and answers(box.port).json["started_at"] == started
+
+
+def test_the_order_of_two_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    from poisson_labs.server import command
+
+    monkeypatch.setattr(command, "__version__", "0.1.10")
+    assert [one for one in ("0.1.9", "0.1.10rc1", "0.1.10.dev3", "0.0.99", "0.1") if not command.older(one)] == []
+    assert [one for one in ("0.1.10", "0.1.11", "0.2", "1.0.0rc1", "0.1.10.post1", "0.1.9+ours", "ours", "", None, 3) if command.older(one)] == []
+    monkeypatch.setattr(command, "__version__", "ours")
+    assert not command.older("0.1.9")
 
 
 def test_a_server_whose_runs_cannot_be_read_is_left(monkeypatch: pytest.MonkeyPatch) -> None:

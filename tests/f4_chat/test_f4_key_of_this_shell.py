@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+import poisson_labs
 from poisson_labs.server import client, command
 from test_f4_first_run_dashboard import SYSTEM, _session
 
@@ -32,7 +33,7 @@ def plan(ready: bool) -> dict[str, Any]:
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     """A running server that finds no key until it is started again."""
-    held: dict[str, Any] = {"key": False, "going": False, "did": [], "up": True}
+    held: dict[str, Any] = {"key": False, "going": False, "did": [], "up": True, "version": poisson_labs.__version__}
 
     class Lab(client.Lab):
         def post(self, path: str, body: Any = None, **_: Any) -> Any:
@@ -40,6 +41,8 @@ def server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
             return SimpleNamespace(status=201, ok=True, body=plan(held["key"]))
 
         def get(self, path: str, **_: Any) -> Any:
+            if path == "/contract":
+                return SimpleNamespace(status=200, ok=True, body={"backend": {"name": "poisson-labs", "version": held["version"]}})
             held["did"].append(f"GET {path}")
             return SimpleNamespace(status=200, ok=True, body=plan(held["key"]))
 
@@ -83,6 +86,15 @@ def test_with_a_run_going_on_it_is_left(server: dict[str, Any], tmp_path: Path, 
     server["going"] = True
     lines = asked(tmp_path)
     assert LEFT in lines and [line for line in lines if SET_IT in line], lines
+    assert server["did"] == [f"POST /systems/{SYSTEM}/plans"]
+
+
+def test_a_later_labs_server_is_left_and_the_plan_says_where_to_put_the_key(server: dict[str, Any], tmp_path: Path,
+                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(KEY, "PLANTED-value")
+    server["version"] = "99.0.0"
+    lines = asked(tmp_path)
+    assert [line for line in lines if SET_IT in line] and not [line for line in lines if "started" in line and "server" in line], lines
     assert server["did"] == [f"POST /systems/{SYSTEM}/plans"]
 
 

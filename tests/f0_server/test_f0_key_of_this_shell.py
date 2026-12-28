@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from f0_support import Box, Lab, answers, said, shared_support, wait
+from test_f0_another_version import left_running, source_of, version
 
 
 @pytest.fixture
@@ -113,6 +114,16 @@ def test_with_a_run_going_on_the_server_is_left_and_the_line_says_what_to_do(box
     after = subprocess.run([sys.executable, "-c", asked], env=box.env, cwd=box.cwd, capture_output=True, text=True, timeout=60)
     assert after.stdout.splitlines() == ["the lab's server was started again with ANOTHER_MODEL_KEY.", str(box.port)], said(after)
     assert started_at(box) != before
+
+
+def test_up_leaves_a_later_labs_server_without_it(box: Box, tmp_path: Path) -> None:
+    kept = box.env.pop(key_of(box))
+    before = left_running(box, source_of(tmp_path / "other", "99.0.0"), "99.0.0")
+    box.env[key_of(box)] = kept
+    time.sleep(1.1)
+    done = box.run("up")
+    assert done.returncode == 0 and done.stdout.startswith("local server"), said(done)
+    assert started_at(box) == before and version(box) == "99.0.0"
 
 
 def test_no_key_is_printed_or_sent(box: Box) -> None:

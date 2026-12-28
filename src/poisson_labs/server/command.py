@@ -10,9 +10,9 @@ A server that takes the call and does not answer in time is still running, busy 
 a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
 or `down` still finds it, and the command says it did not answer in time.
 
-A server found running from another version of the lab, as after an upgrade, is stopped and started
-again as this one, and `up` says so. While a run is queued or going it is left as it is, and `up`
-says what to do when the run ends.
+A server found running from an earlier version of the lab, as after an upgrade, is stopped and
+started again as this one, and `up` says so. While a run is queued or going it is left as it is, and
+`up` says what to do when the run ends. A later version's server is left as it is.
 
 Whether a server of this home is running at all is asked of the home's lock, which every server
 holds for as long as it serves, and not of the port alone: another program, or another home's
@@ -59,7 +59,7 @@ NOT_CLEAN = "the last server did not stop cleanly."
 #: serves the home in its own process for as long as it runs, and writes no address.
 ALREADY_SERVED = ("poisson up: another server already serves this home, most likely a check that is still running. "
                   "nothing was started.")
-#: Said when the server found running was another version's: it was started again as this one, or it
+#: Said when the server found running was an earlier version's: it was started again as this one, or it
 #: was left because a run is going on.
 RENEWED = "The lab's server was still version {old}. It now runs {new}."
 STILL_OLD = ("The lab's server is still version {old} and a run is going on. "
@@ -214,10 +214,14 @@ def end_server(home: Path, port: int) -> bool:
     return False
 
 
-def of_another_version(port: int) -> str | None:
-    """The version of the server running at this port when it is not this one's."""
-    old = probe.version(port)
-    return None if old == __version__ else old
+def older(version: Any) -> bool:
+    """Whether a server of this version is moved to this one's: only a newer lab moves an older
+    server, as two installed on one machine would else take each other's away. A version that has no
+    place in the order is not moved either."""
+    from poisson_labs._tools import version_key
+
+    theirs, ours = version_key(version), version_key(__version__)
+    return theirs is not None and ours is not None and theirs < ours
 
 
 def keys_it_lacks(home: Path, port: int) -> list[str]:
@@ -274,8 +278,9 @@ def up(port: int | None, foreground: bool) -> int:
             return _slow("up", held[1], "and no second server was started")
         if isinstance(found, dict):
             assert held[1] is not None
-            old = of_another_version(held[1])
-            keys = keys_it_lacks(home, held[1]) if old is None else []
+            running = probe.version(held[1])
+            old = running if older(running) else None
+            keys = keys_it_lacks(home, held[1]) if running == __version__ else []
             if old is None and not keys:
                 return _report(home, held[1], folder, ())       # already running: nothing is started
             said = {"old": old, "new": __version__, "names": " and ".join(keys)}

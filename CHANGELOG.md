@@ -146,7 +146,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - An upgrade of the package is an upgrade of the lab. A server left running from the version before
   went on answering, so the chat and the pages stayed the old ones. `poisson up`, the chat as it
   opens, and every command that starts the server restart it, at the same address, and say so. While
-  a run is going on they leave it and say what to type when it ends.
+  a run is going on they leave it and say what to type when it ends. Only a newer lab does this to an
+  older server: with two installed on one machine, the older one leaves the newer one's running.
 - A first full run with too few conversations is refused with the number that would do: the next step
   is `/plan baseline --replicates` and Prove's number, in the chat, in a terminal, in the `plan` tool
   and on the plan's page. The page of any plan that cannot start shows its next step.

@@ -67,8 +67,8 @@ def test_one_with_a_run_going_on_is_left(server: dict[str, Any], tmp_path: Path)
     assert opened(tmp_path) == [LEFT] and server["did"] == []
 
 
-@pytest.mark.parametrize("state", [{"version": NOW}, {"up": False}, {"holds": False}],
-                         ids=["this version", "none running", "no server holds this home"])
+@pytest.mark.parametrize("state", [{"version": NOW}, {"up": False}, {"holds": False}, {"version": "99.0.0"}, {"version": "0.0.9+ours"}],
+                         ids=["this version", "none running", "no server holds this home", "a later version", "a version with no place in the order"])
 def test_nothing_is_said_or_started_otherwise(server: dict[str, Any], tmp_path: Path, state: dict[str, Any]) -> None:
     server.update(state)
     assert opened(tmp_path) == [] and server["did"] == []
