@@ -150,6 +150,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - A first full run with too few conversations is refused with the number that would do: the next step
   is `/plan baseline --replicates` and Prove's number, in the chat, in a terminal, in the `plan` tool
   and on the plan's page. The page of any plan that cannot start shows its next step.
+- Every conversation a page links to opens, and every scenario has its count, in a run of more than
+  200 conversations. The conversation, Scenarios, scenario and run pages read only the first 200. The
+  end of a long log and the list of runs are whole too.
 
 ## 0.1.4 — 2026-12-26
 

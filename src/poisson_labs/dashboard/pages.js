@@ -394,7 +394,7 @@
     // Everything else the page reads, asked for together: none of it waits on another.
     const [list, rows, setup, map, wording, plan, job, system, diff] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
-      everyRow(ctx, `/comparisons/${enc(c.name)}/rows`),
+      ctx.all(`/comparisons/${enc(c.name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
       ctx.post("/wording", { record: c.id, part: "verdict" }).catch(() => null),
@@ -604,19 +604,6 @@
 
   /** The place of a block in a change's story, before its heading. */
   function num(n) { return h("span", { class: "num", "aria-hidden": "true" }, String(n)); }
-
-  /** Every item of one of the server's lists of rows, in its order: each page, by its cursor. */
-  async function everyRow(ctx, path) {
-    const items = [];
-    let cursor = null;
-    for (;;) {
-      const page = await ctx.get(path, cursor ? { limit: 200, cursor } : { limit: 200 });
-      const got = (page && page.items) || [];
-      items.push(...got);
-      cursor = page && typeof page.next_cursor === "string" ? page.next_cursor : null;
-      if (!cursor || !got.length) return { items };
-    }
-  }
 
   // ------------------------------------------------------------------ a change, as a story
 
@@ -1091,7 +1078,7 @@
    * yes a person gave, and is named for it. A run the demo's own command started was started
    * without asking, so its second stage says that and names no approval. */
   async function runPanel(ctx, s, c, plan, job, after, before, panel, demo) {
-    const log = job ? await ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : null;
+    const log = job ? await ctx.maybeAll(`/jobs/${enc(job.name)}/log`) : null;
     if (!ctx.alive) return;
     const stage = (name, done, ...words) => h("div", { "data-stage": name, "data-done": done ? "true" : "false" }, h("b", {}, name), h("span", { class: "small" }, words));
     const started = job && job.started;
@@ -1393,9 +1380,9 @@
   PL.page("P3", async (ctx, r) => {
     const s = r.system;
     const [runs, plans, jobs, list, system] = await Promise.all([
-      ctx.get(`/systems/${enc(s)}/runs`, { limit: 200 }),
-      ctx.get(`/systems/${enc(s)}/plans`, { limit: 200 }),
-      ctx.get("/jobs", { system: s, limit: 200 }),
+      ctx.all(`/systems/${enc(s)}/runs`),
+      ctx.all(`/systems/${enc(s)}/plans`),
+      ctx.all("/jobs", { system: s }),
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
       ctx.maybe(`/systems/${enc(s)}`),
     ]);
@@ -1574,7 +1561,7 @@
     // A run read for no change (one conversation of each scenario) still ended some way: its
     // conversations' outcomes, counted from the run's own rows.
     const errors = ((((run.prove || {}).outcomes || {}).by_name) || {}).app_error > 0;
-    const smokeRows = run.role === "smoke" || errors ? await ctx.maybe(`/runs/${enc(run.name)}/rows`, { limit: 200 }) : null;
+    const smokeRows = run.role === "smoke" || errors ? await ctx.maybeAll(`/runs/${enc(run.name)}/rows`) : null;
     if (!ctx.alive) return;
     const ownRows = smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : [];
     const ended = run.role === "smoke" ? endedWords(ownRows) : null;
@@ -1614,10 +1601,10 @@
       ctx.maybe(`/systems/${enc(s)}/map`),
       plan.kind === "compare" && !plan.from_node && (!plan.arm || plan.arm.kind === "working_tree")
         ? ctx.post(`/systems/${enc(s)}/downstream`, { ask: "working_tree" }).catch(() => null) : Promise.resolve(null),
-      job && job.status === "failed" ? ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : Promise.resolve(null),
+      job && job.status === "failed" ? ctx.maybeAll(`/jobs/${enc(job.name)}/log`) : Promise.resolve(null),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       // Each of its runs' conversations finished so far: a side not started yet has none.
-      running ? Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))) : Promise.resolve(null),
+      running ? Promise.all(runNames.map((name) => ctx.maybeAll(`/runs/${enc(name)}/rows`))) : Promise.resolve(null),
     ]);
     if (!ctx.alive) return;
     // An experiment that has ended: its record, with Prove's word and sentence, and each side's
@@ -1626,7 +1613,7 @@
     const ended = plan.kind === "experiment" && (pageState === "done" || pageState === "capped");
     const [found, sideRows] = ended ? await Promise.all([
       ctx.maybe(`/experiments/${enc(plan.name)}`),
-      Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))),
+      Promise.all(runNames.map((name) => ctx.maybeAll(`/runs/${enc(name)}/rows`))),
     ]) : [null, null];
     if (!ctx.alive) return;
     const title = PL.titleOf(r);
@@ -1984,8 +1971,8 @@
       if (now.status !== job.status) { PL.render(); return; }
       const rows = await Promise.all(runNames.map(async (name) => {
         try {
-          const page = await PL.call(null, "GET", `/runs/${enc(name)}/rows`, { query: { limit: 200 } });
-          return page && Array.isArray(page.items) ? page.items : null;
+          const list = await PL.wholeList((path, query) => PL.call(null, "GET", path, { query }), `/runs/${enc(name)}/rows`);
+          return list && Array.isArray(list.items) ? list.items : null;
         } catch (e) { return null; }
       }));
       if (!ctx.alive) return;
@@ -2024,7 +2011,7 @@
     }
     const [list, rows, setup, map] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
-      ctx.get(`/runs/${enc(name)}/rows`, { limit: 200 }),
+      ctx.all(`/runs/${enc(name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
     ]);
@@ -2104,8 +2091,8 @@
     const items = list.items || [];
     const [details, pairsOf, rows] = await Promise.all([
       Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
-      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { limit: 200 }))),
-      base && base.run ? ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { limit: 200 }) : Promise.resolve(null),
+      Promise.all(items.map((c) => ctx.maybeAll(`/comparisons/${enc(c.name)}/rows`))),
+      base && base.run ? ctx.maybeAll(`/runs/${enc(base.run.name)}/rows`) : Promise.resolve(null),
     ]);
     if (!ctx.alive) return;
     const success = successOf(setup);
@@ -2162,12 +2149,12 @@
     const items = list.items || [];
     const [details, pairsOf, map, base] = await Promise.all([
       Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
-      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { scenario: id, limit: 200 }))),
+      Promise.all(items.map((c) => ctx.maybeAll(`/comparisons/${enc(c.name)}/rows`, { scenario: id }))),
       ctx.maybe(`/systems/${enc(s)}/map`),
       ctx.maybe(`/systems/${enc(s)}/baseline`),
     ]);
     if (!ctx.alive) return;
-    const baseRows = base && base.run ? await ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { scenario: id, limit: 200 }) : null;
+    const baseRows = base && base.run ? await ctx.maybeAll(`/runs/${enc(base.run.name)}/rows`, { scenario: id }) : null;
     const asked = r.q.get("change");
     const chosen = (asked ? items.find((c) => numberOf(c.name) === asked || c.name === asked) : items[0]) || null;
     const chosenAt = chosen ? items.indexOf(chosen) : -1;
@@ -2176,7 +2163,7 @@
     const pairsFor = (i) => (((pairsOf[i] && pairsOf[i].items) || []).filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0)));
     const pairs = chosenAt >= 0 ? pairsFor(chosenAt) : [];
     const after = chosenDetail && chosenDetail.runs && chosenDetail.runs.after ? chosenDetail.runs.after.name : null;
-    const afterRows = after ? await ctx.maybe(`/runs/${enc(after)}/rows`, { scenario: id, limit: 200 }) : null;
+    const afterRows = after ? await ctx.maybeAll(`/runs/${enc(after)}/rows`, { scenario: id }) : null;
     if (!ctx.alive) return;
 
     // the badge: the newest change that moved this scenario, by its cell's own word
@@ -2342,7 +2329,7 @@
     const s = r.system;
     const runName = r.run;
     const [rows, run, setup, map] = await Promise.all([
-      ctx.get(`/runs/${enc(runName)}/rows`, { limit: 200 }),
+      ctx.all(`/runs/${enc(runName)}/rows`),
       ctx.maybe(`/runs/${enc(runName)}`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
