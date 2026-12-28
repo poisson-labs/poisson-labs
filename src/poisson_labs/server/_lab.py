@@ -425,6 +425,7 @@ class Lab:
         which is what is read, and in the checkout's record, which the downstream layer and the
         commands read. With no accept time given the digest follows only a file that is accepted."""
         setups.write_registration(folder, record, setup_sha256=setup_sha256, accepted=accepted)
+        tools.overlook(folder)
         if accepted is not setups._KEEP:
             setups.write_setup_accepted(self.home, folder, setup_sha256, accepted)
             return
@@ -784,6 +785,9 @@ class Lab:
             # or `null` with the reason word in `not_versioned`, and the files behind it.
             record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)
             record["not_versioned_files"] = versions.files_behind(known, record["not_versioned"])
+            if known and known.get("any_answer") is True:
+                # Only a run made while any answer at all was a success says it.
+                record["any_answer"] = True
             out.append(record)
         return out
 
@@ -877,6 +881,7 @@ class Lab:
 
         spans = tools.spans_of(row)
         steps = tools.steps_of(spans)
+        limit = stores.call_limit(row)
         return {
             "id": self.row_id(run_id, row),
             "config_hash": row.get("config_hash"),
@@ -894,6 +899,8 @@ class Lab:
             # were captured.
             "steps": len(steps) if steps else None,
             "ended_at_step": len(steps) if steps else None,
+            # Only a conversation stopped at the limit on its model calls says what the limit was.
+            **({} if limit is None else {"call_limit": limit}),
         }
 
     def own_runs(self, slug: str, folder: Path, names: tuple[str, ...]) -> dict[str, dict[str, Any]] | None:

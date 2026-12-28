@@ -1,0 +1,154 @@
+"""A run of more than 200 conversations, on every page that reads its list.
+
+The server gives a list in pages of at most 200. One full run of a first baseline is 214
+conversations of one scenario, and a set of six scenarios holds over a thousand, so a page that reads
+only the first page of the list leaves conversations out of its counts, and finds no conversation at a
+link the lab itself printed.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import d_support as d
+import pytest
+from d_support import BASE, ROUTES, S, SCENARIO, SEED, SWAP, SWAP_RUN, Dash, Standin
+
+MORE = 210          # more than one page of the list
+OTHER = "order-status"
+
+
+def success(standin: Standin) -> str:
+    return standin.get(f"/systems/{S}/setup")["parsed"]["outcomes"]["success"]
+
+
+def crowd(standin: Standin, run: str, scenario: str, outcome: str | None = None) -> list[dict]:
+    """`MORE` conversations of one scenario, listed before every one the run had."""
+    held = d.rows_of(standin, run)
+    template = next(r for r in held if r["scenario"] == scenario)
+    added = []
+    for n in range(MORE):
+        one = d.clone(template)
+        one.update(id=f"row_crowd{run}{n}", seed=5000 + n, replicate=5000 + n, outcome=outcome or success(standin))
+        added.append(one)
+    held[:0] = added
+    return added
+
+
+def crowd_pairs(standin: Standin, scenario: str) -> int:
+    """The same for the latest change's pairs, both sides resolved. How many of the scenario there are now."""
+    held = standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
+    template = next(p for p in held if p["scenario"] == scenario and p["before"] and p["after"])
+    added = []
+    for n in range(MORE):
+        one = d.clone(template)
+        one["seed"] = 5000 + n
+        for side in ("before", "after"):
+            one[side].update(row=f"row_crowd{side}{n}", outcome=success(standin))
+        added.append(one)
+    held[:0] = added
+    return len([p for p in held if p["scenario"] == scenario and p["after"]])
+
+
+def counted(rows: list[dict], good: str) -> str:
+    return f"{len([r for r in rows if r['outcome'] == good])} of {len(rows)}"
+
+
+# ------------------------------------------------------------------ one conversation
+
+def test_a_conversation_past_the_first_200_of_its_run_opens(dash: Dash, standin: Standin) -> None:
+    crowd(standin, SWAP_RUN, OTHER)
+    page = dash.open(d.conversation_route(seed=SEED), ready="P8")
+    assert d.state(page) == "shown", d.main_text(page)[:300]
+    assert f"{SCENARIO} seed {SEED}" in d.main_text(page)
+
+
+def test_its_place_among_the_failing_ones_counts_the_whole_run(dash: Dash, standin: Standin) -> None:
+    crowd(standin, SWAP_RUN, OTHER, "wrong_refund")
+    rows, good = d.rows_of(standin, SWAP_RUN), success(standin)
+    failing = [r for r in rows if r["outcome"] != good]
+    mine = next(r for r in failing if r["scenario"] == SCENARIO)
+    page = dash.open(d.conversation_route(seed=mine["seed"]), ready="P8")
+    assert d.text_of(d.part(page, "place")) == f"{failing.index(mine) + 1} of {len(failing)} that did not resolve"
+
+
+# ------------------------------------------------------------------ the scenarios
+
+def test_every_scenario_has_its_count_on_the_scenarios_page(dash: Dash, standin: Standin) -> None:
+    crowd(standin, BASE, OTHER)
+    crowd_pairs(standin, OTHER)
+    page = dash.open(ROUTES["P6"], ready="P6")
+    good, rows = success(standin), d.rows_of(standin, BASE)
+    for scenario in sorted({r["scenario"] for r in rows}):
+        cells = page.locator(f'tr[data-row="{scenario}"] td')
+        mine = [r for r in rows if r["scenario"] == scenario]
+        assert "not run" not in d.text_of(cells.nth(1)), scenario
+        assert d.text_of(cells.nth(3)).startswith(counted(mine, good)), (scenario, d.text_of(cells.nth(3)))
+
+
+def test_the_latest_change_is_counted_whole_on_the_scenarios_page(dash: Dash, standin: Standin) -> None:
+    many = crowd_pairs(standin, OTHER)
+    page = dash.open(ROUTES["P6"], ready="P6")
+    pairs = standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
+    for scenario, of in ((OTHER, many), (SCENARIO, len([p for p in pairs if p["scenario"] == SCENARIO and p["after"]]))):
+        said = d.text_of(page.locator(f'tr[data-row="{scenario}"] td').nth(3))
+        assert f"of {of}" in said.split("→")[1], (scenario, said)
+
+
+def test_a_scenarios_own_page_counts_every_conversation_of_it(dash: Dash, standin: Standin) -> None:
+    many = crowd_pairs(standin, SCENARIO)
+    page = dash.open(ROUTES["P7"], ready="P7")
+    assert f"of {many}" in d.text_of(d.fact(page, "not-resolved"))
+
+
+# ------------------------------------------------------------------ a run
+
+def test_the_full_runs_page_counts_every_conversation(dash: Dash, standin: Standin) -> None:
+    crowd(standin, BASE, OTHER)
+    page = dash.open(ROUTES["P5"], ready="P5")
+    good, rows = success(standin), d.rows_of(standin, BASE)
+    for scenario in sorted({r["scenario"] for r in rows}):
+        mine = [r for r in rows if r["scenario"] == scenario]
+        assert f"{counted(mine, good)} {good}" in d.text_of(page.locator(f'tr[data-row="{scenario}"]')), scenario
+
+
+@pytest.mark.parametrize("when", ["as it opens", "as it goes on"])
+def test_a_run_going_on_shows_every_conversation_it_has_finished(dash: Dash, standin: Standin, when: str) -> None:
+    plan = d.planned(standin, "baseline")
+    job = d.job_for(standin, plan, "running")
+    held = {k: v for k, v in standin.lists[f"/runs/{BASE}/rows"].items() if k != "items"}
+    standin.lists[f"/runs/{plan['name']}/rows"] = {**held, "items": [d.clone(r) for r in d.rows_of(standin, BASE)]}
+    late = d.rows_of(standin, plan["name"])
+    if when == "as it opens":
+        crowd(standin, plan["name"], OTHER)
+    page = dash.open(d.run_route(plan["name"]), ready="P4")
+    if when == "as it goes on":
+        crowd(standin, plan["name"], OTHER)
+    # The last scenario listed is past the first page.
+    last = late[-1]["scenario"]
+    of = len([r for r in d.rows_of(standin, plan["name"]) if r["scenario"] == last])
+    many = len([r for r in d.rows_of(standin, plan["name"]) if r["scenario"] == OTHER])
+    page.wait_for_function(
+        "([one, n, two, m]) => { const at = (id) => document.querySelectorAll(`[data-row=\"${id}\"] [data-cell][data-outcome=resolved], [data-row=\"${id}\"] [data-cell][data-outcome=not-resolved]`).length;"
+        " return at(one) === n && at(two) === m; }", arg=[last, of, OTHER, many], timeout=6000)
+    assert job["status"] == "running"
+
+
+def test_a_failed_runs_page_shows_the_end_of_a_long_log(dash: Dash, standin: Standin) -> None:
+    job = d.job_for(standin, d.planned(standin), "failed", log=[f"planted log line {n}" for n in range(1, 231)])
+    page = dash.open(d.run_route(job["name"]), ready="P4")
+    assert page.locator("pre.log").inner_text().split("\n") == [f"planted log line {n}" for n in range(211, 231)]
+
+
+# ------------------------------------------------------------------ the runs
+
+def test_the_runs_page_lists_every_run_and_its_tab_counts_them(dash: Dash, standin: Standin) -> None:
+    held = standin.lists[f"/systems/{S}/runs"]["items"]
+    template: dict[str, Any] = next(r for r in held if r["role"] == "smoke") if any(r["role"] == "smoke" for r in held) else held[-1]
+    for n in range(MORE):
+        one = d.clone(template)
+        one.update(name=f"{S}-smoke-{900 + n}", id=f"run_crowd{n}", created_at="2026-10-01T00:00:00Z")
+        held.append(one)
+    page = dash.open(ROUTES["P3"], ready="P3")
+    assert page.locator(f'tr[data-row="{S}-smoke-{900 + MORE - 1}"]').count() == 1
+    assert int(d.text_of(page.locator('[data-tab="runs"] [data-tab-count]'))) == page.locator("tr[data-row]").count() > MORE

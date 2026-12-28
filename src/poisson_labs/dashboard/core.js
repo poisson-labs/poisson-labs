@@ -330,6 +330,24 @@
   }
   PL.call = call;
 
+  /** Every item of one of the server's lists, in its order: a page of the list at a time, by its
+   * cursor. The answer is the first page's own document, holding every item. `read(path, query)`
+   * makes one call. */
+  async function wholeList(read, path, query) {
+    const asked = Object.assign({}, query || {}, { limit: 200 });
+    const first = await read(path, asked);
+    if (!first || !Array.isArray(first.items)) return first;
+    const items = first.items.slice();
+    let page = first;
+    while (typeof page.next_cursor === "string" && page.items.length) {
+      page = await read(path, Object.assign({}, asked, { cursor: page.next_cursor }));
+      if (!page || !Array.isArray(page.items)) break;
+      items.push(...page.items);
+    }
+    return Object.assign({}, first, { items });
+  }
+  PL.wholeList = wholeList;
+
   // ------------------------------------------------------------------ one render's context
 
   class Ctx {
@@ -353,6 +371,12 @@
     /** The same, answering `fallback` in place of a failure. */
     maybe(path, query, fallback) {
       return this.get(path, query).catch(() => (fallback === undefined ? null : fallback));
+    }
+    /** A whole list, however many pages the server gives it in. */
+    all(path, query) { return wholeList((p, q) => this.get(p, q), path, query); }
+    /** The same, answering `fallback` in place of a failure. */
+    maybeAll(path, query, fallback) {
+      return this.all(path, query).catch(() => (fallback === undefined ? null : fallback));
     }
     post(path, body, opts) { return call(this, "POST", path, Object.assign({ body }, opts || {})); }
     later(fn, ms) {
@@ -721,7 +745,7 @@
     if (!r.system || r.page === "P11" || r.page === "P12" || r.page === "none") { tabs(r, null); return; }
     tabs(r, {});
     const s = r.system;
-    const jobs = ctx.maybe("/jobs", { system: s, limit: 200 });
+    const jobs = ctx.maybeAll("/jobs", { system: s });
     const counts = {};
     const draw = () => { if (ctx.alive) tabs(r, Object.assign({}, counts)); };
     jobs.then((list) => {
@@ -737,7 +761,7 @@
         draw();
       }
     });
-    Promise.all([ctx.maybe(`/systems/${enc(s)}/runs`, { limit: 200 }), ctx.maybe(`/systems/${enc(s)}/plans`, { limit: 200 }), jobs])
+    Promise.all([ctx.maybeAll(`/systems/${enc(s)}/runs`), ctx.maybeAll(`/systems/${enc(s)}/plans`), jobs])
       .then(([runs, plans, js]) => {
         if (runs && plans) { counts.runs = runRows(runs.items, plans.items, js ? js.items.filter((j) => j.system === undefined || j.system === s) : []).length; draw(); }
       });

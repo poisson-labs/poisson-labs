@@ -29,6 +29,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Changed
 
+- **`poisson init` can finish for an agent that answers in its own words.** Such an agent has no fixed
+  reply, so its code does not say which answers are good, and `init` stopped after its last block. It
+  now asks one question, and so does the chat's first setup: a word or phrase that every good answer
+  holds. An answer that holds it, in any capitals, is the success, any other the failure. With Enter, any answer at all
+  is a success and an empty one is `no_answer`, and `init` prints the rule to add once you know what
+  a good answer holds. While that is the only rule, a full run's answer and a comparison's say that
+  the results only tell an answer from no answer.
 - The setup's own folders come first when an agent's modules are looked for, also when they were on
   the path already.
 - A run leaves no saved bytecode in a git checkout, whether or not it has an agent version. Another
@@ -87,8 +94,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   free, and how to run the agent live as your own if you want that. `poisson demo` says where the
   folder is and prints the commands that give a fresh one. The folder is never changed, and the runs
   made in it read as before.
-- `poisson demo` says when the lab's local server is still running from another version, and prints
-  `poisson down` with the rest: that server would lay the demo it was started with.
+- `poisson demo` restarts a local server left running from before an upgrade, as `poisson up` does,
+  and says so: that server would lay the demo it was started with. While a run is going on it leaves
+  the server and says what to do when the run ends. One it does not restart, such as a later
+  version's, it names, and prints `poisson down` with the rest.
 
 ### Fixed
 
@@ -116,6 +125,62 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   error.
 - `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when
   its tokenizer is not fetched yet.
+- After `uv tool install poisson-labs`, the lab's server finds Prove and Trace. That install puts
+  neither on `PATH`, where the server alone looked. It now looks beside the lab first, as
+  `poisson prove` does.
+- An environment in your repository costs no run its agent version, also where git lists it, as it
+  lists one made with `python -m venv` on Python 3.11 or 3.12. What is installed for Python is not
+  part of the version, not a changed file, and not a file that a run used.
+- `prove-runs/`, the folder your runs are kept in, is never one of your changed files. The lab puts
+  a `.gitignore` in it that has git overlook it, and one in the environment it runs in, as `uv` and
+  Python 3.13 do in those they make. A folder that has an ignore file, or that you committed, is left
+  as you have it.
+- An agent that calls its model more than once in a conversation passes its first run. `poisson init`
+  wrote `horizon = 1` for an agent that is one function, which stopped its second call. It writes
+  `horizon = 20`. A file that holds 1 is left as it is. No price changes, and neither does what a cap
+  leaves room for: both come from measured conversations.
+- A run whose conversations were stopped by that limit says so, and names the line of `poisson.toml`
+  to change. It said that the first error was a `CallCap`. The chat, a terminal, the `plan` tool, the
+  pages and a pull request's summary all say it.
+- With neither `$VISUAL` nor `$EDITOR` set, `e` opens `vi`, in `poisson init`, in `poisson setup` and
+  in the chat's review. It opened nothing. An editor that is not on the machine is answered in words
+  and the review goes on, where the command stopped with an error.
+- An upgrade of the package is an upgrade of the lab. A server left running from the version before
+  went on answering, so the chat and the pages stayed the old ones. `poisson up`, the chat as it
+  opens, and every command that starts the server restart it, at the same address, and say so. While
+  a run is going on they leave it and say what to type when it ends. Only a newer lab does this to an
+  older server: with two installed on one machine, the older one leaves the newer one's running.
+- A first full run with too few conversations is refused with the number that would do: the next step
+  is `/plan baseline --replicates` and Prove's number, in the chat, in a terminal, in the `plan` tool
+  and on the plan's page. The page of any plan that cannot start shows its next step.
+- Every conversation a page links to opens, and every scenario has its count, in a run of more than
+  200 conversations. The conversation, Scenarios, scenario and run pages read only the first 200. The
+  end of a long log and the list of runs are whole too.
+- `poisson init` needs no second install for an agent on the plain OpenAI client:
+  `openinference-instrumentation-openai`, which records its steps, comes with the lab.
+- **A plan that waited for a package or a key starts once it is there.** `poisson approve` looks again
+  each time, and so does the plan's page. It used to answer that the package was missing after you had
+  installed it, and only a new plan got past that. What you say yes to is the plan as it was made: its
+  size, price, cap and code are not worked out again, and where the code changed it says so.
+- **A plan that waits for a key says where to put one**: in your shell, or in this folder's `.env`. A
+  key you set after the lab's server started is found too: `poisson approve`, `poisson up` and the chat
+  start the server again with it, or say how to when a run is going on.
+- **`poisson doctor` says `ready` only when a run could start.** In a folder set up for runs it says
+  which capture package is missing, with the command that installs it, or which key was not found and
+  where to put it. With `--json` these are `capture_missing` and `keys_missing`, there only when
+  something is missing. `poisson init` says the capture package's command as it writes the file.
+- A tool call reads as the same step whether its capture stored it as `execute_tool` or `tool`, so a
+  model call inside a tool is named by the tool under both, and a run stored under one word compares
+  with a run stored under the other.
+- **The README's first lines work on a Mac with Homebrew's Python**, which refuses `pip install` outside
+  an environment. They say which Pythons the lab needs and make the environment first, and
+  `uv tool install` stands beside them for a machine with uv, with the Python to take: left to itself uv
+  takes the newest it finds, and on 3.14 an install has no Tasks.
+- **`/plan smoke` measures the scenarios a plan is held back for.** A first baseline of two scenarios or
+  more waits until each has one measured conversation. The chat named no next step, and `/plan smoke` ran
+  the first scenario each time it was typed, so that baseline could not be started from the chat. The plan
+  now says `/plan smoke`, and that runs the scenarios it named. After it, Enter offers the baseline as it
+  would start, at the size Prove asked for, and no more as the line that was refused.
 
 ## 0.1.4 — 2026-12-26
 

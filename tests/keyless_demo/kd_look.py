@@ -168,7 +168,7 @@ class Looker:
         env = s.clean_env()
         path = [str(SPY), *([str(self.demo.site)] if self.demo is not None else []), str(s.F11_SITE), s.lab_src()]
         env.update({"PATH": str(self.bin) + os.pathsep + env.get("PATH", ""), "HOME": str(self.home), "TMPDIR": str(self.temp),
-                    "POISSON_STANDIN_HOME": str(self.standin), "KD_LOOK_CONTROL": str(self.control),
+                    "POISSON_STANDIN_HOME": str(self.standin), "POISSON_STANDIN_BESIDE": str(self.bin), "KD_LOOK_CONTROL": str(self.control),
                     "KD_LOOK_REQUESTS": str(self.requests_file), "KD_LOOK_STDIN": str(self.stdin_file),
                     "PYTHONPATH": os.pathsep.join(path), "NO_COLOR": "1", "TERM": "dumb",
                     "BROWSER": f"{self.opener} %s"})       # no test opens a page in the browser of whoever runs it

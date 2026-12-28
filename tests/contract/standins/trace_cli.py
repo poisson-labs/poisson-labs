@@ -276,8 +276,9 @@ def do_conversation(argv: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    with open(HOME / "commands.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps({"tool": "poisson-trace", "argv": argv, "cwd": os.getcwd()}) + "\n")
+    if "POISSON_STANDIN_HOME" in os.environ:        # else there is nowhere to keep it
+        with open(HOME / "commands.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"tool": "poisson-trace", "argv": argv, "cwd": os.getcwd()}) + "\n")
     if argv and argv[0] in ("import", "conversation"):
         return do_import(argv[1:]) if argv[0] == "import" else do_conversation(argv[1:])
     words, names, flags = [], [], set()

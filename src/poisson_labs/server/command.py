@@ -10,6 +10,10 @@ A server that takes the call and does not answer in time is still running, busy 
 a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
 or `down` still finds it, and the command says it did not answer in time.
 
+A server found running from an earlier version of the lab, as after an upgrade, is stopped and
+started again as this one, and `up` says so. While a run is queued or going it is left as it is, and
+`up` says what to do when the run ends. A later version's server is left as it is.
+
 Whether a server of this home is running at all is asked of the home's lock, which every server
 holds for as long as it serves, and not of the port alone: another program, or another home's
 server, may have the port of one that was killed. An address nobody of this home serves is
@@ -28,6 +32,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from poisson_labs import __version__
 
 from . import _files as files
 from . import _probe as probe
@@ -53,6 +59,16 @@ NOT_CLEAN = "the last server did not stop cleanly."
 #: serves the home in its own process for as long as it runs, and writes no address.
 ALREADY_SERVED = ("poisson up: another server already serves this home, most likely a check that is still running. "
                   "nothing was started.")
+#: Said when the server found running was an earlier version's: it was started again as this one, or it
+#: was left because a run is going on.
+RENEWED = "The lab's server was still version {old}. It now runs {new}."
+STILL_OLD = ("The lab's server is still version {old} and a run is going on. "
+             "When the run ends: poisson down, then poisson up.")
+#: Said when this shell has a key that the server found running does not: a run is given the keys of
+#: the server that starts it. It was started again from this shell, or left because a run is going on.
+WITH_KEYS = "The lab's server was started again with {names}."
+NO_KEYS_YET = ("The lab's server started before {names} was set and a run is going on. "
+               "When the run ends: poisson down, then poisson up.")
 #: How `up --foreground` ends when the home is already served, for the `up` that started it.
 ALREADY_SERVED_CODE = 3
 
@@ -172,6 +188,67 @@ def _own_server(home: Path, port: int | None) -> Any:
     return found if probe.is_this_homes(home, found) else None
 
 
+def run_going(port: int, token: str, install: str) -> bool:
+    """Whether a run is queued or going at this server. A server that does not say has one, so it
+    is never stopped on a guess. The newest jobs are enough: they run one after another."""
+    answered = _call(port, "GET", "/api/v1/jobs?limit=200", token, install)
+    listed = answered[1].get("items") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
+    if not isinstance(listed, list):
+        return True
+    return any(isinstance(one, dict) and one.get("status") in ("queued", "running") for one in listed)
+
+
+def end_server(home: Path, port: int) -> bool:
+    """Ask this home's server to stop and wait until its port and the home are free: whether they are."""
+    token = files.read_token(home)
+    if token is None or probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST") is None:
+        return False
+    deadline = time.monotonic() + END_SECONDS
+    while time.monotonic() < deadline:
+        lock = files.take_home(home)
+        files.release_home(lock)
+        if lock is not files.HELD_ELSEWHERE and probe.reach(port, "/api/v1/health", timeout=0.5) is None:
+            files.remove_address(home)
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def older(version: Any) -> bool:
+    """Whether a server of this version is moved to this one's: only a newer lab moves an older
+    server, as two installed on one machine would else take each other's away. A version that has no
+    place in the order is not moved either."""
+    from poisson_labs._tools import version_key
+
+    theirs, ours = version_key(version), version_key(__version__)
+    return theirs is not None and ours is not None and theirs < ours
+
+
+def keys_it_lacks(home: Path, port: int) -> list[str]:
+    """The keys a system set up here needs that this shell has and this home's running server finds
+    nowhere, by name. A server that does not say lacks none."""
+    token = files.read_token(home)
+    answered = _call(port, "GET", "/api/v1/keys", token, files.ensure_install(home)) if token is not None else None
+    listed = answered[1].get("keys") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
+    return [one["name"] for one in listed if isinstance(one, dict) and one.get("found") is False
+            and isinstance(one.get("name"), str) and os.environ.get(one["name"])] if isinstance(listed, list) else []
+
+
+def serving(home: Path) -> bool:
+    """Whether a server process holds this home: it keeps the home's lock for as long as it serves.
+    What answers at the home's address and holds no lock, a proxy say, is not one to stop. (A
+    server of 0.1.2 or earlier takes no lock: `poisson up` moves that one.)"""
+    held = files.take_home(home)
+    files.release_home(held)
+    return held is files.HELD_ELSEWHERE
+
+
+def free(home: Path, port: int) -> bool:
+    """Whether this home's running server can be stopped now: no run is going on."""
+    token = files.read_token(home)
+    return token is not None and not run_going(port, token, files.ensure_install(home))
+
+
 def _end(child: subprocess.Popen[bytes], home: Path, port: int) -> None:
     """End a server this command started and gives up on, and clear the address it may have
     written on its way."""
@@ -201,9 +278,22 @@ def up(port: int | None, foreground: bool) -> int:
             return _slow("up", held[1], "and no second server was started")
         if isinstance(found, dict):
             assert held[1] is not None
-            return _report(home, held[1], folder, ())           # already running: nothing is started
-        files.remove_address(home)
-        notes = (f"poisson up: {NOT_CLEAN} starting again.",)
+            running = probe.version(held[1])
+            old = running if older(running) else None
+            keys = keys_it_lacks(home, held[1]) if running == __version__ else []
+            if old is None and not keys:
+                return _report(home, held[1], folder, ())       # already running: nothing is started
+            said = {"old": old, "new": __version__, "names": " and ".join(keys)}
+            if not free(home, held[1]):
+                return _report(home, held[1], folder, ((STILL_OLD if old is not None else NO_KEYS_YET).format(**said),))
+            if not end_server(home, held[1]):
+                return _slow("up", held[1], "and was not stopped")
+            # The page a person has open stays at its address.
+            wanted = held[1] if port is None else port
+            notes = ((RENEWED if old is not None else WITH_KEYS).format(**said),)
+        else:
+            files.remove_address(home)
+            notes = (f"poisson up: {NOT_CLEAN} starting again.",)
     try:
         files.public_address()
     except ValueError:
@@ -224,10 +314,10 @@ def up(port: int | None, foreground: bool) -> int:
         return _fail(ALREADY_SERVED)
     # One server for a home: asked here, before anything is started, and taken for good by the
     # process that serves.
-    free = files.take_home(home)
-    if free is files.HELD_ELSEWHERE:
+    lock = files.take_home(home)
+    if lock is files.HELD_ELSEWHERE:
         return _fail(ALREADY_SERVED)
-    files.release_home(free)
+    files.release_home(lock)
     if probe.listening(wanted):
         return _taken(wanted)
     child = subprocess.Popen([sys.executable, "-m", "poisson_labs", "up", "--foreground", "--port", str(wanted)],  # noqa: S603

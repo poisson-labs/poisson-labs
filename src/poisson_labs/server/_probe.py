@@ -153,6 +153,14 @@ def health(port: int, *, timeout: float = 1.0) -> dict[str, Any] | None | bool:
     return None if isinstance(found, _Slow) else found
 
 
+def version(port: int) -> str | None:
+    """The version of the lab that the server at this port says it is; `None` when it does not say."""
+    served = ask(port, "/api/v1/contract")
+    backend = served[1].get("backend") if served is not None and served[0] == 200 and served[1] is not None else None
+    told = backend.get("version") if isinstance(backend, dict) else None
+    return told if isinstance(told, str) and told else None
+
+
 def state(home: Path | None = None) -> dict[str, Any]:
     """The server's state as `poisson doctor` reports it: `state`, `address`, `started_at`,
     `contract`, `version`, each `None` where it does not apply. It is `running` only for this

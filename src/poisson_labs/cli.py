@@ -643,6 +643,13 @@ NEXT = {
     "newer": "the record of this checkout was written by a newer poisson-labs. run: {lab}",
     "lab": "poisson-labs could not be read. run: {lab_again}",
     "agent": "{file} could not be read. put it right, then run poisson doctor again",
+    # The two things a run needs that are not in the repo.
+    "capture": "the package that records this agent's steps is not installed. run: {capture}",
+    "capture_unknown": (
+        "no installed package provides {names}, which [capture] instrument in poisson.toml names. install the one that "
+        "does, then run poisson doctor again"
+    ),
+    "key": "the key {name} was not found. set it in your shell or in this folder's .env, then run poisson doctor again",
 }
 
 
@@ -674,6 +681,38 @@ def _run_refusal(data: bytes, name: str, folder: str) -> dict[str, Any] | None:
         if isinstance(sentence, str) and sentence:
             return {"line": line if isinstance(line, int) and not isinstance(line, bool) else None, "sentence": sentence}
     return None
+
+
+def _run_lacks(whole: Mapping[str, Any], system: str, folder: str, server: Mapping[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    """What a run of this folder needs and does not find on this machine: the instrumentors with no
+    package, as a plan gives them (`{names, next}`), and the names of the keys. A plan is held back
+    for the same two. A demo folder's recorded replies need no key. Where a key is gets looked at
+    and never its value; one that the running server finds is there, since a run is given its keys.
+    A look that cannot be made finds nothing missing."""
+    try:
+        from pathlib import Path
+
+        from poisson_labs import demo
+        from poisson_labs.chat import _keys as keys
+        from poisson_labs.server import _runs as runs
+
+        capture = runs.capture_missing(whole)
+        if demo.of(Path(folder)) is not None:
+            return capture, []
+        harness, _ = runs.load_harness(Path(folder))
+        lacking = [name for name in runs.live_keys(harness) if keys.where(name, folder, os.environ) is None] if harness is not None else []
+        if lacking and server.get("state") == "running":
+            from urllib.parse import quote
+
+            from poisson_labs.server import client
+
+            lab = client.find("cli")
+            told = lab.get(f"/keys?system={quote(system, safe='')}", timeout=5.0) if lab is not None else None
+            found = [one.get("name") for one in told.body.get("keys") or [] if one.get("found") is True] if told is not None and told.ok else []
+            lacking = [name for name in lacking if name not in found]
+        return capture, lacking
+    except Exception:  # noqa: BLE001 - doctor still answers without the look
+        return None, []
 
 
 def _elsewhere(name: str, folder: str) -> bool:
@@ -875,6 +914,9 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
 
     state, system, above, data = "not_found", None, 0, None
     refusal, elsewhere = None, False
+    capture: dict[str, Any] | None = None
+    keys: list[str] = []
+    server = _server()
     if setup is not None:
         below = os.path.relpath(start, os.path.dirname(setup))
         above = 0 if below == os.curdir else len(below.split(os.sep))
@@ -896,6 +938,8 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
             if _run_setup(whole):
                 refusal = _run_refusal(data, system, os.path.dirname(setup))
                 state = "found" if refusal is None else "refused"
+                if refusal is None:
+                    capture, keys = _run_lacks(whole, system, os.path.dirname(setup), server)
             elsewhere = _elsewhere(system, os.path.dirname(setup))
 
     record = None if setup is None else _record(setup, f7)
@@ -946,6 +990,8 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         or ("elsewhere" if elsewhere else None)
         or (record if isinstance(record, str) else None)
         or ("agent" if broken else None)
+        or (None if capture is None else "capture" if capture["next"] else "capture_unknown")
+        or ("key" if keys else None)
     )
     document: dict[str, Any] = {
         "schema": "poisson.cli.doctor/1",
@@ -956,7 +1002,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "downstream": downstream,
         "mcp": sdk,
         "git": _git(),
-        "server": _server(),
+        "server": server,
         "folder": shown,
         "poisson_toml": state,
         "system": system,
@@ -973,6 +1019,9 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "tools": {name: tools[name].entry() for name in _tools.TOOLS},
         "demo": demo.entry(),
         "installer": commands.made_by,
+        # Each only where a run of this folder needs what is not here.
+        **({"capture_missing": capture["names"]} if capture is not None else {}),
+        **({"keys_missing": keys} if keys else {}),
     }
     screen = {
         "failed": failed is not None,
@@ -993,6 +1042,9 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
             "sdk": commands.one('"mcp>=2.3,<3"'),
             "lab": commands.lab(),
             "lab_again": commands.lab(flags="--force-reinstall", reinstall=True),
+            "capture": capture["next"] if capture is not None else None,
+            "names": ", ".join(capture["names"]) if capture is not None else "",
+            "name": keys[0] if keys else "",
         },
     }
     return document, screen

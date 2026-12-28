@@ -29,9 +29,9 @@ pytest_plugins = ("f1_one_install_start",)
 # --- F1.21 ----------------------------------------------------------------------------------------
 
 
-def test_f1_21_the_plain_install_requires_exactly_the_twelve(lab: Lab) -> None:
-    assert sorted(s5.plain_lines(lab.wheel)) == sorted(s5.TWELVE)
-    assert len([one for one in lab.wheel.requires if not s.for_an_extra(one)]) == 12 == len(set(s5.TWELVE))
+def test_f1_21_the_plain_install_requires_exactly_the_thirteen(lab: Lab) -> None:
+    assert sorted(s5.plain_lines(lab.wheel)) == sorted(s5.THIRTEEN)
+    assert len([one for one in lab.wheel.requires if not s.for_an_extra(one)]) == 13 == len(set(s5.THIRTEEN))
 
 
 @pytest.mark.parametrize("name", list(s5.HARNESS))
@@ -105,11 +105,11 @@ def test_f1_21_the_floors_the_spec_already_fixes(lab: Lab) -> None:
 
 
 @pytest.mark.waits(LETTERS)
-def test_f1_21_requires_dist_is_the_sixteen_lines_at_the_ruled_letters(lab: Lab) -> None:
+def test_f1_21_requires_dist_is_the_seventeen_lines_at_the_ruled_letters(lab: Lab) -> None:
     wanted = s5.wanted_lines()
     held = lab.wheel.requires
-    assert len(wanted) == 16
-    assert len(held) == 16, [str(one) for one in held]
+    assert len(wanted) == 17
+    assert len(held) == 17, [str(one) for one in held]
     for line in wanted:
         assert any(s5.same_line(one, line) for one in held), f"the wheel does not require {line}"
 
@@ -217,10 +217,10 @@ def test_f1_23_the_floors_are_in_the_project_file(lab: Lab) -> None:
 # --- F1.24 ----------------------------------------------------------------------------------------
 
 
-def test_f1_24_tested_holds_exactly_the_twelve_anthropic_and_python(lab: Lab) -> None:
+def test_f1_24_tested_holds_exactly_the_thirteen_anthropic_and_python(lab: Lab) -> None:
     table = s5.tested(lab.wheel)
     assert sorted(table) == sorted([*s5.ROWS, "python"])
-    assert len(s5.ROWS) == 13 and "deepeval" not in table and "ragas" not in table
+    assert len(s5.ROWS) == 14 and "deepeval" not in table and "ragas" not in table
 
 
 def test_f1_24_each_is_one_exact_version_and_python_is_the_three(lab: Lab) -> None:
@@ -256,8 +256,8 @@ def test_f1_24_every_tested_version_meets_its_bound(lab: Lab) -> None:
 def test_f1_24_the_readmes_table_equals_tested_row_for_row(lab: Lab) -> None:
     table = s5.tested(lab.wheel)
     rows = s.table_rows(s.tested_section(lab.wheel.readme))
-    assert [canonicalize_name(cells[0]) for cells in rows[:-1]] == list(s5.ROWS), "the rows are not the thirteen, in order"
-    assert rows[-1][0].lower() == "python" and len(rows) == 14
+    assert [canonicalize_name(cells[0]) for cells in rows[:-1]] == list(s5.ROWS), "the rows are not the fourteen, in order"
+    assert rows[-1][0].lower() == "python" and len(rows) == 15
     readme = s.tested_with(lab.wheel.readme)
     assert {name: readme[name] for name in s5.ROWS} == {name: table[name] for name in s5.ROWS}
     assert s.python_versions(readme["Python"]) == list(table["python"])

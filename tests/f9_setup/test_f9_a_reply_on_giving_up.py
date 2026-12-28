@@ -114,7 +114,7 @@ def test_a_word_known_to_mean_success_is_still_proposed(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------- what a person is told, and writes
 
-@pytest.mark.parametrize("agent", [LOOP, MODEL_ONLY], ids=["a reply on giving up", "only the model's text"])
+@pytest.mark.parametrize("agent", [LOOP, EXCEPT], ids=["a reply on giving up", "a reply on an exception"])
 def test_init_says_that_success_is_the_persons_to_say_and_writes_nothing_without_it(served, tmp_path: Path, agent: str) -> None:
     lab = served()
     folder = desk(tmp_path / "desk", agent).folder

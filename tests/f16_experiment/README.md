@@ -157,6 +157,7 @@ for `poisson_labs.model`: ROUTE's choice arrives as `RouteResult.command` `/plan
 | `test_f16_mcp.py` | EX.24, EX.25: the MCP tools |
 | `test_f16_chat.py` | EX.26 to EX.28: the chat |
 | `test_f16_capture_missing.py` | a plan whose capture package is not installed is not ready |
+| `test_f16_baseline_size.py` | a plan Prove refuses for its size gives the size that would do |
 | `test_f16_child_keys.py` | neither side's Prove is given a key |
 | `test_f16_ran_store.py` | the printed commands name the store they read |
 | `test_f16_runs_in_flight.py` | the two runs, by their names, while the job goes |

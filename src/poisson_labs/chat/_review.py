@@ -6,22 +6,24 @@ poisson.toml is behind this repo are shown one at a time, each with its evidence
 and, when it alters what is measured, the words "changes what your results mean".
 
 Keys, read one at a time from the terminal: `a` accepts (the whole file at the end of a walk, or
-one change), `e` opens it in `$EDITOR`, `s` skips (one change; at a walk, nothing is written),
-`A` accepts all that remain. Only those keys write, and only at a terminal: in script mode the
-review is shown and nothing is sent. Enter, Esc or Ctrl-C ends it with nothing more written.
+one change), `e` opens it in `$EDITOR` or `vi`, `s` skips (one change; at a walk, nothing is
+written), `A` accepts all that remain. Only those keys write, and only at a terminal: in script
+mode the review is shown and nothing is sent. Enter, Esc or Ctrl-C ends it with nothing more
+written.
 """
 
 from __future__ import annotations
 
 import difflib
 import os
-import shlex
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from poisson_labs import _editor as editors
+from poisson_labs import _first_rule as first_rule
 from poisson_labs.chat import _text as text
 from poisson_labs.chat._screen import BLANK, Item, clean
 
@@ -145,10 +147,29 @@ class Review:
         problems = self._problems(lab, cli, system, body)
         cap: str | None = None
         all_rest = False
+        ask_first_rule = first_rule.needed(proposal)
         for name in cli.BLOCKS:
             lines = (blocks.get(name) or {}).get("key_lines")
-            self._block(cli, name, lines if isinstance(lines, list) else parts[name], blocks.get(name), None,
-                        note=CAP_NO_DEFAULT if name == "cap" else None, problems=problems.get(name))
+            if name == "outcomes" and ask_first_rule:
+                copied = first_rule.to_copy(body)
+                self._title(cli, name)
+                self.say(Item(prefix="  ", text=first_rule.HEARD))
+                if out.script:
+                    self.say(*(Item(prefix="  ", text=one, value=True, whole=True) for one in copied))
+                    continue
+                phrase = out.read_line(f"  {first_rule.ASK}")
+                if phrase is None:
+                    self.say(BLANK, Item(text=PROPOSE_LEFT))
+                    return False
+                body = first_rule.begun(body, phrase)
+                parts = cli.split_blocks(body)
+                problems = self._problems(lab, cli, system, body)
+                self._lines([one for one in parts[name] if one], blocks.get(name), None, found_all=True, problems=problems.get(name))
+                if not phrase.strip():
+                    self.say(Item(prefix="  ", text=first_rule.UNDER), BLANK, *(Item(prefix="    ", text=one, value=True, whole=True) for one in copied))
+            else:
+                self._block(cli, name, lines if isinstance(lines, list) else parts[name], blocks.get(name), None,
+                            note=CAP_NO_DEFAULT if name == "cap" else None, problems=problems.get(name))
             if out.script:
                 continue
             while True:
@@ -181,7 +202,7 @@ class Review:
             for problem in (wrote.body or {}).get("problems") or [] if isinstance(wrote.body, dict) else []:
                 self.line(f"line {problem.get('line')}  {problem.get('sentence')}", prefix="  ")
             return False
-        self.say(BLANK, Item(text=cli.WROTE))
+        self.say(BLANK, *(Item(text=line) for line in cli.wrote_lines(final)))
         return True
 
     # --- a file no person accepted ---------------------------------------------------------------------
@@ -252,7 +273,7 @@ class Review:
             for problem in (wrote.body or {}).get("problems") or [] if isinstance(wrote.body, dict) else []:
                 self.line(f"line {problem.get('line')}  {problem.get('sentence')}", prefix="  ")
             return
-        self.say(BLANK, Item(text=cli.WROTE))
+        self.say(BLANK, *(Item(text=line) for line in cli.wrote_lines(final)))
 
     @staticmethod
     def _problems(lab: Any, cli: Any, system: str, body: str) -> dict[str, list[dict[str, Any]]]:
@@ -272,14 +293,24 @@ class Review:
 
     def _block(self, cli: Any, name: str, lines: list[str], block: Any, diff: list[str] | None, *, note: str | None = None,
                problems: list[dict[str, Any]] | None = None) -> None:
+        self._title(cli, name)
+        self._lines(lines, block, diff, note=note, problems=problems)
+
+    def _title(self, cli: Any, name: str) -> None:
         index = cli.BLOCKS.index(name) + 1
-        items = [BLANK, Item(text=f" {index} of 4  {cli.TITLES[name]}" + (CONFIRM if name in ("scenarios", "outcomes") else ""))]
+        self.say(BLANK, Item(text=f" {index} of 4  {cli.TITLES[name]}" + (CONFIRM if name in ("scenarios", "outcomes") else "")))
+
+    def _lines(self, lines: list[str], block: Any, diff: list[str] | None, *, note: str | None = None, found_all: bool = False,
+               problems: list[dict[str, Any]] | None = None) -> None:
+        """A block's lines, what each was read from, and what is wrong with it. `found_all` leaves out
+        what the read did not find, where the person has since said it."""
+        items = []
         for one in diff if diff is not None else lines:
             items.append(Item(prefix="  ", text=clean(one if diff is not None else f"+ {one}"), value=True, whole=True))
         if note is not None:
             items.append(Item(prefix="    ", text=note))
         if isinstance(block, dict):
-            items += self._evidence(block.get("findings") or [], block.get("not_found") or [])
+            items += self._evidence(block.get("findings") or [], [] if found_all else block.get("not_found") or [])
         for problem in problems or []:
             at = problem.get("line")
             items.append(Item(prefix="    ", text=clean(f"problem  {'line ' + str(at) + '  ' if isinstance(at, int) else ''}"
@@ -314,15 +345,15 @@ class Review:
             self.say(Item(prefix="  ", text=CAP_AGAIN))
 
     def _edit_block(self, body: str) -> str | None:
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if not editor:
+        editor = editors.command()
+        if editor is None:
             self.say(Item(prefix="  ", text="no editor: set $EDITOR to edit a block here."))
             return None
         with tempfile.TemporaryDirectory(prefix="poisson-edit-") as folder:
             file = Path(folder) / "block.toml"
             file.write_text(body, encoding="utf-8")
             with self.session.out.outside():
-                done = subprocess.run([*shlex.split(editor), str(file)], check=False)  # noqa: S603
+                done = subprocess.run([*editor, str(file)], check=False)  # noqa: S603
             if done.returncode != 0:
                 self.say(Item(prefix="  ", text="the editor stopped with an error. the block is as it was."))
                 return None
@@ -402,12 +433,12 @@ class Review:
         self.say(*items)
 
     def _edit_file(self) -> None:
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if not editor:
+        editor = editors.command()
+        if editor is None:
             self.say(Item(prefix="  ", text=NO_EDITOR))
             return
         with self.session.out.outside():
-            subprocess.run([*shlex.split(editor), os.path.join(self.session.folder, "poisson.toml")], check=False)  # noqa: S603
+            subprocess.run([*editor, os.path.join(self.session.folder, "poisson.toml")], check=False)  # noqa: S603
         self.say(Item(prefix="  ", text=EDITED))
 
     # --- the keys --------------------------------------------------------------------------------------

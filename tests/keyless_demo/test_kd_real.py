@@ -147,3 +147,20 @@ def test_kd_3_the_real_design_was_stated_before_the_recording() -> None:
     assert set(doc["design"]["scenarios"]) <= set(doc["scenarios"]) and doc["design"]["replicates"] == doc["replicates"]
     assert {"agent", "user"} <= set(doc["recorded"]["models"]), doc["recorded"]["models"]
     assert set(doc["cost_when_recorded_usd"]) == {"base", "change"}
+
+
+def test_on_the_real_demo_its_three_runs_each_have_an_agent_version(real_worlds: Any) -> None:
+    """The one conversation, the baseline and the comparison of the demo a person gets each record
+    which agent ran, and none says that a file it opened is not named in `poisson.toml`. The
+    baseline ran the agent as it was laid, as the one conversation did, and the comparison ran
+    another: the demo's own edit is between them."""
+    the_real_things()
+    world = real_worlds()
+    world.lay()
+    version = {}
+    for kind in ("smoke", "baseline", "compare"):
+        world.done(kind)
+        newest = world.api.items(f"/systems/{world.sys}/runs")[0]
+        assert newest["agent_version"] is not None, (kind, newest["not_versioned"], newest["not_versioned_files"])
+        version[kind] = newest["agent_version"]["id"]
+    assert version["smoke"] == version["baseline"] != version["compare"], version

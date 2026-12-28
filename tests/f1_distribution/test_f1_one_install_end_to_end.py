@@ -190,7 +190,7 @@ def test_f1_34_step_1_the_start_is_clean(lab: Lab) -> None:
     assert environ["HOME"] != os.path.expanduser("~")
 
 
-def test_f1_34_step_2_one_resolve_no_build_and_all_twelve_installed(lab: Lab) -> None:
+def test_f1_34_step_2_one_resolve_no_build_and_all_thirteen_installed(lab: Lab) -> None:
     journey = steps_1_to_3(lab)
     ran = journey.kept["2"]
     assert ran.code == 0, str(ran)
@@ -200,7 +200,7 @@ def test_f1_34_step_2_one_resolve_no_build_and_all_twelve_installed(lab: Lab) ->
     held = journey.env.versions()
     assert held[s.NAME] == lab.wheel.version
     table = s5.tested(lab.wheel)
-    assert {name: held.get(name) for name in s5.TWELVE} == {name: table[name] for name in s5.TWELVE}
+    assert {name: held.get(name) for name in s5.THIRTEEN} == {name: table[name] for name in s5.THIRTEEN}
     assert Version(held[s5.SDK]).major == 2
     assert journey.times["2"] > 0
     (journey.folder / "step-2-seconds.txt").write_text(f"{s5.running()} {journey.times['2']:.1f}\n", encoding="utf-8")

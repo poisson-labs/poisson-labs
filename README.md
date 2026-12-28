@@ -11,11 +11,17 @@ Site: https://poissonlabs.ai. Docs for coding agents: https://poissonlabs.ai/llm
 
 ## Install
 
+Needs Python 3.11, 3.12 or 3.13.
+
+    python3.13 -m venv .venv
+    source .venv/bin/activate
     pip install poisson-labs
 
-or, to have the `poisson` command on your PATH in an environment of its own:
+The first two lines make an environment and turn it on; in a new terminal, run the second again.
+Or, with [uv](https://docs.astral.sh/uv/), which needs neither and puts the `poisson` command on
+your PATH:
 
-    uv tool install poisson-labs
+    uv tool install --python 3.13 poisson-labs
 
 This is 0.1.4. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
@@ -132,6 +138,13 @@ To move to a newer release, run the install line again with `--upgrade`:
 
     pip install --upgrade poisson-labs
 
+or, where you installed it with uv:
+
+    uv tool upgrade poisson-labs
+
+The next command that uses the lab's server, `poisson` and `poisson up` among them, moves a server
+left running to the new version. A run that is going on keeps the old one until it ends.
+
 ## What it reads, and what it never does
 
 It reads `poisson.toml`, the setup file that describes your agent's system, and the runs
@@ -188,6 +201,7 @@ This release's tests ran against exactly these versions.
 | httpx | 0.29.0 |
 | requests | 2.34.2 |
 | openai | 3.76.1 |
+| openinference-instrumentation-openai | 0.1.81 |
 | poisson-prove | 0.7.4 |
 | poisson-trace | 0.6.2 |
 | poisson-tasks | 0.5.0 |

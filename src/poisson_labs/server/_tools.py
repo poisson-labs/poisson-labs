@@ -1,10 +1,10 @@
 """How the server reads the tools.
 
-Prove's and Trace's commands and git are found by name on `PATH` and run as child processes in
-the system's folder; Prove's rows come from its own Python reader; the change library is called
-in this process with the downstream layer's inputs. Each is looked up when it is used, never when
-the server is imported. A tool that is missing, or stops with an error, is 503 `unavailable` with
-its name in the reason, never an empty answer.
+Prove's and Trace's commands are found in the lab's own environment and then on `PATH`, git on
+`PATH`, and each is run as a child process in the system's folder; Prove's rows come from its own
+Python reader; the change library is called in this process with the downstream layer's inputs.
+Each is looked up when it is used, never when the server is imported. A tool that is missing, or
+stops with an error, is 503 `unavailable` with its name in the reason, never an empty answer.
 
 From a tool's document the server reads `schema`, `verdict` and `sentence`, and carries the rest
 as printed. From Prove's rows it takes facts and never a statistic.
@@ -25,11 +25,15 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
+from poisson_labs import _environments as environments
 from poisson_labs import _git as gits
+from poisson_labs import _tools as own
+from poisson_labs.harness import seen
 
+from . import _files as files
 from . import _wire as wire
 
 PROVE, TRACE, GIT = "poisson-prove", "poisson-trace", "git"
@@ -49,9 +53,17 @@ class Ran:
         self.argv, self.code, self.out, self.err = argv, code, out, err
 
 
+def there(tool: str) -> str | None:
+    """The tool's command, as it stands now, or `None`. Prove's and Trace's are looked for beside
+    the lab first, where the one install puts them and `poisson prove` runs them: `uv tool install`
+    puts none of them on `PATH`. git is the person's own, on `PATH` alone."""
+    beside = None if tool == GIT else shutil.which(tool, path=own.script_folder())
+    return beside or shutil.which(tool)
+
+
 def find(tool: str) -> str:
-    """The tool's command on `PATH`, as it stands now; 503 when it is not there."""
-    found = shutil.which(tool)
+    """The tool's command; 503 when it is nowhere."""
+    found = there(tool)
     if found is None:
         raise wire.Refuse("unavailable", MISSING[tool])
     return found
@@ -602,6 +614,11 @@ def steps_of(spans: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
 _NAMED_BY = ("graph.node.id", "gen_ai.agent.name", "agent.name")
 
 
+#: The two words a capture stores as the `operation` of a tool call's span: one conversation stored
+#: under each is the same steps.
+_TOOL_CALLED = ("execute_tool", "tool")
+
+
 def _written_name(value: Any) -> str | None:
     """A name as Trace prints it: text that is printable, at most 80 characters and has no
     space at either end, as it is; any other text as `sha256:` and 16 hex of its digest. `None`
@@ -615,14 +632,14 @@ def _written_name(value: Any) -> str | None:
 
 def _own_name(span: dict[str, Any]) -> str | None:
     """A span's own name as Trace reads one: its step name; a tool span's `tool.name`, or the
-    span's name when it is an `execute_tool` span; else its `graph.node.id`, `gen_ai.agent.name`
+    span's name when its operation is a tool call's; else its `graph.node.id`, `gen_ai.agent.name`
     or `agent.name`. `None` when it has none."""
     if isinstance(span.get("step_name"), str):
         return span["step_name"]
     attrs = span.get("attrs") if isinstance(span.get("attrs"), dict) else {}
     if span.get("kind") == "tool":
         found = _written_name(attrs.get("tool.name"))
-        if found is None and span.get("operation") == "execute_tool":
+        if found is None and span.get("operation") in _TOOL_CALLED:
             found = _written_name(span.get("name"))
         if found is not None:
             return found
@@ -790,12 +807,16 @@ def git(folder: Path, *args: str) -> str | None:
 
 def changed_files(folder: Path) -> str | None:
     """The tracked files whose content differs from HEAD, staged or not, one path a line, or
-    `None` when git cannot say. `git status` compares content wherever the index's stat data
+    `None` when git cannot say. None of them is a file that is nobody's edit (`nobodys`).
+    `git status` compares content wherever the index's stat data
     does not match a file, and refreshes that data in memory only, so a copied, synced or
     restored checkout, whose stat data matches none of its files, lists only what changed.
     (`git diff --name-only HEAD`, asked without refreshing the index, names every such file.)"""
     changed = _changed(folder)
-    return None if changed is None else "".join(f"{path}\n" for path in changed)
+    if not changed:
+        return None if changed is None else ""
+    skipped = nobodys(checkout_top(folder) or folder, folder, changed)
+    return "".join(f"{path}\n" for path in changed if not skipped(path))
 
 
 def _changed(folder: Path) -> list[str] | None:
@@ -854,6 +875,48 @@ def _overlooks(top: Path) -> bool:
 _NOT_CODE = (".poisson/", "__pycache__/")
 
 
+def nobodys(top: Path, folder: Path, names: Iterable[str], *, store: str | None = None) -> Callable[[str], bool]:
+    """Whether a file git names in a checkout is nobody's edit: what a run writes (the lab's own
+    folder, Python's caches, the system's Prove store) and what is installed in an environment.
+    `folder` is the system's own, whose store it is unless `store` names another."""
+    here = os.path.relpath(os.path.realpath(store_of(folder) if store is None else store), os.path.realpath(top)).replace(os.sep, "/")
+    installed = environments.in_checkout(top, folder, names)
+
+    def said(name: str) -> bool:
+        return (name.endswith(".pyc") or any(name.startswith(part) or f"/{part}" in name for part in _NOT_CODE)
+                or name.startswith(f"{here}/") or environments.within(name, installed))
+
+    return said
+
+
+def overlook(folder: Path, *, make: bool = False) -> None:
+    """Have git overlook two folders of a system's checkout that are nobody's edit: its Prove store,
+    and the environment the lab runs in. Each is given the ignore file that uv and Python 3.13 give
+    an environment they make. One that has an ignore file, or that git holds a file of, is left as
+    its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
+    as a folder is registered, before a system's first run, which is a smoke and would `make` its
+    store, and before a plan of a comparison asks it, for a store that an earlier version left. A
+    start of the server writes nothing into a checkout. Nothing that goes wrong here stops
+    anything: git then lists what it listed before."""
+    top = checkout_top(folder)
+    if top is None:
+        return
+    system, store = os.path.realpath(folder), os.path.realpath(store_of(folder))
+    found, _ = environments.running([system], seen.passed)
+    for at in dict.fromkeys((store, *(one for one in found if os.path.isfile(os.path.join(one, environments.MARK))))):
+        try:
+            if not at.startswith(f"{top}{os.sep}") or f"{system}{os.sep}".startswith(at + os.sep) or os.path.lexists(os.path.join(at, files.IGNORE_NAME)):
+                continue
+            if git(top, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, top)}") != "":
+                continue
+            if make and at == store:
+                os.makedirs(at, exist_ok=True)
+            if os.path.isdir(at) and (make or os.listdir(at)):      # git lists nothing of an empty one
+                files.write_atomic(Path(at) / files.IGNORE_NAME, b"*\n")
+        except (OSError, ValueError):
+            continue
+
+
 #: The digest of a tree that holds nothing beyond its commit, as every export of a commit does.
 CLEAN = hashlib.sha256().hexdigest()
 #: What a tree digest says is at a path where the tree holds nothing to read.
@@ -869,8 +932,8 @@ def tree_digest(folder: Path, *, store: str | None = None) -> str | None:
 
     It is of the whole repository, whatever folder of it is asked about, with paths from its
     top: a system's code may be anywhere in it. A submodule counts by the commit it stands on
-    and by its own tree. Left out are what a run writes: the lab's own folder, Python's caches,
-    and the system's Prove store (`store`, else the one of `folder`)."""
+    and by its own tree. Left out is what is nobody's edit (`nobodys`), the system's Prove store
+    among it (`store`, else the one of `folder`)."""
     top = checkout_top(folder)
     if top is None:
         return None
@@ -880,13 +943,11 @@ def tree_digest(folder: Path, *, store: str | None = None) -> str | None:
     if changed is None or overlooked is None or others is None:
         return None
     paths = {*changed, *overlooked, *[one for one in others.split("\0") if one]}
-    here = os.path.relpath(os.path.realpath(store), os.path.realpath(top)).replace(os.sep, "/")
+    skipped = nobodys(top, folder, paths, store=store)
     whole = hashlib.sha256()
     # git's status does not say that a submodule holds a file nobody added, so each is asked.
     for rel in sorted(paths | _submodules(top)):
-        if rel.endswith(".pyc") or any(rel.startswith(part) or f"/{part}" in rel for part in _NOT_CODE):
-            continue
-        if rel.startswith(f"{here}/"):
+        if skipped(rel):
             continue
         held = _held_at(top / rel, store)
         if rel not in paths and (held == GONE or held.endswith(CLEAN)):
@@ -947,7 +1008,7 @@ def commit(folder: Path) -> dict[str, Any] | None:
     status = git(folder, "status", "--porcelain", "--untracked-files=no")
     top = checkout_top(folder)
     return {"sha": sha.strip(), "branch": None if branch is None or branch.strip() == "HEAD" else branch.strip(),
-            "dirty": None if status is None else bool(status.strip()) or (top is not None and _overlooks(top))}
+            "dirty": None if status is None else bool(status.strip() and changed_files(folder) != "") or (top is not None and _overlooks(top))}
 
 
 def branch(folder: Path) -> str | None:

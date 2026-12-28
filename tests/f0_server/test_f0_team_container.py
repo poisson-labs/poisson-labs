@@ -229,6 +229,7 @@ def test_n19_no_child_the_server_starts_is_given_the_key(labs: Any, tmp_path: Pa
     for tool in ("poisson-prove", "poisson-trace", "git"):
         (rec / tool).write_text(RECORDER.format(marker=MARKER, tool=tool, log=log, rest=rest), encoding="utf-8")
         (rec / tool).chmod(0o755)
+    monkeypatch.setattr("poisson_labs._tools.script_folder", lambda: str(rec))
     monkeypatch.setenv("PATH", str(rec) + os.pathsep + rest)
 
     found = {k["name"]: k for k in lab.api.get("/keys").must_be(200).json["keys"]}

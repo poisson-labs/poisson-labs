@@ -45,9 +45,9 @@ pytest_plugins = ("f1_one_install_start",)
 
 
 @pytest.mark.parametrize("how", INSTALLS)
-def test_f1_25_one_install_brings_all_twelve(lab: Lab, how: str) -> None:
+def test_f1_25_one_install_brings_all_thirteen(lab: Lab, how: str) -> None:
     held = inside(lab, how).versions()
-    assert [name for name in s5.TWELVE if name not in held] == []
+    assert [name for name in s5.THIRTEEN if name not in held] == []
     assert held[s.NAME] == lab.wheel.version
 
 
@@ -93,7 +93,7 @@ def test_f1_25_the_installed_versions_equal_the_tested_with_table(lab: Lab, how:
     # The versions installed equal `TESTED` and the README's table.
     held = inside(lab, how).versions()
     table = s5.tested(lab.wheel)
-    assert {name: held[name] for name in s5.TWELVE} == {name: table[name] for name in s5.TWELVE}
+    assert {name: held[name] for name in s5.THIRTEEN} == {name: table[name] for name in s5.THIRTEEN}
 
 
 # --- F1.26 ----------------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ def test_f1_27_on_3_14_it_is_this_release_that_installs(lab: Lab, how: str) -> N
 def test_f1_27_on_3_14_tasks_is_left_out_and_the_rest_is_there(lab: Lab, how: str) -> None:
     held = on_3_14(lab, how).versions()
     assert [name for name in s5.MARKED if name in held] == []
-    assert [name for name in s5.TWELVE if name not in s5.MARKED and name not in held] == []
+    assert [name for name in s5.THIRTEEN if name not in s5.MARKED and name not in held] == []
 
 
 def test_f1_27_the_index_holds_an_older_release_to_fall_back_to(lab: Lab) -> None:
@@ -192,9 +192,9 @@ def with_both_extras(lab: Lab) -> Env:
     return lab.once("both-extras", make)
 
 
-def test_f1_28_with_both_extras_the_two_packages_install_beside_the_twelve(lab: Lab) -> None:
+def test_f1_28_with_both_extras_the_two_packages_install_beside_the_thirteen(lab: Lab) -> None:
     held = with_both_extras(lab).versions()
-    assert [name for name in (*s5.TWELVE, "anthropic", "openai") if name not in held] == []
+    assert [name for name in (*s5.THIRTEEN, "anthropic", "openai") if name not in held] == []
     for extra in ("anthropic", "openai"):
         package, bound = s5.EXTRAS[extra]
         assert Requirement(f"{package}{bound}").specifier.contains(held[package]), f"{package} {held[package]}"
@@ -216,10 +216,10 @@ def with_one_extra(lab: Lab, extra: str) -> Env:
 
 
 @pytest.mark.parametrize("extra", ["deepeval", "ragas"])
-def test_f1_28_each_scorer_extra_installs_its_package_beside_the_twelve(lab: Lab, extra: str) -> None:
+def test_f1_28_each_scorer_extra_installs_its_package_beside_the_thirteen(lab: Lab, extra: str) -> None:
     held = with_one_extra(lab, extra).versions()
     package, bound = s5.EXTRAS[extra]
-    assert [name for name in (*s5.TWELVE, package) if name not in held] == []
+    assert [name for name in (*s5.THIRTEEN, package) if name not in held] == []
     assert Requirement(f"{package}{bound}").specifier.contains(held[package]), f"{package} {held[package]}"
     other = "ragas" if extra == "deepeval" else "deepeval"
     assert other not in held and "anthropic" not in held, "an extra that was not asked for came too"
@@ -234,14 +234,14 @@ def test_f1_28_with_each_scorer_extra_pip_check_is_clean(lab: Lab, extra: str) -
 # --- F1.29 ----------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", s5.TWELVE)
-def test_f1_29_each_of_the_twelve_resolves_to_a_final_release(lab: Lab, name: str) -> None:
+@pytest.mark.parametrize("name", s5.THIRTEEN)
+def test_f1_29_each_of_the_thirteen_resolves_to_a_final_release(lab: Lab, name: str) -> None:
     held = lab.pip_env().versions()
     assert s5.final(held[name]), f"{name} resolved to {held[name]}"
 
 
-@pytest.mark.parametrize("name", s5.TWELVE)
-def test_f1_29_each_of_the_twelve_supports_python_3_11_to_3_13(lab: Lab, name: str) -> None:
+@pytest.mark.parametrize("name", s5.THIRTEEN)
+def test_f1_29_each_of_the_thirteen_supports_python_3_11_to_3_13(lab: Lab, name: str) -> None:
     assert s.admits_every_python(lab.pip_env().requires_python(name)), name
 
 
@@ -269,9 +269,9 @@ def test_f1_29_a_pre_release_is_installed_only_where_the_index_holds_no_final_re
     assert wrong == []
 
 
-def test_f1_29_no_pre_release_is_one_of_the_twelve(lab: Lab) -> None:
+def test_f1_29_no_pre_release_is_one_of_the_thirteen(lab: Lab) -> None:
     held = lab.pip_env().versions()
-    assert sorted(f"{name} {held[name]}" for name in s5.TWELVE if not s.is_final(held[name])) == []
+    assert sorted(f"{name} {held[name]}" for name in s5.THIRTEEN if not s.is_final(held[name])) == []
 
 
 def test_f1_29_the_reading_of_the_index_sees_a_name_with_a_final_release(lab: Lab) -> None:
@@ -308,7 +308,7 @@ def test_f1_33_over_the_previous_release_the_five_tools_and_the_demo_are_there(l
     # Added over the placeholder; kept, at or above their floors, over 0.1.0a1.
     held = lab.upgraded().versions()
     assert held[s.NAME] == lab.wheel.version
-    assert [name for name in s5.TWELVE if name not in held] == []
+    assert [name for name in s5.THIRTEEN if name not in held] == []
     for name, required in s5.plain_lines(lab.wheel).items():
         assert required.specifier.contains(held[name]), f"{name} {held[name]} does not meet {required}"
 

@@ -142,7 +142,8 @@ class Asked:
         uncommitted = {entry[3:] for entry in standing.split("\0") if len(entry) > 3}
         # A file committed since the baseline and then edited may stand as the baseline had it.
         back = {path for path in since & uncommitted if self.stands_as_at(sha, path)}
-        paths = (since | uncommitted) - back
+        skipped = tools.nobodys(self.top, self.folder, since | uncommitted)
+        paths = {path for path in (since | uncommitted) - back if not skipped(path)}
         return {node_id: any(part.has(path) for path in paths) for node_id, part in self.parts.items()}
 
     def stands_as_at(self, sha: str, path: str) -> bool:

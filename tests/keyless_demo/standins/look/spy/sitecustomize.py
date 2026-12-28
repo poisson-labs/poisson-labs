@@ -18,7 +18,8 @@ every Python it starts, and changes nothing the look does unless a test asks:
 
 Every request written down carries the time it was about to be sent (`at`, `time.time()`).
 
-It reads no key and calls nothing.
+It reads no key and calls nothing. The stand-in Prove is the one installed beside the lab, as in
+the contract tests' own children (`POISSON_STANDIN_BESIDE`).
 """
 
 import json
@@ -29,6 +30,10 @@ _NETOFF = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 if os.environ.get("KD_NETOFF_LOG") and os.path.isfile(_NETOFF):
     with open(_NETOFF, encoding="utf-8") as _f:
         exec(compile(_f.read(), _NETOFF, "exec"), {"__name__": "kd_netoff", "__file__": _NETOFF})  # noqa: S102
+
+_BESIDE = os.path.join(os.path.abspath(__file__).rsplit(os.sep, 5)[0], "contract", "standins", "site", "sitecustomize.py")
+with open(_BESIDE, encoding="utf-8") as _f:
+    exec(compile(_f.read(), _BESIDE, "exec"), {"__name__": "standin_beside", "__file__": _BESIDE})  # noqa: S102
 
 #: Whether this process is the look itself (`python -m poisson_labs look …`, or the demo by its
 #: own first word, `python -m poisson_labs demo …`), not a tool it started.

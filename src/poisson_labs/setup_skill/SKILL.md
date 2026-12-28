@@ -124,7 +124,7 @@ value = "resolved"
 [sweep]
 target_id = "my-agent"
 t_unit = "calls"
-horizon = 1
+horizon = 20
 replicates = 1
 
 [cap]

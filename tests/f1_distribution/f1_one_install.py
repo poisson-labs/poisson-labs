@@ -4,7 +4,7 @@ the five tools and the demo.
 - **The letters.** The versions U, P, T, K, B, D and L are held in `f1_versions.json`, each
   `null` until that release is final on PyPI. A test that needs one fails and says which it
   waits on.
-- **What is fixed without a letter**: the twelve names, the form of each bound, the one
+- **What is fixed without a letter**: the thirteen names, the form of each bound, the one
   marker, the four extras.
 - **Stand-in wheels.** Until each tool has the release the one install needs and the demo
   wheel exists, the install and end-to-end tests are shown passing on an index of stand-ins,
@@ -48,11 +48,12 @@ LETTERS_FILE = HERE / "f1_versions.json"
 UPSTREAM, SDK, PROVE, TRACE, TASKS, BREAK, DEMO = (
     "poisson-graph", "mcp", "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-labs-demo",
 )  # fmt: skip
-#: The open harness's five requirements, each a floor and no cap.
+#: The open harness's six requirements, each a floor and no cap. The sixth records the steps of an
+#: agent on the plain OpenAI client.
 HARNESS = {"opentelemetry-api": ">=1.45", "opentelemetry-sdk": ">=1.45", "httpx": ">=0.29", "requests": ">=2.34.2",
-           "openai": ">=3.60"}  # fmt: skip
-#: The plain install's twelve requirements, in the order the project file writes them.
-TWELVE = (UPSTREAM, SDK, *HARNESS, PROVE, TRACE, TASKS, BREAK, DEMO)
+           "openai": ">=3.60", "openinference-instrumentation-openai": ">=0.1.61"}  # fmt: skip
+#: The plain install's thirteen requirements, in the order the project file writes them.
+THIRTEEN = (UPSTREAM, SDK, *HARNESS, PROVE, TRACE, TASKS, BREAK, DEMO)
 TOOLS = (PROVE, TRACE, TASKS, BREAK, UPSTREAM)
 LETTER_OF = {UPSTREAM: "U", PROVE: "P", TRACE: "T", TASKS: "K", BREAK: "B", DEMO: "D"}
 #: The one that carries the marker: on Python 3.14 the plain install leaves it out.
@@ -61,9 +62,9 @@ MARKER = 'python_version < "3.14"'
 #: The four extras, each bringing one package at a floor.
 EXTRAS = {"anthropic": ("anthropic", ">=2.14.0"), "openai": ("openai", ">=3.59.0"), "deepeval": ("deepeval", ">=4.3"),
           "ragas": ("ragas", ">=0.4")}  # fmt: skip
-#: The tested-with table's rows, top to bottom, and `TESTED`'s keys beside `python`: the twelve
-#: and `anthropic`. `openai` is one of the twelve; `deepeval` and `ragas` have no row.
-ROWS = (*TWELVE, "anthropic")
+#: The tested-with table's rows, top to bottom, and `TESTED`'s keys beside `python`: the
+#: thirteen and `anthropic`. `openai` is one of the thirteen; `deepeval` and `ragas` have no row.
+ROWS = (*THIRTEEN, "anthropic")
 SCRIPTS = {PROVE: "poisson-prove", TRACE: "poisson-trace", TASKS: "poisson-tasks", BREAK: "poisson-break",
            UPSTREAM: "poisson-graph"}  # fmt: skip
 #: The tools' and the demo's import packages, as folders of a file's path. Graph's three
@@ -105,7 +106,7 @@ def letter(name: str) -> str:
 
 
 def wanted_lines() -> list[str]:
-    """F1.21's sixteen lines, with the letters filled in."""
+    """F1.21's seventeen lines, with the letters filled in."""
     return [
         f"{UPSTREAM}>={letter('U')}",
         "mcp>=2.3,<3",

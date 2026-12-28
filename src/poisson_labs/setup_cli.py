@@ -12,9 +12,9 @@
   under the cap typed. Then it asks `Run it? [y/N]`, and only `y` typed at that question starts
   it (`POST /plans/{plan}/start`).
 
-Keys are read one at a time, and only from a terminal: `a` accept, `e` edit in `$EDITOR`, `s` skip,
-`A` accept all remaining. With input not a terminal nothing is sent that writes or starts.
-Exit codes are the `poisson` command's: 0 written or shown, 1 refused, 2 the command line,
+Keys are read one at a time, and only from a terminal: `a` accept, `e` edit in `$EDITOR` or `vi`,
+`s` skip, `A` accept all remaining. With input not a terminal nothing is sent that writes or
+starts. Exit codes are the `poisson` command's: 0 written or shown, 1 refused, 2 the command line,
 3 unexpected, 130 Ctrl-C.
 """
 
@@ -24,7 +24,6 @@ import difflib
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -34,6 +33,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from poisson_labs import _editor as editors
+from poisson_labs import _first_rule as first_rule
 from poisson_labs._terminal import at_terminal, typed_line
 from poisson_labs.server import client as lab_client
 from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
@@ -52,7 +53,7 @@ HELPS = {
 Sets this repo up: reads it, proposes a poisson.toml in four blocks with the lines each comes
 from, and writes the file once you have accepted all four. It runs nothing of the repo.
 
-  a   accept this block        e   edit it in $EDITOR
+  a   accept this block        e   edit it in $EDITOR, or vi
   s   skip it                  A   accept all that remain
 The spending cap has no default: you type it.
 
@@ -83,6 +84,8 @@ KEYS_LINE = "  a accept · e edit · s skip · A accept all remaining"
 MONEY = re.compile(r"^[0-9]+(\.[0-9]{1,6})?$")
 RUN_IT = "Run it? [y/N] "
 WROTE = "wrote poisson.toml"
+#: Said with it when nothing installed records the steps of the agent the file names.
+CAPTURE_PACKAGE = "to record this agent's steps, install its capture package: {command}"
 UP_TO_DATE = "up to date  poisson.toml matches this repo"
 NOT_HERE = "no poisson.toml here"
 NO_SERVER = "poisson: the lab's local server could not be reached. run poisson up, then try again."
@@ -217,19 +220,28 @@ def typed_cap() -> str:
 
 
 def edited(text: str) -> str | None:
-    """A block opened in `$VISUAL` or `$EDITOR`, in a file of its own outside the repo."""
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-    if not editor:
+    """A block opened in the person's editor, in a file of its own outside the repo."""
+    editor = editors.command()
+    if editor is None:
         _say("  no editor: set $EDITOR to edit a block here, or edit poisson.toml after it is written.")
         return None
     with tempfile.TemporaryDirectory(prefix="poisson-edit-") as folder:
         file = Path(folder) / "block.toml"
         file.write_text(text, encoding="utf-8")
-        done = subprocess.run([*shlex.split(editor), str(file)], check=False)  # noqa: S603
+        done = subprocess.run([*editor, str(file)], check=False)  # noqa: S603
         if done.returncode != 0:
             _say("  the editor stopped with an error. the block is as it was.")
             return None
         return file.read_text(encoding="utf-8")
+
+
+def _first_rule_line() -> str:
+    """What the person says a good answer holds, or nothing for any answer at all."""
+    _say(f"  {first_rule.HEARD}")
+    answer = line(f"  {first_rule.ASK} ")
+    if answer is None:
+        raise Ended
+    return answer
 
 
 # --- the file's text, by block --------------------------------------------------------------------
@@ -301,9 +313,17 @@ def _evidence(block: dict[str, Any]) -> None:
         _say(f"               {missing['route']}")
 
 
-def _show_block(index: int, name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
+def _title(index: int, name: str) -> None:
     _say()
     _say(f" {index} of 4  {TITLES[name]}" + ("   # confirm: Poisson cannot know this is right" if name in ("scenarios", "outcomes") else ""))
+
+
+def _show_block(index: int, name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
+    _title(index, name)
+    _say_block(name, lines, block, diff=diff)
+
+
+def _say_block(name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
     for one in diff if diff is not None else lines:
         _say(f"  {one}" if diff is not None else f"  + {one}")
     if name == "cap":
@@ -373,12 +393,21 @@ def _missing(blocks: Sequence[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = (), *, replies: Sequence[str] = ()) -> None:
+def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = (), *, replies: Sequence[str] = (),
+                 add: Sequence[str] = ()) -> None:
     """What is missing and how to supply each part; then what the setup check says of the text,
-    with its line, where that is not one of those parts already said."""
+    with its line, where that is not one of those parts already said. `add` is the outcomes block
+    to add for an agent that answers in its own words."""
     _say(head)
     for what in missing:
         label, how = MISSING[what]
+        if what == "success" and add:
+            _say(f"  {label:<13} {first_rule.HEARD} add a rule that says it to poisson.toml:")
+            _say()
+            for one in add:
+                _say(f"    {one}" if one else "")
+            _say()
+            continue
         if what == "success" and len(replies) > 1:
             how = WHICH_SUCCESS.format(replies=", ".join(json.dumps(one, ensure_ascii=False) for one in replies))
         _say(f"  {label:<13} {how}")
@@ -475,6 +504,20 @@ def _existing(folder: str) -> str | None:
         return None
 
 
+def wrote_lines(text: str) -> list[str]:
+    """What is said once a setup file is written: that it is, and, where no installed package
+    provides the instrumentor its `[capture]` names, the command that installs the one that does."""
+    import tomllib
+
+    from poisson_labs.server import _runs as runs
+
+    try:
+        missing = runs.capture_missing(tomllib.loads(text))
+    except Exception:  # noqa: BLE001 - the plan made next says it too, and the file is written
+        missing = None
+    return [WROTE, *([CAPTURE_PACKAGE.format(command=missing["next"])] if missing is not None and missing["next"] else [])]
+
+
 def _accept_existing(lab: lab_client.Lab, system: str) -> int:
     """`poisson init` in a folder that already holds a setup file: nothing is proposed. The
     file's own decisions are shown (all four for a file never accepted, only the changed ones
@@ -502,7 +545,8 @@ def _accept_existing(lab: lab_client.Lab, system: str) -> int:
             _say(f"  line {problem.get('line')}  {problem.get('sentence')}")
         return 1
     _say()
-    _say(WROTE)
+    for line in wrote_lines(text):
+        _say(line)
     return 0
 
 
@@ -538,7 +582,8 @@ def init(folder: str) -> int:
             _say(CHOOSE_PIPED)
         elif _missing(proposal["blocks"]):
             _say()
-            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]), replies=_replies(proposal["blocks"]))
+            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]), replies=_replies(proposal["blocks"]),
+                         add=first_rule.to_copy(proposal["text"]) if first_rule.needed(proposal) else ())
         _say()
         _say("nothing was written: the blocks are accepted at a terminal. run poisson init there.")
         return 0
@@ -573,6 +618,9 @@ def init(folder: str) -> int:
     # about: the blocks can still be looked at and edited, and the file is written only once
     # the part is there.
     missing = _missing(proposal["blocks"])
+    ask_first_rule = first_rule.needed(proposal)
+    if ask_first_rule:
+        missing.remove("success")       # asked for at its block, so it is not missing
     if missing:
         _say()
         _say_missing(CANNOT_WRITE, missing, replies=_replies(proposal["blocks"]))
@@ -589,7 +637,20 @@ def init(folder: str) -> int:
                     _say()
                     _say("nothing was written. run poisson init again once it is there.")
                     return 1
-            _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
+            if name_ == "outcomes" and ask_first_rule:
+                _title(index, name_)
+                phrase = _first_rule_line()
+                copied = first_rule.to_copy(text)
+                text = first_rule.begun(text, phrase)
+                parts = split_blocks(text)
+                _say_block(name_, [one for one in parts[name_] if one], {**blocks[name_], "not_found": []})
+                if not phrase:
+                    _say(f"  {first_rule.UNDER}")
+                    _say()
+                    for one in copied:
+                        _say(f"    {one}" if one else "")
+            else:
+                _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
             while True:
                 if all_rest:
                     choice = "a"            # `A` accepts what remains, and stops at the cap to ask for it
@@ -599,7 +660,9 @@ def init(folder: str) -> int:
                     if choice == "A":
                         all_rest = True
                         choice = "a"
-                    elif choice in ("", "\n"):
+                    elif choice == "":
+                        raise Ended             # the end of input: no key will come
+                    elif choice == "\n":
                         continue
                 if choice == "e":
                     new = edited("\n".join(parts[name_]) + "\n")
@@ -633,16 +696,25 @@ def init(folder: str) -> int:
             _say(f"  line {problem.get('line')}  {problem.get('sentence')}")
         return 1
     _say()
-    _say(WROTE)
+    for line in wrote_lines(final):
+        _say(line)
     plan = lab.post(f"/systems/{name}/plans", {"kind": "smoke"})
     if plan.status == 201:
-        _plan_lines(plan.body)
-        return _first_conversation(lab, plan.body)
+        lab, made = _with_keys(lab, plan.body, "poisson init")
+        if lab is None:
+            return 1
+        _plan_lines(made)
+        return _first_conversation(lab, made)
     return 0
 
 
 OPENED = "The dashboard is open in your browser at that address. Run a baseline there, or with poisson, then /plan baseline."
 NOT_OPENED = "No browser could be opened on this machine. The dashboard is at that address."
+
+
+#: What a plan waits for whose next step is another program's command: the plan made is the one to
+#: approve after it.
+AFTER_IT = ("capture_missing",)
 
 
 def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
@@ -655,7 +727,10 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
     if not plan.get("ready"):
         held = plan.get("not_ready") or {}
         _say(f"not ready  {held.get('sentence') or ''}")
-        _say(f"next       {held['next']}" if isinstance(held.get("next"), str) and held["next"] else later)
+        step = held.get("next") if isinstance(held.get("next"), str) and held["next"] else None
+        _say(f"next       {step}" if step is not None else later)
+        if held.get("reason") in AFTER_IT:
+            _say(f"then       poisson approve {plan['name']}")
         return 0
     sys.stdout.write(RUN_IT)
     sys.stdout.flush()
@@ -768,11 +843,11 @@ def setup(folder: str) -> int:
                     return 0
             if choice == "e":
                 edited_file = os.path.join(folder, "poisson.toml")
-                editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-                if not editor:
+                editor = editors.command()
+                if editor is None:
                     _say("  no editor: set $EDITOR, or edit poisson.toml yourself. this change stays pending.")
                 else:
-                    subprocess.run([*shlex.split(editor), edited_file], check=False)  # noqa: S603
+                    subprocess.run([*editor, edited_file], check=False)  # noqa: S603
                     _say("  edited by hand. this change stays pending until the next look.")
                 break
             if choice == "s":
@@ -1180,8 +1255,27 @@ def _typed_cap(text: str) -> str | None:
     return _read_as_the_server_does(text).cap_usd
 
 
+def _with_keys(lab: lab_client.Lab, plan: dict[str, Any], command: str) -> tuple[lab_client.Lab | None, dict[str, Any]]:
+    """A plan that waits for a key this shell has and the running server, started before it was set,
+    does not: the server is started again with it, one line says so, and the same plan is read
+    again. Any other plan is given back as it is. No lab when the server did not come back, which
+    is said."""
+    held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+    if held.get("reason") != "key_missing" or plan.get("job") is not None:
+        return lab, plan
+    again = lab_client.with_keys(lab, [one for one in held.get("names") or [] if isinstance(one, str)],
+                                 tell=lambda line: _say(f"{command}: {line}"))
+    if again is None:
+        _say(NO_SERVER)
+        return None, plan
+    if again is lab:
+        return lab, plan
+    read = again.get(f"/plans/{plan['name']}")
+    return again, read.body if read.ok else plan
+
+
 def approve(name: str, cap: str | None = None) -> int:
-    lab = lab_client.find("cli") or lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
+    lab = lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
     if lab is None:
         _say(NO_SERVER)
         return 1
@@ -1192,6 +1286,9 @@ def approve(name: str, cap: str | None = None) -> int:
             _say(f"next  {found.body['next']}")
         return 1
     plan = found.body
+    lab, plan = _with_keys(lab, plan, "poisson approve")
+    if lab is None:
+        return 1
     terminal = at_terminal()
     if cap is not None and not terminal:
         # A cap is raised by a person, at a terminal: a script or a coding agent's shell sends none.
@@ -1238,10 +1335,13 @@ def approve(name: str, cap: str | None = None) -> int:
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
             return 1
+        lab, again = _with_keys(lab, revised.body, "poisson approve")
+        if lab is None:
+            return 1
         # The plan made again after the file was accepted is still the one that client planned:
         # it is shown as planned by whoever made the plan this command was given.
-        shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
-        plan = revised.body
+        shown = {**again, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = again
         _plan_lines(shown)
     if (plan.get("not_ready") or {}).get("reason") == "hosts_unagreed" and plan.get("job") is None:
         # The run would send a key where no person has agreed it may go: asked here, once, and
@@ -1259,6 +1359,9 @@ def approve(name: str, cap: str | None = None) -> int:
             agreed = None
         if agreed is None:
             return 1
+        lab, agreed = _with_keys(lab, agreed, "poisson approve")
+        if lab is None:
+            return 1
         shown = {**agreed, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
         plan = agreed
         _plan_lines(shown)
@@ -1269,8 +1372,11 @@ def approve(name: str, cap: str | None = None) -> int:
         if revised.status != 201:
             _say(f"poisson approve: {revised.sentence()}")
             return 1
-        shown = {**revised.body, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
-        plan = revised.body
+        lab, again = _with_keys(lab, revised.body, "poisson approve")
+        if lab is None:
+            return 1
+        shown = {**again, "made_by": plan.get("made_by"), "made_by_name": plan.get("made_by_name")}
+        plan = again
         _plan_lines(shown)
     while True:
         if not plan.get("ready"):
@@ -1278,9 +1384,11 @@ def approve(name: str, cap: str | None = None) -> int:
 
             held_back = plan.get("not_ready") or {}
             _say(f"not ready  {held_back.get('sentence') or ''}")
-            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "tool_missing") else None)
+            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "key_missing", "tool_missing", "prove_refused") else None)
             if isinstance(step, str) and step:
                 _say(f"next       {step}")
+                if held_back.get("reason") in AFTER_IT:
+                    _say(f"then       poisson approve {plan['name']}")
             return 1
         if not terminal:
             _say(SCRIPT_MODE)
@@ -1426,6 +1534,8 @@ def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then
         if isinstance(sentence, str) and sentence:
             shown = "".join(ch for ch in sentence if ch.isprintable())
             _say(f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{shown}")
+        for note in runs.notes(held):
+            _say(f"{'':<10}  {note}")
         if then is not None:
             _say(f"{'next':<10}  {then}")
     failures = runs.failures_line(held.get("progress"))

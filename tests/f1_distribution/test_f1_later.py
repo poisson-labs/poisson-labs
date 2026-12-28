@@ -51,13 +51,17 @@ def test_f1_15_the_requirements_hold_stage_1s(lab: Lab) -> None:
 def test_f1_15_this_release_has_its_row_in_the_list_of_releases(lab: Lab) -> None:
     rows = {row["version"]: s.canonical(row["requires"]) for row in s.releases()["releases"]}
     assert lab.wheel.version in rows, "add this release's row to f1_releases.json"
-    assert rows[lab.wheel.version] == lab.wheel.requirement_names
+    # `next` is what the source has gained since that release: the next release's row holds the
+    # names and empties the list.
+    gained = s.canonical(s.releases()["next"])
+    assert not gained & rows[lab.wheel.version], "a name of `next` is in this release's row already: empty the list"
+    assert rows[lab.wheel.version] | gained == lab.wheel.requirement_names
 
 
 def test_f1_15_the_list_of_releases_only_grows() -> None:
     rows = s.releases()["releases"]
     # 0.1.0a1 was never uploaded, so its row is this release's: the release that is uploaded
-    # first requires the twelve, `poisson-graph`, the demo's wheel and the four tools among them.
+    # first requires these twelve, `poisson-graph`, the demo's wheel and the four tools among them.
     assert rows[0] == {"version": "0.1.0a1", "requires": [
         "httpx", "mcp", "openai", "opentelemetry-api", "opentelemetry-sdk", "poisson-break", "poisson-graph", "poisson-labs-demo",
         "poisson-prove", "poisson-tasks", "poisson-trace", "requests",

@@ -45,18 +45,26 @@ NOT_PLACED = ("Poisson could not place this change in poisson.toml as it is now.
 KEEPS_COMMENTS = ("outcomes", "agent.paths")
 NEVER_ACCEPTED = "never accepted through Poisson"
 #: `[sweep]`'s `t_unit` and `horizon` as Poisson writes them for each kind of entry (`_render`).
-SWEEP_OF = {"call": {"t_unit": "calls", "horizon": 1}, "conversation": {"t_unit": "turns", "horizon": render.HORIZON}}
+SWEEP_OF = {"call": {"t_unit": "calls", "horizon": render.MODEL_CALLS}, "conversation": {"t_unit": "turns", "horizon": render.HORIZON}}
+#: What earlier versions wrote for a call. A file that holds it is as Poisson wrote it, and is left.
+SWEEP_BEFORE = {"call": {"t_unit": "calls", "horizon": 1}}
 #: Said once on a change of the entry's kind whose `[sweep]` holds a person's own values.
 SWEEP_LEFT = {
     "conversation": "[sweep] is not as Poisson wrote it, so it is left as it is: a conversation entry is counted with "
                     't_unit = "turns" and horizon equal to [conversation] horizon.',
-    "call": '[sweep] is not as Poisson wrote it, so it is left as it is: a call entry is counted with t_unit = "calls" and horizon = 1.',
+    "call": '[sweep] is not as Poisson wrote it, so it is left as it is: a call entry is counted with t_unit = "calls" '
+            f"and horizon = {render.MODEL_CALLS}.",
 }
 
 
 #: The keys of `[conversation]` a proposal writes with Poisson's provisional value: no evidence
 #: in the repo bears on them (the turn target is read from the repo, and is not one of them).
 PROVISIONAL_TURNS = ("horizon", "simuser_model", "customer_version")
+
+
+def _as_written(sweep: dict[str, Any], kind: str) -> bool:
+    """Whether `[sweep]` counts this kind of entry the way Poisson writes it, now or before."""
+    return any(all(sweep.get(k) == v for k, v in one.items()) for one in (SWEEP_OF[kind], SWEEP_BEFORE.get(kind, SWEEP_OF[kind])))
 
 
 def read_basis(folder: Path) -> dict[str, str]:
@@ -150,11 +158,10 @@ class _Look:
         if old is None or last is None or equal or None in (was, now) or was == now:
             return old, new, equal
         have = self.current.get("sweep") if isinstance(self.current.get("sweep"), dict) else None
-        if have is None or all(have.get(k) == v for k, v in SWEEP_OF[now].items()):
+        if have is None or _as_written(have, now):
             return old, new, equal                     # no `[sweep]`, or one that already counts the new kind
         found = toml_text.find(self.tables, "sweep", array=False)
-        ours = all(have.get(k) == v for k, v in SWEEP_OF[was].items())
-        if not ours or len(found) != 1 or found[0].start < last.own_end:
+        if not _as_written(have, was) or len(found) != 1 or found[0].start < last.own_end:
             self.sweep_left = SWEEP_LEFT[now]
             return old, new, equal
         sweep = found[0]

@@ -324,7 +324,9 @@ def test_f11_59_anthropics_cache_writes_are_billed_at_the_rows_cache_write_price
     assert wire.messages("user", "a customer's turn").status == 200
     refused = wire.messages("user", "one turn more")
     assert refused.status >= 400, "a request was answered after the cap, counted with the cache writes, was reached"
-    assert len(second.provider.got) == 1 and len(reached) == 1
+    assert len(second.provider.got) == 1
+    s.until(lambda: reached)            # `on_cap` is called once the refusal is sent, so it may come after it
+    assert len(reached) == 1
 
 
 # ---------------------------------------------------------------- F11.52, F11.55: the older schema

@@ -1,6 +1,6 @@
 """The sentences of a run that stopped or failed for a reason of its calls' own: a call the
-gateway refused before it was sent, and a run whose every conversation ended in the system's
-own error.
+gateway refused before it was sent, a conversation stopped at the limit on its model calls, and
+a run whose every conversation ended in the system's own error.
 
 Each is built from what the gateway kept. With `names=False` a sentence holds no name read from
 the repo's setup (the model's), for a surface that gives names only as data.
@@ -22,6 +22,8 @@ ALL_ERRORED = "Every conversation ended in an error of the system's own: {n} of 
 HOST_REFUSED = " The model host answered HTTP {status} to {call}{said} A call its host refuses is not billed."
 ERROR_TYPE = " The first error was a {kind}."
 FIX = " Nothing was measured. Fix it and run this again."
+CALL_LIMIT = ("Your agent made more than {calls} in one conversation. That is the limit set by horizon under [sweep] in poisson.toml. "
+              "Raise it there and run this again.")
 
 
 def _money(value: Any) -> str | None:
@@ -76,14 +78,24 @@ def host_refused(rejected: Any, *, names: bool = True) -> str | None:
     return HOST_REFUSED.format(status=first.get("status"), call=_call(first.get("namespace"), first.get("model"), names), said=said).strip()
 
 
-def all_errored(count: int, rejected: Any = None, error_type: Any = None, *, names: bool = True, fix: bool = True) -> str:
+def call_limit(limit: Any) -> str | None:
+    """The sentence of a conversation stopped because its agent made more model calls than
+    `[sweep] horizon` allows: the limit, and the line to change. `None` with no such limit."""
+    n = _count(limit)
+    return None if n is None else CALL_LIMIT.format(calls=f"{n:,} model call{'' if n == 1 else 's'}")
+
+
+def all_errored(count: int, rejected: Any = None, error_type: Any = None, *, names: bool = True, fix: bool = True, limit: Any = None) -> str:
     """The sentence of a run whose every conversation ended in the system's own error: how
     many, and the reason: the first request a model host refused for what it said, with the
-    host's own message, else the kind of the first error."""
+    host's own message, else the kind of the first error. Where the first was stopped at the
+    `limit` on its model calls, that sentence alone: it says what happened and what to do."""
     said = ALL_ERRORED.format(n=count)
-    refused = host_refused(rejected, names=names)
+    refused, stopped = host_refused(rejected, names=names), call_limit(limit)
     if refused is not None:
         said += f" {refused}"
+    elif stopped is not None:
+        return stopped
     elif isinstance(error_type, str) and error_type.isidentifier():
         said += ERROR_TYPE.format(kind=error_type)
     return said + (FIX if fix else "")

@@ -333,6 +333,22 @@
       : [`This run used ${plural(n, "file")} poisson.toml does not name: `, ...first, `. Until ${they} added to the agent's paths there, the lab cannot tell this agent from one where ${differ}, so the run has no agent version.`]);
   }
 
+  /** Under a run in which conversations were stopped at the limit on their model calls: the
+   * limit, and the line that sets it. The words layer's `call_limit`, from a job's own sentence
+   * or from the conversations given. */
+  function callLimit(job, rows) {
+    const held = (rows || []).find((row) => typeof row.call_limit === "number");
+    const said = ((job || {}).result || {}).call_limit
+      || (held ? `Your agent made more than ${held.call_limit.toLocaleString("en-US")} model call${held.call_limit === 1 ? "" : "s"} in one conversation. That is the limit set by horizon under [sweep] in poisson.toml. Raise it there and run this again.` : null);
+    return typeof said === "string" ? h("p", { class: "pad small soft", "data-piece": "call-limit" }, said) : null;
+  }
+
+  /** Under the results of a run made while any answer at all was a success. The words layer's
+   * `ANY_ANSWER`. */
+  function anyAnswer(run) {
+    return run && run.any_answer === true ? h("p", { class: "pad small soft", "data-piece": "any-answer" }, "These results only tell an answer from no answer: poisson.toml has no rule yet for what a good answer is.") : null;
+  }
+
   function baseRow(s, baseline, width, others) {
     const run = baseline.run;
     if (width === 4) {
@@ -378,7 +394,7 @@
     // Everything else the page reads, asked for together: none of it waits on another.
     const [list, rows, setup, map, wording, plan, job, system, diff] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
-      everyRow(ctx, `/comparisons/${enc(c.name)}/rows`),
+      ctx.all(`/comparisons/${enc(c.name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
       ctx.post("/wording", { record: c.id, part: "verdict" }).catch(() => null),
@@ -558,6 +574,8 @@
       did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")),
         story.block,
         story.rest ? h("p", { class: "restline", "data-piece": "rest-line" }, story.rest) : null,
+        anyAnswer((c.runs || {}).after),
+        callLimit(job),
         h("div", { class: "statsrow" }, toggle), fold);
     }
 
@@ -586,19 +604,6 @@
 
   /** The place of a block in a change's story, before its heading. */
   function num(n) { return h("span", { class: "num", "aria-hidden": "true" }, String(n)); }
-
-  /** Every item of one of the server's lists of rows, in its order: each page, by its cursor. */
-  async function everyRow(ctx, path) {
-    const items = [];
-    let cursor = null;
-    for (;;) {
-      const page = await ctx.get(path, cursor ? { limit: 200, cursor } : { limit: 200 });
-      const got = (page && page.items) || [];
-      items.push(...got);
-      cursor = page && typeof page.next_cursor === "string" ? page.next_cursor : null;
-      if (!cursor || !got.length) return { items };
-    }
-  }
 
   // ------------------------------------------------------------------ a change, as a story
 
@@ -1073,7 +1078,7 @@
    * yes a person gave, and is named for it. A run the demo's own command started was started
    * without asking, so its second stage says that and names no approval. */
   async function runPanel(ctx, s, c, plan, job, after, before, panel, demo) {
-    const log = job ? await ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : null;
+    const log = job ? await ctx.maybeAll(`/jobs/${enc(job.name)}/log`) : null;
     if (!ctx.alive) return;
     const stage = (name, done, ...words) => h("div", { "data-stage": name, "data-done": done ? "true" : "false" }, h("b", {}, name), h("span", { class: "small" }, words));
     const started = job && job.started;
@@ -1375,9 +1380,9 @@
   PL.page("P3", async (ctx, r) => {
     const s = r.system;
     const [runs, plans, jobs, list, system] = await Promise.all([
-      ctx.get(`/systems/${enc(s)}/runs`, { limit: 200 }),
-      ctx.get(`/systems/${enc(s)}/plans`, { limit: 200 }),
-      ctx.get("/jobs", { system: s, limit: 200 }),
+      ctx.all(`/systems/${enc(s)}/runs`),
+      ctx.all(`/systems/${enc(s)}/plans`),
+      ctx.all("/jobs", { system: s }),
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
       ctx.maybe(`/systems/${enc(s)}`),
     ]);
@@ -1555,9 +1560,11 @@
     const isCompare = /-arm-\d+$/.test(run.name);
     // A run read for no change (one conversation of each scenario) still ended some way: its
     // conversations' outcomes, counted from the run's own rows.
-    const smokeRows = run.role === "smoke" ? await ctx.maybe(`/runs/${enc(run.name)}/rows`, { limit: 200 }) : null;
+    const errors = ((((run.prove || {}).outcomes || {}).by_name) || {}).app_error > 0;
+    const smokeRows = run.role === "smoke" || errors ? await ctx.maybeAll(`/runs/${enc(run.name)}/rows`) : null;
     if (!ctx.alive) return;
-    const ended = endedWords(smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : []);
+    const ownRows = smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : [];
+    const ended = run.role === "smoke" ? endedWords(ownRows) : null;
     const sideOf = experimentOf(run);
     return show(ctx, "P4", "done", head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), PL.titleOf(r), badge("done", "neutral")),
       h("p", { class: "lead", "data-lead": true }, isCompare ? "This run finished. Its change is not among the 10 kept on this machine." : "This run finished."),
@@ -1565,7 +1572,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ]), noVersion(run)),
+      ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
@@ -1594,10 +1601,10 @@
       ctx.maybe(`/systems/${enc(s)}/map`),
       plan.kind === "compare" && !plan.from_node && (!plan.arm || plan.arm.kind === "working_tree")
         ? ctx.post(`/systems/${enc(s)}/downstream`, { ask: "working_tree" }).catch(() => null) : Promise.resolve(null),
-      job && job.status === "failed" ? ctx.maybe(`/jobs/${enc(job.name)}/log`, { limit: 200 }) : Promise.resolve(null),
+      job && job.status === "failed" ? ctx.maybeAll(`/jobs/${enc(job.name)}/log`) : Promise.resolve(null),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       // Each of its runs' conversations finished so far: a side not started yet has none.
-      running ? Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))) : Promise.resolve(null),
+      running ? Promise.all(runNames.map((name) => ctx.maybeAll(`/runs/${enc(name)}/rows`))) : Promise.resolve(null),
     ]);
     if (!ctx.alive) return;
     // An experiment that has ended: its record, with Prove's word and sentence, and each side's
@@ -1606,7 +1613,7 @@
     const ended = plan.kind === "experiment" && (pageState === "done" || pageState === "capped");
     const [found, sideRows] = ended ? await Promise.all([
       ctx.maybe(`/experiments/${enc(plan.name)}`),
-      Promise.all(runNames.map((name) => ctx.maybe(`/runs/${enc(name)}/rows`, { limit: 200 }))),
+      Promise.all(runNames.map((name) => ctx.maybeAll(`/runs/${enc(name)}/rows`))),
     ]) : [null, null];
     if (!ctx.alive) return;
     const title = PL.titleOf(r);
@@ -1736,6 +1743,7 @@
         const missing = (plan.keys || []).filter((k) => k.found === false);
         words.push(h("p", { class: "lead", "data-lead": true }, kindWord, compares, " Nothing has run and nothing has been spent."),
           h("div", { class: "callout" }, h("b", {}, "Not ready"), h("span", {}, (plan.not_ready || {}).sentence || "This plan is not ready."),
+            nextStep((plan.not_ready || {}).next),
             missing.length ? h("span", {}, missing.map((k) => [h("code", {}, k.name), PL.team && PL.team.on() ? PL.team.KEY_NOT_SET : " is not set where poisson up was started. "])) : null));
       }
     } else if (pageState === "expired") {
@@ -1902,6 +1910,13 @@
           h("td", { "data-piece": "word" }, wordOf(id) ? badge(wordOf(id), toneOf(wordOf(id))) : h("span", { class: "mut" }, "none"))))))) : null);
   }
 
+  // A not-ready plan's next step, as the terminal and the chat print it. One that is not a line to
+  // type (the smoke that measures a plan) is a button of the page.
+  function nextStep(next) {
+    if (typeof next !== "string" || !next) return null;
+    return h("span", {}, next.startsWith("/") ? "Next, in the chat: " : "Next: ", h("code", {}, next));
+  }
+
   /** Change the plan: its scenarios and its cap, planned again (`/plans/{plan}/revise`). It starts nothing. */
   function changeThePlan(ctx, s, plan, every) {
     const b = h("button", { type: "button", class: "btn2", "aria-expanded": "false" }, "Change the plan");
@@ -1956,8 +1971,8 @@
       if (now.status !== job.status) { PL.render(); return; }
       const rows = await Promise.all(runNames.map(async (name) => {
         try {
-          const page = await PL.call(null, "GET", `/runs/${enc(name)}/rows`, { query: { limit: 200 } });
-          return page && Array.isArray(page.items) ? page.items : null;
+          const list = await PL.wholeList((path, query) => PL.call(null, "GET", path, { query }), `/runs/${enc(name)}/rows`);
+          return list && Array.isArray(list.items) ? list.items : null;
         } catch (e) { return null; }
       }));
       if (!ctx.alive) return;
@@ -1996,7 +2011,7 @@
     }
     const [list, rows, setup, map] = await Promise.all([
       ctx.get(`/systems/${enc(s)}/comparisons`, { limit: 200 }),
-      ctx.get(`/runs/${enc(name)}/rows`, { limit: 200 }),
+      ctx.all(`/runs/${enc(name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
     ]);
@@ -2047,7 +2062,7 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), noVersion(run), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      ]), anyAnswer(run), noVersion(run), callLimit(null, all), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
       typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),
@@ -2076,8 +2091,8 @@
     const items = list.items || [];
     const [details, pairsOf, rows] = await Promise.all([
       Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
-      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { limit: 200 }))),
-      base && base.run ? ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { limit: 200 }) : Promise.resolve(null),
+      Promise.all(items.map((c) => ctx.maybeAll(`/comparisons/${enc(c.name)}/rows`))),
+      base && base.run ? ctx.maybeAll(`/runs/${enc(base.run.name)}/rows`) : Promise.resolve(null),
     ]);
     if (!ctx.alive) return;
     const success = successOf(setup);
@@ -2134,12 +2149,12 @@
     const items = list.items || [];
     const [details, pairsOf, map, base] = await Promise.all([
       Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}`))),
-      Promise.all(items.map((c) => ctx.maybe(`/comparisons/${enc(c.name)}/rows`, { scenario: id, limit: 200 }))),
+      Promise.all(items.map((c) => ctx.maybeAll(`/comparisons/${enc(c.name)}/rows`, { scenario: id }))),
       ctx.maybe(`/systems/${enc(s)}/map`),
       ctx.maybe(`/systems/${enc(s)}/baseline`),
     ]);
     if (!ctx.alive) return;
-    const baseRows = base && base.run ? await ctx.maybe(`/runs/${enc(base.run.name)}/rows`, { scenario: id, limit: 200 }) : null;
+    const baseRows = base && base.run ? await ctx.maybeAll(`/runs/${enc(base.run.name)}/rows`, { scenario: id }) : null;
     const asked = r.q.get("change");
     const chosen = (asked ? items.find((c) => numberOf(c.name) === asked || c.name === asked) : items[0]) || null;
     const chosenAt = chosen ? items.indexOf(chosen) : -1;
@@ -2148,7 +2163,7 @@
     const pairsFor = (i) => (((pairsOf[i] && pairsOf[i].items) || []).filter((p) => p.scenario === id).sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0)));
     const pairs = chosenAt >= 0 ? pairsFor(chosenAt) : [];
     const after = chosenDetail && chosenDetail.runs && chosenDetail.runs.after ? chosenDetail.runs.after.name : null;
-    const afterRows = after ? await ctx.maybe(`/runs/${enc(after)}/rows`, { scenario: id, limit: 200 }) : null;
+    const afterRows = after ? await ctx.maybeAll(`/runs/${enc(after)}/rows`, { scenario: id }) : null;
     if (!ctx.alive) return;
 
     // the badge: the newest change that moved this scenario, by its cell's own word
@@ -2314,7 +2329,7 @@
     const s = r.system;
     const runName = r.run;
     const [rows, run, setup, map] = await Promise.all([
-      ctx.get(`/runs/${enc(runName)}/rows`, { limit: 200 }),
+      ctx.all(`/runs/${enc(runName)}/rows`),
       ctx.maybe(`/runs/${enc(runName)}`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
@@ -2430,7 +2445,7 @@
           place >= 0 && failing.length ? h("span", { class: "small", "data-piece": "place" }, `${place + 1} of ${failing.length} that did not resolve`) : null,
           copyAsText, primary]),
       sideLine,
-      toolLine ? h("div", { class: "sheet" }, toolLine) : null,
+      toolLine ? h("div", { class: "sheet" }, toolLine, callLimit(null, [doc])) : null,
       h("div", { class: "sheet" }, band([
         ["ended-at", "The step it ended at", doc.ended_at ? h("span", {}, h("code", {}, doc.ended_at), stepAt >= 0 ? h("small", {}, ` step ${stepAt + 1}`) : null) : h("span", { class: "mut" }, "no step recorded")],
         ["steps", "Steps", side ? h("span", { "data-piece": "steps-sides" }, `Before ${(side === "before" ? steps : pairDoc.steps || []).length} · After ${(side === "after" ? steps : pairDoc.steps || []).length}`)

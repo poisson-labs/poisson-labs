@@ -175,6 +175,12 @@ class Session:
         self._repo_choice = False
         #: Whether the first run's one conversation has been offered and not yet started.
         self._first_owed = False
+        #: The smoke the last plan named, held back until its scenarios are measured: what
+        #: `/plan smoke` runs until one is started.
+        self._unmeasured: dict[str, Any] | None = None
+        #: The line of the last baseline that was held back: at the size Prove asked for, else as it
+        #: was typed. It is offered where `/plan baseline` would be, until a baseline is ready.
+        self._baseline: str | None = None
         #: The keys the first run's keys step found missing, asked for after its lines.
         self._missing: list[str] = []
         self.results = Results(self)
@@ -233,6 +239,8 @@ class Session:
             self.out.emit([BLANK])
             # The last step: the demo repo, or the folder the chat was started in.
             self._ask_repo(text.setup_header("the repo"))
+        else:
+            self._server_of_this_version()
         if first:
             self.files.write_first_run(__version__)
         folder = self._lab("folder", folder=_shown(self.folder), system=system) if system else self._lab("folder", folder=_shown(self.folder))
@@ -325,12 +333,43 @@ class Session:
         said: list[str] = []
         try:
             lab = lab_client.started("chat", port=lambda port: self.out.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]),
-                                     failed=said.append)
+                                     tell=lambda line: self.out.emit([Item(text=line, style="dim")]), failed=said.append)
         except Exception:  # noqa: BLE001 - the first run goes on without a server
             lab = None
         if lab is None:
             self.out.emit([Item(prefix="note: ", text=text.SERVER_NOT_STARTED, lead="yellow"),
                            *(under(clean(line)) for line in said if line)])
+
+    def _server_of_this_version(self) -> None:
+        """After an upgrade, a server the release before started is still the one running: it is started
+        again as this version, or left while a run is going on, and one dim line says which. Nothing
+        is started where none is running."""
+        from poisson_labs.server import client as lab_client
+
+        try:
+            lab = lab_client.find("chat")
+            if lab is not None:
+                lab_client.current(lab, tell=lambda line: self.out.emit([Item(text=line, style="dim")]))
+        except Exception:  # noqa: BLE001, S110 - the chat opens whatever the server is
+            pass
+
+    def _with_keys(self, lab: Any, plan: dict) -> tuple[Any, dict]:
+        """A plan that waits for a key this chat's shell has and the running server, started before it
+        was set, does not: the server is started again with it, one dim line says so, and the same
+        plan is read again. With a run going on it is left, and the line says what to do."""
+        from urllib.parse import quote
+
+        from poisson_labs.server import client as lab_client
+
+        held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        if held.get("reason") != "key_missing":
+            return lab, plan
+        again = lab_client.with_keys(lab, [one for one in held.get("names") or [] if isinstance(one, str)],
+                                     tell=lambda line: self.out.emit([Item(text=line, style="dim")]))
+        if again is None or again is lab:
+            return lab, plan
+        read = again.get(f"/plans/{quote(str(plan.get('name')), safe='')}")
+        return again, read.body if read.ok and isinstance(read.body, dict) else plan
 
     def _keys(self) -> list[Item]:
         """The keys step: each key variable by name, found or missing, and what it is for. It
@@ -537,7 +576,8 @@ class Session:
         from poisson_labs.server import client as lab_client
 
         self.next = None
-        lab = lab_client.started("chat", port=lambda port: self.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]))
+        lab = lab_client.started("chat", port=lambda port: self.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]),
+                                 tell=lambda line: self.emit([Item(text=line, style="dim")]))
         if lab is None:
             self.emit([Item(prefix=text.REFUSED.ljust(10) + "  ", text=text.REPO_NOT_READ if choice == "2" else text.REPO_NO_SERVER)])
             return
@@ -641,14 +681,14 @@ class Session:
         return demo if isinstance(demo, dict) else None
 
     def ended(self, lab: Any, before: Any, kind: Any = None) -> None:
-        """A followed job that ended done: the verdict's answer, why a full run has no agent version
+        """A followed job that ended done: the verdict's answer, what there is to say of a full run
         where that answer is an older change's, and on a demo system, after the
         baseline, the one line that says the demo made its edit, with the edit's label and file
         from the demo's record. When the edit was not made, the patch's path and the one command
         that applies it are printed in its place."""
         self.results.run("/verdict", [], None)
         if kind == "baseline" and self.results.last_verdict is not None:
-            self.results.no_version()
+            self.results.of_the_run()
         if not isinstance(before, dict):
             return
         after = self._demo_of(lab) or {}
@@ -745,6 +785,11 @@ class Session:
             return
         self.emit([Item(prefix=clean(prefix), text=clean(said), value=bool(prefix), whole=bool(prefix)) for prefix, said in lines])
 
+    def next_line(self, step: str | None) -> str | None:
+        """An answer's next step as this chat offers it: a baseline that was held back is offered
+        again as it would start, never as the line that was refused."""
+        return self._baseline if step == "/plan baseline" and self._baseline is not None else step
+
     def _plan(self, args: list[str], question: str | None = None, *, first: bool = False) -> None:
         """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario; with `--reached`, those
         the change reaches or whose reach is not known) makes one plan and shows it, every figure the plan's own. Only `y` typed at a terminal at that
@@ -763,7 +808,9 @@ class Session:
         kind, rest = (args[0] if args else None), args[1:]
         # The first run's one conversation is owed until it is started: a `/plan smoke` typed
         # in the same chat after its plan was not ready, or was answered no, is that conversation.
-        first = first or (self._first_owed and kind == "smoke" and not rest)
+        # After a plan held back for scenarios not measured, it is the smoke that plan named.
+        measures = self._unmeasured if kind == "smoke" and not rest and not first else None
+        first = first or (measures is None and self._first_owed and kind == "smoke" and not rest)
         fix = None
         if kind == "pin":
             self._plan_pin(rest)
@@ -824,7 +871,7 @@ class Session:
             if fix.old_size is not None:
                 body["old_replicates"] = int(fix.old_size)
         else:
-            body = plain
+            body = plain if measures is None else measures
         made = lab.post(f"/systems/{quote(str(self.system), safe='')}/plans", body)
         if experiment is not None and experiment.detect is None and made.status == 400:
             self.emit([Item(prefix="not ready".ljust(10) + "  ", text=experiment_words.REASONS["no_detectable_change"])])
@@ -834,8 +881,15 @@ class Session:
                           text=clean(made.sentence()))] if isinstance(made.body, dict) or made.body is None else []
             self.emit(items or [Item(text=clean(made.sentence()))])
             return
-        plan = made.body
+        lab, plan = self._with_keys(lab, made.body)
         ready = plan.get("ready") is True
+        waits = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        if kind == "baseline":
+            step = waits.get("next")
+            sized = isinstance(step, str) and step.startswith("/plan baseline ")
+            self._baseline = None if ready else step if sized else " ".join(["/plan", *args])
+        if measures is None:
+            self._unmeasured = waits["next"] if waits.get("reason") == "not_measured" and isinstance(waits.get("next"), dict) else None
         worded = fix is not None or experiment is not None
         if worded:
             # The plan's lines, as the words layer writes them: the plan line, then its rows.
@@ -853,10 +907,13 @@ class Session:
             if first and (plan.get("calls") == "recorded replies" or RECORDED in (plan.get("says") or [])):
                 self.emit([as_given(" " * 11 + RECORDED)])
         if not ready and not worded:
-            held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
-            items = [Item(prefix="not ready".ljust(10) + "  ", text=clean(str(held.get("sentence") or "")))]
-            if isinstance(held.get("next"), str):
-                items += rows("next", [held["next"]])
+            items = [Item(prefix="not ready".ljust(10) + "  ", text=clean(str(waits.get("sentence") or "")))]
+            if isinstance(waits.get("next"), str):
+                items += rows("next", [waits["next"]])
+                if waits.get("reason") in setup_cli.AFTER_IT:
+                    items += rows("then", [f"poisson approve {plan.get('name')}"])
+            elif self._unmeasured is not None:
+                items += rows("next", ["/plan smoke"])
             self.emit(items)
         if self.out.script:
             self.emit([Item(prefix="note: ", text=SCRIPT_MODE, lead="yellow")])
@@ -867,6 +924,7 @@ class Session:
         if began is None:
             return
         job, demo = began
+        self._unmeasured = None
         # Its line is drawn under what was printed until it ends; the run is the server's. The
         # first run's one conversation is followed as every run is, and answered with its count.
         if first:

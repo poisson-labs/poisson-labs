@@ -75,9 +75,9 @@ SDK = "mcp"
 SDK_BOUND = ">=2.3,<3"
 #: The two requirement names the lab started with. A name outside these was added later (F1.19).
 STAGE_1 = frozenset({UPSTREAM, SDK})
-#: The twelve the plain install requires, and the one that carries the Python marker.
+#: The thirteen the plain install requires, and the one that carries the Python marker.
 STAGE_5 = frozenset({UPSTREAM, SDK, "opentelemetry-api", "opentelemetry-sdk", "httpx", "requests", "openai",
-                     "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-labs-demo"})
+                     "openinference-instrumentation-openai", "poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break", "poisson-labs-demo"})
 MARKED = frozenset({"poisson-tasks"})
 MARKER = 'python_version < "3.14"'
 #: F1.16: the names that may carry an upper bound.

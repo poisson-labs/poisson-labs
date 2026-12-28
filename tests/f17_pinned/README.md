@@ -286,6 +286,7 @@ from the conversation's root span.
 | `test_f17_play.py` | PT.51 to PT.58, PT.62 to PT.64, PT.68 |
 | `test_f17_words.py` | PT.59, PT.60, PT.67, and the worked examples for PT.11, PT.27, PT.28, PT.50 and PT.68 |
 | `test_f17_journey.py` | PT.69, PT.70 |
+| `test_f17_waited_for_a_key.py` | a pin plan that waited for its key is ready once the key is there |
 | `test_f17_finding_read.py` | how the pin plan reads a Break finding, in a child process |
 | `f17_support.py` | the bench, the world, the stand-in system, snapshots, the clients as child processes |
 | `f17_gateway.py` | the hosts, the stand-in gateway, recorder and replayer, and the watch on a build's recorder |

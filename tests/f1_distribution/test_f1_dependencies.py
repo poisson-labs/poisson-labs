@@ -27,21 +27,25 @@ from packaging.utils import canonicalize_name
 import f1_support as s
 from f1_support import Lab
 
-#: The plain install's five new requirements: the floor, and the release it is the minor of.
+#: The plain install's six new requirements: the floor, and the release it is the minor of.
 ADDED = {
     "opentelemetry-api": (">=1.45", "1.45.2"),
     "opentelemetry-sdk": (">=1.45", "1.45.2"),
     "httpx": (">=0.29", "0.29.0"),
     "requests": (">=2.34.2", "2.34.2"),
     "openai": (">=3.60", "3.60.0"),
+    "openinference-instrumentation-openai": (">=0.1.61", "0.1.61"),
 }
 #: The floors that are the release itself, not its minor, and why.
-AT_THE_RELEASE = {"requests": "the ragas extra's instructor requires requests>=2.34.2"}
+AT_THE_RELEASE = {
+    "requests": "the ragas extra's instructor requires requests>=2.34.2",
+    "openinference-instrumentation-openai": "the framework table names 0.1.61 (harness/frameworks.py)",
+}
 #: The demo's wheel: required at one exact version, so the lab and its recorded demo are one pair.
 DEMO = ("poisson-labs-demo", "0.1.1")
 #: The four other tools one install brings (test_f1_one_install_built.py holds each one's line).
 TOOLS = ("poisson-prove", "poisson-trace", "poisson-tasks", "poisson-break")
-#: The plain install's requirements, all twelve.
+#: The plain install's requirements, all thirteen.
 PLAIN = frozenset({s.UPSTREAM, s.SDK, *ADDED, DEMO[0], *TOOLS})
 #: The open harness's two extras, each bringing exactly its own package.
 NEW_EXTRAS = {"deepeval": (">=4.3", "4.3.6"), "ragas": (">=0.4", "0.4.4")}
@@ -83,7 +87,7 @@ def _sdist_requires(lab: Lab) -> list[Requirement]:
 def test_f1_g1_the_plain_install_requires_exactly_the_eight(lab: Lab) -> None:
     lines = _plain(lab.wheel.requires)
     assert sorted(canonicalize_name(one.name) for one in lines) == sorted(PLAIN), [str(one) for one in lines]
-    assert lab.wheel.requirement_names == PLAIN and len(PLAIN) == 12
+    assert lab.wheel.requirement_names == PLAIN and len(PLAIN) == 13
 
 
 def test_f1_g1_the_demo_is_required_at_one_exact_version(lab: Lab) -> None:
@@ -173,8 +177,8 @@ def test_f1_g1_no_line_but_its_own_names_a_new_extras_package(lab: Lab, extra: s
 
 
 def test_f1_g1_no_other_requirement_or_extra(lab: Lab) -> None:
-    """Every Requires-Dist line is one of the plain install's eight or one extra's one package:
-    twelve lines in all."""
+    """Every Requires-Dist line is one of the plain install's thirteen or one extra's one
+    package: seventeen lines in all."""
     seen: list[tuple[str, str]] = []
     for required in lab.wheel.requires:
         name = canonicalize_name(required.name)
@@ -185,7 +189,7 @@ def test_f1_g1_no_other_requirement_or_extra(lab: Lab) -> None:
         assert len(extras) == 1, str(required)
         seen.append((extras[0], name))
     assert sorted(seen) == sorted([("", name) for name in PLAIN] + list(EXTRAS.items()))
-    assert len(lab.wheel.metadata.get_all("Requires-Dist") or []) == 16
+    assert len(lab.wheel.metadata.get_all("Requires-Dist") or []) == 17
 
 
 # --- lane I: what a plain install brings ----------------------------------------------------------

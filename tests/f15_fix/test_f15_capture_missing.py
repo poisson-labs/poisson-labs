@@ -43,3 +43,16 @@ def test_a_fix_plan_with_no_capture_installed_is_not_ready_and_starts_nothing(wo
     refused = world.start(plan["name"])
     assert refused.status == 409 and refused.json["reason"] == "not_ready", refused.json
     assert all(s["dry_run"] for s in world.sweeps()), "a sweep that is not a dry run was started"
+
+
+def test_the_same_plan_starts_once_the_package_is_installed(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The package is no part of the plan, so installing it is enough: the plan is read again as
+    ready, at the size, price and cap it was shown with, and it starts."""
+    with monkeypatch.context() as gone:
+        nothing_installed(gone)
+        plan = world.plan().must_be(201).json
+    assert plan["not_ready"]["reason"] == "capture_missing"
+    now = world.api.get(f"/plans/{plan['name']}").must_be(200).json
+    assert now["ready"] is True and now["not_ready"] is None
+    assert [now[key] for key in ("episodes", "estimate_usd", "cap_usd", "fix")] == [plan[key] for key in ("episodes", "estimate_usd", "cap_usd", "fix")]
+    world.start(plan["name"]).must_be(202)
