@@ -259,6 +259,73 @@ def test_a_phrase_is_found_in_any_capitals_and_means_only_itself(tmp_path: Path,
     assert counted(held, wrap(bad)) == "unresolved", held.rules
 
 
+@pytest.fixture(scope="module")
+def of_a_dict(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    """The outcome of a dict under the first rule for a phrase, for an agent that returns one."""
+    text = s.propose(desk(tmp_path_factory.mktemp("dict") / "desk", IN_A_DICT).folder)["text"]
+
+    def outcome(phrase: str, answer: Any) -> str:
+        table = s.toml(first.begun(text, phrase))
+        said = next(one for one in table["rule"] if one["when"] == "result_regex")
+        return str(said["outcome"] if re.search(said["value"], rules.output_text(answer)) else table["outcomes"]["default"])
+
+    return outcome
+
+
+@pytest.mark.parametrize(("phrase", "answer"), [
+    ("order", {"order": "B20", "reply": ""}),
+    ("order", {"order_id": 7, "reply": "It is on its way."}),
+    ("order", {"rows": [{"my order": "B20"}], "reply": "yes", "order": None}),
+    ("id\": \"B", {"id": "B20"}),
+    ("B20, ", {"a": "B20", "b": "C"}),
+    ("2014", {"reply": "It left \u2014 yes."}),
+    ("u2014", {"reply": "It left \u2014 yes."}),
+    ("new", {"reply": "Hello.\new days"}),
+    ("true", {"true": "no", "reply": "yes"}),
+    ("7", {"7": "no", "reply": "yes"}),
+])
+def test_a_word_that_is_only_a_keys_name_or_how_a_dict_is_written_is_not_in_the_answer(of_a_dict: Any, phrase: str, answer: Any) -> None:
+    assert of_a_dict(phrase, answer) == "unresolved"
+
+
+@pytest.mark.parametrize(("phrase", "answer"), [
+    ("order", {"order": "none", "reply": "Your ORDER is on its way."}),
+    ("order", {"rows": [{"order": ""}, {"x": ["a", "my order"]}]}),
+    ("order", {"reply": "an \"order\": sent"}),
+    ("new", {"reply": "See C:\\New for it."}),
+    ("\u2014 yes", {"reply": "It left \u2014 YES."}),
+    ("\u00c9t\u00e9", {"reply": "l'\u00e9T\u00c9"}),
+    ("\U0001f4e6", {"reply": "sent \U0001f4e6"}),
+    ("true", {"approved": True, "reply": ""}),
+    ("42.5", {"total": 42.5}),
+    ("42", {"order": 1, "total": 42}),
+])
+def test_a_word_in_a_value_is_wherever_the_value_is(of_a_dict: Any, phrase: str, answer: Any) -> None:
+    assert of_a_dict(phrase, answer) == "resolved"
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u2003", "\u3000", "\u2028", "\x0b", "\x1c", "\x1f", "\x85", " \t\r\n\f"])
+def test_a_space_of_any_kind_is_no_answer_in_a_dict_as_it_is_none_as_text(of_a_dict: Any, space: str) -> None:
+    assert re.search(first.EMPTY, space)
+    assert of_a_dict("", {"reply": space, "tokens": 3}) == "no_answer"
+    assert of_a_dict("", {"reply": space + "yes"}) == "answered"
+
+
+def test_a_long_dict_is_searched_at_once(of_a_dict: Any) -> None:
+    for answer in ({"rows": [{"order": 1}] * 20_000, "z": "no"}, {"z": "orde" * 50_000}, {"order " * 2_000: "no"}, {"z": "\\" * 100_000}):
+        began = time.perf_counter()
+        assert of_a_dict("order", answer) == "unresolved"
+        assert time.perf_counter() - began < 1.0
+
+
+def test_a_dicts_text_has_its_letters_as_they_are() -> None:
+    """What `result_contains`, `result_regex` and a metric read of it."""
+    from poisson_labs.harness import adapters
+
+    answer = {"b": "It left \u2014 caf\u00e9 \U0001f4e6", "a": 1}
+    assert rules.output_text(answer) == '{"a": 1, "b": "It left \u2014 caf\u00e9 \U0001f4e6"}' == adapters._text(answer)
+
+
 @pytest.mark.parametrize(("phrase", "line"), [
     ("on its way", "value = '(?i)on its way'   # (?i): in any capitals"),
     ("$4.50", r"value = '(?i)\$4\.50'   # (?i): in any capitals"),

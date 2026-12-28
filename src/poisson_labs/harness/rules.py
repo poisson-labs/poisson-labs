@@ -69,11 +69,12 @@ def load_adapter(name: str | None) -> Any:
 
 
 def output_text(output: Any) -> str:
-    """What the text rules read: the string itself, or a dict as sorted JSON."""
+    """What the text rules read: the string itself, or a dict as sorted JSON with its letters as
+    they are, so that a word is found in a dict as it is in a string."""
     if isinstance(output, str):
         return output
     if isinstance(output, Mapping):
-        return json.dumps(output, sort_keys=True, default=str)
+        return json.dumps(output, sort_keys=True, default=str, ensure_ascii=False)
     return ""
 
 
