@@ -175,6 +175,9 @@ class Session:
         self._repo_choice = False
         #: Whether the first run's one conversation has been offered and not yet started.
         self._first_owed = False
+        #: The smoke the last plan named, held back until its scenarios are measured: what
+        #: `/plan smoke` runs until one is started.
+        self._unmeasured: dict[str, Any] | None = None
         #: The keys the first run's keys step found missing, asked for after its lines.
         self._missing: list[str] = []
         self.results = Results(self)
@@ -797,7 +800,9 @@ class Session:
         kind, rest = (args[0] if args else None), args[1:]
         # The first run's one conversation is owed until it is started: a `/plan smoke` typed
         # in the same chat after its plan was not ready, or was answered no, is that conversation.
-        first = first or (self._first_owed and kind == "smoke" and not rest)
+        # After a plan held back for scenarios not measured, it is the smoke that plan named.
+        measures = self._unmeasured if kind == "smoke" and not rest and not first else None
+        first = first or (measures is None and self._first_owed and kind == "smoke" and not rest)
         fix = None
         if kind == "pin":
             self._plan_pin(rest)
@@ -858,7 +863,7 @@ class Session:
             if fix.old_size is not None:
                 body["old_replicates"] = int(fix.old_size)
         else:
-            body = plain
+            body = plain if measures is None else measures
         made = lab.post(f"/systems/{quote(str(self.system), safe='')}/plans", body)
         if experiment is not None and experiment.detect is None and made.status == 400:
             self.emit([Item(prefix="not ready".ljust(10) + "  ", text=experiment_words.REASONS["no_detectable_change"])])
@@ -870,6 +875,9 @@ class Session:
             return
         lab, plan = self._with_keys(lab, made.body)
         ready = plan.get("ready") is True
+        waits = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        if measures is None:
+            self._unmeasured = waits["next"] if waits.get("reason") == "not_measured" and isinstance(waits.get("next"), dict) else None
         worded = fix is not None or experiment is not None
         if worded:
             # The plan's lines, as the words layer writes them: the plan line, then its rows.
@@ -887,12 +895,13 @@ class Session:
             if first and (plan.get("calls") == "recorded replies" or RECORDED in (plan.get("says") or [])):
                 self.emit([as_given(" " * 11 + RECORDED)])
         if not ready and not worded:
-            held = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
-            items = [Item(prefix="not ready".ljust(10) + "  ", text=clean(str(held.get("sentence") or "")))]
-            if isinstance(held.get("next"), str):
-                items += rows("next", [held["next"]])
-                if held.get("reason") in setup_cli.AFTER_IT:
+            items = [Item(prefix="not ready".ljust(10) + "  ", text=clean(str(waits.get("sentence") or "")))]
+            if isinstance(waits.get("next"), str):
+                items += rows("next", [waits["next"]])
+                if waits.get("reason") in setup_cli.AFTER_IT:
                     items += rows("then", [f"poisson approve {plan.get('name')}"])
+            elif self._unmeasured is not None:
+                items += rows("next", ["/plan smoke"])
             self.emit(items)
         if self.out.script:
             self.emit([Item(prefix="note: ", text=SCRIPT_MODE, lead="yellow")])
@@ -903,6 +912,7 @@ class Session:
         if began is None:
             return
         job, demo = began
+        self._unmeasured = None
         # Its line is drawn under what was printed until it ends; the run is the server's. The
         # first run's one conversation is followed as every run is, and answered with its count.
         if first:

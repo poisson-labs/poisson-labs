@@ -173,6 +173,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   an environment. They say which Pythons the lab needs and make the environment first, and
   `uv tool install` stands beside them for a machine with uv, with the Python to take: left to itself uv
   takes the newest it finds, and on 3.14 an install has no Tasks.
+- **`/plan smoke` measures the scenarios a plan is held back for.** A first baseline of two scenarios or
+  more waits until each has one measured conversation. The chat named no next step, and `/plan smoke` ran
+  the first scenario each time it was typed, so that baseline could not be started from the chat. The plan
+  now says `/plan smoke`, and that runs the scenarios it named.
 
 ## 0.1.4 — 2026-12-26
 
