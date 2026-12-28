@@ -29,6 +29,29 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Changed
 
+- **The answer to a change starts with what got worse.** Its first line names the scenarios
+  ("1 of 4 scenarios got worse: heating-credit"), and the outcome where only another outcome than
+  the success moved. The chat, `poisson approve`, the change's page, a pull request's comment and
+  the `verdict` tool say the same sentences.
+- A scenario's two figures are of the conversations both runs have. Conversations that ended in an
+  error are said beside them, and a scenario with no result is named first.
+- A scenario whose outcome moved, but not clearly enough to count, is said in a line of its own.
+- **When files changed after a change was measured, the first line says so** and names them. The
+  next step is then `/plan compare`.
+- **After a fix, the first thing said is whether the scenario is back**, in the chat, at the
+  terminal, on the page and in the `fix_check` tool.
+- The sentence on what a run can miss now reads "This run catches a change of 17.2 points or more at
+  least 4 times in 5, and can miss a smaller one." It is on the first screen where nothing moved,
+  and in `/stats` and "How sure" otherwise. After an experiment, `/stats` shows that experiment's
+  figures.
+- `poisson approve` ends with the chat's answer and the link to the change's page.
+- The first `/plan baseline` is made at the size Prove asks for when `poisson.toml` holds the
+  placeholder size, and the plan says so.
+- The change's page has the answer under its title, and shows a setup file that is the same on both
+  sides as one closed line. It says "scenarios" where it said "requests".
+- The change's page shows what the customer was told also where the agent's own code wrote it, for
+  runs made with this version. The answer is kept on this machine under the same setting as the
+  rest of the text.
 - **`poisson init` can finish for an agent that answers in its own words.** Such an agent has no fixed
   reply, so its code does not say which answers are good, and `init` stopped after its last block. It
   now asks one question, and so does the chat's first setup: a word or phrase that every good answer
@@ -101,6 +124,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
+- After a smoke, at the end of `poisson approve` and in `/fixcheck`, the next step can be typed as it
+  is printed.
+- The line on `fail_on` is there only when `poisson.toml` has a `fail_on`.
+- `/plan fix` says what to do when the edit it would check was never committed.
+- `/stats` rounds its percentages to two decimals.
+- When the lab's server is started again and a key was set only for the old one, the lab names the
+  key.
 - `poisson setup` keeps each path you added to the agent's `paths` while the file is there. It
   used to propose its own list in the place of yours, which took your file out.
 - `poisson setup` can place a changed set of fixed replies in the `poisson.toml` that `init` wrote,
