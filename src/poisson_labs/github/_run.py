@@ -111,11 +111,12 @@ def _text(amount: Decimal) -> str:
     return format(amount, "f")
 
 
-def result_call_limit(job: Mapping[str, Any]) -> str | None:
-    """What a finished job says of conversations stopped at the limit on their model calls, for
-    the summary; `None` when none was."""
+def result_says(job: Mapping[str, Any], note: str) -> str | None:
+    """What a finished job says of its results beside them, for the summary: `call_limit`, that
+    conversations were stopped at the limit on their model calls, or `any_answer`, that the results
+    only tell an answer from no answer. `None` when it says nothing of that."""
     result = job.get("result")
-    said = result.get("call_limit") if isinstance(result, dict) else None
+    said = result.get(note) if isinstance(result, dict) else None
     return said if isinstance(said, str) and said else None
 
 
@@ -594,7 +595,8 @@ class Run:
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
             line = self.baseline_line(system, lab.get(f"/systems/{slug}/baseline"))
-            system.report["call_limit"] = result_call_limit(job)
+            for note in ("call_limit", "any_answer"):
+                system.report[note] = result_says(job, note)
             self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
         self.read(system, job, plan)
@@ -819,7 +821,8 @@ class Run:
         lab, report, settings = self.lab, system.report, self.settings
         assert lab is not None and settings is not None
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        report["call_limit"] = result_call_limit(job)
+        for note in ("call_limit", "any_answer"):
+            report[note] = result_says(job, note)
         name = result.get("name") or job.get("name") or ""
         c = labs.q(name)
         served = lab.get(f"/comparisons/{c}")

@@ -1068,6 +1068,8 @@ class Worker:
             # it ends, and holds the sentence for whoever shows its result.
             line = f"{line} {limited}"
             fields["result"]["call_limit"] = limited
+        if status == "done" and kind in ("baseline", "compare") and any(run.get("any_answer") for run in held.get("runs") or []):
+            fields["result"]["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
         fields["ended_at"] = lab.stamp()
         if status in ("done", "stopped"):
             # What became of the runs file is the end of the job's last line, so a file that was

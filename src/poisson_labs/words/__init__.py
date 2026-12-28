@@ -23,10 +23,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from ._downstream import downstream
+from . import _any_answer
 from . import _demo
 from . import _experiment
 from . import _fix
+from . import _verdict
 from ._demo import let_through
+from ._any_answer import ANY_ANSWER
 from ._stop import all_errored, call_limit, host_refused, refused_call
 from ._experiment import experiment
 from ._fix import fix_check, fix_stats
@@ -40,9 +43,25 @@ from ._refs import change_number, event_of, how_sure, how_sure_label, success_of
 from ._status import status_line, status_note
 from ._summary import summary
 from ._text import FORBIDDEN, GLOSSARY, HOW_SURE, LEARN, RESOLVED, SCHEMAS
-from ._verdict import baseline, catch_line, not_measured, started_line, stats, verdict
+from ._verdict import catch_line, started_line, stats
 from ._where import where, where_not_ready
 
+
+def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = None, flips: Any = None) -> Answer:
+    """The answer for one comparison (`_verdict.verdict`), and under it that its results only tell
+    an answer from no answer, where they do."""
+    return _any_answer.under(_verdict.verdict(comparison, names=names, check=check, flips=flips), _any_answer.said(comparison))
+
+
+def not_measured(*, baseline: Any = None, system: Any = None, names: bool = True) -> Answer:
+    """What is said when no change has been measured (`_verdict.not_measured`), and what the
+    baseline's results do not tell."""
+    return _any_answer.under(_verdict.not_measured(baseline=baseline, system=system, names=names), _any_answer.of_baseline(baseline))
+
+
+def baseline(baseline: Any, system: Any, *, names: bool = True) -> Answer:  # noqa: A002
+    """The baseline's own answer (`_verdict.baseline`), and what its results do not tell."""
+    return _any_answer.under(_verdict.baseline(baseline, system, names=names), _any_answer.of_baseline(baseline))
 
 
 def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one name every plan's lines are asked by
@@ -59,6 +78,7 @@ def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one na
 
 
 __all__ = [
+    "ANY_ANSWER",
     "all_errored",
     "call_limit",
     "host_refused",

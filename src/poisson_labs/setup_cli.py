@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from poisson_labs import _editor as editors
+from poisson_labs import _first_rule as first_rule
 from poisson_labs._terminal import at_terminal, typed_line
 from poisson_labs.server import client as lab_client
 from poisson_labs.words._plan import NO_CAP, SCRIPT_MODE
@@ -232,6 +233,15 @@ def edited(text: str) -> str | None:
         return file.read_text(encoding="utf-8")
 
 
+def _first_rule_line() -> str:
+    """What the person says a good answer holds, or nothing for any answer at all."""
+    _say(f"  {first_rule.HEARD}")
+    answer = line(f"  {first_rule.ASK} ")
+    if answer is None:
+        raise Ended
+    return answer
+
+
 # --- the file's text, by block --------------------------------------------------------------------
 
 
@@ -301,9 +311,17 @@ def _evidence(block: dict[str, Any]) -> None:
         _say(f"               {missing['route']}")
 
 
-def _show_block(index: int, name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
+def _title(index: int, name: str) -> None:
     _say()
     _say(f" {index} of 4  {TITLES[name]}" + ("   # confirm: Poisson cannot know this is right" if name in ("scenarios", "outcomes") else ""))
+
+
+def _show_block(index: int, name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
+    _title(index, name)
+    _say_block(name, lines, block, diff=diff)
+
+
+def _say_block(name: str, lines: list[str], block: dict[str, Any] | None, *, diff: list[str] | None = None) -> None:
     for one in diff if diff is not None else lines:
         _say(f"  {one}" if diff is not None else f"  + {one}")
     if name == "cap":
@@ -373,12 +391,21 @@ def _missing(blocks: Sequence[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = (), *, replies: Sequence[str] = ()) -> None:
+def _say_missing(head: str, missing: Sequence[str], problems: Sequence[dict[str, Any]] = (), *, replies: Sequence[str] = (),
+                 add: Sequence[str] = ()) -> None:
     """What is missing and how to supply each part; then what the setup check says of the text,
-    with its line, where that is not one of those parts already said."""
+    with its line, where that is not one of those parts already said. `add` is the outcomes block
+    to add for an agent that answers in its own words."""
     _say(head)
     for what in missing:
         label, how = MISSING[what]
+        if what == "success" and add:
+            _say(f"  {label:<13} {first_rule.HEARD} add a rule that says it to poisson.toml:")
+            _say()
+            for one in add:
+                _say(f"    {one}" if one else "")
+            _say()
+            continue
         if what == "success" and len(replies) > 1:
             how = WHICH_SUCCESS.format(replies=", ".join(json.dumps(one, ensure_ascii=False) for one in replies))
         _say(f"  {label:<13} {how}")
@@ -538,7 +565,8 @@ def init(folder: str) -> int:
             _say(CHOOSE_PIPED)
         elif _missing(proposal["blocks"]):
             _say()
-            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]), replies=_replies(proposal["blocks"]))
+            _say_missing(CANNOT_WRITE, _missing(proposal["blocks"]), replies=_replies(proposal["blocks"]),
+                         add=first_rule.to_copy(proposal["text"]) if first_rule.needed(proposal) else ())
         _say()
         _say("nothing was written: the blocks are accepted at a terminal. run poisson init there.")
         return 0
@@ -573,6 +601,9 @@ def init(folder: str) -> int:
     # about: the blocks can still be looked at and edited, and the file is written only once
     # the part is there.
     missing = _missing(proposal["blocks"])
+    ask_first_rule = first_rule.needed(proposal)
+    if ask_first_rule:
+        missing.remove("success")       # asked for at its block, so it is not missing
     if missing:
         _say()
         _say_missing(CANNOT_WRITE, missing, replies=_replies(proposal["blocks"]))
@@ -589,7 +620,20 @@ def init(folder: str) -> int:
                     _say()
                     _say("nothing was written. run poisson init again once it is there.")
                     return 1
-            _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
+            if name_ == "outcomes" and ask_first_rule:
+                _title(index, name_)
+                phrase = _first_rule_line()
+                copied = first_rule.to_copy(text)
+                text = first_rule.begun(text, phrase)
+                parts = split_blocks(text)
+                _say_block(name_, [one for one in parts[name_] if one], {**blocks[name_], "not_found": []})
+                if not phrase:
+                    _say(f"  {first_rule.UNDER}")
+                    _say()
+                    for one in copied:
+                        _say(f"    {one}" if one else "")
+            else:
+                _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
             while True:
                 if all_rest:
                     choice = "a"            # `A` accepts what remains, and stops at the cap to ask for it
@@ -599,7 +643,9 @@ def init(folder: str) -> int:
                     if choice == "A":
                         all_rest = True
                         choice = "a"
-                    elif choice in ("", "\n"):
+                    elif choice == "":
+                        raise Ended             # the end of input: no key will come
+                    elif choice == "\n":
                         continue
                 if choice == "e":
                     new = edited("\n".join(parts[name_]) + "\n")
@@ -1426,9 +1472,8 @@ def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then
         if isinstance(sentence, str) and sentence:
             shown = "".join(ch for ch in sentence if ch.isprintable())
             _say(f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{shown}")
-        limited = runs.call_limit(held)
-        if limited is not None:
-            _say(f"{'':<10}  {limited}")
+        for note in runs.notes(held):
+            _say(f"{'':<10}  {note}")
         if then is not None:
             _say(f"{'next':<10}  {then}")
     failures = runs.failures_line(held.get("progress"))

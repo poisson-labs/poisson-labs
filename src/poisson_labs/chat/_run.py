@@ -85,8 +85,18 @@ def failures_line(progress: Any) -> str | None:
 
 def call_limit(job: Mapping[str, Any]) -> str | None:
     """What a finished job says of conversations stopped at the limit on their model calls."""
+    return _said(job, "call_limit")
+
+
+def notes(job: Mapping[str, Any]) -> list[str]:
+    """What a finished job says of its results beside the result: that conversations were stopped at
+    the limit on their model calls, and that the results only tell an answer from no answer."""
+    return [said for said in (call_limit(job), _said(job, "any_answer")) if said is not None]
+
+
+def _said(job: Mapping[str, Any], key: str) -> str | None:
     result = job.get("result")
-    said = result.get("call_limit") if isinstance(result, Mapping) else None
+    said = result.get(key) if isinstance(result, Mapping) else None
     return clean(said) if isinstance(said, str) and said else None
 
 

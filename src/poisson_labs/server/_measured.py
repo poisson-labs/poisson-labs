@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from poisson_labs import _first_rule as first_rule
 from poisson_labs.runs import _identity as identities
 from poisson_labs.runs import _sources as sources
 
@@ -76,10 +77,19 @@ def at_start(folder: Path, setup_file: Path, *, exported: str | None, pinned: st
     else:
         commit = tools.commit(folder)
         tree = tools.tree_digest(folder) if commit is not None else None
-    said = {"tree": tree, "setup_sha256": identities.file_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder)}
+    said = {"tree": tree, "setup_sha256": identities.file_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder),
+            "any_answer": any_answer(setup_file) or None}
     version = Version.at_start(folder, setup_file, commit=commit, export=export if exported is not None else None, model=model, spec=spec,
                                watch=job / f"{WATCH}{side}")
     return Start(commit, {key: value for key, value in said.items() if value is not None}, version)
+
+
+def any_answer(setup_file: Path) -> bool:
+    """Whether the setup file's only rule for an answer is the start that takes any answer at all."""
+    try:
+        return first_rule.any_answer(setups.Setup(setup_file.read_bytes()).table)
+    except OSError:
+        return False
 
 
 def other_repos(folder: Path) -> dict[str, Any] | None:

@@ -785,6 +785,9 @@ class Lab:
             # or `null` with the reason word in `not_versioned`, and the files behind it.
             record["agent_version"], record["not_versioned"] = versions.of_run(self, slug, known, tags)
             record["not_versioned_files"] = versions.files_behind(known, record["not_versioned"])
+            if known and known.get("any_answer") is True:
+                # Only a run made while any answer at all was a success says it.
+                record["any_answer"] = True
             out.append(record)
         return out
 

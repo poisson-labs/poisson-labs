@@ -29,6 +29,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Changed
 
+- **`poisson init` can finish for an agent that answers in its own words.** Such an agent has no fixed
+  reply, so its code does not say which answers are good, and `init` stopped after its last block. It
+  now asks one question, and so does the chat's first setup: a word or phrase that every good answer
+  holds. An answer that holds it is the success, any other the failure. With Enter, any answer at all
+  is a success and an empty one is `no_answer`, and `init` prints the rule to add once you know what
+  a good answer holds. While that is the only rule, a full run's answer and a comparison's say that
+  the results only tell an answer from no answer.
 - The setup's own folders come first when an agent's modules are looked for, also when they were on
   the path already.
 - A run leaves no saved bytecode in a git checkout, whether or not it has an agent version. Another

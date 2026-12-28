@@ -8,6 +8,8 @@ import io
 import contextlib
 from typing import Any
 
+import pytest
+
 ONE = ["order-status"]
 
 
@@ -77,10 +79,11 @@ def test_approve_prints_what_a_done_run_found() -> None:
     assert not any(line.startswith("result") for line in followed(plain))
 
 
-def test_approve_prints_that_conversations_were_stopped_at_the_limit_on_model_calls() -> None:
+@pytest.mark.parametrize("about", ["call_limit", "any_answer"])
+def test_approve_prints_what_more_a_run_says_of_its_results(about: str) -> None:
     from poisson_labs import words
 
-    said = words.call_limit(20)
-    job = {"name": "desk-base-1", "status": "done", "progress": {}, "result": {"kind": "baseline", "id": "run_y", "name": "desk-base-1", "call_limit": said}}
+    said = {"call_limit": words.call_limit(20), "any_answer": words.ANY_ANSWER}[about]
+    job = {"name": "desk-base-1", "status": "done", "progress": {}, "result": {"kind": "baseline", "id": "run_y", "name": "desk-base-1", about: said}}
     assert [line.strip() for line in followed(job)].count(said) == 1
-    assert "horizon" not in " ".join(followed({**job, "result": {**job["result"], "call_limit": None}}))
+    assert said not in " ".join(followed({**job, "result": {**job["result"], about: None}}))

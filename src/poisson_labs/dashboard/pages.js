@@ -343,6 +343,12 @@
     return typeof said === "string" ? h("p", { class: "pad small soft", "data-piece": "call-limit" }, said) : null;
   }
 
+  /** Under the results of a run made while any answer at all was a success. The words layer's
+   * `ANY_ANSWER`. */
+  function anyAnswer(run) {
+    return run && run.any_answer === true ? h("p", { class: "pad small soft", "data-piece": "any-answer" }, "These results only tell an answer from no answer: poisson.toml has no rule yet for what a good answer is.") : null;
+  }
+
   function baseRow(s, baseline, width, others) {
     const run = baseline.run;
     if (width === 4) {
@@ -568,6 +574,7 @@
       did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")),
         story.block,
         story.rest ? h("p", { class: "restline", "data-piece": "rest-line" }, story.rest) : null,
+        anyAnswer((c.runs || {}).after),
         callLimit(job),
         h("div", { class: "statsrow" }, toggle), fold);
     }
@@ -1578,7 +1585,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ]), noVersion(run), callLimit(null, ownRows)),
+      ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
@@ -2060,7 +2067,7 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), noVersion(run), callLimit(null, all), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      ]), anyAnswer(run), noVersion(run), callLimit(null, all), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
       typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),
