@@ -122,6 +122,8 @@ from the metadata only: no test installs them, and the folder need not hold them
 | `test_f1_one_install_built.py` | F1.21 to F1.24, F1.30 to F1.32: the one install's wheel and sdist, read as data |
 | `test_f1_one_install_installed.py` | F1.25 to F1.29, F1.33: the one install's wheel installed |
 | `test_f1_one_install_end_to_end.py` | F1.34 to F1.39: the one install on a clean machine |
+| `test_f1_first_block.py` | the README's first block, typed as written where the machine's own pip refuses |
+| `test_f1_uv_tool_runs_the_demo.py` | installed with `uv tool install`, no tool on PATH, the demo runs to its end |
 | `test_f1_one_install_demo.py` | F1.34's steps 17 to 21 and F1.38: the demo's first run on the installed wheel |
 | `f1_support.py` | the names, versions and import rules the tests hold, the readers of the two files, the environments, the stand-in placeholder, the planted markers |
 | `f1_one_install.py`, `f1_one_install_start.py`, `f1_one_install_demo.py` | what the one install's tests share, and the demo run they read |
