@@ -11,9 +11,15 @@ Site: https://poissonlabs.ai. Docs for coding agents: https://poissonlabs.ai/llm
 
 ## Install
 
+Needs Python 3.11, 3.12 or 3.13.
+
+    python3.13 -m venv .venv
+    source .venv/bin/activate
     pip install poisson-labs
 
-or, to have the `poisson` command on your PATH in an environment of its own:
+The first two lines make an environment and turn it on; in a new terminal, run the second again.
+Or, with [uv](https://docs.astral.sh/uv/), which needs neither and puts the `poisson` command on
+your PATH:
 
     uv tool install poisson-labs
 

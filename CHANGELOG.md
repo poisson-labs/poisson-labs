@@ -169,6 +169,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - A tool call reads as the same step whether its capture stored it as `execute_tool` or `tool`, so a
   model call inside a tool is named by the tool under both, and a run stored under one word compares
   with a run stored under the other.
+- **The README's first lines work on a Mac with Homebrew's Python**, which refuses `pip install` outside
+  an environment. They say which Pythons the lab needs and make the environment first, and
+  `uv tool install poisson-labs` stands beside them for a machine with uv.
 
 ## 0.1.4 — 2026-12-26
 
