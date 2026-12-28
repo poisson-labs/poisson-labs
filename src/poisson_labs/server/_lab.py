@@ -64,6 +64,12 @@ LOCAL_BY_ID = "local"
 ACTION = "action"
 
 
+#: What is kept beside a plan, in its file and through a restart: the call that made it, the files it
+#: was made from by their digests, whether its cap is the setup file's, the size it was asked at, the
+#: size it was priced at, and the choice of the smaller comparison.
+KEPT_BESIDE = ("call", "setup_sha256", "made_from", "cap_from", "replicates", "size", "all")
+
+
 class Lab:
     """One home folder, served."""
 
@@ -153,7 +159,9 @@ class Lab:
             except (OSError, ValueError):
                 continue
             if isinstance(held, dict) and isinstance(held.get("plan"), dict) and isinstance(held["plan"].get("name"), str):
-                self.plans[held["plan"]["name"]] = held
+                # The plan is served as it was written. What is kept beside it is the lab's own to
+                # read: a number comes back as a number.
+                self.plans[held["plan"]["name"]] = {key: value if key == "plan" else wire.plain(value) for key, value in held.items()}
         for file in sorted((self.home / "jobs").glob("*/job.json")):
             try:
                 held = files.read_json(file)
@@ -254,7 +262,7 @@ class Lab:
         files.write_json(folder / f"{name}.json", {"schema": files.PLAN_FILE_SCHEMA, "plan": held["plan"],
                                                    "idempotency_key": held.get("idempotency_key"),
                                                    "body_sha256": held.get("body_sha256"),
-                                                   **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
+                                                   **{key: held[key] for key in KEPT_BESIDE if key in held}})
 
     def drop_plan(self, name: str) -> None:
         """Forget a plan nobody started: the plan, its file, and the key that made it, so the
@@ -554,8 +562,12 @@ class Lab:
                     applied.append({**held, "text": setups.hunk_text(after, held["hunk"])})
                     after = moved
             if after != text:
+                from . import _approved as approved
+
                 data = after.encode("utf-8")
-                files.write_atomic(folder / files.SETUP_NAME, data)
+                with self.lock:         # a job that starts now sees both or neither
+                    files.write_atomic(folder / files.SETUP_NAME, data)
+                    approved.follow_setup(self, slug, setup.sha256, wire.sha256_hex(data))
                 # The digest follows this write only for a file that was as accepted before it,
                 # as `PUT /systems/{system}/send`'s does: an edit nobody accepted is never taken in.
                 # The accepted text and the basis of the keys written move with it, after the

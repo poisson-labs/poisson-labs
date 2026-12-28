@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from . import _approved as approved
 from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
@@ -625,6 +626,11 @@ class Worker:
     def _run(self, name: str) -> None:
         held = self.lab.jobs[name]
         kind = held["job"]["kind"]
+        moved = self.no_longer_approved(held)
+        if moved is not None:
+            status, fields, line = moved
+            self._end(name, status, line=line, **fields)
+            return
         family = new.job_kinds().get(kind)
         if family is not None:
             family(self, name, held)        # a job of a call contract 1.2 added: its family runs and ends it
@@ -687,7 +693,7 @@ class Worker:
             self._end(name, "failed", line="The system's folder holds no poisson.toml.")
             return
         kind = job["kind"]
-        baseline = lab.baseline_job(slug) if kind == "compare" else None
+        baseline = approved.baseline(lab, plan) if kind == "compare" else None
         if kind == "compare" and baseline is None:
             self._end(name, "failed", line="This system has no baseline to compare against.")
             return
@@ -732,6 +738,19 @@ class Worker:
         with self.lab.lock:
             held["failed"] = {"reason": reason, "count": count}
         return "failed", {}, line
+
+    def no_longer_approved(self, held: dict[str, Any]) -> tuple[str, dict[str, Any], str] | None:
+        """The failed end of a job whose plan was made from a file that is another one now, or
+        `None` when each is the one a person said yes to. Asked as the job leaves the queue and
+        again before each of its sweeps, so nothing is paid for on a file nobody was shown."""
+        if held.get("plan") is None:
+            return None
+        folder = self.lab.folders().get(held["job"]["system"])
+        if folder is None or approved.setup_digest(folder) is None:
+            return None                 # said by the job in its own words
+        with self.lab.lock:
+            why = approved.changed(self.lab.plans[held["plan"]], folder)
+        return None if why is None else self._failed(held, "setup_changed", why)
 
     def _environment(self, folder: Path, setup: setups.Setup, names: list[str], *, replay: bool = False) -> dict[str, str]:
         """The environment the job hands its gateway: the server's own, with each key the run
@@ -839,10 +858,11 @@ class Worker:
             setup_file = code / setup_file.name
 
         one = demo_smoke(folder, kind, plan.get("scenarios")) if demo is not None else None
-        # A smoke is one conversation of each scenario, whatever the setup's replicates.
-        asked = lab.plans.get(held["plan"], {}).get("replicates") if kind == "baseline" else None
-        replicates = 1 if one is not None or kind == "smoke" else asked if isinstance(asked, int) else \
-            replicates_of(lab, folder, baseline, live=live)
+        # A smoke is one conversation of each scenario, whatever the setup's replicates. Every other
+        # run is the size its plan was priced at; a plan stored before that was kept is sized here.
+        planned = lab.plans[held["plan"]]
+        size = planned.get("size", planned.get("replicates"))
+        replicates = 1 if one is not None or kind == "smoke" else size if size is not None else replicates_of(lab, folder, baseline, live=live)
         cost = plan_cost(plan, replay)
         spec = runs.write_spec(lab, name, setup=setup_file, code=code, scenarios=[one] if one is not None else run_scenarios(plan),
                                replicates=replicates, cost=cost)
@@ -905,6 +925,8 @@ class Worker:
                 before = set()
             if name in self.stopping:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
+            if (moved := self.no_longer_approved(held)) is not None:
+                return moved
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603

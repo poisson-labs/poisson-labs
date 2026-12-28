@@ -189,6 +189,8 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
                 before = set()
             if name in worker.stopping:
                 return "stopped", {"stop_reason": worker.stopping.get(name) or "person"}, "Stopped before Prove started."
+            if (moved := worker.no_longer_approved(held)) is not None:
+                return moved  # type: ignore[no-any-return]
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603

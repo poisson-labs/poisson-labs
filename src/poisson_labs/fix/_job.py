@@ -29,6 +29,7 @@ from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _core as core
 from poisson_labs.runs import _spec as specs
 from poisson_labs.runs import _store as stores
+from poisson_labs.server import _approved as approved
 from poisson_labs.server import _edits as edits
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
@@ -121,7 +122,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     setup = setups.read(folder) if folder is not None else None
     if folder is None or setup is None:
         return _failed(worker, held, "setup_invalid", "The system's folder holds no poisson.toml.")
-    baseline = lab.baseline_job(slug)
+    baseline = approved.baseline(lab, plan)
     if baseline is None or not baseline.get("runs"):
         return _failed(worker, held, "no_baseline", "This system has no baseline to compare against.")
     base = baseline["runs"][0]
@@ -231,6 +232,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                 before = set()
             if name in worker.stopping:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
+            if (moved := worker.no_longer_approved(held)) is not None:
+                return moved  # type: ignore[no-any-return]
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603

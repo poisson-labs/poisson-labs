@@ -472,6 +472,15 @@ def records(folder: Path) -> tuple[bool, str | None]:
     return (True, None) if can else (False, reason if isinstance(reason, str) and reason else "cannot_record")
 
 
+def held_back_now(lab: labs.Lab, plan: dict[str, Any], folder: Path) -> dict[str, Any] | None:
+    """What holds a stored fix plan back that is this kind's own to look at again: an old commit the
+    checkout no longer holds."""
+    sha = ((plan.get("fix") or {}).get("old_commit") or {}).get("sha")
+    if git.is_checkout(folder) and isinstance(sha, str) and arms.resolve(folder, sha) == sha:
+        return None
+    return {"reason": "old_commit_unknown", "sentence": said.REASONS["old_commit_unknown"], "next": None, "names": None}
+
+
 def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A plan request with `kind: "fix"`: the plan, written under `<home>/plans/`, and nothing
     started: no Prove sweep that is not a dry run, no Trace run, no job."""
