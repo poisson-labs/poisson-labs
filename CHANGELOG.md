@@ -184,8 +184,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - **A run is the plan you approved.** Its size, the baseline it is compared with and the files it was made
   from are kept with the plan, also when the server is started again. A job looks at those files as it
   starts, and a run of two sides before each of them. When `poisson.toml`, a file of one of its
-  scenarios or the finding of a pin is another one by then, the job ends there, says to plan again and
-  spends nothing.
+  scenarios or the finding of a pin is another one by then, the job ends there and says to plan again.
+  Nothing more is run or paid for.
 - **A plan says ready only where a start would start it.** Each time a plan is read it gets the checks a
   new one gets, and the plan of a demo recording does too: one that waited for a key is ready once the
   key is there.
