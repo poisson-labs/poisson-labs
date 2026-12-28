@@ -205,8 +205,12 @@ def prove_gone(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
     return "tool_missing"
 
 
-@pytest.mark.parametrize("change", [package, unaccepted, another_accepted, hosts, nothing_reads_the_address, prove_gone])
-@pytest.mark.parametrize("waited", [True, False])
+CHANGES = [package, unaccepted, another_accepted, nothing_reads_the_address, prove_gone]
+
+
+# A plan that was ready had its hosts agreed to: where that was taken back since, its job says so
+# itself and sends nothing (`tests/server_review/test_sr_hosts_keys.py`).
+@pytest.mark.parametrize("change, waited", [(hosts, True), *((one, waited) for one in CHANGES for waited in (True, False))])
 def test_a_plan_is_never_ready_where_a_start_is_refused(pair: Any, monkeypatch: pytest.MonkeyPatch, change: Any, waited: bool) -> None:
     """A plan that was ready, and one whose key came back, are asked every check of a new plan: what
     changed since is said when the plan is read, and it starts nothing."""

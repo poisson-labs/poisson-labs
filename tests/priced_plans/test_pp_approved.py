@@ -151,6 +151,7 @@ def test_a_comparison_is_paired_with_the_baseline_its_plan_names(pair: Any) -> N
     assert job["status"] == "done", pair.log(job["name"])
     assert second["name"] != first["name"]
     assert size_run(pair, job["name"]) == 2 and job["progress"]["episodes_done"] == 4
+    assert pair.job_file(job["name"])["comparison"]["before"] == first["name"]
 
 
 def test_what_is_kept_beside_a_plan_is_in_its_file(pair: Any) -> None:

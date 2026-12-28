@@ -110,7 +110,7 @@ def started_first(monkeypatch: pytest.MonkeyPatch, path: str, start: Any) -> Non
 
 
 @pytest.mark.parametrize("before", [ANSWER, "/_server/stop"])
-def test_a_run_started_as_the_command_looks_goes_on_to_its_end(boxes: Any, labs: Any, old_source: Path,  # noqa: F811  # noqa: F811
+def test_a_run_started_as_the_command_looks_goes_on_to_its_end(boxes: Any, labs: Any, old_source: Path,  # noqa: F811
                                                                monkeypatch: pytest.MonkeyPatch, before: str) -> None:
     """Whichever call is the stop: the run started just before it is in the server's queue."""
     box = boxes(labs(serve=False))
@@ -161,7 +161,7 @@ def test_a_run_older_than_two_hundred_jobs_is_seen(monkeypatch: pytest.MonkeyPat
 
 # ------------------------------------------------------------------ the address of another server
 
-def test_two_commands_that_move_one_server_leave_one_and_its_address(boxes: Any, old_source: Path) -> None:  # noqa: F811  # noqa: F811
+def test_two_commands_that_move_one_server_leave_one_and_its_address(boxes: Any, old_source: Path) -> None:  # noqa: F811
     box = boxes()
     left_running(box, old_source)
     both = [box.start("up"), box.start("up")]

@@ -9,6 +9,8 @@ their plan names, whatever baseline was made since."""
 
 from __future__ import annotations
 
+import contextlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -48,21 +50,22 @@ def runs_the_folder(plan: dict[str, Any]) -> bool:
 
 def made_from(folder: Path, plan: dict[str, Any], held: dict[str, str] | None = None) -> dict[str, Any]:
     """The digest of each scenario the plan covers, its files' bytes in it, and the finding's. `held`
-    is the scenarios' digests where they were read already."""
+    is the scenarios' digests where they were read already. A finding is read only inside the
+    system's folder, as it was when the plan was made."""
     held = {} if not runs_the_folder(plan) else runs.digests(folder) if held is None else held
     finding = (plan.get("does") or {}).get("finding")
-    try:
-        found = wire.sha256_hex(Path(finding).read_bytes()) if isinstance(finding, str) else None
-    except OSError:
-        found = None
+    found = None
+    if isinstance(finding, str) and Path(os.path.realpath(finding)).is_relative_to(os.path.realpath(folder)):
+        with contextlib.suppress(OSError):
+            found = wire.sha256_hex(Path(finding).read_bytes())
     return {"scenarios": {one: held[one] for one in plan.get("covers") or [] if one in held}, "finding": found}
 
 
 def changed(held: dict[str, Any], folder: Path) -> str | None:
     """Why the plan a stored entry holds is no longer the one a person said yes to: a file it was
     made from is another one now. `None` when each is as it was. A plan stored before these were
-    kept is asked only what it holds, and a scenario that could not be read then or cannot be now is
-    left to what the run says of it."""
+    kept is asked only what it holds, and a scenario or a finding that could not be read then or cannot
+    be now is left to what the job says of it."""
     if held["plan"].get("kind") != FROM_A_COMMIT and "setup_sha256" in held and held["setup_sha256"] != setup_digest(folder):
         return SETUP_CHANGED
     then = held.get("made_from")
@@ -72,7 +75,7 @@ def changed(held: dict[str, Any], folder: Path) -> str | None:
     before = then.get("scenarios") or {}
     if any(now["scenarios"][one] != before[one] for one in before if one in now["scenarios"]):
         return SCENARIO_CHANGED
-    return FINDING_CHANGED if now["finding"] != then.get("finding") else None
+    return FINDING_CHANGED if None not in (now["finding"], then.get("finding")) and now["finding"] != then["finding"] else None
 
 
 def baseline(lab: Any, plan: dict[str, Any]) -> dict[str, Any] | None:

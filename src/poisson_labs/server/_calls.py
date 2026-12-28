@@ -1544,7 +1544,9 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         if found.reason is not None:
             return {"names": None, **runs.not_ready(found)}
     replay = runs.planned_replay(plan)
-    if not replay and (hosts := hosts_held_back(lab, folder, setup, name)) is not None:
+    # A plan that was ready had its hosts agreed to. Where that was taken back since, its job is told so
+    # by its own gateway, which names the row and sends nothing.
+    if not replay and not plan.get("ready") and (hosts := hosts_held_back(lab, folder, setup, name)) is not None:
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))

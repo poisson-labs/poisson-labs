@@ -134,3 +134,18 @@ def test_what_is_said_of_a_conversation_is_worked_out_once(going: Any, monkeypat
     for _ in range(3):
         going.look()
     assert said == [0, 1, 2]
+
+
+@pytest.mark.parametrize("asked, read", [({}, 0), ({"step": ["resolved"]}, 0), ({"step": ["1"]}, 3)], ids=["the list", "a step by its name", "a step by its number"])
+def test_the_steps_of_a_conversation_are_read_only_for_a_step_by_its_number(going: Any, monkeypatch: pytest.MonkeyPatch, asked: dict[str, Any], read: int) -> None:
+    from poisson_labs.server import _calls as calls
+    from poisson_labs.server import _tools as tools
+
+    monkeypatch.setattr(going.lab, "run", lambda run: ("s", going.folder, {"prove": {"run_id": RUN}}))
+    seen: list[Any] = []
+    real = tools.steps_of
+    going.add(0, 1, 2)
+    going.look()                    # what is said of each conversation is worked out here
+    monkeypatch.setattr(tools, "steps_of", lambda spans: seen.append(spans) or real(spans))
+    status, _ = calls.o38(going.lab, calls.Request("GET", f"/api/v1/runs/{RUN}/rows", [], asked, {}, b"", "cli"), RUN)
+    assert status == 200 and len(seen) == read

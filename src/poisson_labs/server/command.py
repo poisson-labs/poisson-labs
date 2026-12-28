@@ -228,6 +228,12 @@ def clear_address(home: Path, port: int | None) -> bool:
         files.release_home(lock)
 
 
+def _still_ending(home: Path, port: int) -> bool:
+    """Whether the home is held by a server that answers no more, at the address the file names."""
+    held = probe.read_address(home)
+    return serving(home) and held is not None and held[1] == port and probe.reach_health(port, timeout=0.5) is None
+
+
 def _started_since(home: Path, before: Any) -> bool:
     """Whether the home is served by another server than the one that started at `before`: a
     second command's, which stopped the same server and has started its own."""
@@ -500,7 +506,9 @@ def down() -> int:
         if isinstance(now, dict) and now.get("started_at") != before:
             break               # another server has the port already
         time.sleep(0.05)        # a server still stopping may be slow to answer: it is waited for, as one that answers
-    clear_address(home, port)
+    # An earlier version's server leaves its address to this command, and holds the home until its process ends.
+    while not clear_address(home, port) and _still_ending(home, port) and time.monotonic() < deadline:
+        time.sleep(0.05)
     stopped = answered[1].get("jobs_stopped")
     if isinstance(stopped, int) and stopped > 0:
         _say(f"poisson: the local server is stopped. it stopped {stopped} job{'' if stopped == 1 else 's'}, and what had finished is kept.")
