@@ -84,6 +84,8 @@ KEYS_LINE = "  a accept · e edit · s skip · A accept all remaining"
 MONEY = re.compile(r"^[0-9]+(\.[0-9]{1,6})?$")
 RUN_IT = "Run it? [y/N] "
 WROTE = "wrote poisson.toml"
+#: Said with it when nothing installed records the steps of the agent the file names.
+CAPTURE_PACKAGE = "to record this agent's steps, install its capture package: {command}"
 UP_TO_DATE = "up to date  poisson.toml matches this repo"
 NOT_HERE = "no poisson.toml here"
 NO_SERVER = "poisson: the lab's local server could not be reached. run poisson up, then try again."
@@ -502,6 +504,20 @@ def _existing(folder: str) -> str | None:
         return None
 
 
+def wrote_lines(text: str) -> list[str]:
+    """What is said once a setup file is written: that it is, and, where no installed package
+    provides the instrumentor its `[capture]` names, the command that installs the one that does."""
+    import tomllib
+
+    from poisson_labs.server import _runs as runs
+
+    try:
+        missing = runs.capture_missing(tomllib.loads(text))
+    except Exception:  # noqa: BLE001 - the plan made next says it too, and the file is written
+        missing = None
+    return [WROTE, *([CAPTURE_PACKAGE.format(command=missing["next"])] if missing is not None and missing["next"] else [])]
+
+
 def _accept_existing(lab: lab_client.Lab, system: str) -> int:
     """`poisson init` in a folder that already holds a setup file: nothing is proposed. The
     file's own decisions are shown (all four for a file never accepted, only the changed ones
@@ -529,7 +545,8 @@ def _accept_existing(lab: lab_client.Lab, system: str) -> int:
             _say(f"  line {problem.get('line')}  {problem.get('sentence')}")
         return 1
     _say()
-    _say(WROTE)
+    for line in wrote_lines(text):
+        _say(line)
     return 0
 
 
@@ -679,7 +696,8 @@ def init(folder: str) -> int:
             _say(f"  line {problem.get('line')}  {problem.get('sentence')}")
         return 1
     _say()
-    _say(WROTE)
+    for line in wrote_lines(final):
+        _say(line)
     plan = lab.post(f"/systems/{name}/plans", {"kind": "smoke"})
     if plan.status == 201:
         _plan_lines(plan.body)

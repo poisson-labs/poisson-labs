@@ -162,6 +162,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - **A plan that waits for a key says where to put one**: in your shell, or in this folder's `.env`. A
   key you set after the lab's server started is found too: `poisson approve`, `poisson up` and the chat
   start the server again with it, or say how to when a run is going on.
+- **`poisson doctor` says `ready` only when a run could start.** In a folder set up for runs it says
+  which capture package is missing, with the command that installs it, or which key was not found and
+  where to put it. With `--json` these are `capture_missing` and `keys_missing`, there only when
+  something is missing. `poisson init` says the capture package's command as it writes the file.
 
 ## 0.1.4 — 2026-12-26
 

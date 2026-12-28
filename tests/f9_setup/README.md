@@ -227,6 +227,8 @@ its host. The server's default list of keys names it.
 | `test_f9_init_existing.py` | `poisson init` in a folder that already holds a `poisson.toml` |
 | `test_f9_init_first_conversation.py` | after the file is written, `poisson init` asks whether to run one conversation |
 | `test_f9_a_command_says_when_it_starts_the_server.py` | a command that starts the local server says so |
+| `test_f9_init_capture_package.py` | the capture package's command, as the file that names its instrumentor is written |
+| `test_f9_doctor_run_needs.py` | `poisson doctor` where the capture package or the model's key is missing |
 | `test_f9_key_typed_ahead.py` | a key typed before the question's key is read is kept |
 | `test_f9_keys_name_keys_only.py` | the read's `keys` names keys, never the model's variable |
 | `test_f9_drift_provisional.py` | a provisional value is not what the file is behind on |

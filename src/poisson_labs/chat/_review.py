@@ -202,7 +202,7 @@ class Review:
             for problem in (wrote.body or {}).get("problems") or [] if isinstance(wrote.body, dict) else []:
                 self.line(f"line {problem.get('line')}  {problem.get('sentence')}", prefix="  ")
             return False
-        self.say(BLANK, Item(text=cli.WROTE))
+        self.say(BLANK, *(Item(text=line) for line in cli.wrote_lines(final)))
         return True
 
     # --- a file no person accepted ---------------------------------------------------------------------
@@ -273,7 +273,7 @@ class Review:
             for problem in (wrote.body or {}).get("problems") or [] if isinstance(wrote.body, dict) else []:
                 self.line(f"line {problem.get('line')}  {problem.get('sentence')}", prefix="  ")
             return
-        self.say(BLANK, Item(text=cli.WROTE))
+        self.say(BLANK, *(Item(text=line) for line in cli.wrote_lines(final)))
 
     @staticmethod
     def _problems(lab: Any, cli: Any, system: str, body: str) -> dict[str, list[dict[str, Any]]]:
