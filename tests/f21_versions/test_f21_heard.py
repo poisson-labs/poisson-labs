@@ -104,6 +104,34 @@ print(*said)""".replace("ERROR", error)
     assert run.ended()[1] is None
 
 
+@pytest.mark.parametrize("error", ["TimeoutError(errno.ETIMEDOUT, 'the time is up')", "OSError(errno.ETIMEDOUT, 'the time is up')", "TimeoutError('the time is up')",
+                                   "InterruptedError(errno.EINTR, 'the time is up')", "InterruptedError('the time is up')"])
+@pytest.mark.parametrize("asked", ["readlink", "fstat", "write"])
+def test_a_time_limit_is_the_agents_with_a_number_or_without(desks: Desks, tmp_path: Path, error: str, asked: str) -> None:
+    """A signal's handler ends the work while the lab writes a file down. The agent's own code hears of
+    it in place of its file, whatever the error's number."""
+    code = f"""
+import errno, signal
+def expired(*_):
+    raise {error}
+signal.signal(signal.SIGUSR1, expired)
+real, late = os.{asked}, []
+def slowly(*given):
+    if not late:
+        late.append(1)
+        signal.raise_signal(signal.SIGUSR1)
+    return real(*given)
+os.{asked} = slowly
+try:
+    open("prompts/greeting.md").read()
+    said = "opened"
+except (TimeoutError, InterruptedError):
+    said = "in time"
+os.{asked} = real
+print(said, len(late), seen.whole())"""
+    assert Watched(desks(), tmp_path).agent(code) == "in time 1 True\n"
+
+
 def test_a_time_limit_as_the_watch_is_turned_on(desks: Desks, tmp_path: Path) -> None:
     """The conversation's time was up before it began, and it ends as it would without the watch."""
     before = """
@@ -239,3 +267,46 @@ def test_a_module_from_bytecode_the_agent_had_saved(desks: Desks, tmp_path: Path
     subprocess.run([sys.executable, "-c", f"import sys\nsys.dont_write_bytecode = False\n{code}"], cwd=desk.folder, check=True)
     assert len([*(tmp_path / "kept").rglob("again.*.pyc"), *desk.top.rglob("again.*.pyc")]) == 1
     assert ran(desk, tmp_path, code) == unnamed("notes/again.py")
+
+
+_STARTS = """import multiprocessing
+
+{loaded}
+
+
+def child(out):
+    with open("notes/readme.txt") as file:
+        out.send(file.read())
+
+
+def start(how):
+    here, there = multiprocessing.get_context(how).Pipe()
+    one = multiprocessing.get_context(how).Process(target=child, args=(there,))
+    one.start()
+    said = here.recv()
+    one.join(20)
+    return said
+"""
+#: Ways the module that starts a Python is there before the watch could hear it imported.
+_LOADED = {"by a from": "from multiprocessing import popen_spawn_posix, popen_forkserver", "by importlib": "import importlib\nimportlib.import_module('multiprocessing.popen_spawn_posix')\nimportlib.import_module('multiprocessing.popen_forkserver')",
+           "before the watch": "", "as it starts": ""}
+
+
+@pytest.mark.parametrize("loaded", _LOADED)
+@pytest.mark.parametrize("how", ["spawn", "forkserver"])
+def test_a_python_started_anew_costs_the_version_however_its_module_was_loaded(desks: Desks, tmp_path: Path, how: str, loaded: str) -> None:
+    desk = desks(files={"desk/work.py": _STARTS.format(loaded=_LOADED[loaded])})
+    run = Watched(desk, tmp_path)
+    before = "import multiprocessing.popen_spawn_posix, multiprocessing.popen_forkserver" if loaded == "before the watch" else ""
+    code = f"import desk.work\nsys.modules['__main__'].__spec__ = None\nprint(seen.whole(), repr(desk.work.start({how!r})), seen.whole())"
+    more = {"PYTHONPATH": os.pathsep.join([str(desk.top), str(Path(__file__).resolve().parents[2] / "src")])}
+    assert run.agent(code, before=before, **more) == "True 'Nobody named this file.\\n' False\n"
+    assert run.ended() == NOT_READ
+
+
+@pytest.mark.parametrize("loaded", ["import multiprocessing.popen_spawn_posix, multiprocessing.popen_forkserver", "from multiprocessing import popen_spawn_posix",
+                                    "import importlib; importlib.import_module('multiprocessing.popen_forkserver')",
+                                    "import multiprocessing; multiprocessing.get_context('spawn').Lock(); multiprocessing.get_context('spawn').Queue()"])
+def test_a_module_that_could_start_one_costs_nothing(desks: Desks, tmp_path: Path, loaded: str) -> None:
+    """A library loads what it may need, and starts nothing."""
+    assert ran(desks(), tmp_path, loaded)[1] is None

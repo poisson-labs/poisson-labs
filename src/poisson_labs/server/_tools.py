@@ -878,22 +878,29 @@ _NOT_CODE = (".poisson/", "__pycache__/")
 def nobodys(top: Path, folder: Path, names: Iterable[str], *, store: str | None = None) -> Callable[[str], bool]:
     """Whether a file git names in a checkout is nobody's edit: what a run writes (the lab's own
     folder, Python's caches, the system's Prove store) and what is installed in an environment.
-    `folder` is the system's own, whose store it is unless `store` names another."""
-    here = os.path.relpath(os.path.realpath(store_of(folder) if store is None else store), os.path.realpath(top)).replace(os.sep, "/")
+    `folder` is the system's own, whose store it is unless `store` names another. A store that
+    holds the system's own folder is nobody's folder in none of it: the agent's code is there."""
+    kept = os.path.realpath(store_of(folder) if store is None else store)
+    here = None if holds(kept, folder) else os.path.relpath(kept, os.path.realpath(top)).replace(os.sep, "/")
     installed = environments.in_checkout(top, folder, names)
 
     def said(name: str) -> bool:
         return (name.endswith(".pyc") or any(name.startswith(part) or f"/{part}" in name for part in _NOT_CODE)
-                or name.startswith(f"{here}/") or environments.within(name, installed))
+                or (here is not None and name.startswith(f"{here}/")) or environments.within(name, installed))
 
     return said
+
+
+def holds(store: str, folder: Path) -> bool:
+    """Whether a store is the system's own folder, or one around it."""
+    return f"{os.path.realpath(folder)}{os.sep}".startswith(os.path.realpath(store).rstrip(os.sep) + os.sep)
 
 
 def overlook(folder: Path, *, make: bool = False) -> None:
     """Have git overlook two folders of a system's checkout that are nobody's edit: its Prove store,
     and the environment the lab runs in. Each is given the ignore file that uv and Python 3.13 give
-    an environment they make. One that has an ignore file, or that git holds a file of, is left as
-    its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
+    an environment they make. One that has an ignore file, that is a repository of its own, or that
+    the repository it lies in holds a file of, is left as its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
     as a folder is registered, before a system's first run, which is a smoke and would `make` its
     store, and before a plan of a comparison asks it, for a store that an earlier version left. A
     start of the server writes nothing into a checkout. Nothing that goes wrong here stops
@@ -901,18 +908,20 @@ def overlook(folder: Path, *, make: bool = False) -> None:
     top = checkout_top(folder)
     if top is None:
         return
-    system, store = os.path.realpath(folder), os.path.realpath(store_of(folder))
-    found, _ = environments.running([system], seen.passed)
+    store = os.path.realpath(store_of(folder))
+    found, _ = environments.running([os.path.realpath(folder)], seen.passed)
     for at in dict.fromkeys((store, *(one for one in found if os.path.isfile(os.path.join(one, environments.MARK))))):
         try:
-            if not at.startswith(f"{top}{os.sep}") or f"{system}{os.sep}".startswith(at + os.sep) or os.path.lexists(os.path.join(at, files.IGNORE_NAME)):
+            if not at.startswith(f"{top}{os.sep}") or holds(at, folder) or os.path.lexists(os.path.join(at, files.IGNORE_NAME)):
                 continue
-            if git(top, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, top)}") != "":
+            there = next(one for one in (Path(at), *Path(at).parents) if one.is_dir())
+            holder = checkout_top(there)
+            if holder is None or holder == Path(at) or git(holder, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, holder)}") != "":
                 continue
             if make and at == store:
                 os.makedirs(at, exist_ok=True)
             if os.path.isdir(at) and (make or os.listdir(at)):      # git lists nothing of an empty one
-                files.write_atomic(Path(at) / files.IGNORE_NAME, b"*\n")
+                files.write_new(Path(at) / files.IGNORE_NAME, b"*\n")
         except (OSError, ValueError):
             continue
 

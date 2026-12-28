@@ -111,6 +111,35 @@ def test_a_committed_environment_is_not_in_the_version_of_a_commit(desks: Desks,
     assert run.version.at_commit is True
 
 
+def test_a_mark_that_is_only_in_gits_list_makes_no_environment(desks: Desks, tmp_path: Path) -> None:
+    """git's list still names Python's mark, and the folder no longer has it. The folder's other files
+    are the agent's, so an edit to one is another version, and a run that opens one says so."""
+    desk = _whole(desks())
+    put(desk.top, "lib/pyvenv.cfg", "home = /usr/bin\n")
+    put(desk.top, "lib/data.txt", "red\n")
+    sha = desk.commit()
+    (desk.top / "lib/pyvenv.cfg").unlink()
+    held = measured.identity(desk.folder)
+    assert held == rules.expected(desk.top, desk.doc, [*WHOLE, "lib/data.txt"], (PROMPT,))
+    first = ran(desk, tmp_path / "red", "open('lib/data.txt').read()")
+    put(desk.top, "lib/data.txt", "blue\n")
+    second = ran(desk, tmp_path / "blue", "open('lib/data.txt').read()")
+    assert first[0] == rules.digest(held) and second[0] is not None and first[0] != second[0]
+    assert arms.export(desk.folder, sha, tmp_path / "copy")
+    of_the_commit = Watched(desk, tmp_path / "commit", commit=sha, export=tmp_path / "copy").version.reading.document
+    assert of_the_commit == rules.expected(desk.top, desk.doc, WHOLE, (PROMPT,)), "the commit has the mark"
+
+
+def test_a_mark_git_ignores_makes_an_environment(desks: Desks) -> None:
+    """The other way round: the folder has the mark, and git's list does not name it."""
+    desk = _whole(desks())
+    before = rules.expected(desk.top, desk.doc, WHOLE, (PROMPT,))["code"]
+    put(desk.top, ".git/info/exclude", "pyvenv.cfg\n")
+    _environment(desk.top)
+    assert "env311/pyvenv.cfg" not in _untracked(desk.top) and f"env311/{SITE}/package/__init__.py" in _untracked(desk.top)
+    assert measured.identity(desk.folder)["code"] == before
+
+
 # --- what a run is seen to use --------------------------------------------------------------------
 
 
@@ -194,6 +223,29 @@ def test_neither_is_ever_a_changed_file(desks: Desks, what: str, committed: bool
     assert changed[:2] == ("desk/words.py\n", True) and changed[2] != clean[2] and changed[3] != clean[3]
 
 
+@pytest.mark.parametrize("store", ["..", "../..", "."], ids=["the folder above", "the top", "its own folder"])
+def test_a_store_around_the_system_hides_no_edit_of_it(desks: Desks, monkeypatch: pytest.MonkeyPatch, store: str) -> None:
+    """The runs are kept in a folder that holds the system's own too. An edit to the agent, or to what
+    lies beside it, is an edit: in the changed files, in what the checkout holds beyond its commit,
+    in its core and on the map."""
+    desk = desks(place="apps/bot", files={"shared/tone.txt": "kind\n"})
+    desk.agent["paths"] = []
+    desk.write()
+    monkeypatch.setenv("POISSON_PROVE_STORE", store)
+    sha = desk.commit()
+    clean = _standing(desk)
+    assert clean[:3] == ("", False, tools.CLEAN)
+    lab = SimpleNamespace(registration=setups.read_registration)
+    seen = [clean]
+    for name in ("desk/words.py", "shared/tone.txt"):
+        put(desk.folder, name, "HELLO = 'hi'\n")
+        now = _standing(desk)
+        assert f"apps/bot/{name}" in now[0].splitlines() and now[1] is True
+        assert now[2] not in [one[2] for one in seen] and now[3] not in [one[3] for one in seen]
+        assert maps.Asked(lab, desk.folder).changed({"sha": sha}) == {f"agent:{repos.SYSTEM}": True}
+        seen.append(now)
+
+
 def test_a_look_at_a_folder_copies_no_environment_and_counts_no_file_of_it(desks: Desks, tmp_path: Path) -> None:
     """`poisson look` works on a copy of the checkout, with the edits of its person in it."""
     desk = _whole(desks())
@@ -268,6 +320,50 @@ def test_a_folder_its_person_keeps_is_left_as_it_is(desks: Desks, monkeypatch: p
     before = {str(file): file.read_bytes() for file in desk.top.rglob("*") if file.is_file() and ".git/" not in str(file)}
     tools.overlook(desk.folder)
     assert {str(file): file.read_bytes() for file in desk.top.rglob("*") if file.is_file() and ".git/" not in str(file)} == before
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["with a file of its person's", "with none yet"])
+def test_a_store_that_is_a_repository_of_its_own_is_left_as_it_is(desks: Desks, held: bool) -> None:
+    """The repository around it says nothing of the files the one inside holds."""
+    desk = desks()
+    put(desk.top, "prove-runs/notes.txt", "The person's own.\n")
+    repos.git(desk.top, "init", "-q", "prove-runs")
+    if held:
+        repos.git(desk.top / "prove-runs", "add", "notes.txt")
+    for make in (False, True):
+        tools.overlook(desk.folder, make=make)
+        assert not (desk.top / "prove-runs/.gitignore").exists()
+
+
+def test_a_store_in_a_repository_inside_the_systems_is_asked_of_that_one(desks: Desks, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk = desks()
+    put(desk.top, "kept/runs/notes.txt", "The person's own.\n")
+    repos.git(desk.top, "init", "-q", "kept")
+    monkeypatch.setenv("POISSON_PROVE_STORE", "kept/runs")
+    repos.git(desk.top / "kept", "add", "runs/notes.txt")
+    tools.overlook(desk.folder)
+    assert not (desk.top / "kept/runs/.gitignore").exists()
+    repos.git(desk.top / "kept", "rm", "-q", "--cached", "runs/notes.txt")
+    tools.overlook(desk.folder)
+    assert (desk.top / "kept/runs/.gitignore").read_text() == "*\n" and _untracked(desk.top / "kept") == []
+
+
+def test_an_ignore_file_written_in_the_meantime_is_kept(desks: Desks, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A person, or another tool, writes one while the lab asks git."""
+    desk = desks()
+    put(desk.top, "prove-runs/run-a/rows.jsonl", "{}\n")
+    asked = tools.git
+
+    def meanwhile(folder: Path, *args: str) -> str | None:
+        said = asked(folder, *args)
+        if args[0] == "ls-files":
+            put(desk.top, "prove-runs/.gitignore", "*.log\n")
+        return said
+
+    monkeypatch.setattr(tools, "git", meanwhile)
+    tools.overlook(desk.folder)
+    assert (desk.top / "prove-runs/.gitignore").read_text() == "*.log\n"
+    assert sorted(one.name for one in (desk.top / "prove-runs").iterdir()) == [".gitignore", "run-a"], "nothing is left beside it"
 
 
 def test_a_first_run_and_a_plan_of_a_comparison_do_it(worlds: Any) -> None:

@@ -144,6 +144,12 @@ def write_atomic(path: str | os.PathLike[str], data: bytes, *, mode: int | None 
         raise
 
 
+def write_new(path: str | os.PathLike[str], data: bytes) -> None:
+    """Write a file where there is none, in one step: `FileExistsError` where one is by then."""
+    with open(path, "xb") as out:
+        out.write(data)
+
+
 def write_json(path: str | os.PathLike[str], document: Any, *, mode: int | None = None) -> None:
     write_atomic(path, wire.pretty(document).encode("utf-8"), mode=mode)
 

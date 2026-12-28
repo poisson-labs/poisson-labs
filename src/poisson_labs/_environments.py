@@ -44,29 +44,30 @@ def running(kept: Iterable[str], passed: Callable[[str], list[str]]) -> tuple[li
     return folders, links
 
 
-def in_checkout(top: Path, folder: Path, names: Iterable[str], *, listed: bool = False) -> tuple[str, ...]:
+def in_checkout(top: Path, folder: Path, names: Iterable[str], *, marked: Callable[[str], bool] | None = None) -> tuple[str, ...]:
     """The folders of a checkout that are environments' own, from its top. `folder` is the system's,
     and `names` are files git names in the checkout. Whether a folder has Python's mark is asked of
-    the disk, or with `listed`, for files that are not there, of the names themselves."""
+    the disk, or of `marked`, a folder in, for a commit whose files are on none."""
     from poisson_labs.harness.seen import passed
 
     here, system = os.path.realpath(top), os.path.realpath(folder)
     folders, links = running([system], passed)
     out = {os.path.relpath(one, here).replace(os.sep, "/") for one in (*folders, *links) if one != here and _is_in(one, here)}
-    held = set(names)
     known = {"": False}
+
+    def has_mark(at: str) -> bool:
+        return os.path.isfile(os.path.join(here, at, MARK))
 
     def installed(at: str) -> bool:
         """Whether this folder is an environment, or lies in one."""
         if at not in known:
             around = installed(at.rpartition("/")[0])
-            is_one = not around and (f"{at}/{MARK}" in held if listed else os.path.isfile(os.path.join(here, at, MARK)))
-            if is_one := is_one and not _is_in(system, os.path.join(here, at)):
+            if is_one := not around and (marked or has_mark)(at) and not _is_in(system, os.path.join(here, at)):
                 out.add(at)
             known[at] = around or is_one
         return known[at]
 
-    for name in held:
+    for name in names:
         installed(name.rpartition("/")[0])
     return tuple(sorted(out))
 
