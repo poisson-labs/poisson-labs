@@ -26,9 +26,10 @@ UNDER = ("this start tells an answer from no answer. it does not tell a good ans
 EXAMPLE = "a word or phrase that every good answer holds"
 IN_ITS_PLACE = "# in the place of [outcomes] and each [[rule]] it has now"
 #: An answer with nothing in it, as the text rules read one: a string, or a dict as JSON, in which
-#: every string is a key or is empty.
+#: every string is a key or is empty. Each piece of the JSON can be read one way only: a string with
+#: a colon after it is a key, and one with none is not. With two ways, each piece doubles the time.
 EMPTY = r"^\s*$"
-EMPTY_DICT = r'^([^"]|"[^"]*":|"\s*")*$'
+EMPTY_DICT = r'^([^"]|"([^"\\]|\\.)*":|"(\s|\\[nrtf])*"(?!:))*$'
 #: What a pattern reads as something other than itself.
 _SPECIAL = re.compile(r"[\\.^$*+?{\[(|)]")
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -291,13 +292,26 @@ def test_a_first_block_the_person_left_unfinished_does_not_stop_the_question(tmp
     assert 'success = "answered"' in first.begun(text, "")
 
 
-@pytest.mark.parametrize("answer", [{"reply": "yes"}, {"lines": ["a", ""]}, {"reply": "", "sources": [{"title": "Parcels"}]}, {"a": 'say "hi": now'}])
+@pytest.mark.parametrize("answer", [{"reply": "yes"}, {"lines": ["a", ""]}, {"reply": '":"'}, {"reply": "\\"}, {"reply": "", "sources": [{"title": "Parcels"}]}, {"a": 'say "hi": now'}])
 def test_a_dict_with_text_anywhere_is_an_answer(tmp_path: Path, answer: Any) -> None:
     held = s.toml(first.begun(s.propose(desk(tmp_path / "desk", IN_A_DICT).folder)["text"], ""))
     assert not re.search(held["rule"][0]["value"], rules.output_text(answer))
 
 
-@pytest.mark.parametrize("answer", [{"reply": ""}, {}, {"reply": None, "tokens": 3}, {"reply": " ", "sources": []}, {"a": {"b": ""}}])
+@pytest.mark.parametrize("answer", [{"reply": ""}, {}, {"reply": None, "tokens": 3}, {"reply": " ", "sources": []}, {"reply": "\n\t"}, {'say "hi"': ""}, {"a": {"b": ""}}])
 def test_a_dict_with_no_text_is_none(tmp_path: Path, answer: Any) -> None:
     held = s.toml(first.begun(s.propose(desk(tmp_path / "desk", IN_A_DICT).folder)["text"], ""))
     assert re.search(held["rule"][0]["value"], rules.output_text(answer))
+
+
+@pytest.mark.parametrize("last", ["", "yes"], ids=["no text at the end", "text at the end"])
+def test_an_answer_with_many_empty_keys_is_read_at_once(tmp_path: Path, last: str) -> None:
+    """Each piece of the pattern is read one way only: with two, every empty key doubled the time."""
+    pattern = re.compile(s.toml(first.begun(s.propose(desk(tmp_path / "desk", IN_A_DICT).folder)["text"], ""))["rule"][0]["value"])
+    for many in (18, 20, 22, 20_000):
+        answer = rules.output_text({"rows": [{"": 1}] * many, "z": last})
+        began = time.perf_counter()
+        found = pattern.search(answer)
+        took = time.perf_counter() - began
+        assert took < 0.5, f"{many} empty keys took {took:.1f} s"
+        assert (found is None) is (last != "")
