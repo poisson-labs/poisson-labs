@@ -1,6 +1,6 @@
 """When the entry changes kind, `[sweep]` goes with it.
 
-A call entry is counted in calls, one a conversation; a conversation entry is counted in turns,
+A call entry is counted in calls, with room for the calls an agent with tools makes; a conversation entry is counted in turns,
 with `[sweep] horizon` equal to `[conversation] horizon`. When the code's entry moves from one
 kind to the other, the pending change for how the system is called used to rewrite `[entry]` and
 `[conversation]` and leave `[sweep]` counting the old kind, a file the run's loader refuses or
@@ -62,7 +62,7 @@ def _sweep_lines(change: dict[str, Any]) -> list[str]:
 
 def test_f9_a_call_entry_that_became_a_conversation_takes_sweep_to_turns(tmp_path: Path) -> None:
     text, changes = _moved(tmp_path, CALL, CONVERSATION)
-    assert s.toml(text)["sweep"]["t_unit"] == "calls" and s.toml(text)["sweep"]["horizon"] == 1
+    assert s.toml(text)["sweep"]["t_unit"] == "calls" and s.toml(text)["sweep"]["horizon"] == 20
     assert len(changes) == 1, changes
     before, after = s.toml(text), s.toml(_applied(text, changes[0]))
     assert after["entry"]["kind"] == "conversation" and "target" not in after["entry"]
@@ -80,7 +80,7 @@ def test_f9_a_conversation_entry_that_became_a_call_takes_sweep_to_calls(tmp_pat
     assert len(changes) == 1, changes
     after = s.toml(_applied(text, changes[0]))
     assert after["entry"]["kind"] == "call" and "conversation" not in after
-    assert (after["sweep"]["t_unit"], after["sweep"]["horizon"]) == ("calls", 1), after["sweep"]
+    assert (after["sweep"]["t_unit"], after["sweep"]["horizon"]) == ("calls", 20), after["sweep"]
     assert _sweep_lines(changes[0]) == []
 
 
@@ -108,6 +108,21 @@ def test_f9_a_sweep_a_person_wrote_is_left_and_named_in_one_line(tmp_path: Path,
     said = _sweep_lines(changes[0])
     assert len(said) == 1 and "\n" not in said[0], said
     assert "left as it is" in said[0], said[0]
+
+
+def test_f9_a_file_that_holds_a_limit_of_one_call_is_left_as_it_is(tmp_path: Path) -> None:
+    """Earlier versions wrote `horizon = 1` for a call entry. Nobody is asked to change it."""
+    repo = desk.desk(tmp_path / desk.SYSTEM, params=CALL)
+    text = _set(s.accepted_text(s.propose(repo.folder)), "sweep", "horizon", "1")
+    (repo.folder / "poisson.toml").write_text(text, encoding="utf-8")
+    assert s.pending(repo.folder, None) == []
+
+
+def test_f9_a_limit_of_one_call_is_still_poissons_own_when_the_entry_changes_kind(tmp_path: Path) -> None:
+    text, changes = _moved(tmp_path, CALL, CONVERSATION, edit=lambda text: _set(text, "sweep", "horizon", "1"))
+    after = s.toml(_applied(text, changes[0]))
+    assert after["sweep"]["t_unit"] == "turns" and after["sweep"]["horizon"] == after["conversation"]["horizon"], after["sweep"]
+    assert _sweep_lines(changes[0]) == []
 
 
 def test_f9_an_entry_that_kept_its_kind_says_nothing_of_sweep(tmp_path: Path) -> None:

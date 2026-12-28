@@ -40,6 +40,9 @@ HOSTS = {
 #: that says why it ended, which the ending rules read.
 HORIZON = 8
 CUSTOMER_VERSION = 2
+#: How many model calls an agent called as one function may make in one conversation. An agent with
+#: tools makes one for each step it takes, so the limit is there to end one that goes round and round.
+MODEL_CALLS = 20
 _BARE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -133,7 +136,7 @@ def system_sections(found: reads.Read) -> list[Section]:
     if found.entries:
         sweep.lines.append(("t_unit", "turns" if found.conversation else "calls", PROVISIONAL))
     # A conversation is counted in turns, and the loader holds the two horizons equal.
-    sweep.lines += [("horizon", HORIZON if found.conversation else 1, PROVISIONAL), ("replicates", 1, PROVISIONAL)]
+    sweep.lines += [("horizon", HORIZON if found.conversation else MODEL_CALLS, PROVISIONAL), ("replicates", 1, PROVISIONAL)]
     out.append(sweep)
     out += depends_sections(found)
     return out

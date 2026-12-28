@@ -126,6 +126,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   a `.gitignore` in it that has git overlook it, and one in the environment it runs in, as `uv` and
   Python 3.13 do in those they make. A folder that has an ignore file, or that you committed, is left
   as you have it.
+- An agent that calls its model more than once in a conversation passes its first run. `poisson init`
+  wrote `horizon = 1` for an agent that is one function, which stopped its second call. It writes
+  `horizon = 20`. A file that holds 1 is left as it is. No price changes, and neither does what a cap
+  leaves room for: both come from measured conversations.
 
 ## 0.1.4 — 2026-12-26
 
