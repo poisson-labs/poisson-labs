@@ -176,7 +176,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - **`/plan smoke` measures the scenarios a plan is held back for.** A first baseline of two scenarios or
   more waits until each has one measured conversation. The chat named no next step, and `/plan smoke` ran
   the first scenario each time it was typed, so that baseline could not be started from the chat. The plan
-  now says `/plan smoke`, and that runs the scenarios it named.
+  now says `/plan smoke`, and that runs the scenarios it named. After it, Enter offers the baseline as it
+  would start, at the size Prove asked for, and no more as the line that was refused.
 
 ## 0.1.4 — 2026-12-26
 

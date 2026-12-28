@@ -409,7 +409,7 @@ class Results:
             session._worded(question, answer, kind=kind)
 
         tail: list[Item] = []
-        for label_, value in (("next", answer.next), ("open", self._page(api, answer.open)), ("more", answer.more), ("ran", answer.ran)):
+        for label_, value in (("next", session.next_line(answer.next)), ("open", self._page(api, answer.open)), ("more", answer.more), ("ran", answer.ran)):
             if value:
                 tail += rows(label_, [value])
         if teaches:
@@ -418,7 +418,7 @@ class Results:
             listed = session._listed_items()
             tail.append(under(text.learned(len([one for one in listed if one in done]), len(listed)), style="dim"))
         session.emit(tail)
-        session.next = answer.next
+        session.next = session.next_line(answer.next)
         names = [clean(value).split(" · ")[0][:80] for row in answer.rows for value in row.values]
         session.last = session.f8.LastAnswer(kind=str(answer.kind), label=clean(answer.label or kind)[:80], names=tuple(names[:40]))
 

@@ -178,6 +178,9 @@ class Session:
         #: The smoke the last plan named, held back until its scenarios are measured: what
         #: `/plan smoke` runs until one is started.
         self._unmeasured: dict[str, Any] | None = None
+        #: The line of the last baseline that was held back: at the size Prove asked for, else as it
+        #: was typed. It is offered where `/plan baseline` would be, until a baseline is ready.
+        self._baseline: str | None = None
         #: The keys the first run's keys step found missing, asked for after its lines.
         self._missing: list[str] = []
         self.results = Results(self)
@@ -782,6 +785,11 @@ class Session:
             return
         self.emit([Item(prefix=clean(prefix), text=clean(said), value=bool(prefix), whole=bool(prefix)) for prefix, said in lines])
 
+    def next_line(self, step: str | None) -> str | None:
+        """An answer's next step as this chat offers it: a baseline that was held back is offered
+        again as it would start, never as the line that was refused."""
+        return self._baseline if step == "/plan baseline" and self._baseline is not None else step
+
     def _plan(self, args: list[str], question: str | None = None, *, first: bool = False) -> None:
         """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario; with `--reached`, those
         the change reaches or whose reach is not known) makes one plan and shows it, every figure the plan's own. Only `y` typed at a terminal at that
@@ -876,6 +884,10 @@ class Session:
         lab, plan = self._with_keys(lab, made.body)
         ready = plan.get("ready") is True
         waits = plan.get("not_ready") if isinstance(plan.get("not_ready"), dict) else {}
+        if kind == "baseline":
+            step = waits.get("next")
+            sized = isinstance(step, str) and step.startswith("/plan baseline ")
+            self._baseline = None if ready else step if sized else " ".join(["/plan", *args])
         if measures is None:
             self._unmeasured = waits["next"] if waits.get("reason") == "not_measured" and isinstance(waits.get("next"), dict) else None
         worded = fix is not None or experiment is not None

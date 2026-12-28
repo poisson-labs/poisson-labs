@@ -28,7 +28,7 @@ def plan(kind: str, held: dict[str, Any] | None, covers: list[str]) -> dict[str,
 def chat(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """A chat on a server whose baseline is held back until its scenarios are measured."""
     sent: list[dict[str, Any]] = []
-    held = {"unmeasured": True}
+    held: dict[str, Any] = {"unmeasured": True}
 
     class Lab(client.Lab):
         def post(self, path: str, body: Any = None, **_: Any) -> Any:
@@ -36,6 +36,7 @@ def chat(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
             if body["kind"] == "smoke":
                 return SimpleNamespace(status=201, ok=True, body=plan("smoke", None, body.get("scenarios") or ["one"]))
             waits = {"reason": "not_measured", "sentence": "Not priced: 2 of its 3 scenarios.", "next": NEXT} if held["unmeasured"] else None
+            waits = held.get("waits", waits)
             return SimpleNamespace(status=201, ok=True, body=plan("baseline", waits, ["one", "two", "three"]))
 
     monkeypatch.setattr(client, "find", lambda word, **_: Lab(7878, "token", "install", word, tmp_path))
@@ -44,7 +45,7 @@ def chat(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     began: list[bool] = []
     session._start_on_y = lambda lab, plan, **_: ("job", None) if began else None
     session.runs = SimpleNamespace(follow=lambda *a, **k: None)
-    return SimpleNamespace(plan=session._plan, sent=sent, lines=session.out.lines, began=began, held=held)
+    return SimpleNamespace(plan=session._plan, sent=sent, lines=session.out.lines, began=began, held=held, session=session)
 
 
 def test_the_next_step_is_said_and_measures_what_the_plan_named(chat: Any) -> None:
@@ -74,3 +75,33 @@ def test_a_later_plan_that_waits_for_nothing_takes_it_back(chat: Any) -> None:
 def test_a_smoke_asked_for_first_is_of_the_first_scenario_as_before(chat: Any) -> None:
     chat.plan(["smoke"])
     assert chat.sent == [{"kind": "smoke"}]
+
+
+SIZED = "/plan baseline --replicates 161"
+
+
+@pytest.mark.parametrize(("typed", "waits", "offered"), [
+    (["baseline"], {"reason": "prove_refused", "sentence": "Too small.", "next": SIZED}, SIZED),
+    (["baseline", "--replicates", "200"], {"reason": "not_measured", "sentence": "Not priced.", "next": NEXT}, "/plan baseline --replicates 200"),
+    (["baseline"], None, "/plan baseline"),
+], ids=["at the size Prove asks for", "as it was typed", "one that was ready"])  # fmt: skip
+def test_the_answer_after_it_offers_the_baseline_that_would_start(chat: Any, typed: list[str], waits: Any, offered: str) -> None:
+    """With no baseline yet the answer's next step is `/plan baseline`. After one was refused as too
+    small, or held back until its scenarios are measured, that line would be refused again."""
+    chat.held["waits"] = waits
+    chat.plan(typed)
+    chat.plan(["smoke"])
+    assert chat.session.next_line("/plan baseline") == offered
+    assert chat.session.next_line("/plan compare") == "/plan compare" and chat.session.next_line(None) is None
+
+
+def test_the_answer_prints_that_line_and_enter_runs_it(chat: Any) -> None:
+    chat.held["waits"] = {"reason": "prove_refused", "sentence": "Too small.", "next": SIZED}
+    chat.plan(["baseline"])
+    del chat.lines[:]
+    session = chat.session
+    answer = session.words.not_measured()
+    assert answer.next == "/plan baseline"
+    session.results._show(SimpleNamespace(origin="http://localhost:7878"), answer, item=None, label=None, question=None, kind="verdict")
+    assert ["next", *SIZED.split()] in [line.split() for line in chat.lines], chat.lines
+    assert session.next == SIZED
