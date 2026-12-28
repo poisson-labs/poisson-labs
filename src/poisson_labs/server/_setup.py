@@ -978,7 +978,7 @@ def checkout_repo(folder: Path) -> str | None:
     it: the one of its `repos` that is at this checkout's top, or `here`. `None` when it says none or
     cannot be read, and `""` when it says two."""
     record = read_registration_or_none(folder) or {}
-    top = importlib.import_module("poisson_labs.downstream._record").checkout_top(str(folder / files.SETUP_NAME))
+    top = importlib.import_module("poisson_labs.downstream").checkout_top(str(folder / files.SETUP_NAME))
     here, repos = record.get("here"), record.get("repos") or {}
     named = [name for name, root in repos.items() if os.path.realpath(root) == top]
     if len(named) > 1 or (here and (named or [here]) != [here]) or (here in repos and not named):
