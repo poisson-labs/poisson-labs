@@ -234,14 +234,25 @@ def _still_ending(home: Path, port: int) -> bool:
     return serving(home) and held is not None and held[1] == port and probe.reach_health(port, timeout=0.5) is None
 
 
-def _started_since(home: Path, before: Any) -> bool:
-    """Whether the home is served by another server than the one that started at `before`: a
-    second command's, which stopped the same server and has started its own."""
+def _address_written(home: Path) -> tuple[int, int] | None:
+    """Which writing of the home's address file is there, `None` with no file. A server writes the
+    file once, as it starts, so another writing is another server's: the time a server says it
+    started is to the second, and two may start in one."""
+    try:
+        found = os.stat(home / probe.ADDRESS_NAME)
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
+def _started_since(home: Path, before: tuple[int, int] | None) -> bool:
+    """Whether the home is served by another server than the one whose address file was `before`
+    (`_address_written`): a second command's, which stopped the same server and has started its own."""
     held = probe.read_address(home)
-    if held is None or held[1] is None or before is None:
+    if held is None or held[1] is None or _address_written(home) in (None, before):
         return False
     found = probe.reach_health(held[1], timeout=0.5)
-    return isinstance(found, dict) and probe.is_this_homes(home, found) and found.get("started_at") != before
+    return isinstance(found, dict) and probe.is_this_homes(home, found)
 
 
 def end_server(home: Path, port: int) -> bool:
@@ -252,8 +263,7 @@ def end_server(home: Path, port: int) -> bool:
     token = files.read_token(home)
     if token is None:
         return False
-    health = probe.health(port)
-    before = health.get("started_at") if isinstance(health, dict) else None
+    before = _address_written(home)
     answered = probe.ask(port, "/_server/stop-if-idle", timeout=STOP_SECONDS, token=token, method="POST")
     if answered is not None and answered[0] == 404 and not run_going(port, token, files.ensure_install(home)):
         answered = probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST")
@@ -272,7 +282,8 @@ def end_server(home: Path, port: int) -> bool:
         if _started_since(home, before):
             return True
         time.sleep(0.05)
-    return False
+    # Another command's server may have taken longer to start than the wait.
+    return _started_since(home, before)
 
 
 def older(version: Any) -> bool:
@@ -479,6 +490,7 @@ def down() -> int:
         _say("poisson: the local server is not running.")
         return 0
     _, port = held
+    written = _address_written(home)
     token = files.read_token(home)
     answered: Any = None
     found = _own_server(home, port)
@@ -503,7 +515,7 @@ def down() -> int:
     deadline = time.monotonic() + 15
     before = found.get("started_at")
     while (now := probe.reach_health(port, timeout=0.5)) is not None and time.monotonic() < deadline:
-        if isinstance(now, dict) and now.get("started_at") != before:
+        if isinstance(now, dict) and (now.get("started_at") != before or _address_written(home) not in (None, written)):
             break               # another server has the port already
         time.sleep(0.05)        # a server still stopping may be slow to answer: it is waited for, as one that answers
     # An earlier version's server leaves its address to this command, and holds the home until its process ends.

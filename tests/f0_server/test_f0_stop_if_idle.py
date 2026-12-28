@@ -196,6 +196,64 @@ def test_the_address_of_a_server_started_since_is_left(boxes: Any, monkeypatch: 
     assert box.run("down").returncode == 0 and answers(box.port) is None and not box.address_file.exists()
 
 
+@pytest.fixture
+def second_started(boxes: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
+    """A home whose server stops as it is told to, and is followed at once by a second command's.
+    Both say they started at the same time, as two servers of one second do. With the home, every
+    look at the server's health since."""
+    box, looks, told = boxes(), [], []
+    assert box.up().returncode == 0
+    monkeypatch.setenv(probe.HOME_VARIABLE, str(box.home))
+    real, first = probe.reach, answers(box.port).json["started_at"]
+
+    def reach(port: int, path: str, **more: Any) -> Any:
+        found = real(port, path, **more)
+        if path in ("/_server/stop", ANSWER) and not told:
+            told.append(path)
+            assert found[0] == 200, found
+            until(lambda: not command.serving(box.home))
+            assert box.up().returncode == 0
+        elif path == "/api/v1/health" and isinstance(found, tuple) and found[1] is not None:
+            looks.extend(told)
+            found = found[0], {**found[1], "started_at": first}
+        return found
+
+    monkeypatch.setattr(probe, "reach", reach)
+    return box, looks
+
+
+def left_alone(box: Any) -> None:
+    assert box.address_file.is_file() and answers(box.port) is not None, "the second server or its address was taken away"
+
+
+@pytest.mark.parametrize("wait_for", [None, 0.0], ids=["in time", "after the wait"])
+def test_a_second_server_of_the_same_second_is_another_one(second_started: Any, monkeypatch: pytest.MonkeyPatch, wait_for: float | None) -> None:
+    """Also one that took longer to start than this command waits."""
+    box, looks = second_started
+    if wait_for is not None:
+        monkeypatch.setattr(command, "END_SECONDS", wait_for)
+    assert command.end_server(box.home, box.port) is True
+    assert len(looks) == 1, "it was waited for"
+    left_alone(box)
+
+
+def test_down_waits_for_no_second_server_of_the_same_second(second_started: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    box, looks = second_started
+    assert command.down() == 0 and "the local server is stopped" in "".join(capsys.readouterr())
+    assert len(looks) <= 2, "the second server was waited for"
+    left_alone(box)
+
+
+def test_a_server_that_still_answers_is_the_same_one(boxes: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """One that said it would stop, and goes on past the wait, did not stop."""
+    box = boxes()
+    assert box.up().returncode == 0
+    monkeypatch.setattr(command, "END_SECONDS", 0.3)
+    monkeypatch.setattr(probe, "ask", lambda *_, **__: (200, {"stopped": True}))
+    assert command.end_server(box.home, box.port) is False
+    left_alone(box)
+
+
 def test_an_address_goes_only_for_the_port_it_names_and_with_nobody_serving(tmp_path: Path) -> None:
     files.write_address(tmp_path, 7001)
     assert command.clear_address(tmp_path, 7002) is False and probe.read_address(tmp_path) is not None

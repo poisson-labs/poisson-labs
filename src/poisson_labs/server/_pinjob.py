@@ -357,6 +357,8 @@ def held_back_now(lab: Any, plan: dict[str, Any], folder: Path) -> dict[str, Any
     if not runs.planned_replay(plan):
         return None
     does, recording = wire.plain(plan.get("does") or {}), plan.get("recording")
+    if recording is None and plan.get("ready"):
+        return None         # a folder that is the demo no longer: the job says so, and sends nothing
     sides = ["old", "new"] if (does.get("production") or {}).get("base") is not None else ["new"]
     missing = sum(1 for side in sides if replayed_tape(replayed_side(lab, plan["system"], folder, recording, side), does.get("scenario"), does.get("seed")) is None)
     if not missing:
