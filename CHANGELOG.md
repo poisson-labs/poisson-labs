@@ -94,8 +94,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   free, and how to run the agent live as your own if you want that. `poisson demo` says where the
   folder is and prints the commands that give a fresh one. The folder is never changed, and the runs
   made in it read as before.
-- `poisson demo` says when the lab's local server is still running from another version, and prints
-  `poisson down` with the rest: that server would lay the demo it was started with.
+- `poisson demo` restarts a local server left running from before an upgrade, as `poisson up` does,
+  and says so: that server would lay the demo it was started with. While a run is going on it leaves
+  the server and says what to do when the run ends. One it does not restart, such as a later
+  version's, it names, and prints `poisson down` with the rest.
 
 ### Fixed
 

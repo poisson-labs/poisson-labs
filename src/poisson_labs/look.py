@@ -115,10 +115,14 @@ OF_ANOTHER = ("This folder is from {which} version of the demo. Its recorded rep
 NOT_THE_DEMO_NOW = "This folder has the demo's name and is not the demo. Nothing in it was changed."
 KEEPS = "What you ran in it stays in it. The dashboard shows those conversations only while the folder has the name it has now."
 ASIDE = "For a fresh demo, which is free, rename the folder and run the demo again:"
-#: A server that was running before the lab was upgraded lays the demo it was started with.
+#: A server that was running before the lab was upgraded lays the demo it was started with. It is
+#: started again as this version, as `poisson up` does. These are for one that is not: a later
+#: version's, one that does not say it holds its home, and any at all with nothing installed here.
 OLD_SERVER = "The lab's local server is still running from another version of Poisson Labs. Stop it, then run the demo again:"
 OLD_SERVER_TOO = "The lab's local server is still running from another version of Poisson Labs. The second line below stops it."
 THE_SAME_COMMAND = "then the command you just ran, again"
+#: Said under the line that an old server is left because a run is going on.
+THEN_AGAIN = "Then run the demo again:"
 NOT_LAID_HERE = ("This folder was not laid down by the demo on this machine, and its poisson.toml has not been accepted by a person as it "
                  f"stands. {START_OVER}")
 NOT_THE_DEMOS = f"This folder holds changes that are not the demo's, so its recorded replies do not cover it. {START_OVER}"
@@ -853,7 +857,7 @@ class _Look:
 
         cwd = Path(os.path.abspath(os.getcwd()))
         if work_given is None:
-            lab, system, folder, begin, fresh = self._lay_to_stay(cwd, installed)
+            lab, system, folder, begin, fresh = self._lay_to_stay(cwd, installed, screen)
             shown = story.relative(folder, cwd, system)
             if self.port_moved:
                 screen.say()
@@ -938,7 +942,7 @@ class _Look:
                 _say()
         return 0
 
-    def _lay_to_stay(self, cwd: Path, installed: bool) -> tuple[Any, str, Path, str | None, bool]:
+    def _lay_to_stay(self, cwd: Path, installed: bool, screen: Any) -> tuple[Any, str, Path, str | None, bool]:
         """The demo laid down to stay, in a folder named for its system inside the folder the
         command runs in, and registered with the lab on this machine. A copy already there is
         used as it is. Gives the server, the system's name, the folder, where the demo goes on
@@ -952,7 +956,7 @@ class _Look:
             here = here.parent                  # run again from inside the demo's own folder
         found = demos.installed()
         there = found is not None and os.path.lexists(here / found.system)
-        lab = self._serve_home(installed)
+        lab = self._serve_home(installed, screen)
         stop = _another_version(lab)
         for held in (here / found.system, lab.folders().get(found.system)) if found is not None else ():
             which = demos.other_version(held)
@@ -1008,10 +1012,11 @@ class _Look:
                 return str(one["name"]), n > 0
         return None, False
 
-    def _serve_home(self, installed: bool) -> Any:
+    def _serve_home(self, installed: bool, screen: Any) -> Any:
         """The lab's local server on the person's own lab home: the one that is running, or one
-        started as `poisson up` starts it, which goes on after this command. Run with nothing
-        installed, a server this command started ends with it."""
+        started as `poisson up` starts it, which goes on after this command. One left running from
+        before an upgrade is started again as this version, unless a run is going on. Run with
+        nothing installed, a server this command started ends with it, and one found is left."""
         from poisson_labs.server import _probe, client
 
         said: list[str] = []
@@ -1035,7 +1040,17 @@ class _Look:
             self.stop_server = bool(began) and not installed
             if began and free is not None and wanted is not None:
                 self.port_moved = PORT_MOVED.format(wanted=wanted, port=found.port)
-        self.lab, self.borrowed = _Patient(found), True
+        elif installed:
+            told: list[str] = []
+            found = client.current(_Patient(found), tell=told.append, failed=said.append)
+            if found is None:
+                raise _Refused(NO_SERVER, *[line for line in said if line])
+            if told and _another_version(found):
+                raise _Refused(*told, THEN_AGAIN, *_again(installed, stop=False))
+            for line in told:
+                screen.say()
+                screen.para(line, indent=0)
+        self.lab, self.borrowed = found if isinstance(found, _Patient) else _Patient(found), True
         return self.lab
 
 

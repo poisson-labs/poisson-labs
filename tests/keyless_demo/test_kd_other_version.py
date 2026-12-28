@@ -34,6 +34,7 @@ from typing import Any
 import pytest
 
 import kd_demo as kd
+import poisson_labs
 import kd_support as s
 from kd_world import PLAIN_KEY
 from test_kd_live_edit import RECORDED_BASELINE, model_calls, own_edit, provider_for
@@ -51,6 +52,11 @@ OF_ANOTHER = ("This folder is from {which} version of the demo. Its recorded rep
               "played again. Nothing in it was changed.")
 NOT_THE_DEMO_NOW = "This folder has the demo's name and is not the demo. Nothing in it was changed."
 OLD_SERVER = "The lab's local server is still running from another version of Poisson Labs. Stop it, then run the demo again:"
+OLD, NOW = "0.0.1", poisson_labs.__version__
+MOVED = f"The lab's server was still version {OLD}. It now runs {NOW}."
+LEFT = f"The lab's server is still version {OLD} and a run is going on. When the run ends: poisson down, then poisson up."
+#: The command run from an environment that `uvx` made for it alone.
+UNINSTALLED = "import sys; from poisson_labs import _tools, cli; _tools.ephemeral = lambda *_: True; sys.exit(cli.main(sys.argv[1:]))"
 KEEPS = "What you ran in it stays in it. The dashboard shows those conversations only while the folder has the name it has now."
 ASIDE = "For a fresh demo, which is free, rename the folder and run the demo again:"
 
@@ -411,17 +417,44 @@ class Machine:
     def demo(self, cwd: Path | None = None) -> Any:
         return self.looker.run("--demo", cwd=cwd or self.cwd, env=env_of(self.looker))
 
-    def left_running(self) -> None:
-        """The server of another version of the lab, and of the demo it came with, left running."""
+    def left_running(self, version: str = OLD, *, lock: bool = True) -> None:
+        """The server of another version of the lab, and of the demo it came with, left running.
+        One of 0.1.2 or earlier takes no `lock` on its home."""
         lab = self.looker.tmp / "another-lab"
         shutil.copytree(Path(s.lab_src()) / "poisson_labs", lab / "poisson_labs", ignore=shutil.ignore_patterns("__pycache__"))
         file = lab / "poisson_labs" / "__init__.py"
-        text, n = re.subn(r'(?m)^__version__ = ".*"$', '__version__ = "0.0.1"', file.read_text(encoding="utf-8"))
+        text, n = re.subn(r'(?m)^__version__ = ".*"$', f'__version__ = "{version}"', file.read_text(encoding="utf-8"))
         assert n == 1
         file.write_text(text, encoding="utf-8")
+        if not lock:
+            with (lab / "poisson_labs" / "server" / "_files.py").open("a", encoding="utf-8") as more:
+                more.write("\n\ndef take_home(home):\n    return None\n")
         env = env_of(self.looker)
         env["PYTHONPATH"] = env["PYTHONPATH"].replace(str(s.lab_src()), str(lab)).replace(str(self.after.site), str(self.before.site))
         subprocess.run([sys.executable, "-m", "poisson_labs", "up"], cwd=self.looker.tmp, env=env, check=True, capture_output=True, timeout=60)
+
+    def _lab(self) -> Any:
+        from poisson_labs.server import client
+
+        lab = client.find("cli", home=lab_home(self.looker))
+        assert lab is not None, "no server is up"
+        return lab
+
+    def version(self) -> str:
+        """The version of the lab whose server is running."""
+        return str(self._lab().get("/contract").body["backend"]["version"])
+
+    def run_started(self) -> str:
+        """The demo's first run, started on the server that is running: the job's name."""
+        lab = self._lab()
+        plan = lab.post(f"/systems/{self.name}/plans", {"kind": "baseline", "where": "this_machine"})
+        assert plan.ok and plan.body["ready"], plan.body
+        job = lab.post(f"/plans/{plan.body['name']}/start", lab.decided_by())
+        assert job.ok, job.body
+        return str(job.body["name"])
+
+    def job(self, name: str) -> dict[str, Any]:
+        return dict(self._lab().get(f"/jobs/{name}").body)
 
     def comparisons(self) -> dict[str, int]:
         """Each comparison the server lists, with how many of its conversations it shows."""
@@ -439,6 +472,11 @@ class Machine:
 @pytest.fixture
 def machine(staying: Any, earlier_demo: Any, fixture_demo: Any) -> Iterator[Any]:  # noqa: F811
     yield Machine(staying(), earlier_demo, fixture_demo)
+
+
+def flat(done: Any) -> str:
+    """What was printed, with a sentence that goes over a line's end as one."""
+    return " ".join(done.out.split())
 
 
 def commands(out: str) -> list[str]:
@@ -525,22 +563,64 @@ def test_a_demo_played_before_the_upgrade_is_not_shown_as_this_ones(machine: Any
 @pytest.mark.chat
 @pytest.mark.parametrize("folder", ["the earlier demo is there", "no demo is there"])
 def test_a_server_left_running_from_before_the_upgrade_is_stopped_first(machine: Any, folder: str) -> None:
-    """That server would lay the demo it was started with, whose replies this version has not.
-    Nothing is laid by it: the command says so and prints `poisson down` with the rest."""
+    """That server would lay the demo it was started with, whose replies this version has not. The
+    command stops it and starts it again as this version, as `poisson up` does, and says so."""
     if folder.startswith("the earlier"):
         machine.laid()
         machine.left_running()
-        lines = after_down(machine, refused(machine.demo(), machine, OF_ANOTHER.format(which="an earlier")))
+        first = machine.demo()
+        assert MOVED in flat(first), first.text[-1500:]
+        lines = refused(first, machine, OF_ANOTHER.format(which="an earlier"))
+        assert machine.version() == NOW
         done = typed(machine, lines, machine.cwd)
+        assert "still version" not in flat(done), "the server was moved once"
     else:
         machine.looker.demo = machine.after
         machine.left_running()
-        first = machine.demo()
-        assert first.code == 1 and OLD_SERVER in first.out.splitlines(), first.text[-1500:]
-        assert not machine.folder.exists(), "the other version's server laid its own demo"
-        assert after_down(machine, commands(first.out)) == ["poisson demo"]
         done = machine.demo()
+        assert MOVED in flat(done), done.text[-1500:]
+        assert machine.version() == NOW
+        assert s.read_json(machine.folder / ".poisson" / "lab" / "demo.json")["version"] == machine.after.version
     whole_demo(done)
+
+
+@pytest.mark.chat
+def test_with_a_run_going_on_that_server_is_left_and_nobody_is_told_to_stop_it(machine: Any) -> None:
+    from test_kd_look_stays import slowed
+
+    machine.laid()
+    machine.left_running()
+    slowed(machine.looker, True)
+    job = machine.run_started()
+    first = machine.demo()
+    assert first.code == 1 and LEFT in first.out.splitlines(), first.text[-1500:]
+    assert commands(first.out) == ["poisson demo"] and OLD_SERVER not in first.out
+    assert machine.version() == OLD and machine.job(job)["status"] in ("queued", "running"), "the run was stopped"
+    slowed(machine.looker, False)
+    s.until(lambda: machine.job(job)["status"] == "done", 120)
+    again = machine.demo()
+    assert MOVED in flat(again) and machine.version() == NOW, again.text[-1500:]
+
+
+@pytest.mark.chat
+@pytest.mark.parametrize("why", ["it holds no lock", "nothing is installed", "it is a later version's"])
+def test_a_server_the_demo_does_not_move_is_named_with_the_command_that_stops_it(machine: Any, why: str) -> None:
+    """A server of 0.1.2 or earlier does not say that it holds its home. A command that leaves
+    nothing installed does not put its own server in the place of a person's. And only a newer lab
+    moves an older server."""
+    other = "99.0.0" if why.startswith("it is a later") else OLD
+    machine.looker.demo = machine.after
+    machine.left_running(other, lock=why != "it holds no lock")
+    if why == "nothing is installed":
+        machine.looker.argv = lambda *args: [sys.executable, "-c", UNINSTALLED, "look", *args]
+    first = machine.demo()
+    assert first.code == 1 and OLD_SERVER in first.out.splitlines(), first.text[-1500:]
+    assert machine.version() == other and not machine.folder.exists(), "the other version's server laid its own demo"
+    lines = [line.strip() for line in first.out.splitlines()]
+    assert lines[lines.index(OLD_SERVER) + 1:] == ["poisson down", "then the command you just ran, again" if why == "nothing is installed" else "poisson demo"]
+    if why != "nothing is installed":
+        assert after_down(machine, commands(first.out)) == ["poisson demo"]
+        whole_demo(machine.demo())
 
 
 @pytest.mark.chat

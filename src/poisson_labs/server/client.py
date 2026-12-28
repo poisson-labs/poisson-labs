@@ -235,7 +235,7 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     is given the line that says so; with a run going on it is left, and the line says that."""
     lab = find(client)
     if lab is not None:
-        return current(lab, tell=tell, failed=failed)
+        return current(lab, tell=_as_said_by(client, tell), failed=failed)
     import subprocess
     import sys
     import tempfile
@@ -275,9 +275,8 @@ def version_of(lab: Lab) -> str | None:
 
 def current(lab: Lab, *, tell: Callable[[str], None] | None = None, failed: Callable[[str], None] | None = None) -> Lab | None:
     """The running server as this version of the lab. One of an earlier version is stopped and
-    started again where it was, unless a run is going on; `tell` is given the line that says which,
-    in lower case for a command, whose lines are. A later version's is left as it is. `None` when it
-    was stopped and could not be started."""
+    started again where it was, unless a run is going on; `tell` is given the line that says which.
+    A later version's is left as it is. `None` when it was stopped and could not be started."""
     from poisson_labs import __version__
 
     from . import command
@@ -305,7 +304,15 @@ def with_keys(lab: Lab, names: list[str], *, tell: Callable[[str], None] | None 
     if running != __version__ and not command.older(running):
         return lab
     said = " and ".join(here)
-    return _again(lab, command.free(lab.home, lab.port), command.WITH_KEYS.format(names=said), command.NO_KEYS_YET.format(names=said), tell, failed)
+    return _again(lab, command.free(lab.home, lab.port), command.WITH_KEYS.format(names=said), command.NO_KEYS_YET.format(names=said),
+                  _as_said_by(lab.client, tell), failed)
+
+
+def _as_said_by(client: str, tell: Callable[[str], None] | None) -> Callable[[str], None] | None:
+    """`tell` for a command, whose lines are in lower case; as it is for anything else."""
+    if tell is None or client != "cli":
+        return tell
+    return lambda line: tell(re.sub(r"(^|\. )([A-Z])(?=[a-z])", lambda found: found.group().lower(), line))
 
 
 def _again(lab: Lab, can: bool, done: str, left: str, tell: Callable[[str], None] | None, failed: Callable[[str], None] | None) -> Lab | None:
@@ -314,7 +321,7 @@ def _again(lab: Lab, can: bool, done: str, left: str, tell: Callable[[str], None
 
     def say(line: str) -> None:
         if tell is not None:
-            tell(re.sub(r"(^|\. )([A-Z])(?=[a-z])", lambda found: found.group().lower(), line) if lab.client == "cli" else line)
+            tell(line)
 
     if not can or not command.end_server(lab.home, lab.port):
         say(left)
