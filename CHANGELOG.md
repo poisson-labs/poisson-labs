@@ -143,6 +143,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - With neither `$VISUAL` nor `$EDITOR` set, `e` opens `vi`, in `poisson init`, in `poisson setup` and
   in the chat's review. It opened nothing. An editor that is not on the machine is answered in words
   and the review goes on, where the command stopped with an error.
+- An upgrade of the package is an upgrade of the lab. A server left running from the version before
+  went on answering, so the chat and the pages stayed the old ones. `poisson up`, the chat as it
+  opens, and every command that starts the server restart it, at the same address, and say so. While
+  a run is going on they leave it and say what to type when it ends.
 
 ## 0.1.4 — 2026-12-26
 

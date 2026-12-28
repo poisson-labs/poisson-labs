@@ -1227,7 +1227,7 @@ def _typed_cap(text: str) -> str | None:
 
 
 def approve(name: str, cap: str | None = None) -> int:
-    lab = lab_client.find("cli") or lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
+    lab = lab_client.started("cli", tell=lambda line: _say(f"poisson approve: {line}"))
     if lab is None:
         _say(NO_SERVER)
         return 1

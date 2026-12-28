@@ -132,6 +132,13 @@ To move to a newer release, run the install line again with `--upgrade`:
 
     pip install --upgrade poisson-labs
 
+or, where you installed it with uv:
+
+    uv tool upgrade poisson-labs
+
+The next command that uses the lab's server, `poisson` and `poisson up` among them, moves a server
+left running to the new version. A run that is going on keeps the old one until it ends.
+
 ## What it reads, and what it never does
 
 It reads `poisson.toml`, the setup file that describes your agent's system, and the runs

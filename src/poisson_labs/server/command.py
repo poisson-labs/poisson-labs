@@ -10,6 +10,10 @@ A server that takes the call and does not answer in time is still running, busy 
 a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
 or `down` still finds it, and the command says it did not answer in time.
 
+A server found running from another version of the lab, as after an upgrade, is stopped and started
+again as this one, and `up` says so. While a run is queued or going it is left as it is, and `up`
+says what to do when the run ends.
+
 Whether a server of this home is running at all is asked of the home's lock, which every server
 holds for as long as it serves, and not of the port alone: another program, or another home's
 server, may have the port of one that was killed. An address nobody of this home serves is
@@ -28,6 +32,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from poisson_labs import __version__
 
 from . import _files as files
 from . import _probe as probe
@@ -53,6 +59,11 @@ NOT_CLEAN = "the last server did not stop cleanly."
 #: serves the home in its own process for as long as it runs, and writes no address.
 ALREADY_SERVED = ("poisson up: another server already serves this home, most likely a check that is still running. "
                   "nothing was started.")
+#: Said when the server found running was another version's: it was started again as this one, or it
+#: was left because a run is going on.
+RENEWED = "The lab's server was still version {old}. It now runs {new}."
+STILL_OLD = ("The lab's server is still version {old} and a run is going on. "
+             "When the run ends: poisson down, then poisson up.")
 #: How `up --foreground` ends when the home is already served, for the `up` that started it.
 ALREADY_SERVED_CODE = 3
 
@@ -172,6 +183,42 @@ def _own_server(home: Path, port: int | None) -> Any:
     return found if probe.is_this_homes(home, found) else None
 
 
+def run_going(port: int, token: str, install: str) -> bool:
+    """Whether a run is queued or going at this server. A server that does not say has one, so it
+    is never stopped on a guess. The newest jobs are enough: they run one after another."""
+    answered = _call(port, "GET", "/api/v1/jobs?limit=200", token, install)
+    listed = answered[1].get("items") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
+    if not isinstance(listed, list):
+        return True
+    return any(isinstance(one, dict) and one.get("status") in ("queued", "running") for one in listed)
+
+
+def end_server(home: Path, port: int) -> bool:
+    """Ask this home's server to stop and wait until its port and the home are free: whether they are."""
+    token = files.read_token(home)
+    if token is None or probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST") is None:
+        return False
+    deadline = time.monotonic() + END_SECONDS
+    while time.monotonic() < deadline:
+        lock = files.take_home(home)
+        files.release_home(lock)
+        if lock is not files.HELD_ELSEWHERE and probe.reach(port, "/api/v1/health", timeout=0.5) is None:
+            files.remove_address(home)
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def of_another_version(home: Path, port: int) -> tuple[str | None, bool]:
+    """The version of this home's running server when it is not this one's, and whether the server
+    can be stopped now: no run is going on."""
+    old = probe.version(port)
+    if old is None or old == __version__:
+        return None, False
+    token = files.read_token(home)
+    return old, token is not None and not run_going(port, token, files.ensure_install(home))
+
+
 def _end(child: subprocess.Popen[bytes], home: Path, port: int) -> None:
     """End a server this command started and gives up on, and clear the address it may have
     written on its way."""
@@ -201,9 +248,19 @@ def up(port: int | None, foreground: bool) -> int:
             return _slow("up", held[1], "and no second server was started")
         if isinstance(found, dict):
             assert held[1] is not None
-            return _report(home, held[1], folder, ())           # already running: nothing is started
-        files.remove_address(home)
-        notes = (f"poisson up: {NOT_CLEAN} starting again.",)
+            old, free = of_another_version(home, held[1])
+            if old is None:
+                return _report(home, held[1], folder, ())       # already running: nothing is started
+            if not free:
+                return _report(home, held[1], folder, (STILL_OLD.format(old=old),))
+            if not end_server(home, held[1]):
+                return _slow("up", held[1], "and was not stopped")
+            # The page a person has open stays at its address.
+            wanted = held[1] if port is None else port
+            notes = (RENEWED.format(old=old, new=__version__),)
+        else:
+            files.remove_address(home)
+            notes = (f"poisson up: {NOT_CLEAN} starting again.",)
     try:
         files.public_address()
     except ValueError:

@@ -233,6 +233,8 @@ class Session:
             self.out.emit([BLANK])
             # The last step: the demo repo, or the folder the chat was started in.
             self._ask_repo(text.setup_header("the repo"))
+        else:
+            self._server_of_this_version()
         if first:
             self.files.write_first_run(__version__)
         folder = self._lab("folder", folder=_shown(self.folder), system=system) if system else self._lab("folder", folder=_shown(self.folder))
@@ -325,12 +327,25 @@ class Session:
         said: list[str] = []
         try:
             lab = lab_client.started("chat", port=lambda port: self.out.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]),
-                                     failed=said.append)
+                                     tell=lambda line: self.out.emit([Item(text=line, style="dim")]), failed=said.append)
         except Exception:  # noqa: BLE001 - the first run goes on without a server
             lab = None
         if lab is None:
             self.out.emit([Item(prefix="note: ", text=text.SERVER_NOT_STARTED, lead="yellow"),
                            *(under(clean(line)) for line in said if line)])
+
+    def _server_of_this_version(self) -> None:
+        """After an upgrade, a server the release before started is still the one running: it is started
+        again as this version, or left while a run is going on, and one dim line says which. Nothing
+        is started where none is running."""
+        from poisson_labs.server import client as lab_client
+
+        try:
+            lab = lab_client.find("chat")
+            if lab is not None:
+                lab_client.current(lab, tell=lambda line: self.out.emit([Item(text=line, style="dim")]))
+        except Exception:  # noqa: BLE001, S110 - the chat opens whatever the server is
+            pass
 
     def _keys(self) -> list[Item]:
         """The keys step: each key variable by name, found or missing, and what it is for. It
@@ -537,7 +552,8 @@ class Session:
         from poisson_labs.server import client as lab_client
 
         self.next = None
-        lab = lab_client.started("chat", port=lambda port: self.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]))
+        lab = lab_client.started("chat", port=lambda port: self.emit([Item(text=text.SERVER_STARTED.format(port=port), style="dim")]),
+                                 tell=lambda line: self.emit([Item(text=line, style="dim")]))
         if lab is None:
             self.emit([Item(prefix=text.REFUSED.ljust(10) + "  ", text=text.REPO_NOT_READ if choice == "2" else text.REPO_NO_SERVER)])
             return

@@ -229,10 +229,13 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     the one line that says so. A caller with a line of its own passes `port` in its place, and
     is given the port the server it started answers on. A server found running is not announced.
     When the server could not be started, `failed` is given what `poisson up` said last. `on` is
-    the port to start it on, in place of the one `poisson up` takes by itself."""
+    the port to start it on, in place of the one `poisson up` takes by itself.
+
+    A server found running from another version of the lab is started again as this one, and `tell`
+    is given the line that says so; with a run going on it is left, and the line says that."""
     lab = find(client)
     if lab is not None:
-        return lab
+        return current(lab, tell=tell, failed=failed)
     import subprocess
     import sys
     import tempfile
@@ -260,6 +263,34 @@ def started(client: str, *, tell: Callable[[str], None] | None = None, port: Cal
     elif tell is not None:
         tell(STARTED.format(port=lab.port))
     return lab
+
+
+def current(lab: Lab, *, tell: Callable[[str], None] | None = None, failed: Callable[[str], None] | None = None) -> Lab | None:
+    """The running server as this version of the lab. One of another version is stopped and started
+    again where it was, unless a run is going on; `tell` is given the line that says which, in
+    lower case for a command, whose lines are. `None` when it was stopped and could not be started."""
+    from poisson_labs import __version__
+
+    from . import command
+
+    if lab.on_team():
+        return lab
+    old, free = command.of_another_version(lab.home, lab.port)
+    if old is None:
+        return lab
+
+
+    def say(line: str) -> None:
+        if tell is not None:
+            tell(re.sub(r"(^|\. )([A-Z])", lambda found: found.group().lower(), line) if lab.client == "cli" else line)
+
+    if not free or not command.end_server(lab.home, lab.port):
+        say(command.STILL_OLD.format(old=old))
+        return lab
+    again = started(lab.client, failed=failed, on=lab.port)
+    if again is not None:
+        say(command.RENEWED.format(old=old, new=__version__))
+    return again
 
 
 def a_free_port() -> tuple[int | None, int | None]:
