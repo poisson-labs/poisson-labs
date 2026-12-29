@@ -14,12 +14,12 @@ remembered, so the lifecycle can raise it at close even when the app's code swal
 `hold(names)` names the variables that are the run's to set, and `hold_env_files()` keeps them as
 the run set them when the agent loads a `.env` file of its own: python-dotenv writes to the
 environment in one place, whichever way its loader is imported, and there a held name keeps its
-value and every other name is set as the file says.
+value and every other name is set as the file says. The lab imports no python-dotenv: it is held
+when the agent's own import loads it.
 """
 
 from __future__ import annotations
 
-import importlib
 import ipaddress
 import os
 import socket
@@ -37,6 +37,8 @@ _refusals: list[str] = []
 
 #: The variables that are the run's to set, each with how many times it is held.
 _held: dict[str, int] = {}
+#: The module in which python-dotenv writes a file's variables to the environment.
+ENV_FILE_LOADER = "dotenv.main"
 #: What the lab's own variables start with: each is the run's, set or not.
 OWN_PREFIX = "POISSON_"
 #: The variables that turn LangSmith's tracing on, under each name its package reads. A run sends
@@ -175,17 +177,53 @@ def _set_as_environment_variables(self: Any) -> bool:
     return True
 
 
+def _hold_loader(module: Any) -> None:
+    """Hold the run's variables in python-dotenv's own module. One that is not as python-dotenv
+    writes it is left as it is."""
+    loader = getattr(module, "DotEnv", None)
+    if callable(getattr(loader, "set_as_environment_variables", None)):
+        loader.set_as_environment_variables = _set_as_environment_variables  # type: ignore[union-attr]
+
+
+class _WhenLoaded:
+    """Stands first among the finders. It finds nothing itself: when the agent imports
+    python-dotenv's module, the other finders find it, and it is held once it has been run and
+    before the agent has it."""
+
+    def find_spec(self, name: str, path: Any = None, target: Any = None) -> Any:
+        if name != ENV_FILE_LOADER:
+            return None
+        for finder in list(sys.meta_path):
+            look = getattr(finder, "find_spec", None)
+            spec = look(name, path, target) if look is not None and not isinstance(finder, _WhenLoaded) else None
+            if spec is not None:
+                self._hold_after(spec.loader)
+                return spec
+        return None
+
+    @staticmethod
+    def _hold_after(loader: Any) -> None:
+        run = getattr(loader, "exec_module", None)
+        if run is None:
+            return
+
+        def exec_module(module: Any) -> None:
+            run(module)
+            if getattr(module, "__name__", None) == ENV_FILE_LOADER:
+                _hold_loader(module)
+
+        loader.exec_module = exec_module
+
+
 def hold_env_files() -> None:
-    """Keep the run's variables from a `.env` file the agent loads. The loader is looked for
-    where the agent's own import finds it, so this is called once the agent's code is on the
-    path and before any of it is imported. With no python-dotenv there is nothing to hold, and
-    a module of the agent's own by that name is left as it is. Nothing is read from a file here."""
-    try:
-        loader = importlib.import_module("dotenv.main").DotEnv
-        if callable(loader.set_as_environment_variables):
-            loader.set_as_environment_variables = _set_as_environment_variables
-    except Exception:  # noqa: BLE001 - an agent that cannot import it loads no file with it
-        return
+    """Keep the run's variables from a `.env` file the agent loads, from now on. This is called
+    before any of the agent's code is imported. python-dotenv is held at once where something has
+    loaded it, and otherwise when the agent's import does. An agent that never imports it meets no
+    difference, and a module of the agent's own by that name is left as it is. Nothing is read
+    from a file here."""
+    if not any(isinstance(finder, _WhenLoaded) for finder in sys.meta_path):
+        sys.meta_path.insert(0, _WhenLoaded())
+    _hold_loader(sys.modules.get(ENV_FILE_LOADER))
 
 
 def take_escapes() -> list[str]:

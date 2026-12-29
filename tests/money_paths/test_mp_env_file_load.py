@@ -136,7 +136,14 @@ def guard(monkeypatch: pytest.MonkeyPatch) -> Any:
     module = s.lab(s.HARNESS + ".guard")
     monkeypatch.setattr(loader.DotEnv, "set_as_environment_variables", loader.DotEnv.set_as_environment_variables)
     monkeypatch.setattr(module, "_held", {})
+    monkeypatch.setattr(sys, "meta_path", list(sys.meta_path))
     return module
+
+
+def with_no_loader_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Python as it is before anything has imported python-dotenv."""
+    for name in [name for name in sys.modules if name == "dotenv" or name.startswith("dotenv.")]:
+        monkeypatch.delitem(sys.modules, name)
 
 
 def test_a_name_is_the_runs_only_while_the_run_holds_it(guard: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,17 +184,42 @@ def test_holding_twice_wraps_the_loader_once(guard: Any) -> None:
 def test_an_environment_without_the_loader_is_left_as_it_is(guard: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """No agent can load a file with a package that is not installed: there is nothing to hold,
     and the run goes on."""
-    for name in [name for name in sys.modules if name == "dotenv" or name.startswith("dotenv.")]:
-        monkeypatch.delitem(sys.modules, name)
+    with_no_loader_yet(monkeypatch)
     monkeypatch.setitem(sys.modules, "dotenv", None)
     monkeypatch.setitem(sys.modules, "dotenv.main", None)
     guard.hold_env_files()
+    with pytest.raises(ImportError):
+        import dotenv.main  # noqa: F401
+
+
+def test_the_loader_is_held_as_the_agents_import_loads_it_and_not_loaded_before(guard: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lab imports no python-dotenv of its own: an agent that does not use it never has it in
+    its process, and one that does has it held from its first line. A package that loads it a
+    second time finds it held too."""
+    import importlib
+    import os
+
+    with_no_loader_yet(monkeypatch)
+    file = tmp_path / "settings"
+    file.write_text("MP_REGION=file\nMP_TONE=file\n", encoding="utf-8")
+    guard.hold(["MP_REGION"])
+    guard.hold_env_files()
+    guard.hold_env_files()
+    assert [name for name in sys.modules if name.partition(".")[0] == "dotenv"] == []
+    assert len([finder for finder in sys.meta_path if type(finder).__name__ == "_WhenLoaded"]) == 1
+    for again in (False, True):
+        for name in ("MP_REGION", "MP_TONE"):
+            monkeypatch.setenv(name, "run")
+        loader = importlib.import_module("dotenv")
+        if again:
+            importlib.reload(sys.modules["dotenv.main"])
+        assert loader.load_dotenv(file, override=True) is True
+        assert [os.environ[name] for name in ("MP_REGION", "MP_TONE")] == ["run", "file"], again
 
 
 def test_a_module_of_the_agents_own_by_that_name_is_left_as_it_is(guard: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `dotenv.py` of the agent's own is its code: it is not replaced, and it does not stop a run."""
-    for name in [name for name in sys.modules if name == "dotenv" or name.startswith("dotenv.")]:
-        monkeypatch.delitem(sys.modules, name)
+    with_no_loader_yet(monkeypatch)
     (tmp_path / "dotenv.py").write_text("def load_dotenv():\n    return 'mine'\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
     guard.hold_env_files()
