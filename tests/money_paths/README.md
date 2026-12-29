@@ -34,6 +34,9 @@ Keep the demo, `poisson-labs-demo`, installed for this folder.
 | `test_mp_env_file_load.py` | | an agent that loads a `.env` file of its own, however it imports the loader, at import or in every conversation: the run's own settings stay as the run set them, and the rest of the file is loaded |
 | `test_mp_agents_cap.py` | | a coding agent's cap above the one in poisson.toml is brought down to it, and the plan says so; a person's is taken as typed |
 | `test_mp_model_prices.py` | | the rows of claude-haiku-4-5, claude-opus-4-5 and claude-sonnet-5, as the provider's pages give them; a plan on a model with no price says to name another |
+| `test_mp_cut_off.py` | | a conversation the gateway cut off, at the limit on model calls, at the cap or at a stop, says so in its line and prices no plan |
+| `test_mp_harness_limits.py` | | the simulated customer and a judge name an output limit on both routes; a recording made before replays |
+| `test_mp_plan_holds.py` | | a plan looks at one call to every model its run is known to call, and names the one held at the most that does not fit |
 | `test_mp_keychain.py` | | a plan and its job find a key in the macOS keychain alike |
 | `test_mp_cost_line.py` | | the chat's cost line prices each kind of cache token at its own rate |
 | `test_mp_measured_row.py` | | the `measured` row's price date covers all three models of the costliest conversation |
