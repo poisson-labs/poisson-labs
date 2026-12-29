@@ -217,7 +217,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     undeclared = NO_SUCCESS if success_of(prove) is None and word not in text.NAMES_ITS_EVENT else ""
     if held.event is None:
         return f"{word}{NO_SUCCESS}" if get(prove, "by_event") else None  # only `app_error` is held
-    if not held.compared and not held.gone:
+    if not held.scenarios:
         return None
     limit = held.panel.get("max_mde_unchanged")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float, str, Decimal))):
@@ -246,9 +246,10 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
 
     def bracket(movers: Sequence[Mover]) -> str:
         first = movers[0]
-        a, _, b, n = figures(first.cell) or (0, 0, 0, 0)
-        if len(first.scenario) > BRACKET_NAME:
+        counts = figures(first.cell)
+        if counts is None or len(first.scenario) > BRACKET_NAME:
             return ""
+        a, _, b, n = counts
         return f" ({' '.join(clean(first.scenario).split())} {fmt('count', a)} → {fmt('count', b)} of {fmt('count', n)})"
 
     def line(shown: bool, cap: int | None) -> str:
@@ -265,7 +266,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
             said += f" and {fmt('count', len(safer))} safer{on(safer, cap)}" if safer else ""
             return f"{said} of {all_}{tail}"
         if word in text.SAYS_ITS_LIMIT:
-            some = f"{fmt('count', held.compared)} of " if held.gone else ""
+            some = f"{fmt('count', held.compared)} of " if held.compared < held.scenarios else ""
             return f"{word}: {some}{all_}{tail}"
         event = named(str(held.event), cap)
         if word == "mixed":

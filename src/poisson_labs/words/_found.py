@@ -22,6 +22,7 @@ from ._objects import Line
 from ._read import count, get
 from ._refs import (
     Names,
+    apart,
     cells_of,
     counted,
     event_of,
@@ -36,6 +37,7 @@ from ._refs import (
     scenario_of,
     things,
     undeclared_line,
+    went,
 )
 
 #: How many names one line holds before it counts the rest.
@@ -95,7 +97,8 @@ OF_A_CHANGE = Sides("before the change", "after the change", "before", "after", 
 @dataclass(frozen=True)
 class Found:
     """`event` is the outcome the comparison is about and `compared` how many scenarios have a
-    figure for it. `moves` holds each scenario's moves that count, the comparison's own outcome
+    figure for it. `apart` are the scenarios with nothing to compare, because no conversation of
+    theirs gave an outcome on both sides. `moves` holds each scenario's moves that count, the comparison's own outcome
     first and then the others in Prove's order. `unclear` are the scenarios with a move on that
     outcome that does not count, and no other. `lost` are the scenarios with conversations that
     gave no outcome."""
@@ -106,6 +109,7 @@ class Found:
     moves: Mapping[str, tuple[Mover, ...]]
     unclear: tuple[Mover, ...]
     lost: tuple[Lost, ...]
+    apart: tuple[str, ...] = ()
 
     @property
     def gone(self) -> tuple[Lost, ...]:
@@ -113,8 +117,9 @@ class Found:
 
     @property
     def scenarios(self) -> int:
-        """Every scenario the comparison ran: those with a figure and those with no result."""
-        return self.compared + len(self.gone)
+        """Every scenario the comparison ran: those with a figure, those with no result and those
+        with nothing to compare."""
+        return self.compared + len(self.gone) + len(self.apart)
 
     @property
     def movers(self) -> tuple[Mover, ...]:
@@ -146,19 +151,20 @@ def found(prove: Any) -> Found:
     for name, one in ordered:
         for cell in cells_of(one):
             scenario = scenario_of(cell)
-            if scenario is None or not moved(cell) or figures(cell) is None:
+            if scenario is None or not moved(cell) or apart(cell):
                 continue
             mover = Mover(scenario, name, str(get(cell, "verdict")), cell)
             if counted(cell):
                 # An outcome that is neither a success nor a failure tells nothing got worse.
                 if name == event or mover.way in _KINDED:
                     held.setdefault(scenario, []).append(mover)
-            elif name == event:
+            elif name == event and went(cell) is not None:
                 unclear.append(mover)
     order = list(dict.fromkeys(scenario_of(cell) for _, one in ordered for cell in cells_of(one)))
     moves = {scenario: tuple(held[scenario]) for scenario in order if scenario in held}
-    return Found(event=event, panel=panel, compared=len(cells_of(panel)), moves=moves,
-                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)))
+    none_shared = tuple(scenario_of(cell) or "" for cell in cells_of(panel) if apart(cell))
+    return Found(event=event, panel=panel, compared=len(cells_of(panel)) - len(none_shared), moves=moves,
+                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared)
 
 
 def _lost(prove: Any) -> list[Lost]:
@@ -284,9 +290,7 @@ def unclear_lines(held: Found, write: Names) -> list[str]:
     also = "also " if any(one.event == held.event for one in held.movers) else ""
     for way in dict.fromkeys(one.way for one in held.unclear):
         mine = [one for one in held.unclear if one.way == way]
-        a, n_a, b, n_b = figures(mine[0].cell) or (0, 1, 0, 1)
-        verb = "fell" if b * n_a < a * n_b else "rose"
-        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also=also, verb=verb, names=_named(mine, write), way=way))
+        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also=also, verb=went(mine[0].cell), names=_named(mine, write), way=way))
     return out
 
 

@@ -22,7 +22,7 @@ from ._found import found, names_in
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
-from ._refs import cells_of, figures, scenario_of
+from ._refs import apart, cells_of, figures, scenario_of
 from ._status import BASELINE_COMMAND
 from ._verdict import verdict
 
@@ -338,7 +338,8 @@ def summary(report: Mapping[str, Any]) -> str:
         out.gap()
     out.line(PARTS[3])
     if held is not None:
-        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel) if scenario_of(cell) not in held.moves])
+        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel)
+                                                   if scenario_of(cell) not in held.moves and not apart(cell)])
     if held is not None and event is not None:
         said_limit = panel_limit(held.panel)
         if said_limit is not None:

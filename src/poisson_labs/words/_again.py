@@ -21,7 +21,7 @@ from ._found import Found, Mover, found
 from ._numbers import fmt
 from ._objects import Line
 from ._read import get, reads
-from ._refs import COMPARISON, DIFF, Names, cell_for, cells_of, change_number, figures, panels_of, scenario_of, string
+from ._refs import COMPARISON, DIFF, Names, apart, cell_for, cells_of, change_number, figures, panels_of, scenario_of, string
 
 #: What a scenario is by a comparison, in the order its lines are said.
 STILL_WORSE, NOT_CLEAR, BACK = "still worse", "not clearly back", "back"
@@ -112,7 +112,9 @@ def _same_baseline(comparison: Any, other: Any) -> bool:
 
 
 def _order(held: Found | None) -> list[str]:
-    return [] if held is None else [name for name in (string(get(get(cell, "config"), "scenario")) for cell in get(held.panel, "cells") or ()) if name]
+    """The scenarios a comparison answers for, in Prove's order. One whose sides have no
+    conversation in common is not among them."""
+    return [] if held is None else [name for name in (scenario_of(cell) for cell in cells_of(held.panel) if not apart(cell)) if name]
 
 
 def _scenarios(held: Found | None) -> set[str]:
