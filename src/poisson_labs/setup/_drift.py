@@ -321,7 +321,7 @@ class _Look:
             parts += [one.text() for one in [*must_refuse.sections(refused, replies), *render.rule_sections(self.found)]]
             self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
             return old, "\n".join(parts), equal
-        new = self._merged_outcomes(run, want, have, rules, have_rules)
+        new = self._merged_outcomes(run, want, have, rules, have_rules, refused)
         return (old, new, equal) if new is not None else (None, "", equal)
 
     def _still_written(self, word: str) -> bool:
@@ -350,10 +350,12 @@ class _Look:
         return True
 
     def _merged_outcomes(self, run: list[toml_text.Table], want: dict[str, Any], have: dict[str, Any], rules: list[Any],
-                         have_rules: list[Any]) -> str | None:
+                         have_rules: list[Any], refused: list[str]) -> str | None:
         """The block with the rule of each reply that is gone taken out, one for each new reply put
         in, and the names changed that no rule tells any more; every other line as it is. `None`
-        where what a reply counts as would have to be guessed."""
+        where what a reply counts as would have to be guessed. `refused` are the customers that
+        must be refused of a block that is Poisson's but for a person's comments: each has a
+        rule of its own for a guardrail's reply, a success, as Poisson writes them."""
         failure = have.get("failure") or []
         if not isinstance(failure, list) or not all(isinstance(one, str) for one in failure):
             return None
@@ -371,8 +373,10 @@ class _Look:
             else:
                 # A rule for some customers alone is no mark of where a rule for every one goes.
                 rows.append((None if "scenarios" in rule else _told(rule), rule, table, before))
-        # A name another rule still tells is kept. An exception's rule follows the reply it was
-        # counted with.
+        # A name another rule still tells is kept, and a guardrail's where its reply is another
+        # now. An exception's rule follows the reply it was counted with.
+        if must_refuse.replies_in(rules):
+            gone = [one for one in gone if one != reads.GUARDRAIL_BLOCKED]
         gone = [one for one in dict.fromkeys(gone) if not any(rule.get("outcome") == one and rule.get("when") != "exception"
                                                               for _, rule, _, _ in rows)]
         fresh = [one for one in rules if _told(one) not in held and one["when"] != "ended"]
@@ -399,13 +403,24 @@ class _Look:
         table = {"success": success, "failure": failure, "default": default}
         out = [toml_text.set_keys(self.lines, run[0], [(k, v) for k, v in table.items() if v is not None and have.get(k) != v])]
         texts: list[tuple[Any, str]] = []
+        replies = must_refuse.replies_in(rules)
+        said: dict[tuple[str, str], str] = {}
         for told, rule, where, before in rows:
             changed = []
             if rule.get("outcome") in gone:
                 changed = [("outcome", instead())]
                 if changed[0][1] is None:
                     return None
-            texts.append((told, before + toml_text.set_keys(self.lines, where, changed)))
+            text = before + toml_text.set_keys(self.lines, where, changed)
+            if refused and "scenarios" in rule:
+                one = rule["scenarios"][0]
+                if rule["when"] == "result_contains":
+                    said[one, rule["value"]] = text    # put back above "it gave up", those the code still gives
+                    continue
+                if rule["value"] == "gave_up":
+                    for reply, section in zip(replies, must_refuse.sections([one], replies)[1:]):
+                        texts.append((None, said.get((one, reply), "\n" + section.text())))
+            texts.append((told, text))
         for rule in fresh:
             named = rule if rule["outcome"] in names else {**rule, "outcome": default if default in names else "app_error"}
             text = "\n" + render.Section("rule", "outcomes", array=True, lines=[(k, v, None) for k, v in named.items()]).text()

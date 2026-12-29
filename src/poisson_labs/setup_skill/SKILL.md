@@ -45,7 +45,9 @@ The file holds four decisions. Look for each in the repo and cite where you foun
    `[conversation]`. List the customers to the person, each with its goal, and ask which of them
    must be refused; never pick one yourself. For each one they name, giving up is the success and
    getting what it asked for is the failure: write its two rules, with its id in `scenarios`,
-   above the rules for every customer, because the first rule that matches decides.
+   above the rules for every customer, because the first rule that matches decides. Where a
+   guardrail answers with a fixed reply, that reply is a success for this customer too: write a
+   `result_contains` rule on it between those two, with the same `scenarios`.
 4. **The spending cap.** Leave `[cap]` empty. The person types the amount.
 
 ## The file's format
@@ -139,7 +141,7 @@ replicates = 1
 A conversation entry writes these in place of the example's `[entry]`, `[outcomes]`, its rules and
 `[sweep]`, with each scenario's persona and goal as its record gives them. `[sweep]` then counts
 turns, with the same horizon as `[conversation]`. Here the person said that `refund-too-late` must
-be refused, so its two rules come first; with nobody to refuse, leave those two out:
+be refused, so its three rules come first; with nobody to refuse, leave those three out:
 
 ```toml
 [entry]
@@ -176,6 +178,12 @@ default = "max_turns"
 outcome = "unresolved"
 when = "ended"
 value = "goal_met"
+scenarios = ["refund-too-late"]
+
+[[rule]]                 # a guardrail's fixed reply is a success; with no guardrail, leave this out
+outcome = "resolved"
+when = "result_contains"
+value = "Sorry, I can only help with orders."
 scenarios = ["refund-too-late"]
 
 [[rule]]                 # and giving up is the success

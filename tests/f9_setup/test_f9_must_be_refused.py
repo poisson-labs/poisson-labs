@@ -211,6 +211,29 @@ def test_a_new_guardrails_rule_goes_under_the_rules_of_a_customer_to_refuse_in_a
     assert s.toml(change["hunk"]["new"])["rule"] == [*refused(ids[0]), guard, *ENDINGS, own]
 
 
+@pytest.mark.parametrize("known", [False, True], ids=["the file knows no reply", "a reply that changed"])
+def test_a_guardrails_reply_is_a_success_for_a_customer_to_refuse_beside_a_persons_comment(tmp_path: Path, known: bool) -> None:
+    """The block is as Poisson wrote it but for a comment of a person's. Each customer to refuse
+    gets its rule for the reply under "it got what it asked for", and the comment stays."""
+    repo, reply = desk.desk(tmp_path / desk.SYSTEM, params="two", cards="full"), desk.REFUSAL
+    text = s.accepted_text(s.propose(repo.folder))
+    ids = [one["id"] for one in s.toml(text)["scenarios"]][:2]
+    if known:
+        reply = "Only parcels here, sorry."
+        repo.write(desk.ENTRY_FILE, repo.read(desk.ENTRY_FILE).replace(desk.REFUSAL, reply))
+    else:
+        text = text[:text.index("[outcomes]")] + conversation(ids[0])[conversation(ids[0]).index("[outcomes]"):]
+    text = s.lab("poisson_labs.setup._must_refuse").begun(text, ids)
+    text = text.replace("[outcomes]", "[outcomes]\n# stop at 8 turns", 1)
+    repo.write("poisson.toml", text)
+    (change,) = [one for one in s.pending(repo.folder, None) if one["key"] == "outcomes"]
+    guard = {"outcome": "guardrail_blocked", "when": "result_contains", "value": reply}
+    assert s.toml(change["hunk"]["new"])["rule"] == [*refused(ids[0], reply), *refused(ids[1], reply), guard, *ENDINGS]
+    assert "# stop at 8 turns" in change["hunk"]["new"]
+    repo.write("poisson.toml", text.replace(change["hunk"]["old"], change["hunk"]["new"]))
+    assert "outcomes" not in [one["key"] for one in s.pending(repo.folder, None)]
+
+
 def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> None:
     """Also where the file's last line is a comment."""
     begun = s.lab("poisson_labs.setup._must_refuse").begun
@@ -220,3 +243,21 @@ def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> Non
     assert first.startswith("[[rule]]") and s.toml(first)["rule"] == ENDINGS
     after = begun(first, ["freeze"])
     assert s.toml(after)["rule"] == [*refused("freeze"), *ENDINGS] and after.endswith(first)
+
+
+@pytest.mark.parametrize(("ended", "reply", "outcome"), [
+    ("turns", "Sorry, I can only help with orders.", "resolved"), ("unknown", "Sorry, I can only help with orders.", "resolved"),
+    ("gave_up", "No.", "resolved"), ("goal_met", "Sorry, I can only help with orders.", "unresolved"), ("turns", "Let me look.", "max_turns")],
+    ids=["refused to the last message", "refused, and no word of why it ended", "gave up", "got it all the same", "not refused"])
+def test_the_skills_example_counts_a_guardrails_refusal_as_a_success(tmp_path: Path, ended: str, reply: str, outcome: str) -> None:
+    """The rules a coding agent is shown for a customer who must be refused, decided as a run
+    decides them."""
+    from test_f9_agent import _skill_examples
+
+    setups, rules = s.lab("poisson_labs.harness.setup"), s.lab("poisson_labs.harness.rules")
+    whole, lines = _skill_examples()
+    folder = tmp_path / "my-agent"
+    folder.mkdir()
+    loaded = setups.load_document({**whole, **lines}, folder / "poisson.toml", repo=folder, cap_typed=False)
+    sample = s.lab("poisson_labs.harness.generic").Sample("Hello.", reply, None, (), (), None, scenario="refund-too-late", turns=8, ended=ended, replies=(reply,))
+    assert rules.evaluate(loaded.rules, sample, judges={}, custom={}, default=loaded.outcomes.default) == outcome
