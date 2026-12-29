@@ -14,7 +14,8 @@ list or a `cites` table is citation-only. The cap is never the subject of a chan
 Two keys hold what a person adds by hand, and a change of them is what the evidence moved, worked
 into what the file holds: the agent's `paths` keep each path that is still there, and the outcomes
 keep each rule and name that is not one of a reply the code no longer gives. Where that would take
-out a comment a person wrote, the change is not placed.
+out a comment a person wrote, the change is not placed. The agent's `tools` are kept too, while the
+code gives some that no read of it can name.
 
 One change needs no other evidence than the file: the agent's `paths` named from the setup's own
 folder, where they are counted from the top of the git checkout, and so miss the agent's code.
@@ -123,6 +124,8 @@ class _Look:
         self.current = tomllib.loads(text)
         self.want = tomllib.loads(render.text(found))
         self.lines, self.tables = toml_text.scan(text)
+        if found.tools_unread:
+            self._keep_tools()
         #: The one line a change of the entry's kind says of a `[sweep]` it left alone, or `None`.
         self.sweep_left: str | None = None
         #: The replies a change of the outcomes counts as failures that the file did not hold.
@@ -409,6 +412,25 @@ class _Look:
         have = (self.current.get("depends") or {}).get(name) if isinstance(self.current.get("depends"), dict) else None
         return want, have if isinstance(have, dict) else {}
 
+    def _keep_tools(self) -> None:
+        """The agent's tools as the file names them, with the ones read that it does not. Some that
+        the code gives were not read, so one the file names may be one of those."""
+        want, have = self._depends(self.found.agent)
+        named = [one for one in have.get("tools") or [] if isinstance(one, str)] if isinstance(have.get("tools"), list) else []
+        cites = {k: v for k, v in have["cites"].items() if isinstance(v, dict)} if isinstance(have.get("cites"), dict) else {}
+        read = want.get("tools") or []
+        if want and named:
+            want["tools"] = [*named, *[one for one in read if one not in named]]
+            want["cites"] = {name: want["cites"][name] if name in read else cites[name] for name in want["tools"] if name in read or name in cites}
+
+    def _sections(self, name: str) -> list[render.Section]:
+        """One `[depends]` table and its `cites` as the evidence would write them."""
+        want, _ = self._depends(name)
+        path = render.join_path("depends", name)
+        out = [render.Section(path, "system", lines=[(k, v, None) for k, v in want.items() if k != "cites"])]
+        return out + [render.Section(render.join_path("depends", name, "cites", one), "system", lines=[(k, v, None) for k, v in held.items()])
+                      for one, held in (want.get("cites") or {}).items()]
+
     def _is_there(self, name: str) -> bool:
         """Whether a path counted from the checkout's top is a file, or a folder that holds one.
         What Python or an editor leaves of a folder that moved is not one."""
@@ -476,14 +498,13 @@ class _Look:
         cites_equal = have.get("cited") == want.get("cited") and (have.get("cites") or {}) == (want.get("cites") or {})
         path = render.join_path("depends", name)
         found = toml_text.find(self.tables, path, array=False)
-        built = [s for s in render.depends_sections(self.found) if s.path == path or s.path.startswith(path + ".")]
         if not have:
             anchor = [t for t in self.tables if t.path and t.path.startswith("depends.")] or toml_text.find(self.tables, "sweep")
             if not anchor:
                 return None, "", equal, cites_equal
             last = anchor[-1]
             old = toml_text.text_of(self.lines, last.start, last.own_end)
-            return old, old + "\n" + "\n".join(s.text() for s in built), equal, cites_equal
+            return old, old + "\n" + "\n".join(s.text() for s in self._sections(name)), equal, cites_equal
         if len(found) != 1:
             return None, "", equal, cites_equal
         index = self.tables.index(found[0])
@@ -500,9 +521,8 @@ class _Look:
             changed = [(k, v) for k, v in want.items() if k not in ("cites", *(["paths"] if name == self.found.agent else []))
                        and have.get(k) != v]
         parts = [toml_text.set_keys(self.lines, run[0], changed)]
-        subtables = [s for s in built if s.path != path]
         if (have.get("cites") or {}) != (want.get("cites") or {}) or len(run) > 1:
-            parts += [s.text() for s in subtables]
+            parts += [s.text() for s in self._sections(name)[1:]]
         else:
             parts += [toml_text.text_of(self.lines, t.start, t.own_end) for t in run[1:]]
         return self.span(run[0], run[-1]), "\n".join(parts), equal, cites_equal

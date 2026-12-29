@@ -36,6 +36,7 @@ LOOKED_FOR = {
                    "the customer's message"),
     "plays": "persona and goal: what the simulated customer plays",
     "turn_outcomes": "a guardrail tripwire the entry catches and answers with text",
+    "tools": "the names of all the tools given at {lines}, each a function's name or text in the tool's JSON",
 }
 #: What a conversation's simulated customer can end with, and the outcome each gives: the open
 #: harness's own endings, not read from the repo.
@@ -121,6 +122,8 @@ class Read:
     model_variables: set[str] = field(default_factory=set)
     result_kind: str | None = None
     tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
+    #: The lines that give tools the read could not name all of.
+    tools_unread: list[str] = field(default_factory=list)
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
     services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
     paths: list[str] = field(default_factory=list)
@@ -212,8 +215,8 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     for module in reader.modules.values():
         for function in module.functions.values():
             for call in function.calls:
-                for tool in call.tools:
-                    tools_named.add((module.name, tool))
+                for home, tool in call.tools.named:
+                    tools_named |= {(module.name, tool), (home.name, tool)}
     for module in sorted(reader.modules.values(), key=lambda m: m.rel):
         for function in sorted(module.functions.values(), key=lambda f: f.line):
             if function.calls and not function.is_tool and not function.is_guardrail and function.symbol not in customers \
@@ -271,28 +274,27 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     found.result_kind = "dict" if kinds == {"dict"} else "str" if kinds == {"str"} else None
     tools: dict[str, str] = {}
     modules = {entry.module.rel}
+
+    def take(given: python.Tools) -> None:
+        for home, name in given.named:
+            where = reader.tool_line(home, name)
+            if where is not None:
+                modules.add(where[0])
+            tools.setdefault(name, cite(*(where or given.line)))
+        for name, where in given.written:
+            tools.setdefault(name, cite(*where))
+        if given.unread and cite(*given.line) not in found.tools_unread:
+            found.tools_unread.append(cite(*given.line))
+
     for call in entry.calls:
         if call.starts:
             agents = reader.reached(call)
             for home, agent in agents:
                 modules.add(home.rel)
-                for name in agent.tools:
-                    where = reader.tool_line(home, name)
-                    if where is not None:
-                        tools.setdefault(name, cite(*where))
-                        modules.add(where[0])
-                    elif agent.tools_line is not None:
-                        tools.setdefault(name, cite(home.rel, agent.tools_line))
+                take(agent.tools)
             modules |= {home.rel for home, _ in reader.guards(agents)}
             continue
-        home = call.agent[0] if call.agent is not None else entry.module
-        for name in call.tools:
-            where = reader.tool_line(home, name)
-            if where is not None:
-                tools.setdefault(name, cite(*where))
-                modules.add(where[0])
-            elif call.tools_line is not None:
-                tools.setdefault(name, cite(home.rel, call.tools_line))
+        take(call.tools)
         if call.agent is not None:
             modules.add(call.agent[0].rel)
     for function in entry.module.functions.values():
@@ -632,6 +634,8 @@ def _blocks(found: Read) -> None:
         system.append(finding("result_kind", found.result_kind, [c for c in lines if c]))
     for name, where in found.tools:
         system.append(finding("tool", name, [where]))
+    if found.tools_unread:
+        missing.append({**_not_found("tools"), "looked_for": LOOKED_FOR["tools"].format(lines=", ".join(found.tools_unread))})
     for host, where in found.services:
         system.append(finding("service", host, [where]))
     if found.paths and found.agent_cite:
