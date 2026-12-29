@@ -41,7 +41,7 @@ from ._more import evidence, systems
 from ._numbers import fmt, points_up
 from ._pinned import pin_check, pin_plan, pinned, production_case, production_list, production_read
 from ._objects import Allowed, Answer, Guarded, Line, Ref, Row, Worded
-from ._refs import change_number, event_of, how_sure, how_sure_label, success_of
+from ._refs import change_number, event_of, figures, how_sure, how_sure_label, success_of, went
 from ._status import status_line, status_note
 from ._summary import summary
 from ._text import FORBIDDEN, GLOSSARY, HOW_SURE, LEARN, RESOLVED, SCHEMAS
@@ -139,6 +139,7 @@ __all__ = [
     "fix_check",
     "fix_stats",
     "fmt",
+    "figures",
     "found",
     "guard",
     "guard_no_numbers",
@@ -162,6 +163,7 @@ __all__ = [
     "systems",
     "unchanged_without_limit",
     "verdict",
+    "went",
     "where",
     "where_not_ready",
 ]

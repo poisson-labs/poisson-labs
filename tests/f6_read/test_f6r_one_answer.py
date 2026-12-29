@@ -95,3 +95,46 @@ def test_a_scenario_that_is_back_is_named(tmp_path: Path) -> None:
     before = quiet("desk-compare-1")
     lay(before, "resolved", "refund", 109, 79, "worse", counts=True)
     assert list(named(asked(tmp_path, say(before, "worse"), quiet())).values()) == ["refund"]
+
+
+# --- what the list says of each scenario ------------------------------------------------------------
+
+
+def moves(doc: dict[str, Any]) -> dict[str, Any]:
+    return {one["scenario"]: one["counted"] for one in doc["lists"]["scenarios"]["items"]}
+
+
+def test_the_list_says_which_scenario_is_counted_where_more_are_marked(tmp_path: Path) -> None:
+    """Prove marks all four worse and counts one."""
+    held = quiet()
+    lay(held, "resolved", "refund", 109, 60, "worse", counts=True)
+    for scenario in ("cancel", "seat_change", "baggage"):
+        lay(held, "resolved", scenario, 109, 101, "worse")
+    doc = asked(tmp_path, say(held, "worse"))
+    assert doc["answer"]["headline"].startswith("1 of 4 scenarios got worse")
+    assert moves(doc) == {"refund": [{"verdict": "worse", "outcome": "resolved", "before": {"events": 109, "n": 182}, "after": {"events": 60, "n": 182}}],
+                          "cancel": [], "seat_change": [], "baggage": []}
+
+
+def test_the_list_says_on_which_outcome_a_scenario_is_counted(tmp_path: Path) -> None:
+    held, _ = docs.planted("0.7.5", "worse_elsewhere")
+    doc = asked(tmp_path, held)
+    said = moves(doc)
+    assert [one["outcome"] for one in said.pop("on_time_complaint")] == ["forbidden_action"]
+    assert len(said) == 3 and not any(said.values())
+
+
+def test_the_list_gives_the_counts_the_answer_gives(tmp_path: Path) -> None:
+    """40 conversations were lost. The sides' own counts, 109 of 182 and 83 of 142, are a fall."""
+    held, _ = docs.planted("0.7.5", "errors_contradict")
+    doc = asked(tmp_path, held)
+    assert "resolved rose from 69 of 142 to 83 of 142" in s.answer_text(doc["answer"])
+    assert moves(doc)["refund"][0] == {"verdict": "safer", "outcome": "resolved", "before": {"events": 69, "n": 142}, "after": {"events": 83, "n": 142}}
+
+
+def test_where_the_items_say_it_already_nothing_is_said_twice(tmp_path: Path) -> None:
+    """One mark, which is counted, on the outcome of the list, and the item's counts are the answer's."""
+    held = quiet()
+    lay(held, "resolved", "refund", 109, 60, "worse", counts=True)
+    items = asked(tmp_path, say(held, "worse"))["lists"]["scenarios"]["items"]
+    assert not any("counted" in one for one in items)

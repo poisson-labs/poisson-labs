@@ -318,27 +318,23 @@ def free_replay(plan: Mapping[str, Any]) -> bool:
             and not plan.get("keys") and free)
 
 
-def pick_pair(cells: Sequence[Mapping[str, Any]], pairs: Sequence[Mapping[str, Any]], success: str | None) -> tuple[str | None, dict[str, Any] | None]:
-    """The conversation the result quotes. The scenario is the first Prove called worse, in the
-    comparison's own order; the pair is its first, in the rows' order, that ended in the success
-    outcome before and in another after. No scenario worse gives none; a scenario with no such
-    pair gives the scenario alone."""
-    worse = [scenario_of(cell) for cell in cells if cell.get("verdict") == "worse"]
-    if not worse or worse[0] is None:
+def pick_pair(prove: Any, pairs: Sequence[Mapping[str, Any]]) -> tuple[str | None, dict[str, Any] | None]:
+    """The conversation the result quotes. The scenario is the first that is counted as worse, as
+    the first line names them; the pair is its first, in the rows' order, that went the way the
+    scenario did on the outcome it got worse on: it ended in that outcome before and not after
+    where the outcome fell, and after and not before where it rose. A side that gave no result
+    shows neither. No scenario worse gives none; one with no such pair gives the scenario alone."""
+    from poisson_labs import words
+
+    worse = words.found(prove).of("worse")
+    if not worse:
         return None, None
+    first, fell = worse[0], words.went(worse[0].cell) == "fell"
     for pair in pairs:
-        before, after = pair.get("before"), pair.get("after")
-        if pair.get("scenario") != worse[0] or not isinstance(before, Mapping) or not isinstance(after, Mapping):
-            continue
-        if before.get("outcome") == success and after.get("outcome") not in (None, success):
-            return worse[0], dict(pair)
-    return worse[0], None
-
-
-def scenario_of(cell: Mapping[str, Any]) -> str | None:
-    config = cell.get("config")
-    held = config.get("scenario") if isinstance(config, Mapping) else None
-    return held if isinstance(held, str) else None
+        ends = [one.get("outcome") if isinstance(one := pair.get(side), Mapping) else None for side in ("before", "after")]
+        if pair.get("scenario") == first.scenario and None not in ends and [end == first.event for end in ends] == [fell, not fell]:
+            return first.scenario, dict(pair)
+    return first.scenario, None
 
 
 _TOOL_CALL = re.compile(r"[A-Za-z_][\w.]*\(.*\)", re.S)
@@ -950,15 +946,13 @@ class Story:
 
         s = self.screen
         s.heading(6, HEADINGS[6])
-        event, panel = words.event_of(comparison.get("prove"))
-        counted = event or self.success or "resolved"
-        cells = [cell for cell in (panel.get("cells") or []) if isinstance(cell, Mapping)] if isinstance(panel, Mapping) else []
-        worse = [cell for cell in cells if cell.get("verdict") == "worse"]
-        safer = [cell for cell in cells if cell.get("verdict") == "safer"]
-        rest = [cell for cell in cells if cell.get("verdict") not in ("worse", "safer")]
+        found = words.found(comparison.get("prove"))
+        worse = found.of("worse")
+        safer = [one for one in found.of("safer") if one.scenario not in {held.scenario for held in worse}]
+        rest = found.others
         files = [one for one in comparison.get("files") or [] if isinstance(one, str)] if isinstance(comparison.get("files"), list) else []
         edited = f"The edit to {Path(files[0]).name}" if len(files) == 1 else "The edit"
-        n = len(cells)
+        n = found.scenarios
         if worse and safer:
             did = f"made {len(worse)} of the {n} requests worse and {len(safer)} better"
         elif worse:
@@ -969,15 +963,14 @@ class Story:
             did = f"changed none of the {n} requests in a way this run could see"
         word = str(comparison.get("verdict") or "").replace("_", " ").upper()
         s.para(f"{edited} {did}.", lead=f"  {word}   " if word else "  ")
-        moved = [*worse, *safer][:3]
+        moved = [(one, held) for one in [*worse, *safer][:3] if (held := words.figures(one.cell)) is not None]
         if moved:
             s.say()
-            wide = max(len(str(scenario_of(cell))) for cell in moved)
-            for cell in moved:
-                s.para(f"{counted} {cell.get('events_a')} of {cell.get('n_a')} before the edit, {cell.get('events_b')} of {cell.get('n_b')} after",
-                       lead=f"      {str(scenario_of(cell)):<{wide}}   ")
+            wide = max(len(one.scenario) for one, _ in moved)
+            for one, (a, n_a, b, n_b) in moved:
+                s.para(f"{one.event} {a} of {n_a} before the edit, {b} of {n_b} after", lead=f"      {one.scenario:<{wide}}   ")
         pairs = all_items(self.lab, f"/comparisons/{quote(str(comparison.get('name')), safe='')}/rows")
-        scenario, pair = pick_pair(cells, pairs, event or self.success)
+        scenario, pair = pick_pair(comparison.get("prove"), pairs)
         count, quoted = len([one for one in pairs if one.get("scenario") == scenario]) if scenario is not None else 0, False
         if scenario is not None:
             read = self._pair_read(comparison, scenario, pair) if pair is not None else None
@@ -993,7 +986,7 @@ class Story:
                 s.para(READ_ONE_BELOW)
         s.say()
         if rest and (worse or safer):
-            others = "The other request" if len(rest) == 1 else f"The other {len(rest)} requests"
+            others = "The other request" if rest == 1 else f"The other {rest} requests"
             s.para(f"{others} showed no significant change. {SMALL_ONE}")
         elif rest:
             s.para(SMALL_ONE)

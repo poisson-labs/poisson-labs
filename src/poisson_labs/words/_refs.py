@@ -239,8 +239,8 @@ def figures(cell: Any) -> tuple[int, int, int, int] | None:
     if any(one is None for one in held) or not held[1] or not held[3]:
         return None
     pairs = count(get(cell, "pairs"))
-    shares = [number(get(get(cell, side), "value")) for side in ("share_a", "share_b")]
     if pairs is not None and not pairs == held[1] == held[3]:
+        shares = _shares(cell)
         if not pairs or any(one is None for one in shares):
             return None
         a, b = (Decimal(str(one)) * pairs for one in shares)
@@ -249,6 +249,18 @@ def figures(cell: Any) -> tuple[int, int, int, int] | None:
         if abs(a - whole_a) < Decimal("0.01") and abs(b - whole_b) < Decimal("0.01"):
             return whole_a, pairs, whole_b, pairs
     return held[0], held[1], held[2], held[3]  # type: ignore[return-value]
+
+
+def _shares(cell: Any) -> list[float | int | Decimal | None]:
+    """Prove's share of the pairs that ended in the cell's outcome, before and after."""
+    return [number(get(get(cell, side), "value")) for side in ("share_a", "share_b")]
+
+
+def rates(cell: Any) -> list[float | int | Decimal | None]:
+    """The two shares that the cell's test and interval are of: of the pairs, where it has them,
+    and else each side's own."""
+    shares = _shares(cell)
+    return [number(get(cell, key)) for key in ("rate_a", "rate_b")] if any(one is None for one in shares) else shares
 
 
 def went(cell: Any) -> str | None:

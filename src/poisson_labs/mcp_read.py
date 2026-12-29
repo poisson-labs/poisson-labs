@@ -609,6 +609,24 @@ def _scenario_item(ref: str | None, name: str, cell: Mapping[str, Any], flipped:
             "did_not_resolve_on_same_seeds": flipped}
 
 
+def _say_what_counts(items: Sequence[dict[str, Any]], prove: Any) -> None:
+    """Puts on each item, as `counted`, the moves Prove counts of its scenario, as the answer says
+    them: the word, the outcome and the counts of the conversations Prove compared; empty for a
+    scenario with none. Where the items' own words and counts say all of that, nothing is added."""
+    held = words.found(prove)
+
+    def move(verdict: Any, outcome: Any, counts: tuple[int, int, int, int] | None) -> dict[str, Any]:
+        a, n_a, b, n_b = counts or (None, None, None, None)
+        return {"verdict": verdict, "outcome": outcome, "before": {"events": a, "n": n_a}, "after": {"events": b, "n": n_b}}
+
+    said = [[move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(item["scenario"], ())] for item in items]
+    own = [[] if item["verdict"] in (None, "unchanged") else [{**move(item["verdict"], held.event, None), "before": item["before"], "after": item["after"]}]
+           for item in items]
+    if said != own:
+        for item, moves in zip(items, said, strict=True):
+            item["counted"] = moves
+
+
 def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     brief = given.get("brief")
     made = reads.verdict(asked.api, asked.name, given.get("change"))
@@ -644,6 +662,8 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     # ended in an error: their names are here too.
     listed = {one["scenario"] for one in scenarios}
     scenarios += [_scenario_item(ref, scenario, {}, []) for scenario, ref in scenario_refs.items() if scenario not in listed]
+    if read_out:
+        _say_what_counts(scenarios, comparison.get("prove"))
     name = comparison.get("name")
     not_run = _get(comparison, "tested", "not_run")
     left_out = _get(comparison, "prove", "left_out") if read_out else None

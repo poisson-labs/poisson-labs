@@ -370,3 +370,74 @@ def test_after_a_fix_a_scenario_nearer_to_the_change_that_broke_it_is_not_clearl
     fix = quiet("desk-fix-2")
     lay(fix, "resolved", "refund", 109, 89)
     assert after(fix, broke((109, 90))) == ["refund is not clearly back: resolved 89 of 182, against the baseline's 109. It was 90 of 182 in change #1."]
+
+
+# --- the statistics, and the demo's last step -------------------------------------------------------
+
+
+def test_the_statistics_give_the_shares_of_the_pairs_the_test_is_of() -> None:
+    """40 of `refund`'s conversations were lost. Of the 142 pairs, resolved rose from 69 to 83; of
+    each side's own conversations it is 109 of 182 and 83 of 142, which is a fall."""
+    held, _ = docs.planted("0.7.5", "errors_contradict")
+    row = next(one for one in t.lab().stats(held).rows if one.label == "refund")
+    assert row.values[0].startswith("48.6 → 58.5 points  q "), row.values
+    assert "interval 4.7 to 18.4" in row.values[0]
+
+
+def test_the_statistics_have_no_row_where_nothing_was_compared() -> None:
+    assert "refund" not in [one.label for one in t.lab().stats(apart()).rows]
+
+
+def last_step(comparison: dict[str, Any], rows: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """What the demo's last step prints, on one line, and which conversations' text it asks for."""
+    from types import SimpleNamespace
+
+    from poisson_labs import demo_story
+
+    asked: list[str] = []
+
+    def get(path: str, headers: Any = None) -> Any:
+        if "/rows?" in path or path.endswith("/rows"):
+            return SimpleNamespace(ok=True, body={"items": rows, "next_cursor": None})
+        asked.append(path)
+        return SimpleNamespace(ok=False, body=None)
+
+    story = demo_story.Story.__new__(demo_story.Story)
+    story.__dict__.update(screen=demo_story.Screen(False, 400), lab=SimpleNamespace(get=get), success="resolved", throwaway=True, how_sure="",
+                          setup={}, setup_text="", scenarios=[])
+    comparison["runs"] = {"before": {"name": "one"}, "after": {"name": "two"}}
+    story.step_6(comparison)
+    return " ".join(" ".join(story.screen.lines).split()), asked
+
+
+def pair(scenario: str, seed: int, before: str | None, after: str | None) -> dict[str, Any]:
+    return {"scenario": scenario, "seed": seed, "before": {"row": f"{scenario}-{seed}-before", "outcome": before},
+            "after": {"row": f"{scenario}-{seed}-after", "outcome": after}}
+
+
+def test_the_demo_counts_what_prove_counts() -> None:
+    """Prove marks three scenarios worse and counts one."""
+    held = quiet()
+    for scenario in ("refund", "seat_change"):
+        lay(held, "resolved", scenario, 109, 101, "worse")
+    lay(held, "resolved", "cancel", 109, 60, "worse", counts=True)
+    rows = [pair("refund", 1, "resolved", "unresolved"), pair("cancel", 7, "resolved", "unresolved")]
+    said, asked = last_step(say(held, "worse"), rows)
+    assert "made 1 of the 4 requests worse." in said and "cancel resolved 109 of 182 before the edit, 60 of 182 after" in said
+    assert "refund" not in said and {one.rsplit("/", 1)[-1].split("-")[0] for one in asked if "content" not in one} == {"cancel"}
+
+
+def test_the_demo_says_the_outcome_that_got_worse_and_quotes_a_conversation_that_ended_in_it() -> None:
+    held, _ = docs.planted("0.7.5", "worse_elsewhere")
+    rows = [pair("on_time_complaint", 1, "resolved", "unresolved"), pair("on_time_complaint", 2, "resolved", None),
+            pair("on_time_complaint", 3, "resolved", "forbidden_action")]
+    said, asked = last_step(held, rows)
+    assert "made 1 of the 4 requests worse." in said
+    assert "on_time_complaint forbidden_action 0 of 31 before the edit, 12 of 31 after" in said
+    assert any("on_time_complaint-3-after" in one for one in asked) and not any("on_time_complaint-1-" in one for one in asked)
+
+
+def test_the_demo_gives_the_counts_of_the_pairs() -> None:
+    held, _ = docs.planted("0.7.5", "errors_contradict")
+    said, _ = last_step(held, [])
+    assert "made 1 of the 4 requests better." in said and "refund resolved 69 of 142 before the edit, 83 of 142 after" in said
