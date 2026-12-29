@@ -29,6 +29,7 @@ from poisson_labs.fix import _plan as sizing
 from poisson_labs.runs import _spec as specs
 from poisson_labs.server import _files as files
 from poisson_labs.server import _lab as labs
+from poisson_labs.server import _holds as holds
 from poisson_labs.server import _runs as runs
 from poisson_labs.server import _setup as setups
 from poisson_labs.server import _tools as tools
@@ -376,7 +377,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             # A live side under a cap that cannot hold one call stops before its first call.
             agents = [runs.side_models(folder, arms[side])[0] for side in SIDES if arms[side]["kind"] != "local"]
             held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name,
-                                              runs.request_sizes(lab, slug, agents, stamp))
+                                              runs.request_sizes(lab, slug, agents, stamp),
+                                              holds.others(lab, slug, [(folder, arms[side]) for side in SIDES], stamp, scenarios))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 

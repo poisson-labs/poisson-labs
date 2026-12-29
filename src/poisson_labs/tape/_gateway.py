@@ -228,6 +228,17 @@ def load_setup(path: str | os.PathLike[str]) -> Any:
     return load(Path(path))
 
 
+def _key_before_the_limit(namespace: str, path: str, doc: Any) -> str | None:
+    """The key a request of the harness's own had before the harness named an output limit on
+    Chat Completions: the simulated customer's and a judge's, without that one field. `None` for
+    every other request, a judge's with a limit that is not the harness's among them."""
+    if path != "v1/chat/completions" or not isinstance(doc, dict) or namespace not in ("user", "judge"):
+        return None
+    if doc.get("max_completion_tokens") != prices.harness_limit(namespace, "openai"):
+        return None
+    return fmt.request_key(namespace, "POST", path, _dumped({name: value for name, value in doc.items() if name != "max_completion_tokens"}))
+
+
 def _usage_of(content_type: str | None, body: bytes) -> Any:
     """The provider's usage object in an answer: the `usage` of a JSON answer, or of a stream of
     server-sent events (the last one OpenAI sends; Anthropic's start and delta events merged)."""
@@ -736,7 +747,7 @@ class Session:
         key = fmt.request_key(namespace, "POST", path, recorded)
         model = doc.get("model") if is_json and isinstance(doc, dict) and isinstance(doc.get("model"), str) else None
         if self.mode == "replay":
-            return self._from_tape(episode, namespace, key)
+            return self._from_tape(episode, namespace, key, before=_key_before_the_limit(namespace, path, doc))
         if namespace == "user" and episode.cursor is not None:
             with self._lock:
                 text = episode.cursor.next_turn()
@@ -1031,15 +1042,17 @@ class Session:
                 "response_body": fmt.b64(response), "usage": usage, "cost_usd": cost})
         return ordinal
 
-    def _from_tape(self, episode: _Episode, namespace: str, key: str, tool: str | None = None) -> _Answer:
+    def _from_tape(self, episode: _Episode, namespace: str, key: str, tool: str | None = None, before: str | None = None) -> _Answer:
         """Answer a request from its conversation's tape: the next exchange with the same key
-        that was not yet given. A request with none is a miss, and is never forwarded."""
+        that was not yet given. A request with none is a miss, and is never forwarded. `before`
+        is the key the request had in a recording made before the harness named its output
+        limit, looked for when the tape holds none under `key`."""
         with self._lock:
             ordinal = episode.requests
             episode.requests += 1
             tape = episode.tape or []
-            for index, exchange in enumerate(tape):
-                if not episode.used[index] and exchange["key"] == key and exchange["namespace"] == namespace:
+            for wanted, index, exchange in ((wanted, *held) for wanted in (key, before) if wanted for held in enumerate(tape)):
+                if not episode.used[index] and exchange["key"] == wanted and exchange["namespace"] == namespace:
                     episode.used[index] = True
                     episode.calls[namespace] = episode.calls.get(namespace, 0) + 1
                     if tool is not None:

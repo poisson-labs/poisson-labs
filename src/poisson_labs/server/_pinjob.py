@@ -376,6 +376,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     from . import _lab as labs
     from . import _production as production
     from . import _pins as pins
+    from . import _holds as holds
     from . import _runs as runs
 
     for key in ("arm", "from_node", "scenarios", "record", "all"):
@@ -538,7 +539,8 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         # A live side under a cap that cannot hold one call stops before its first call.
         agent = [runs.side_models(folder, None)[0]]
         held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name,
-                                              runs.request_sizes(lab, slug, agent, stamp))
+                                          runs.request_sizes(lab, slug, agent, stamp),
+                                          holds.others(lab, slug, [(folder, None)], stamp, [scenario], customer=kind != "production"))
         if held_under is not None:
             not_ready, told = "cap_under_hold", held_under
 
