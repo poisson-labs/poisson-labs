@@ -92,7 +92,8 @@ NO_SERVER = "poisson: the lab's local server could not be reached. run poisson u
 TABLE_BLOCK = {"scenarios": "scenarios", "axes": "scenarios", "outcomes": "outcomes", "rule": "outcomes", "cap": "cap"}
 _HEADER = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
 _MARKER = re.compile(r"[ \t]*# confirm[ \t]*$", re.M)
-_CAP = re.compile(r"^\[cap\][ \t]*\r?\n", re.M)
+#: The amount on the line of `[cap] usd`.
+_AMOUNT = re.compile(r"^([^=]*=[ \t]*)[^\s#]+")
 #: The older cap line inside `[sweep]`, which is no cap.
 _SWEEP_CAP = re.compile(r"^\s*cap_usd\s*=")
 
@@ -276,11 +277,21 @@ def with_cap(text: str, cap: str) -> str:
     """The text with `[cap] usd` set to the cap typed. A `cap_usd` line in `[sweep]`, an older
     form, which is no cap and which the loader refuses, is taken out: the cap now stands in
     `[cap] usd` alone."""
+    from poisson_labs.setup import _toml_text as toml_text
+
     text = _without_sweep_cap(text)
-    found = _CAP.search(text)
-    if found is None:
-        return text.rstrip("\n") + f"\n\n[cap]\nusd = {cap}\n"
-    return text[: found.end()] + f"usd = {cap}\n" + text[found.end():]
+    end = toml_text.line_end(text)
+    lines, tables = toml_text.scan(text)
+    found = toml_text.find(tables, "cap", array=False)
+    if not found:
+        return text.rstrip("\r\n") + f"{end}{end}[cap]{end}usd = {cap}{end}"
+    held = found[0].keys.get("usd")
+    if held is not None:
+        lines[held[0]] = _AMOUNT.sub(lambda one: one.group(1) + cap, lines[held[0]], count=1)
+        return "".join(lines)
+    at = found[0].start
+    header = lines[at] if lines[at].endswith("\n") else lines[at] + end
+    return "".join([*lines[:at], header, f"usd = {cap}{end}", *lines[at + 1:]])
 
 
 def _without_sweep_cap(text: str) -> str:

@@ -136,6 +136,11 @@ def find(tables: list[Table], path: str, *, array: bool | None = None) -> list[T
     return [t for t in tables if t.path == path and (array is None or t.array == array)]
 
 
+def line_end(text: str) -> str:
+    """How the lines of a text end: as its first does."""
+    return "\r\n" if re.match(r"[^\n]*\r\n", text) else "\n"
+
+
 def text_of(lines: list[str], start: int, end: int) -> str:
     return "".join(lines[start:end])
 
