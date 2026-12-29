@@ -72,7 +72,7 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].rows[].calls", "list or null", "each call as `tool`, `status` (`ok`, `error` or `unknown`) and `duration_bucket`; no exact time", "the runtime"),
     ("runs[].rows[].tokens", "object or null", "`input` and `output` counts", "the gateway"),
     ("runs[].rows[].condition", "object or null", "`name` and `changes`, each `surface`, `tool`, `fault`, `call`, `applied`, `applied_call`. A fault of the team's own is written `own`, and a `call` longer than 128 characters is null; `name` is null then, and under `tool_names: keyed`", "Break"),
-    ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count. A verdict of the team's own check is written `own`", "Break"),
+    ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count. A verdict that is none of Break's own is written `own`", "Break"),
     ("runs[].rows[].selection", "object or null", "`strategy` and `probability`. A strategy of the team's own is written `own`", "Break"),
     ("runs[].rows[].selection.probability_kind", "word or null", "in a Break hunt's run only: what `probability` is, `each_draw`, `first_draw_no_repeats`, `fixed_order`, `adaptive_step`, `strategy_own` or `not_drawn`. Null where Break does not say", "Break"),
     ("runs[].rows[].mix", "object or null", "in a Break hunt's run only: how often the row's condition is met under the hunt's mix, as `answer` (`in_mix`, `not_in_mix` or `no_mix`), `weight` and `total`. The last two are whole numbers written as text, and null unless the answer is `in_mix`. Null whole where the condition is not written whole, and where Break does not say", "Break"),

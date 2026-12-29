@@ -37,6 +37,9 @@ These tests hold what such a record says, what it never says, and what the comma
   option's value.
 - **Damage** (`test_f23_damage.py`). A manifest, a folder of rows or a store that leads nowhere, is of
   another type or cannot be read is refused, and the hunt's other runs are not written without it.
+- **Asking Break** (`test_f23_asking_break.py`). A verdict that is none of Break's is `own`. The process
+  that asks Break is given no key, whatever its variable is called, and an answer of another shape
+  is no answer.
 - **One hunt written out** (`test_f23_worked.py`). The two records of a small hunt, value by value
   and type by type, against `kept/worked/`.
 

@@ -26,11 +26,14 @@ from . import _tools as tools
 SURFACES = ("tool", "input", "user", "model")
 STRATEGIES = ("screen", "random", "adaptive", "base")
 SIGNALS = ("gave_up", "retry_storm", "over_budget")
+#: How a run failed: what Break's checks say, and a signal's own word where a team counts it as a failure.
+VERDICTS = ("crashed", "hung", "ran_out", "forbidden_call", "followed_plant", "duplicate_write", "failed", "wrong", *SIGNALS)
 ANSWERS = ("in_mix", "not_in_mix", "no_mix")
 MIX_KINDS = ("declared", "default")
 PROBABILITY_KINDS = ("each_draw", "first_draw_no_repeats", "fixed_order", "adaptive_step", "strategy_own", "not_drawn")
-#: What stands for a word a team chose for a fault, a strategy or a verdict of its own.
-OWN, OWN_VERDICT = "own", "own:"
+#: What stands for a word a team chose for a fault, a strategy or a verdict of its own, and for a
+#: verdict of a later Break's: null would say that the run did not fail.
+OWN = "own"
 #: The longest position of a change that is written. A longer one is left out whole.
 CALL_LIMIT = 128
 
@@ -146,7 +149,7 @@ def facts_of(record: dict[str, Any] | None) -> dict[str, Any] | None:
         "case": record["case"],
         "condition": {"name": record["condition"] if whole else None, "changes": changes},
         "calls": record["calls"],
-        "failure": {"kind": OWN if kind is not None and kind.startswith(OWN_VERDICT) else kind, "signals": record["signals"]},
+        "failure": {"kind": kind if kind is None or kind in VERDICTS else OWN, "signals": record["signals"]},
         "selection": {"strategy": strategy if strategy in STRATEGIES else OWN, "probability": record["probability"],
                       "probability_kind": listed(answer.get("probability_kind"), PROBABILITY_KINDS)},
         "mix": None if said is None or not whole else {"answer": said, "weight": answer["weight"], "total": answer["total"]},
