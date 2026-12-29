@@ -91,6 +91,31 @@ def test_an_answer_a_model_wrote_in_other_text_is_given_as_that_models(tmp_path:
         (0, "l1", "output", MODELS["l1"]), (3, "l2", "output", said["l2"]), (3, "l2", "output", answer)]
 
 
+SHIPPED = "Your order has shipped and will arrive on Tuesday."
+FENCED = [f"```json\n{json.dumps({'reply': SHIPPED})}\n```", f"```\n{json.dumps({'reply': SHIPPED, 'route': 'order'}, indent=2)}\n```",
+          f"```json\r\n{json.dumps({'reply': SHIPPED})}\r\n```", f"Answer:\n```json\n{json.dumps({'reply': SHIPPED}, indent=2)}\n```"]
+
+
+@pytest.mark.parametrize("wrote", FENCED, ids=["a document in a fence", "over several lines", "with Windows line ends", "with a word before it"])
+def test_a_reply_in_a_document_inside_a_code_fence_is_given_alone(tmp_path: Path, wrote: str) -> None:
+    said = {**MODELS, "l2": f"assistant: {wrote}"}
+    assert told(tmp_path, ["Which order is it?", SHIPPED], said) == [
+        (0, "l1", "output", MODELS["l1"]), (3, "l2", "output", said["l2"]), (3, "l2", "output", SHIPPED)]
+
+
+def test_a_check_in_a_code_fence_after_the_reply_is_not_the_reply(tmp_path: Path) -> None:
+    from poisson_labs import demo_story as story
+    from poisson_labs.server import _calls as calls
+
+    spans = one_turn()
+    for one, text in ((one, {"l1": SENT, "l2": '```json\n{"safe": true}\n```'}.get(one["span_id"])) for one in spans):
+        one["output"] = text and f"assistant: {text}"
+    stored = row(spans)
+    stored["meta"]["lab"] = {"answers": [SENT]}
+    doc, content = (call(_Lab([stored], tmp_path), _Request(), "desk-base-1", "row-0")[1] for call in (calls.o39, calls.o40))  # type: ignore[arg-type]
+    assert story._side_of(doc, content, [0] * 4, 0)["reply"] == SENT
+
+
 def one_turn() -> list[dict[str, Any]]:
     """Both models of the conversation answer one message of the customer."""
     return [one for one in conversation() if not one["span_id"].startswith("u1")]
@@ -120,7 +145,7 @@ def test_a_turn_whose_code_answered_nothing_quotes_no_model(tmp_path: Path) -> N
 
 
 PAGE = [*[(wrote, answer, "code") for wrote, answer in (("refund", SENT), ("4411", "Your ticket is 4411."), ("issue_refund({})", FIXED))],
-        (SENT, SENT, "model"), ("refund", "", None), (json.dumps({"reply": SENT}), SENT, "model"), (f"I will open it for them now. Answer: {SENT}", SENT, "model")]
+        (SENT, SENT, "model"), ("refund", "", None), (json.dumps({"reply": SENT}), SENT, "model"), (FENCED[0], SHIPPED, "model"), (f"I will open it for them now. Answer: {SENT}", SENT, "model")]
 
 
 @pytest.mark.parametrize(("wrote", "answer", "by"), PAGE)

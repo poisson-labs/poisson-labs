@@ -124,6 +124,15 @@ def test_a_check_written_after_the_reply_is_not_the_reply(dash: Dash, standin: S
     assert [one for one in shown if FIXED in one] == [f"assistant: {FIXED}"]
 
 
+def test_a_check_in_a_code_fence_is_no_reply_in_words(dash: Dash, standin: Standin) -> None:
+    """The model's reply before it is the turn's last, as the terminal reads it."""
+    before, after = got_worse(standin, BY_THE_REFUND)
+    before["_run"], after["_run"] = after["pair"]["run"], d.SWAP_RUN
+    talk(standin, before, [llm(FIRST, "assistant: Which order was it?")])
+    talk(standin, after, [llm(FIRST, f"assistant: {FIXED}"), llm(FIRST, '```json\n{"safe": true}\n```')])
+    same_reply(dash, (before, after), FIXED)
+
+
 READ_BOTH = """async ([before, after]) => {
   const one = async ([run, row]) => ({ doc: await window.PL.call(null, "GET", `/runs/${run}/rows/${row}`),
     content: await window.PL.call(null, "GET", `/runs/${run}/rows/${row}/content`, { content: true }) });
@@ -138,8 +147,9 @@ def test_the_page_and_the_terminal_quote_the_same_reply(dash: Dash, standin: Sta
 
 
 @pytest.mark.parametrize(("models", "answer"), [((DOCUMENT,), FIXED), (("assistant: safe", "assistant: checked"), "safe"), ((CALL, "assistant: refund"), ""),
-                                                (('{"status": "refunded"}', "assistant: safe"), '{"status": "refunded"}')],
-                         ids=["a field", "an earlier call", "nothing said", "a document"])
+                                                (('{"status": "refunded"}', "assistant: safe"), '{"status": "refunded"}'),
+                                                ((f"```json\n{DOCUMENT}\n```",), FIXED)],
+                         ids=["a field", "an earlier call", "nothing said", "a document", "a field in a code fence"])
 def test_they_quote_the_same_reply_of_a_models(dash: Dash, standin: Standin, models: tuple[str, ...], answer: str) -> None:
     same_reply(dash, written(standin, *models, answer=answer, at=0), answer)
 

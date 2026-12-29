@@ -836,12 +836,13 @@
   }
 
   /** An output's text when it is the agent's reply in words. A tool call and a check's own JSON
-   * document are no reply in words. */
+   * document, in a code fence or not, are no reply in words. */
   function wordsOf(item) {
     let text = textOfItem(item);
     if (text === null) return null;
     text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
-    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text) ? null : text;
+    const fence = /^```[\w+-]*(?![\w+-])([\s\S]*?)```$/.exec(text);
+    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(fence ? fence[1].trim() : text) ? null : text;
   }
 
   /** Whether an item is what the agent's own code answered: an output of no span. */

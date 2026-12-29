@@ -343,6 +343,7 @@ def scenario_of(cell: Mapping[str, Any]) -> str | None:
 
 _TOOL_CALL = re.compile(r"[A-Za-z_][\w.]*\(.*\)", re.S)
 _ROLE = re.compile(r"(assistant|agent)\s*:\s*", re.I)
+_FENCE = re.compile(r"```[\w+-]*(?![\w+-])(.*?)```", re.S)
 _USER = re.compile(r"(?:^|\n)user:[ \t]*(.*?)(?=\n(?:assistant|system|tool|user|developer):|\Z)", re.S)
 #: The name the lab's harness gives a simulated customer's turn among a conversation's spans.
 CUSTOMER_TURN = "simulated_user.turn"
@@ -361,7 +362,7 @@ def _cut_short(item: Mapping[str, Any]) -> bool:
 
 def _words(item: Mapping[str, Any]) -> str | None:
     """An output's text when it is the agent's reply in words. A tool call and a check's own JSON
-    document are no reply in words."""
+    document, in a code fence or not, are no reply in words."""
     text = _text(item)
     if text is None:
         return None
@@ -369,7 +370,8 @@ def _words(item: Mapping[str, Any]) -> str | None:
     role = _ROLE.match(text)
     if role:
         text = text[role.end():].strip()
-    return None if not text or _TOOL_CALL.fullmatch(text) or _is_json(text) else text
+    fence = _FENCE.fullmatch(text)
+    return None if not text or _TOOL_CALL.fullmatch(text) or _is_json(fence.group(1).strip() if fence else text) else text
 
 
 def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
