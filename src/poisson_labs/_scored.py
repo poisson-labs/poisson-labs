@@ -25,6 +25,8 @@ UNREAD = "The rule on {tool} could not be read: no tool call of this agent was r
 UNREAD_MORE = "The rules on {tools} could not be read: no tool call of this agent was recorded."
 UNREAD_UNNAMED = "A rule on a tool could not be read: no tool call of this agent was recorded."
 CUSTOMER = "{customer}  {ended}"
+AT_THE_LIMIT = "stopped at the limit of {turns} (horizon under [conversation] in poisson.toml)."
+SOME_AT_THE_LIMIT = "{n} of {total} conversations " + AT_THE_LIMIT
 
 _NAMED_OUTCOMES = re.compile(re.escape(OUTCOMES).replace(re.escape(": {what}"), "(: .+)"), re.DOTALL)
 
@@ -51,4 +53,4 @@ def unnamed(sentence: str) -> str:
     return sentence if held is None else sentence[: held.start(1)] + sentence[held.end(1):]
 
 
-__all__ = ["CUSTOMER", "JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]
+__all__ = ["AT_THE_LIMIT", "CUSTOMER", "JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "SOME_AT_THE_LIMIT", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]

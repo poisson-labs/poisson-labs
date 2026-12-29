@@ -1,6 +1,6 @@
 """What a finished run says of its conversations beside the count of their outcomes: which customer
-ended how when there are few, and a rule on a tool that could not be read because no tool call was
-recorded.
+ended how when there are few, the limit on turns that stopped one, and a rule on a tool that could
+not be read because no tool call was recorded.
 
 Each is in the job's result and in its log, and is printed under the result by `poisson approve` and
 by the chat.
@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import f11_system as system
 import pytest
 
+LIMIT = "stopped at the limit of {} (horizon under [conversation] in poisson.toml)."
 UNREAD = "The rule on {} could not be read: no tool call of this agent was recorded."
 OUTCOMES = {"success": "resolved", "failure": ["unresolved", "max_turns"], "default": "max_turns"}
 #: Who the customer is, and what it writes after the agent's first reply.
@@ -124,6 +125,45 @@ def test_a_customer_with_no_outcome_is_not_given_one_and_one_with_two_conversati
 def test_a_full_run_names_no_customer(worlds: Any) -> None:
     world = customers(worlds, ("refund-used", "content"), ("refund-unused", "leaves"))
     assert "each" not in world.baseline()["result"]
+
+
+# --- the limit on turns ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_conversation_stopped_at_the_most_turns_says_the_limit_and_its_key(worlds: Any, version: int) -> None:
+    world = customers(worlds, ("endless", "goes-on"), ("refund-used", "content"), version=version)
+    alone = smoke(world, "endless")
+    said = LIMIT.format("2 turns")
+    assert alone["result"]["sentence"] == "1 of 1 conversation ended max_turns." and alone["result"]["each"] == [said]
+    assert said in world.log(alone["name"]) and said in printed(world, alone) and said in in_the_chat(alone)
+    both = smoke(world, "endless", "refund-used")
+    assert both["result"]["each"] == [f"endless  max_turns, {said}", "refund-used  resolved"]
+    ended = smoke(world, "refund-used")
+    assert "each" not in ended["result"] and "horizon" not in " ".join(world.log(ended["name"]))
+
+
+def test_the_limit_is_said_only_where_it_is_known_to_have_stopped_the_conversation() -> None:
+    from poisson_labs.server import _ended as ended
+
+    doc = setup("a")
+    assert ended.turn_limit(row("a", "max_turns", ended="turns", t=8.0), doc) == 8
+    assert ended.turn_limit(row("a", "max_turns", t=8.0), doc) == 8
+    assert ended.turn_limit(row("a", "max_turns", t=7.0), doc) is None
+    assert ended.turn_limit(row("a", "resolved", ended="goal_met", t=8.0), doc) is None, "the customer ended it"
+    assert ended.turn_limit(row("a", "app_error", t=8.0, error={"type": "ValueError"}), doc) is None, "the agent's error ended it"
+    calls = {**doc, "sweep": {"t_unit": "calls", "horizon": 20}}
+    assert ended.turn_limit(row("a", "max_turns", t=8.0), calls) is None, "eight calls are not eight turns"
+    assert ended.turn_limit(row("a", "max_turns", ended="turns", t=20.0), calls) == 8
+    assert ended.turn_limit(row("a", "max_turns", t=8.0), {"sweep": {"t_unit": "calls", "horizon": 8}}) is None
+
+
+def test_with_more_customers_than_are_named_the_ones_stopped_are_counted() -> None:
+    from poisson_labs.server import _ended as ended
+
+    many = [f"customer-{n}" for n in range(1, 12)]
+    rows = [row(one, "max_turns" if at < 3 else "resolved", ended="turns" if at < 3 else "goal_met") for at, one in enumerate(many)]
+    assert ended.one_by_one(rows, setup(*many)) == ["3 of 11 conversations " + LIMIT.format("8 turns")]
 
 
 # --- a rule on a tool -----------------------------------------------------------------------------
