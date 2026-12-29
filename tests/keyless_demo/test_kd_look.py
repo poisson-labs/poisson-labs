@@ -95,7 +95,7 @@ def hand_copy(sample: Any, where: Path, *, exclude: bool) -> Path:
     out of what git lists as an edit of the copy."""
     import shutil
 
-    copy = where / "copy"          # the proposal names the system for the folder it reads
+    copy = where / sample.folder.name          # the proposal names the system for the folder it reads
     where.mkdir(parents=True, exist_ok=True)
     kd_repo.git(where, "clone", "-q", "--no-hardlinks", str(sample.folder), str(copy))
     for rel in sample.tracked_and_untracked():

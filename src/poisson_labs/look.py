@@ -38,6 +38,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -110,6 +111,9 @@ NO_COPY = "The look could not make its copy of this folder, so it read nothing."
 READ_STOPPED = "The read stopped at its limit of {limit} files (too_many_files). What follows is built from what was read."
 THEN_A_COMPARISON = "A comparison of a change then runs the same {n} conversations again, on the change."
 NOTHING_RUNS = "Nothing runs from a look. To run it, install and set up: the plan is built again on the file you accept."
+#: Said in place of the plan's own sentences where nothing measured gives it a size or a price.
+NO_PLAN = "No plan was made: nothing has been measured here, so the size and the price are not known."
+NOTHING_RUNS_YET = "Nothing runs from a look. To run it, install and set up: the plan is built on the file you accept."
 REMOVED = "Removed the look's temporary folder."
 RUN_IT = "Run it? [y/N] "
 #: A throwaway demo leaves no page and no folder to ask about: its last step names the command that does.
@@ -630,9 +634,12 @@ class _Look:
         own, holds_one = _own_setup(folder)
         # The person's file as the copy holds it, but for one git leaves out and one kept elsewhere.
         theirs = own is not None and (root / SETUP).is_file() and not (root / SETUP).is_symlink()
-        self._leave_out(copy, place, EXCLUDED[1:] if theirs else EXCLUDED)
         if not theirs:
-            self._put(root, own)
+            self._keep_theirs(copy, root)
+            # Until the proposal is there the file holds the name alone, which the folder's own
+            # file or its own name gives: the copy is in a folder of another name.
+            self._put(root, own if own is not None else f'[system]\nname = "{_name_of(folder)}"\n'.encode())
+        self._leave_out(copy, place, EXCLUDED[1:] if theirs else EXCLUDED)
 
         lab = self._serve()
         made = lab.post("/systems", {"dir": str(root)})
@@ -664,7 +671,7 @@ class _Look:
         self._map(lab, name, proposal)
         _say()
         _say(PARTS[1])
-        self._downstream(root, top is not None, head, edits, last, part=bool(place))
+        self._downstream(root, top is not None, head, edits, last, part=bool(place), theirs=theirs)
         _say()
         _say(PARTS[2])
         self._plan(lab, name)
@@ -753,15 +760,22 @@ class _Look:
             edits += 1
         return head, edits, last
 
+    def _keep_theirs(self, copy: Path, root: Path) -> None:
+        """The person's `poisson.toml` kept in the copy's index as they have it now, before the look
+        puts another in its place: git goes on seeing what they changed of it, and nothing of the
+        look's file."""
+        if (copy / ".git").is_dir():
+            for how in (("--add", "--remove"), ("--skip-worktree",)):       # the second says no where there is no such file
+                self._git(["update-index", *how, "--", SETUP], cwd=root, env=self._copy_env())
+
     @staticmethod
-    def _put(root: Path, data: bytes | None) -> None:
-        """The copy's `poisson.toml` made a file of these bytes, or taken away with none. What is
-        there is replaced and never written into: it may be a name for a file outside the copy."""
+    def _put(root: Path, data: bytes) -> None:
+        """The copy's `poisson.toml` made a file of these bytes. What is there is replaced and never
+        written into: it may be a name for a file outside the copy."""
         file = root / SETUP
         if os.path.lexists(file):
             file.unlink()
-        if data is not None:
-            file.write_bytes(data)
+        file.write_bytes(data)
 
     @staticmethod
     def _leave_out(copy: Path, place: str, names: Sequence[str]) -> None:
@@ -857,9 +871,11 @@ class _Look:
 
     # ---- part 2
 
-    def _downstream(self, copy: Path, checkout: bool, head: str | None, edits: int | None, last: bool | None, *, part: bool) -> None:
+    def _downstream(self, copy: Path, checkout: bool, head: str | None, edits: int | None, last: bool | None, *, part: bool,
+                    theirs: bool) -> None:
         """What is downstream of the last change, as the lab's own downstream answer words it.
-        `part` is whether the copy is of one folder of its repo."""
+        `part` is whether the copy is of one folder of its repo; `theirs`, whether its setup file is
+        the person's own, whose map tables their change may edit."""
         from poisson_labs import downstream, words
 
         if not checkout:
@@ -887,6 +903,10 @@ class _Look:
         if isinstance(answered, downstream.Refused):
             _say(answered.sentence)
             return
+        if not theirs:
+            # The tables on disk are the look's: a change of the person's own file is not one of them.
+            lines = tuple(line for line in answered.words.lines if line.about != "declaration_changed")
+            answered = replace(answered, words=replace(answered.words, lines=lines))
         answer = words.downstream(answered, label="your last change")
         for line in answer.lines:
             if line.text:
@@ -900,12 +920,20 @@ class _Look:
     # ---- part 3
 
     def _plan(self, lab: Any, name: str) -> None:
-        """A baseline's plan for the copy, in the plan's own sentences. Every figure is Prove's."""
+        """A baseline's plan for the copy, in the plan's own sentences. Every figure is Prove's. With
+        no figure at all there is no plan to show, and that is said instead."""
         made = lab.post(f"/systems/{name}/plans", {"kind": "baseline", "where": "this_machine"})
         if made.status != 201 or not isinstance(made.body, dict):
             _say(made.sentence())
             return
         plan = made.body
+        if plan.get("episodes") is None and plan.get("estimate_usd") is None:
+            _say(NO_PLAN)
+            refused = plan.get("not_ready")
+            if isinstance(refused, dict) and refused.get("reason") == "setup_invalid":
+                _say(refused.get("sentence"))
+            _say(NOTHING_RUNS_YET)
+            return
         for line in _plan_sentences(plan):
             _say(_for_a_person(line))
         episodes = plan.get("episodes")
@@ -1294,6 +1322,14 @@ def _last_line(err: str) -> list[str]:
     """Git's last line, as a data line."""
     said = [line.strip() for line in err.splitlines() if line.strip()]
     return [f"  git       {said[-1]}"] if said else []
+
+
+def _name_of(folder: Path) -> str:
+    """The system's name as setup gives it: the one the folder's own `poisson.toml` holds, else the
+    folder's own name."""
+    from poisson_labs.setup import reads
+
+    return reads.named(folder)
 
 
 def _own_setup(folder: Path) -> tuple[bytes | None, bool]:
