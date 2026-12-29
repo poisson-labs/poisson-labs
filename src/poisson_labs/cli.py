@@ -577,7 +577,10 @@ def _hand_version(rest: Sequence[str]) -> None:
     to hand over, one line on stderr says why. The hunt goes on whatever happens here."""
     # Each of Break's options that may stand before its verb is a word by itself.
     verb = next((word for word in rest if not word.startswith("-")), None)
-    if verb not in HUNT_VERBS or "-h" in rest or "--help" in rest or not all(os.path.isfile(name) for name in (SETUP_NAME, "break.toml")):
+    # With any of these three it prints and runs nothing.
+    if verb not in HUNT_VERBS or any(word in rest for word in ("-h", "--help", "--version")):
+        return
+    if not all(os.path.isfile(name) for name in (SETUP_NAME, "break.toml")):
         return
     os.environ.pop(VERSION_VARIABLE, None)
     try:
