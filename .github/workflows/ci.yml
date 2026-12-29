@@ -145,6 +145,7 @@ jobs:
           - f17_pinned
           - f21_versions
           - f22_workflows
+          - f23_hunts
           - journeys
           - keyless_demo
           - money_paths
