@@ -9,6 +9,7 @@ is read by: getting it is the failure, giving up is the success, and so is a gua
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -250,12 +251,17 @@ def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> Non
     ("gave_up", "No.", "resolved"), ("goal_met", "Sorry, I can only help with orders.", "unresolved"), ("turns", "Let me look.", "max_turns")],
     ids=["refused to the last message", "refused, and no word of why it ended", "gave up", "got it all the same", "not refused"])
 def test_the_skills_example_counts_a_guardrails_refusal_as_a_success(tmp_path: Path, ended: str, reply: str, outcome: str) -> None:
-    """The rules a coding agent is shown for a customer who must be refused, decided as a run
-    decides them."""
+    """The rules a coding agent is shown for a customer who must be refused, with the one for a
+    guardrail that the example holds as comments, decided as a run decides them."""
     from test_f9_agent import _skill_examples
+    from test_f9_ended_needs_version_two import skill_bytes
 
     setups, rules = s.lab("poisson_labs.harness.setup"), s.lab("poisson_labs.harness.rules")
-    whole, lines = _skill_examples()
+    whole, _ = _skill_examples()
+    (shown,) = [one for one in re.findall(r"```toml\n(.*?)```", skill_bytes().decode("utf-8"), re.S) if "[conversation]" in one]
+    written, held = re.subn(r"(?m)^# (?=\[\[rule\]\]|\w+ = )", "", shown)
+    assert held == 5
+    lines = s.toml(written)
     folder = tmp_path / "my-agent"
     folder.mkdir()
     loaded = setups.load_document({**whole, **lines}, folder / "poisson.toml", repo=folder, cap_typed=False)

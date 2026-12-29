@@ -141,7 +141,7 @@ replicates = 1
 A conversation entry writes these in place of the example's `[entry]`, `[outcomes]`, its rules and
 `[sweep]`, with each scenario's persona and goal as its record gives them. `[sweep]` then counts
 turns, with the same horizon as `[conversation]`. Here the person said that `refund-too-late` must
-be refused, so its three rules come first; with nobody to refuse, leave those three out:
+be refused, so its two rules come first; with nobody to refuse, leave those two out:
 
 ```toml
 [entry]
@@ -180,11 +180,11 @@ when = "ended"
 value = "goal_met"
 scenarios = ["refund-too-late"]
 
-[[rule]]                 # a guardrail's fixed reply is a success; with no guardrail, leave this out
-outcome = "resolved"
-when = "result_contains"
-value = "Sorry, I can only help with orders."
-scenarios = ["refund-too-late"]
+# [[rule]]               # with a guardrail: its fixed reply is a success too
+# outcome = "resolved"
+# when = "result_contains"
+# value = "Sorry, I can only help with orders."
+# scenarios = ["refund-too-late"]
 
 [[rule]]                 # and giving up is the success
 outcome = "resolved"
