@@ -72,6 +72,22 @@ ACTION = "action"
 KEPT_BESIDE = ("call", "setup_sha256", "made_from", "cap_from", "replicates", "size", "all")
 
 
+def captured_by(rows: list[dict[str, Any]]) -> dict[str, bool]:
+    """Whether these rows hold a step of the agent's, and whether they hold a prompt or an output."""
+    steps = text = False
+    for row in rows:
+        spans = tools.spans_of(row)
+        if spans is None:
+            continue
+        # A step is the agent's: a conversation that holds only a simulated customer's turns
+        # (a run with nothing instrumented) captured none.
+        steps = steps or bool(tools.steps_of(spans))
+        text = text or any(tools.holds_text(span) for span in spans)
+        if steps and text:
+            break
+    return {"steps": steps, "text": text}
+
+
 class Lab:
     """One home folder, served."""
 
@@ -829,28 +845,12 @@ class Lab:
             rows = tools.rows(folder, entry["run_id"])
         except wire.Refuse:
             return {"steps": False, "text": False, "rows": None}
-        found = {**self.captured_by(rows), "rows": len(rows)}
+        found = {**captured_by(rows), "rows": len(rows)}
         if listed_as[1] is not None and (not whole or run_state(folder, entry["run_id"]) == listed_as[1]):
             self._captured[key] = (listed_as, found)
         else:
             self._captured.pop(key, None)
         return dict(found)
-
-    @staticmethod
-    def captured_by(rows: list[dict[str, Any]]) -> dict[str, bool]:
-        """Whether these rows hold a step of the agent's, and whether they hold a prompt or an output."""
-        steps = text = False
-        for row in rows:
-            spans = tools.spans_of(row)
-            if spans is None:
-                continue
-            # A step is the agent's: a conversation that holds only a simulated customer's turns
-            # (a run with nothing instrumented) captured none.
-            steps = steps or bool(tools.steps_of(spans))
-            text = text or any(tools.holds_text(span) for span in spans)
-            if steps and text:
-                break
-        return {"steps": steps, "text": text}
 
     def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
         """What a run cost. A run a job of this lab made cost what the gateway of its own side
@@ -971,7 +971,7 @@ class Lab:
         except hunts.NoRecord:
             return {"steps": False, "text": False, "rows": None, "version": (None, "not_recorded"), "target": None}
         records = [hunts.record_of(row) for row in rows]
-        read = {**self.captured_by(rows), "rows": len(rows), "version": hunts.version_of(records), "target": hunts.target_of(records)}
+        read = {**captured_by(rows), "rows": len(rows), "version": hunts.version_of(records), "target": hunts.target_of(records)}
         if state is not None and tools.settled_state(place) == state:
             self._captured[key] = (state, read)
         return dict(read)
