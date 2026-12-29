@@ -101,6 +101,95 @@ def drawn(place: Any, side: str = "after") -> list[tuple[str, str]]:
     return [(cells.nth(n).get_attribute("data-outcome"), (cells.nth(n).get_attribute("title") or "").partition(": ")[2]) for n in range(cells.count())]
 
 
+# ---------------------------------------------------------------- conversations that ended in an error
+
+#: Of six conversations a side, two gave no result after the change. Of the four pairs, resolved rose
+#: from 2 to 3; of each side's own it is 4 of 6, then 3 of 4.
+LOST: Pairs = [(R, None), (R, None), (R, R), (R, R), (E, R), (E, E)]
+
+
+def test_a_changes_page_counts_the_conversations_that_gave_a_result_on_both_sides(dash: Dash, standin: Standin) -> None:
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, LOST, {R: "safer"})
+    row = row_of(dash.open(d.change_route(WORSE), ready="P2"), ONE)
+    said = words_of(row)
+    assert "the baseline · 2 of 4 resolved" in said and "this change · 3 of 4 resolved" in said, said
+    assert words_of(row.locator('[data-piece="moved"]')) == "1 more resolved"
+
+
+def test_a_conversation_that_ended_in_an_error_is_drawn_and_named_as_that(dash: Dash, standin: Standin) -> None:
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, LOST)
+    row = row_of(dash.open(d.change_route(WORSE), ready="P2"), ONE)
+    assert drawn(row) == [("error", "an error"), ("error", "an error"), ("resolved", R), ("resolved", R), ("resolved", R), ("not-resolved", E)]
+    cells = row.locator('[data-piece="cells"][data-side="after"] [data-cell]')
+    colours = {drawn(row)[n][0]: d.colour(cells.nth(n), "background-color") for n in range(cells.count())}
+    assert len(set(colours.values())) == 3, colours
+    assert cells.first.get_attribute("href"), "it can still be opened"
+
+
+def test_the_scenarios_page_counts_as_the_server_does(dash: Dash, standin: Standin) -> None:
+    quiet(standin, SWAP)
+    plant(standin, SWAP, ONE, LOST, {R: "safer"})
+    row = row_of(dash.open(ROUTES["P6"], ready="P6"), ONE)
+    assert "2 of 4 → 3 of 4 resolved" in words_of(row), words_of(row)
+    assert ("error", "an error") in drawn(row)
+    assert "3 of 4" in (row.locator('[data-piece="across"]').get_attribute("aria-label") or "")
+
+
+def test_a_scenarios_page_counts_as_the_server_does(dash: Dash, standin: Standin) -> None:
+    quiet(standin, SWAP)
+    plant(standin, SWAP, ONE, LOST, {R: "safer"})
+    page = dash.open(ROUTES["P7"], ready="P7")
+    assert "3 of 4 resolved · the baseline 2 of 4 resolved" in words_of(d.fact(page, "resolved"))
+    assert "1 of 4" in words_of(d.fact(page, "not-resolved"))
+    row = page.locator(f'main tr[data-row="{SWAP}"]').first
+    assert "3 of 4 resolved" in words_of(row) and "1 more resolved" in words_of(row), words_of(row)
+    failed = page.locator("main .sheet", has_text="The conversations that did not resolve").last
+    assert "not recorded" not in words_of(failed) and failed.locator("tbody tr").count() == 1
+
+
+def test_a_baselines_conversation_that_ended_in_an_error_is_named_as_that(dash: Dash, standin: Standin) -> None:
+    held = next(one for one in d.rows_of(standin, d.BASE) if one["scenario"] == ONE)
+    held["outcome"] = None
+    row = row_of(dash.open(ROUTES["P6"], ready="P6"), ONE)
+    assert ("error", "an error") in drawn(row, "before")
+
+
+@pytest.mark.parametrize("pairs", [[(R, None)] * 3, [(R, None), (None, R)]], ids=["none after", "none in common"])
+def test_a_scenario_with_nothing_to_compare_has_no_count_and_no_word(dash: Dash, standin: Standin, pairs: Pairs) -> None:
+    """It ran, so it is not said to be not run; and it is not among those with no significant change."""
+    quiet(standin, SWAP)
+    plant(standin, SWAP, ONE, pairs)
+    for name in ("P2", "P6"):
+        page = dash.open(d.change_route(SWAP) if name == "P2" else ROUTES[name], ready=name)
+        said = words_of(row_of(page, ONE))
+        assert "not counted" in said and "no word for this scenario" in said, said
+        assert "no significant change" not in said and "not run" not in said and "0 of 0" not in said, said
+    page = dash.open(ROUTES["P7"], ready="P7")
+    said = words_of(page.locator(f'main tr[data-row="{SWAP}"]').first)
+    assert "no word for this scenario" in said and "not run" not in said, said
+
+
+def test_moved_and_fell_are_of_the_same_counts(dash: Dash, standin: Standin) -> None:
+    """Prove marks a rise it does not count: 2 to 3 of 4 pairs. Of each side's own, 5 of 7 then 3 of
+    5 is a fall."""
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, [(R, None), (R, None), (R, None), (R, R), (R, R), (E, R), (E, E), (None, E)], {R: "safer"}, uncounted=True)
+    row = row_of(dash.open(d.change_route(WORSE), ready="P2"), ONE)
+    assert words_of(row.locator('[data-piece="moved"]')) == "1 more resolved"
+    assert words_of(row.locator('[data-piece="unclear"]')) == "resolved rose, but not clearly enough to count as safer."
+
+
+def test_how_sure_counts_the_pairs_its_test_is_of(dash: Dash, standin: Standin) -> None:
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, LOST, {R: "safer"})
+    page = dash.open(d.change_route(WORSE) + "?stats=1", ready="P2")
+    row = d.part(page, "stats").locator("tbody tr", has_text=ONE).filter(has_text=R).first
+    assert words_of(row.locator('[data-piece="own-count"]')) == "2 of 4 → 3 of 4"
+    assert "0.5 → 0.75" in words_of(row), words_of(row)
+
+
 # ---------------------------------------------------------------- a scenario that got worse on any outcome
 
 BOTH: Pairs = [(E, R), (E, R), (E, W), (E, W), (R, W), (R, R)]     # resolved 2 to 3, wrong_refund 0 to 3

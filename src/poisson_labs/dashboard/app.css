@@ -250,6 +250,7 @@ a.chip:hover { background: var(--well); border-color: var(--muted); }
 .cells [data-cell] { display: inline-block; width: 12px; height: 16px; border-radius: 2px; background: var(--cell); flex: none; }
 .cells[data-side="before"] [data-cell] { background: var(--cell-baseline); }
 .cells [data-cell][data-outcome="not-resolved"] { background: var(--cell-fail); }
+.cells [data-cell][data-outcome="error"] { background: var(--neutral); }
 .cells [data-cell][data-outcome="not-run"] { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 .sides { display: grid; gap: 3px; }
 .sides .k { margin: 0; }
