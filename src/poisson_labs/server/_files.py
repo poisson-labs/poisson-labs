@@ -144,6 +144,12 @@ def write_atomic(path: str | os.PathLike[str], data: bytes, *, mode: int | None 
         raise
 
 
+def write_new(path: str | os.PathLike[str], data: bytes) -> None:
+    """Write a file where there is none, in one step: `FileExistsError` where one is by then."""
+    with open(path, "xb") as out:
+        out.write(data)
+
+
 def write_json(path: str | os.PathLike[str], document: Any, *, mode: int | None = None) -> None:
     write_atomic(path, wire.pretty(document).encode("utf-8"), mode=mode)
 
@@ -250,6 +256,19 @@ def write_address(home: Path, port: int) -> None:
     write_atomic(home / ADDRESS_NAME, f"http://127.0.0.1:{port}/api/v1\n".encode("ascii"), mode=0o600)
     now = time.time()
     os.utime(home / ADDRESS_NAME, (now, now))
+
+
+#: How long a process about to serve a home asks for its lock. A command that looks whether the
+#: home is served holds the lock for an instant, and is not a server.
+TAKE_SECONDS = 0.5
+
+
+def take_home_to_serve(home: Path) -> Any:
+    """`take_home`, asked again for a moment while another process holds it."""
+    deadline = time.monotonic() + TAKE_SECONDS
+    while (held := take_home(home)) is HELD_ELSEWHERE and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return held
 
 
 def remove_address(home: Path) -> None:

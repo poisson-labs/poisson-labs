@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 import f11_support as s
+import lab_hosts
 import pp_support as pp
 from test_pp_capture_missing import OPENAI, installed
 from test_pp_plan import with_key, without_key
@@ -167,6 +168,87 @@ def test_a_file_changed_since_the_plan_starts_nothing(pair: Any) -> None:
     file.write_text(file.read_text(encoding="utf-8") + "\n# another file\n", encoding="utf-8")
     pair.start(plan["name"]).must_be_error(409, "refused", "setup_changed")
     assert not pair.sweeps(dry=False)
+
+
+# ------------------------------------------------------------------ every check a new plan gets
+
+def package(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    installed(monkeypatch)
+    return "capture_missing"
+
+
+def unaccepted(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    file = Path(world.folder) / "poisson.toml"
+    file.write_text(file.read_text(encoding="utf-8") + "\n# another file\n", encoding="utf-8")
+    return "setup_unaccepted"
+
+
+def another_accepted(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    world.relay(replicates=3)
+    return "setup_changed"
+
+
+def hosts(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    lab_hosts.forget(world.home, world.folder)
+    return "hosts_unagreed"
+
+
+def nothing_reads_the_address(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    from poisson_labs.server import _runs
+
+    monkeypatch.setattr(_runs, "cannot_record", lambda folder, recorded: ("It cannot be recorded.", {"cite": None, "why": "planted"}))
+    return "cannot_record"
+
+
+def prove_gone(world: Any, monkeypatch: pytest.MonkeyPatch) -> str:
+    world.hide_prove()
+    return "tool_missing"
+
+
+CHANGES = [package, unaccepted, another_accepted, nothing_reads_the_address]
+
+
+# Two of these a plan that was ready leaves to its job, which says them itself: an agreement that was
+# taken back (`tests/server_review/test_sr_hosts_keys.py`) and a Prove that cannot be read
+# (`tests/f11_runs/test_f11_runs_file.py`).
+@pytest.mark.parametrize("change, waited", [(hosts, True), (prove_gone, True), *((one, waited) for one in CHANGES for waited in (True, False))])
+def test_a_plan_is_never_ready_where_a_start_is_refused(pair: Any, monkeypatch: pytest.MonkeyPatch, change: Any, waited: bool) -> None:
+    """A plan that was ready, and one whose key came back, are asked every check of a new plan: what
+    changed since is said when the plan is read, and it starts nothing."""
+    measured(pair)
+    if waited:
+        without_key(pair)
+    plan = pair.planned(kind="baseline")
+    assert plan["ready"] is not waited, plan["not_ready"]
+    with_key(pair)
+    kept, paid = on_disk(pair, plan["name"]), len(pair.sweeps(dry=False))
+    reason = change(pair, monkeypatch)
+    for now in (read(pair, plan["name"]), listed(pair, plan["name"])):
+        assert now["ready"] is False and now["not_ready"]["reason"] == reason, now["not_ready"]
+        assert now["not_ready"]["sentence"], now["not_ready"]
+        same(plan, now)
+    refused = pair.start(plan["name"])
+    assert refused.status == 409 and refused.json["reason"] in ("not_ready", "setup_changed"), refused.json
+    assert on_disk(pair, plan["name"]) == kept and len(pair.sweeps(dry=False)) == paid
+    if reason not in ("setup_changed", "tool_missing"):
+        fresh = pair.planned(kind="baseline")
+        assert fresh["not_ready"]["reason"] == reason, "a new plan says another thing"
+
+
+def test_a_ready_plan_whose_key_is_taken_away_waits_for_it(pair: Any) -> None:
+    plan = pair.planned(kind="smoke", scenarios=[pp.A])
+    without_key(pair)
+    now = read(pair, plan["name"])
+    assert plan["ready"] is True and now["ready"] is False and now["not_ready"]["reason"] == "key_missing"
+    with_key(pair)
+    assert read(pair, plan["name"])["ready"] is True
+
+
+def test_approve_of_a_plan_whose_file_was_accepted_anew_asks_nothing(pair: Any) -> None:
+    plan = pair.planned(kind="smoke", scenarios=[pp.A])
+    pair.relay(replicates=3)
+    shown = approve(pair, plan["name"])
+    assert "not ready  poisson.toml changed after this plan was made" in shown and "[y/n]" not in shown, shown[-1500:]
 
 
 def test_a_plan_another_replaced_and_one_not_waiting_for_these_stay_as_they_are(pair: Any) -> None:

@@ -1,7 +1,8 @@
 """The line under results that only tell an answer from no answer.
 
 A setup file can start with one rule alone, which says that any answer is a success. A run made under
-such a file says so on its record, and a full run's answer and a comparison's then carry this line."""
+such a file says so on its record, and the answer of a full run, of a comparison, of an experiment
+and of a fix check then carries this line."""
 
 from __future__ import annotations
 
@@ -22,6 +23,11 @@ def of_run(run: Any) -> str | None:
 def of_baseline(baseline: Any) -> str | None:
     """The line for a system's baseline, by its run."""
     return of_run(get(baseline, "run"))
+
+
+def of_experiment(record: Any) -> str | None:
+    """The line for an experiment that has a result: one the cap stopped has none to speak of."""
+    return of_run(record) if get(record, "stopped") is None else None
 
 
 def said(comparison: Any) -> str | None:

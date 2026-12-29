@@ -363,6 +363,7 @@ SENTENCES: dict[tuple[str, str | None], str] = {
     ("unavailable", "demo_missing"): "The demo repo is not in this version of the lab.",
     ("unavailable", "write_failed"): "A file could not be written. Nothing was changed.",
     ("unavailable", "file_store"): "The lab's home folder is not there.",
+    ("unavailable", "stopping"): "The lab's server is stopping, so nothing was started. Do this again in a moment.",
 }
 
 #: The fixed sentence of each Poisson Cloud feature the local server can name: the live calls'

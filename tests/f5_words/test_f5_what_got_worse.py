@@ -286,6 +286,21 @@ def test_a_fix_that_is_not_clearly_back_is_followed_by_where_and_not_by_a_pinned
         assert held.next == lab.fix_check(docs.rent_desk_fix("fix-3"), docs.rent_desk("fix-3")["comparison"], broke=before, names=False).next
 
 
+def test_what_the_results_do_not_tell_is_under_what_is_known_beside_the_document() -> None:
+    """The line that results tell only an answer from no answer is the last of a change's answer and
+    of a fix check's, also where the answer starts with what an earlier change broke."""
+    lab = t.lab()
+    since = ["prompts/desk.md"]
+    now, _ = docs.planted("0.7.5", "flags_not_counted")
+    now["runs"]["after"]["any_answer"] = True
+    change = lab.change(now, earlier=[broke()], since=since)
+    assert "is not clearly back" in change.lines[0].text and change.lines[-1].text == lab.ANY_ANSWER
+    after = docs.rent_desk("fix-2")["comparison"]
+    after["runs"]["after"]["any_answer"] = True
+    check = lab.fix_check(docs.rent_desk_fix("fix-2"), after, broke=docs.rent_desk("compare-1")["comparison"], since=since)
+    assert "is back" in check.lines[0].text and "has changed since" in check.lines[0].text and check.lines[-1].text == lab.ANY_ANSWER
+
+
 OWN_PLAN = {"made_by": "cli", "kind": "compare", "estimate_usd": "0", "keys": []}
 
 

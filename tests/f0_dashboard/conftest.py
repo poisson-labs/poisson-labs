@@ -76,6 +76,21 @@ def browser(playwright_driver: Any, engine: str) -> Iterator[Any]:
     launched.close()
 
 
+@pytest.fixture(autouse=True)
+def no_page_left_open(request: pytest.FixtureRequest) -> Iterator[None]:
+    """After a test, every page it opened is closed.
+
+    An engine is one browser for all of its tests. A test that opens a page on the demo's own
+    server does not close it, and a page left open goes on asking the server: Chromium came to
+    57 such pages and 5 GB by the end of its tests."""
+    browser = request.getfixturevalue("browser") if "browser" in request.fixturenames else None
+    before = list(browser.contexts) if browser is not None else []
+    yield
+    for context in browser.contexts if browser is not None else []:
+        if context not in before:
+            context.close()
+
+
 @pytest.fixture
 def standin(request: pytest.FixtureRequest) -> Iterator[Standin | None]:
     """The stand-in API over one recorded scene, serving the dashboard's files."""

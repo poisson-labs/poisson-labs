@@ -38,7 +38,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from .rules import ADAPTERS, JudgeError
+from .rules import ADAPTERS, JudgeError, output_text
 from .setup import resolve_symbol
 
 if TYPE_CHECKING:
@@ -197,7 +197,7 @@ def _text(value: Any) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, Mapping):
-        return json.dumps(value, sort_keys=True, default=str)
+        return output_text(value)
     return str(value)
 
 

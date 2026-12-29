@@ -360,9 +360,10 @@ def run_words(demo: Any, kind: str) -> list[str]:
 
 
 def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | None, record: bool, recording: str | None,
-         scenarios: list[str] | None, replicates: int, environ: Any, live: bool = False) -> Look:
+         scenarios: list[str] | None, replicates: int, environ: Any, live: bool = False, baseline: dict[str, Any] | None = None) -> Look:
     """Look at everything a plan's run needs that can be seen before it starts. `live` is for a
-    demo folder whose own edited tree is run live (`live_edit`)."""
+    demo folder whose own edited tree is run live (`live_edit`). `baseline` is the one a stored
+    comparison is paired with; a new one is paired with the newest."""
     from poisson_labs.runs import _arms as arms
     from poisson_labs.runs import _git as git
     from poisson_labs.runs import _spec as specs
@@ -443,7 +444,7 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
         if held is not None and held["job"].get("system") == slug:
             found.tapes = lab.job_folder(recording) / "tapes" / SIDE
         # A comparison's run opens the baseline's own cells and seeds: each needs its tape.
-        paired = paired_conversations(folder, lab.baseline_job(slug)) if kind == "compare" else None
+        paired = paired_conversations(folder, baseline or lab.baseline_job(slug)) if kind == "compare" else None
         missing = uncovered(found.tapes, doc, scenarios, replicates, paired)
         if found.tapes is None:
             found.refuse("no_recording", SENTENCES["no_recording_named"].format(count=missing), count=missing)

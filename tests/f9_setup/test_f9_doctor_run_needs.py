@@ -8,6 +8,8 @@ do. Only a file a run reads is asked about; a demo's recorded replies need no ke
 from __future__ import annotations
 
 import json
+import os
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -117,3 +119,85 @@ def test_a_file_no_run_reads_is_asked_about_neither(desk: Any) -> None:
     desk.file.write_text('[system]\nname = "declared"\nid = "declared"\n\n[depends.declared]\nkind = "agent"\nrepo = "declared"\n'
                          'version_from = "git"\ncited = ["declared:agent/app.py:1"]\n', encoding="utf-8")
     assert desk.last().startswith(READY), desk.screen()
+
+
+# ---------------------------------------------------------------- with the lab's server running
+
+JUDGES = "ANTHROPIC_API_KEY"
+#: A rule asked of another provider's model than the agent's: its key is a second one.
+A_JUDGE = """
+[[hosts]]
+name = "anthropic"
+url = "https://api.anthropic.com"
+env = "ANTHROPIC_API_KEY"
+location = "header"
+field = "x-api-key"
+format = "{key}"
+
+[[rule]]
+outcome = "resolved"
+when = "metric"
+adapter = "deepeval"
+metric = "deepeval.metrics:GEval"
+model = "claude-sonnet-4-5"
+cut = 0.5
+below = false
+"""
+
+
+@pytest.fixture
+def beside(desk: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The desk registered with a running server, and none of its keys in its folder. What the
+    server finds is put in the server's own environment, which doctor's is not."""
+    desk.no_key()
+    desk.file.write_text(desk.file.read_text(encoding="utf-8").rstrip("\n") + "\n" + A_JUDGE, encoding="utf-8")
+    for name in (KEY, JUDGES):
+        monkeypatch.delenv(name, raising=False)
+    desk.lab = served()
+    # The desk's keychain, which holds none, in the place of the one the fixture's server is given.
+    monkeypatch.setenv("PATH", f"{desk.env['PATH']}{os.pathsep}{os.environ['PATH']}")
+    desk.lab.register(desk.folder)
+    desk.env["POISSON_LAB_HOME"] = str(desk.lab.home)
+    return desk
+
+
+@pytest.mark.parametrize("has", [(KEY, JUDGES), (KEY,), (JUDGES,), ()], ids=["both", "the agent's", "the judge's", "neither"])
+def test_a_key_the_server_finds_is_there_whichever_model_it_is_for(beside: Any, monkeypatch: pytest.MonkeyPatch, has: tuple[str, ...]) -> None:
+    for name in has:
+        monkeypatch.setenv(name, "PLANTED-value")
+    facts = beside.facts()
+    assert facts["server"]["state"] == "running", facts["server"]
+    assert facts.get("keys_missing", []) == [name for name in (KEY, JUDGES) if name not in has]
+    assert "PLANTED-value" not in json.dumps(facts)
+
+
+def test_the_servers_own_list_names_every_key_a_run_needs(beside: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(JUDGES, "PLANTED-value")
+    name = beside.folder.name
+    for path in (f"/keys?system={name}", "/keys"):
+        said = {one["name"]: one["found"] for one in beside.lab.api.get(path).must_be(200).json["keys"]}
+        assert said.get(KEY) is False and said.get(JUDGES) is True, (path, said)
+
+
+@pytest.mark.parametrize("how", ["no answer in time", "a refusal", "an answer that is not one"])
+def test_what_doctor_found_itself_stands_when_the_server_does_not_say(desk: Any, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
+    from types import SimpleNamespace
+
+    from poisson_labs import cli
+    from poisson_labs.server import client
+
+    desk.no_key()
+    desk.instrument("my_own_recorder")
+    for name in ("POISSON_LAB_KEYS_DIR", KEY):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PATH", desk.env["PATH"])
+
+    def get(*_: Any, **__: Any) -> Any:
+        if how == "no answer in time":
+            raise client.Unanswered("timeout")
+        return SimpleNamespace(ok=how != "a refusal", body={"error": "not_found"} if how == "a refusal" else ["not a report"])
+
+    monkeypatch.setattr(client, "find", lambda *_, **__: SimpleNamespace(get=get))
+    whole = tomllib.loads(desk.file.read_text(encoding="utf-8"))
+    capture, keys = cli._run_lacks(whole, desk.folder.name, str(desk.folder), {"state": "running"})
+    assert capture is not None and (capture["names"], capture["next"]) == (["my_own_recorder"], None) and keys == [KEY]

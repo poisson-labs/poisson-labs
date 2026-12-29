@@ -109,6 +109,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
     progress = dict(job["progress"])
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
+    limits: list[str] = []            # what a side's conversations stopped at their limit say
 
     # The code of each side that runs a commit, exported into the job's own folder before either
     # side runs: a side that could not be made after the other ran would have been paid for, with
@@ -189,6 +190,8 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
                 before = set()
             if name in worker.stopping:
                 return "stopped", {"stop_reason": worker.stopping.get(name) or "person"}, "Stopped before Prove started."
+            if (moved := worker.no_longer_approved(held)) is not None:
+                return moved  # type: ignore[no-any-return]
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
@@ -270,6 +273,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
             lab.log(name, line)
         if (limited := jobs.call_limit(rows)) is not None:
             lab.log(name, limited)
+            limits.append(limited)
 
         if why == jobs.NO_AGENT_STEP or (looked_at and why is None and jobs.uncaptured(first)):
             # The first conversation is kept as it came out; nothing after it was paid for.
@@ -333,7 +337,8 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
 
     said = lab.verdict_of(held)
     return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("exp", held), "name": name,
-                                      "verdict": said["verdict"], "sentence": said["sentence"]}}, "The experiment finished."))
+                                      "verdict": said["verdict"], "sentence": said["sentence"],
+                                      **jobs.notes(held, limits[0] if limits else None)}}, "The experiment finished."))
 
 
 def session_close(session: Any) -> None:

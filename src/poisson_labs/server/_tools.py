@@ -524,16 +524,47 @@ def runs_document(folder: Path) -> Any:
 def rows(folder: Path, run_id: str) -> list[dict[str, Any]]:
     """One run's conversations from Prove's own reader, read only through
     `to_dict("records")`."""
+    return _read_rows(folder, run_id)
+
+
+def _read_rows(folder: Path, run_id: str, **which: Any) -> list[dict[str, Any]]:
     try:
         store = importlib.import_module("poisson_prove.store")
     except ImportError as error:
         raise wire.Refuse("unavailable", "prove_missing") from error
     try:
-        frame = store.Store(store_of(folder)).read(run_id, trace="full")
+        frame = store.Store(store_of(folder)).read(run_id, **{"trace": "full", **which})
         records = frame.to_dict("records")
     except Exception as error:  # noqa: BLE001 - whatever stops the reader, the rows cannot be read
         raise wire.Refuse("unavailable", "tool_failed") from error
     return [r for r in records if isinstance(r, dict)]
+
+
+def _row_key(row: dict[str, Any]) -> tuple[str, int]:
+    return str(row["config_hash"]), int(row["replicate_index"])
+
+
+def rows_since(folder: Path, run_id: str, held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same list, of a run whose conversations of `held` were read before and stand as they
+    did: which conversations there are is read without what they captured, and only the ones not
+    held are read whole. The order is the reader's."""
+    known = {_row_key(row): row for row in held}
+    order = [_row_key(row) for row in _read_rows(folder, run_id, meta=False, trace="none")]
+    new = [key for key in order if key not in known]
+    if new:
+        known.update((_row_key(row), row) for row in _read_rows(folder, run_id, keys=new))
+    return [known[key] for key in order if key in known]
+
+
+def run_files(folder: Path, run_id: str) -> dict[str, Any] | None:
+    """The files a run's conversations are in, each with its state as it stands (`tree_scan`), or
+    `None` when it cannot be given. Prove writes a run in parts, each put in place whole and never
+    changed after. The run's manifest holds no conversation, and a part being written is none yet."""
+    scanned = tree_scan(os.path.join(store_of(folder), run_id))
+    if scanned is None:
+        return None
+    return {place: state for place, state in scanned[0]
+            if state[0] != "folder" and os.path.basename(place) != "manifest.json" and not place.endswith(".tmp")}
 
 
 # --- what one conversation says, as facts ---------------------------------------------------------
@@ -984,22 +1015,29 @@ _NOT_CODE = (".poisson/", "__pycache__/")
 def nobodys(top: Path, folder: Path, names: Iterable[str], *, store: str | None = None) -> Callable[[str], bool]:
     """Whether a file git names in a checkout is nobody's edit: what a run writes (the lab's own
     folder, Python's caches, the system's Prove store) and what is installed in an environment.
-    `folder` is the system's own, whose store it is unless `store` names another."""
-    here = os.path.relpath(os.path.realpath(store_of(folder) if store is None else store), os.path.realpath(top)).replace(os.sep, "/")
+    `folder` is the system's own, whose store it is unless `store` names another. A store that
+    holds the system's own folder is nobody's folder in none of it: the agent's code is there."""
+    kept = os.path.realpath(store_of(folder) if store is None else store)
+    here = None if holds(kept, folder) else os.path.relpath(kept, os.path.realpath(top)).replace(os.sep, "/")
     installed = environments.in_checkout(top, folder, names)
 
     def said(name: str) -> bool:
         return (name.endswith(".pyc") or any(name.startswith(part) or f"/{part}" in name for part in _NOT_CODE)
-                or name.startswith(f"{here}/") or environments.within(name, installed))
+                or (here is not None and name.startswith(f"{here}/")) or environments.within(name, installed))
 
     return said
+
+
+def holds(store: str, folder: Path) -> bool:
+    """Whether a store is the system's own folder, or one around it."""
+    return f"{os.path.realpath(folder)}{os.sep}".startswith(os.path.realpath(store).rstrip(os.sep) + os.sep)
 
 
 def overlook(folder: Path, *, make: bool = False) -> None:
     """Have git overlook two folders of a system's checkout that are nobody's edit: its Prove store,
     and the environment the lab runs in. Each is given the ignore file that uv and Python 3.13 give
-    an environment they make. One that has an ignore file, or that git holds a file of, is left as
-    its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
+    an environment they make. One that has an ignore file, that is a repository of its own, or that
+    the repository it lies in holds a file of, is left as its person has it. Poisson Graph lists what changed in a checkout by itself, so this is done
     as a folder is registered, before a system's first run, which is a smoke and would `make` its
     store, and before a plan of a comparison asks it, for a store that an earlier version left. A
     start of the server writes nothing into a checkout. Nothing that goes wrong here stops
@@ -1007,18 +1045,20 @@ def overlook(folder: Path, *, make: bool = False) -> None:
     top = checkout_top(folder)
     if top is None:
         return
-    system, store = os.path.realpath(folder), os.path.realpath(store_of(folder))
-    found, _ = environments.running([system], seen.passed)
+    store = os.path.realpath(store_of(folder))
+    found, _ = environments.running([os.path.realpath(folder)], seen.passed)
     for at in dict.fromkeys((store, *(one for one in found if os.path.isfile(os.path.join(one, environments.MARK))))):
         try:
-            if not at.startswith(f"{top}{os.sep}") or f"{system}{os.sep}".startswith(at + os.sep) or os.path.lexists(os.path.join(at, files.IGNORE_NAME)):
+            if not at.startswith(f"{top}{os.sep}") or holds(at, folder) or os.path.lexists(os.path.join(at, files.IGNORE_NAME)):
                 continue
-            if git(top, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, top)}") != "":
+            there = next(one for one in (Path(at), *Path(at).parents) if one.is_dir())
+            holder = checkout_top(there)
+            if holder is None or holder == Path(at) or git(holder, "ls-files", "-z", "--", f":(literal){os.path.relpath(at, holder)}") != "":
                 continue
             if make and at == store:
                 os.makedirs(at, exist_ok=True)
             if os.path.isdir(at) and (make or os.listdir(at)):      # git lists nothing of an empty one
-                files.write_atomic(Path(at) / files.IGNORE_NAME, b"*\n")
+                files.write_new(Path(at) / files.IGNORE_NAME, b"*\n")
         except (OSError, ValueError):
             continue
 

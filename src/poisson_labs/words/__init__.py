@@ -32,9 +32,8 @@ from ._demo import let_through
 from ._again import could_be_back, open_in
 from ._any_answer import ANY_ANSWER
 from ._stop import all_errored, call_limit, host_refused, refused_call
-from ._experiment import experiment
 from ._experiment import stats as experiment_stats
-from ._fix import fix_check, fix_stats
+from ._fix import fix_stats
 from ._guard import guard, guard_no_numbers
 from ._lines import lab_line, limit_sentence, older_server_line, panel_limit, unchanged_without_limit
 from ._more import evidence, systems
@@ -73,6 +72,19 @@ def not_measured(*, baseline: Any = None, system: Any = None, names: bool = True
 def baseline(baseline: Any, system: Any, *, names: bool = True) -> Answer:  # noqa: A002
     """The baseline's own answer (`_verdict.baseline`), and what its results do not tell."""
     return _any_answer.under(_verdict.baseline(baseline, system, names=names), _any_answer.of_baseline(baseline))
+
+
+def experiment(record: Any, *, names: bool = True) -> Answer:
+    """The answer of an experiment (`_experiment.experiment`), and what its results do not tell."""
+    return _any_answer.under(_experiment.experiment(record, names=names), _any_answer.of_experiment(record))
+
+
+def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: bool = True, broke: Any = None, since: Sequence[str] = ()) -> Answer:
+    """The answer of a fix check (`_fix.fix_check`), and what its results do not tell, by the new
+    side's run in its comparison. `broke` is the comparison of the change the fix is for, and
+    `since` the files edited since the check."""
+    said = _fix.fix_check(fix, comparison, success=success, names=names, broke=broke, since=since)
+    return _any_answer.under(said, _any_answer.said(comparison))
 
 
 def plan(plan: Any, *, names: bool = True) -> Answer:  # noqa: A002 - the one name every plan's lines are asked by

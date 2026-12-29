@@ -346,6 +346,27 @@ def replayed_side(lab: Any, slug: str, folder: Path, recording: Any, side: str) 
 # --- the plan -------------------------------------------------------------------------------------
 
 
+def held_back_now(lab: Any, plan: dict[str, Any], folder: Path) -> dict[str, Any] | None:
+    """What holds a stored pin plan back that is this kind's own to look at again: a folder whose
+    calls cannot be recorded, and a tape its replay needs that is no longer there."""
+    from . import _runs as runs
+
+    unrecorded = runs.cannot_record(folder, recorded=True)
+    if unrecorded is not None:
+        return {"reason": "cannot_record", "sentence": unrecorded[0], "next": None, "names": None, **unrecorded[1]}
+    if not runs.planned_replay(plan):
+        return None
+    does, recording = wire.plain(plan.get("does") or {}), plan.get("recording")
+    if recording is None and plan.get("ready"):
+        return None         # a folder that is the demo no longer: the job says so, and sends nothing
+    sides = ["old", "new"] if (does.get("production") or {}).get("base") is not None else ["new"]
+    missing = sum(1 for side in sides if replayed_tape(replayed_side(lab, plan["system"], folder, recording, side), does.get("scenario"), does.get("seed")) is None)
+    if not missing:
+        return None
+    word = "no_recording_named" if replayed_side(lab, plan["system"], folder, recording, "new") is None else "no_recording"
+    return {"reason": "no_recording", "sentence": runs.SENTENCES[word].format(count=missing), "next": None, "names": None}
+
+
 def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """The plan call with `kind: "pin"`: one conversation on the working tree, recorded (two with a
     production case's base), or run on the recorded replies of the job `recording` names. It
@@ -708,6 +729,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> tuple[s
     for index, (side, at) in enumerate(sides):
         if name in worker.stopping:
             return "stopped", {"stop_reason": "person"}, "Stopped. What was recorded is kept."
+        if (moved := worker.no_longer_approved(held)) is not None:
+            return moved  # type: ignore[no-any-return]
         code, setup_file, commit = folder, folder / files.SETUP_NAME, here
         if at is not None:
             code = arms.code_in(folder, export)

@@ -281,6 +281,9 @@ def experiment_record(lab: labs.Lab, slug: str, held: dict[str, Any]) -> dict[st
         stopped="cap" if job.get("stop_reason") == "cap" else None,
         ran=experiment_ran(lab, held, lab.folders().get(slug)), not_read=said["not_read"],
     )
+    if any(isinstance(run, dict) and run.get("any_answer") is True for run in held.get("runs") or []):
+        # As a run's own record: only runs made while any answer at all was a success say it.
+        record["any_answer"] = True
     return record
 
 

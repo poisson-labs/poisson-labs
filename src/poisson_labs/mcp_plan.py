@@ -1214,7 +1214,7 @@ def _job_result(api: client.Api, job: Mapping[str, Any], asked: Mapping[str, Any
              "finding": finding, "poll_after_s": POLL if status in ("queued", "running") else None, "log": log}
     for about in ("call_limit", "any_answer"):
         said = _get(job.get("result"), about)
-        if isinstance(said, str) and said:
+        if isinstance(said, str) and said and not any(line["about"] == about for line in lines):
             lines = [*lines, _line(about, said)]
     answer = _answer(headline or DONE_RUN, lines, word=word, open=_page(api, job.get("system"), job.get("name")))
     lists: dict[str, Any] = {"name": job.get("name"), "kind": job.get("kind")}

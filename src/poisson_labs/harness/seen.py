@@ -4,9 +4,9 @@ An agent version covers the files `poisson.toml` names. An agent that opens anot
 repository could differ in that file and still have the same version, so the lab has to know which
 files were opened. This module tells it, through an audit hook as the network guard's
 (`guard.py`); it changes nothing the agent does, runs no code but its own, and nothing that goes
-wrong in it reaches the agent. An error that the system did not give is not of it: the agent raised
-it in the middle of it, by a signal's handler or a thread that ends work in time, and it goes on to
-the agent.
+wrong in it reaches the agent. An error that the system did not give is not of it, and a time limit
+never is: the agent raised it in the middle of it, by a signal's handler or a thread that ends work
+in time, and it goes on to the agent.
 
 `start` turns the watch on, once in a process and before any of the setup's import paths is
 added, when the job asks for one by these variables:
@@ -30,8 +30,10 @@ followed.
 A process whose list is not whole writes no more of it and takes the run's file away, so that it
 costs the version however the process ends: a conversation that ends in an error has no row that
 could say so. Where the file cannot be taken away a line `{"lost": true}` says the same. `whole` says
-it for a conversation's own row. So does a process that starts a Python by `multiprocessing` that is
-no copy of itself: nobody watches that one.
+it for a conversation's own row. A process that starts a Python by `multiprocessing` that is no copy
+of itself has no whole list either: nobody watches that one. It is known as it is started, whichever
+way the module that starts it was loaded, and a module that is loaded and starts nothing costs
+nothing.
 """
 
 from __future__ import annotations
@@ -60,8 +62,9 @@ _ACCESS = getattr(os, "O_ACCMODE", 3)
 
 def _let_go(error: BaseException) -> None:
     """Raise an error caught here that is the agent's own, and it goes on to the agent. The system's
-    comes with a number."""
-    if isinstance(error, OSError) and error.errno is None:
+    comes with a number, and so may a time limit, which is always the agent's: nothing the watch
+    asks of the disk has one, and Python itself asks again when a signal comes between."""
+    if isinstance(error, OSError) and (error.errno is None or isinstance(error, (TimeoutError, InterruptedError))):
         raise error
 
 
@@ -180,6 +183,8 @@ class Watch:
             return
         try:
             # What the watch opens itself it opens to be written alone, and that names no file here.
+            if event == "open" and args and type(args[0]) is int and _starts_anew(sys._getframe().f_back):
+                raise OSError(errno.ENOTSUP, "nobody watches the Python that is started now")
             path = _OPENS[event](*args)
             if path == os.devnull:
                 self.heard = True
@@ -257,7 +262,8 @@ def _text(name: str) -> str:
 
 #: A path's own classes, whose code is Python's.
 _PATHS = (pathlib.PosixPath, pathlib.PurePosixPath, os.DirEntry)
-#: What Python loads to start a new Python by `multiprocessing`, just as it starts the first.
+#: The modules by which `multiprocessing` starts a Python anew. Each hands the one it started its work
+#: through a pipe that it opens by its number, and nothing else in them opens one.
 _ANEW = ("multiprocessing.popen_spawn_posix", "multiprocessing.popen_forkserver")
 
 
@@ -293,10 +299,14 @@ def _connected(database: Any = None, *_: Any) -> str | None:
     return None if name == ":memory:" else name
 
 
-def _imported(name: Any = None, file: Any = None, *_: Any) -> str | None:
+def _starts_anew(caller: types.FrameType | None) -> bool:
+    """Whether what opens a number is `multiprocessing`, about to give a new Python its work."""
+    name = None if caller is None else dict.get(caller.f_globals, "__name__")
+    return type(name) is str and name in _ANEW
+
+
+def _imported(_name: Any = None, file: Any = None, *_: Any) -> str | None:
     """`import`: for a module in a compiled library, its file, which no `open` tells of."""
-    if type(name) is str and name in _ANEW:
-        raise OSError(errno.ENOTSUP, "nobody watches the Python that is started now")
     return _path(file)
 
 

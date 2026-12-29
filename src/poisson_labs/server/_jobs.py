@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from . import _approved as approved
 from . import _edits as edits
 from . import _files as files
 from . import _imports as imports
@@ -375,6 +376,14 @@ class Worker:
 
     # ---- in and out of the queue
 
+    def takes_jobs(self) -> None:
+        """Refuse a job once the server has begun to stop. Asked before a job is made, under the
+        lab's lock, which the stop takes too: a job is made and will run, or it is refused, and
+        none is taken by a server that ends without it."""
+        with self.wake:
+            if self.closing:
+                raise wire.Refuse("unavailable", "stopping")
+
     def submit(self, name: str) -> None:
         with self.wake:
             self.queue.append(name)
@@ -421,6 +430,16 @@ class Worker:
                     tools.signal_group(child, getattr(signal, "SIGKILL", signal.SIGTERM))
 
         threading.Thread(target=see_it_end, name="poisson-lab-stop", daemon=True).start()
+
+    def close_if_idle(self) -> bool:
+        """Take no further job, when none waits or runs: whether that was so. The look and the
+        close are one step, under the lock a job is made with."""
+        with self.wake:
+            if self.queue or self.now is not None:
+                return False
+            self.closing = True
+            self.wake.notify_all()
+            return True
 
     def close(self) -> int:
         """Stop every job, as `poisson down` does, and wait for the one in hand to end. Returns
@@ -625,6 +644,11 @@ class Worker:
     def _run(self, name: str) -> None:
         held = self.lab.jobs[name]
         kind = held["job"]["kind"]
+        moved = self.no_longer_approved(held)
+        if moved is not None:
+            status, fields, line = moved
+            self._end(name, status, line=line, **fields)
+            return
         family = new.job_kinds().get(kind)
         if family is not None:
             family(self, name, held)        # a job of a call contract 1.2 added: its family runs and ends it
@@ -687,7 +711,7 @@ class Worker:
             self._end(name, "failed", line="The system's folder holds no poisson.toml.")
             return
         kind = job["kind"]
-        baseline = lab.baseline_job(slug) if kind == "compare" else None
+        baseline = approved.baseline(lab, plan) if kind == "compare" else None
         if kind == "compare" and baseline is None:
             self._end(name, "failed", line="This system has no baseline to compare against.")
             return
@@ -732,6 +756,19 @@ class Worker:
         with self.lab.lock:
             held["failed"] = {"reason": reason, "count": count}
         return "failed", {}, line
+
+    def no_longer_approved(self, held: dict[str, Any]) -> tuple[str, dict[str, Any], str] | None:
+        """The failed end of a job whose plan was made from a file that is another one now, or
+        `None` when each is the one a person said yes to. Asked as the job leaves the queue and
+        again before each of its sweeps, so nothing is paid for on a file nobody was shown."""
+        if held.get("plan") is None:
+            return None
+        folder = self.lab.folders().get(held["job"]["system"])
+        if folder is None or approved.setup_digest(folder) is None:
+            return None                 # said by the job in its own words
+        with self.lab.lock:
+            why = approved.changed(self.lab.plans[held["plan"]], folder)
+        return None if why is None else self._failed(held, "setup_changed", why)
 
     def _environment(self, folder: Path, setup: setups.Setup, names: list[str], *, replay: bool = False) -> dict[str, str]:
         """The environment the job hands its gateway: the server's own, with each key the run
@@ -839,10 +876,11 @@ class Worker:
             setup_file = code / setup_file.name
 
         one = demo_smoke(folder, kind, plan.get("scenarios")) if demo is not None else None
-        # A smoke is one conversation of each scenario, whatever the setup's replicates.
-        asked = lab.plans.get(held["plan"], {}).get("replicates") if kind == "baseline" else None
-        replicates = 1 if one is not None or kind == "smoke" else asked if isinstance(asked, int) else \
-            replicates_of(lab, folder, baseline, live=live)
+        # A smoke is one conversation of each scenario, whatever the setup's replicates. Every other
+        # run is the size its plan was priced at; a plan stored before that was kept is sized here.
+        planned = lab.plans[held["plan"]]
+        size = planned.get("size", planned.get("replicates"))
+        replicates = 1 if one is not None or kind == "smoke" else size if size is not None else replicates_of(lab, folder, baseline, live=live)
         cost = plan_cost(plan, replay)
         spec = runs.write_spec(lab, name, setup=setup_file, code=code, scenarios=[one] if one is not None else run_scenarios(plan),
                                replicates=replicates, cost=cost)
@@ -905,6 +943,8 @@ class Worker:
                 before = set()
             if name in self.stopping:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
+            if (moved := self.no_longer_approved(held)) is not None:
+                return moved
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
@@ -1014,15 +1054,17 @@ class Worker:
         elif code_ == 0 and run_id is not None and kind == "smoke" and not replay and (errored := all_errored(rows)) is not None:
             # A live smoke asks whether the system runs, and it did not: every conversation
             # ended in the system's own error. A replay gives back what its recording holds.
-            said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1],
-                                                                             limit=stores.call_limit((rows or [{}])[0]))
+            first_limit = stores.call_limit((rows or [{}])[0])
+            said = importlib.import_module("poisson_labs.words").all_errored(errored[0], getattr(session, "rejected", None), errored[1], limit=first_limit)
+            if first_limit is None and (later := call_limit(rows)) is not None:
+                said = f"{said} {later}"         # the first ended another way, and a later one at the limit
             status, fields, line = self._failed(held, "all_errored", said, errored[0])
         elif code_ == 0 and run_id is not None:
             status, fields, line = "done", {}, "Prove's sweep finished."
             if kind == "baseline" and (errored := all_errored(rows)) is not None:
                 # A baseline of a system that errors every time is still a baseline a fix can
                 # be measured against: it is done, and its last line says what it holds.
-                if call_limit(rows) is None:         # else that is the reason, and is said below
+                if stores.call_limit((rows or [{}])[0]) is None:        # else that is the reason, and is said below
                     line = f"{line} {importlib.import_module('poisson_labs.words').all_errored(errored[0], getattr(session, 'rejected', None), errored[1], fix=False)}"
         elif code_ in (1, 3):
             status, fields, line = self._failed(held, "prove_failed", self._last_line(err, setup, folder=folder, names=names, replay=replay))
@@ -1063,13 +1105,12 @@ class Worker:
                 fields["result"] = {"kind": "comparison", "id": lab.comparison_id(slug, held), "name": name,
                                     "verdict": said["verdict"], "sentence": said["sentence"]}
         limited = call_limit(rows)
-        if status == "done" and limited is not None:
+        if status in ("done", "stopped") and limited is not None:
             # Some conversations were stopped at the limit on their model calls. The job says so as
             # it ends, and holds the sentence for whoever shows its result.
             line = f"{line} {limited}"
-            fields["result"]["call_limit"] = limited
-        if status == "done" and kind in ("baseline", "compare") and any(run.get("any_answer") for run in held.get("runs") or []):
-            fields["result"]["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
+        if status == "done":
+            fields["result"].update(notes(held if kind != "smoke" else {}, limited))
         fields["ended_at"] = lab.stamp()
         if status in ("done", "stopped"):
             # What became of the runs file is the end of the job's last line, so a file that was
@@ -1314,6 +1355,16 @@ def call_limit(rows: list[dict[str, Any]] | None) -> str | None:
     limit = next((held for row in rows or [] if (held := stores.call_limit(row)) is not None), None)
     said = importlib.import_module("poisson_labs.words").call_limit(limit)
     return said if isinstance(said, str) else None
+
+
+def notes(held: dict[str, Any], limited: str | None) -> dict[str, str]:
+    """What a finished job's result says beside itself, in the words layer's own sentences:
+    `call_limit`, that a conversation was stopped at the limit on its model calls, and
+    `any_answer`, that the runs of `held` were made while any answer at all was a success."""
+    said = {"call_limit": limited} if limited is not None else {}
+    if any(isinstance(run, dict) and run.get("any_answer") is True for run in held.get("runs") or []):
+        said["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
+    return said
 
 
 def spent(session: Any, sweep: Any = None) -> str | None:
