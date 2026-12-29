@@ -32,6 +32,12 @@ WRITE_IT = "Write it? [y/N] "
 ALREADY = "already set up: {path} is what setup would write. Nothing was written."
 CAP_LINES = "One check or one baseline may spend at most ${cap}. All of them together at most ${month} a calendar month."
 BRANCH_RULE = "Whether a red status stops a merge is your repo's branch rule. The status to name there is `poisson / {slug}`."
+#: The setting by the name GitHub gives it, under "Approval for running fork pull request workflows
+#: from contributors". GitHub's default holds back a first contribution only.
+FORKS = (
+    "If this repo is public: in Settings, Actions, General, choose \"Require approval for all external contributors\"."
+    " Without it, a pull request from a fork can run steps of its own on your runner."
+)
 RUNNER_NEEDS = (
     "A runner needs four things:",
     "  1. A self-hosted runner registered to this repo or its organization, with the labels in the file, whose home folder"
@@ -314,6 +320,7 @@ def _show_and_write(target: Path, root: Path, existing: str | None, new: str, sl
     if secrets:
         _say(f"Add these to this repo's secrets, under these names: {', '.join(secrets)}. No value is in the file.")
     _say(BRANCH_RULE.format(slug=slug))
+    _say(FORKS)
     # The last line asks nothing and names nothing a question names, so whatever reads the
     # terminal after the y cannot take it for another question.
     _say("Nothing else was written, and nothing was committed.")

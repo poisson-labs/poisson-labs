@@ -1,4 +1,6 @@
-"""`poisson github setup` keeps the answers it has, and says why it asks for the branch."""
+"""`poisson github setup` keeps the answers it has, says why it asks for the branch, and says how
+to keep a stranger's pull request off the runner.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +15,8 @@ import f10_text as t
 pytestmark = pytest.mark.workflow
 NO_DEFAULT = "The month's cap has no default. Type an amount in dollars, like 40.00."
 WHICH = "This checkout does not say which branch is the default one. Which is it?"
+FORKS = ("If this repo is public: in Settings, Actions, General, choose \"Require approval for all external contributors\". "
+         "Without it, a pull request from a fork can run steps of its own on your runner.")
 
 
 def flat(said: str) -> str:
@@ -72,3 +76,17 @@ def test_on_no_branch_it_offers_none_and_enter_asks_again(tmp_path: Path) -> Non
 def test_a_checkout_that_says_its_default_branch_is_not_asked(tmp_path: Path) -> None:
     asked = s.setup(s.checkout_for_setup(tmp_path))
     assert "branch" not in asked.order and WHICH not in flat(asked.out)
+
+
+# ---------------------------------------------------------------- what it says after the y
+
+def test_it_names_the_setting_that_keeps_a_strangers_steps_off_the_runner(tmp_path: Path) -> None:
+    repo = s.checkout_for_setup(tmp_path)
+    before, after = s.setup(repo).out.split(t.WRITE_IT)
+    assert FORKS in flat(after) and FORKS not in flat(before)
+    assert after.rstrip().splitlines()[-1] == "Nothing else was written, and nothing was committed."
+
+
+def test_it_does_not_name_the_setting_when_nothing_is_written(tmp_path: Path) -> None:
+    repo = s.checkout_for_setup(tmp_path)
+    assert FORKS not in flat(s.setup(repo, write="").out)
