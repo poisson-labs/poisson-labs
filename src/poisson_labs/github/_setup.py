@@ -43,7 +43,7 @@ RUNNER_NEEDS = (
     "  1. A self-hosted runner registered to this repo or its organization, with the labels in the file, whose home folder"
     " persists between jobs: the lab's home (~/.poisson/lab/) holds the baseline, the store and the month's count.",
     "  2. poisson on the runner's PATH (pip install poisson-labs, Python 3.11 or later), with Prove and Trace beside it,"
-    " and git 2.44 or later.",
+    " and git 2.24 or later (git 2.44 or later, if you make the checkout a partial clone).",
     "  3. Whatever the system itself needs to run: its dependencies, its services, and its model keys in the runner's"
     " environment or in this repo's secrets as the file maps them.",
     "  4. The network it already uses, and GitHub's API. Nothing listens beyond loopback.",
