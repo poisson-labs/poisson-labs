@@ -376,11 +376,15 @@ def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
     """The customer turn each step of a conversation is in, counted from 0. A turn is everything
     the agent does between two messages of the customer: the first runs from the opening message,
     and each turn of the simulated customer among the conversation's spans starts the next. A
-    step is placed by its own span; a step whose span is not known (a tool call holds no text)
-    is in the turn of the step before it."""
+    step is placed by its own span: the steps are the agent's spans that hold no other of its
+    spans, in order. Where that is not as many as the steps, a step is placed by the span its
+    text is kept under, and one that holds no text is in the turn of the step before it."""
     spans = [one for one in doc.get("spans") or [] if isinstance(one, Mapping)]
     place = {one.get("id"): n for n, one in enumerate(spans)}
     customers = [n for n, one in enumerate(spans) if one.get("name") == CUSTOMER_TURN and one.get("parent") is None]
+    own = _step_spans(spans, {spans[n].get("id") for n in customers})
+    if len(own) == len(doc.get("steps") or []):
+        return [sum(1 for c in customers if c < n) for n in own]
     at: dict[int, int] = {}
     for item in content.get("items") or []:
         if isinstance(item, Mapping) and isinstance(item.get("step"), int) and item.get("span_id") in place:
@@ -392,6 +396,37 @@ def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
             turn = max(turn, sum(1 for c in customers if c < at[n]))
         turns.append(turn)
     return turns
+
+
+def _step_spans(spans: Sequence[Mapping[str, Any]], theirs: set[Any]) -> list[int]:
+    """Where the spans that are steps stand among a conversation's: the ones that are not the
+    customer's (`theirs`, and every span below one) and hold no other such span."""
+    below: dict[Any, list[Any]] = {}
+    for one in spans:
+        below.setdefault(one.get("parent"), []).append(one.get("id"))
+    theirs, reach = set(theirs), list(theirs)
+    while reach:
+        for child in below.get(reach.pop(), ()):
+            if child not in theirs:
+                theirs.add(child)
+                reach.append(child)
+    parents = {one.get("parent") for one in spans if one.get("id") not in theirs}
+    return [n for n, one in enumerate(spans) if one.get("id") not in theirs and one.get("id") not in parents]
+
+
+def _of_no_step(content: Mapping[str, Any], turns: Sequence[int]) -> dict[int, Mapping[str, Any]]:
+    """What the agent's own code answered in each turn in which it took no step, by its turn. The
+    server gives one such output for each of these turns, in order: they are the turns that no
+    step is in."""
+    said = [one for one in content.get("items") or [] if isinstance(one, Mapping) and one.get("role") == "output"
+            and one.get("step") is None and "span_id" in one and one["span_id"] is None]
+    free = (n for n in range(len(turns) + len(said)) if n not in turns)
+    return dict(zip(free, said, strict=False))
+
+
+def _last_turn(content: Mapping[str, Any], turns: Sequence[int]) -> int:
+    """The last customer turn that was answered, by a step or with none."""
+    return max([0, *turns, *_of_no_step(content, turns)])
 
 
 def _result_of(content: Mapping[str, Any], step: int) -> str | None:
@@ -420,14 +455,15 @@ def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence
     reply: tuple[int, str] | None = None
     own = told = silent = False
     calls: set[Any] = set()
+    bare = _of_no_step(content, turns)
     for item in content.get("items") or []:
         if not isinstance(item, Mapping):
             continue
         # An output of no span is what the agent's own code answered, after the turn's last step, and
-        # a call's second output what the customer was told of its text. A conversation of no step
-        # has one turn, and what it answered is at no step.
+        # a call's second output what the customer was told of its text. What it answered in a turn
+        # of no step is at no step (`_of_no_step`).
         answered = item.get("role") == "output" and "span_id" in item and item["span_id"] is None
-        if item.get("step") not in mine and not (answered and not turns):
+        if item.get("step") not in mine and item is not bare.get(turn):
             continue
         second = answered or (item.get("role") == "output" and "span_id" in item and item["span_id"] in calls)
         if item.get("role") == "prompt" and customer is None and not _cut_short(item):
@@ -447,7 +483,7 @@ def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence
              for n in mine if isinstance(steps[n], Mapping) and steps[n].get("kind") == "tool" and str(steps[n].get("name")) in called
              and (reply is None or told or n < reply[0])]
     return {"customer": customer, "reply": reply[1] if reply else None, "step": reply[0] if reply else None, "own": own, "silent": silent, "tools": tools,
-            "turns": turns[-1] + 1 if turns else 0}
+            "turns": _last_turn(content, turns) + 1 if turns or bare else 0}
 
 
 def same_turn(before: tuple[Mapping[str, Any], Mapping[str, Any]], after: tuple[Mapping[str, Any], Mapping[str, Any]]) -> dict[str, Any]:
@@ -463,8 +499,7 @@ def same_turn(before: tuple[Mapping[str, Any], Mapping[str, Any]], after: tuple[
         steps = sides[side][0].get("steps") or []
         return [str(steps[n].get("name")) for n, held in enumerate(turns[side]) if held == turn]
 
-    last = {side: (turns[side][-1] if turns[side] else 0) for side in sides}
-    both = min(last.values())
+    both = min(_last_turn(sides[side][1], turns[side]) for side in sides)
     turn = next((k for k in range(both + 1) if names("before", k) != names("after", k)), both)
     return {"turn": turn, **{side: _side_of(*sides[side], turns[side], turn) for side in sides}}
 

@@ -141,6 +141,20 @@ def test_what_stands_after_agent_is_what_the_customer_was_told(tmp_path: Path, w
     assert (side["reply"], side["own"], side["silent"]) == (answer or None, by == "code", by is None)
 
 
+@pytest.mark.parametrize("left", [("a", "l1", "u1", "u1-llm", "t1"), ("a", "l1", "u1", "u1-llm")], ids=["a tool and no model", "no step"])
+def test_a_later_turn_the_agents_own_code_answers_is_quoted_at_that_turn(tmp_path: Path, left: tuple[str, ...]) -> None:
+    from poisson_labs import demo_story as story
+    from poisson_labs.server import _calls as calls
+
+    spans = [one for one in conversation() if one["span_id"] in left]
+    next(one for one in spans if one["span_id"] == "l1")["output"] = MODELS["l1"]
+    stored = row(spans)
+    stored["meta"]["lab"] = {"answers": ["Which order is it?", FIXED]}
+    doc, content = (call(_Lab([stored], tmp_path), _Request(), "desk-base-1", "row-0")[1] for call in (calls.o39, calls.o40))  # type: ignore[arg-type]
+    sides = [story._side_of(doc, content, story.turns_of(doc, content), turn) for turn in (0, 1)]
+    assert [(side["reply"], side["own"], side["turns"]) for side in sides] == [("Which order is it?", False, 2), (FIXED, True, 2)]
+
+
 def test_one_that_said_nothing_is_an_empty_output(tmp_path: Path) -> None:
     assert told(tmp_path, ["Which order is it?", ""], MODELS)[-1] == (3, None, "output", "")
 
