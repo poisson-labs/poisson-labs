@@ -20,7 +20,7 @@ from typing import Any
 
 from . import _text as text
 from . import _measure as measures
-from ._again import after_fix
+from ._again import NOT_CLEAR, Again, after_fix
 from ._again import lines as again_lines
 from ._clean import clean, slot
 from ._found import few, found
@@ -348,13 +348,14 @@ def _second_part(fix: Mapping[str, Any], comparison: Any, write: _Write, names: 
     return lines
 
 
-def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, names: bool, success: str) -> str | None:
-    """What comes next: where the conversations of a scenario that is still worse end; a pinned
-    test after a change that resolved more often; the plan revised with Trace's number after
-    *too small to tell*; else where the new side's runs end."""
-    worse = found(get(comparison, "prove")).of("worse") if readable(comparison) else ()
-    if worse:
-        first = next((one.scenario for one in worse if one.scenario in items(get(fix, "scenarios"))), worse[0].scenario)
+def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, again: Sequence[Again], names: bool, success: str) -> str | None:
+    """What comes next: where the conversations of a scenario that is still worse, or is not clearly
+    back, end; a pinned test after a change that resolved more often; the plan revised with
+    Trace's number after *too small to tell*; else where the new side's runs end."""
+    worse = [one.scenario for one in found(get(comparison, "prove")).of("worse")] if readable(comparison) else []
+    look = worse or [one.scenario for one in again if one.state == NOT_CLEAR]
+    if look:
+        first = next((one for one in look if one in items(get(fix, "scenarios"))), look[0])
         return text.NEXT_WHERE.format(scenario=clean(first)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(first))
     word, direction = get(fix, "verdict"), get(fix, "direction")
     name = string(get(fix, "name"))
@@ -383,9 +384,9 @@ def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, names: bool, s
 
 def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: bool = True, broke: Any = None, since: Sequence[str] = ()) -> Answer:
     """The answer of a fix check. First whether each scenario that `broke`, the comparison of the
-    change the fix is for, made worse is back or still worse; then its two parts, each marked with
-    its tool. `fix` is the fix's record and `comparison` the comparison document for the job's
-    comparison, or `None` when the job made none. `since` names the files edited since the fix was
+    change the fix is for, made worse is back, is not clearly back or is still worse; then its two
+    parts, each marked with its tool. `fix` is the fix's record and `comparison` the comparison
+    document for the job's comparison, or `None` when the job made none. `since` names the files edited since the fix was
     measured. `success` is the setup's success outcome where the caller read it; otherwise
     it is the one the comparison declares, and `resolved` where none does. With `names=False`
     every name slot is a reference and the names are in `refs`.
@@ -416,7 +417,8 @@ def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: b
                       ran=said_ran, allowed=type(held)(numbers=held.numbers, verdict_words=(), bounds=(), names=held.names),
                       refs=write.refs)
 
-    lines = again_lines(after_fix(comparison, broke), write)
+    again = after_fix(comparison, broke)
+    lines = again_lines(again, write)
     if read(fix):
         word: str | None = get(fix, "verdict")
         first = _trace_lines(fix, write)
@@ -426,7 +428,7 @@ def fix_check(fix: Any, comparison: Any, *, success: str | None = None, names: b
         word = None
         first = [_not_read_line(get(fix, "not_read"))]
     lines += [*first, *_second_part(fix, comparison, write, names)]
-    next_ = _next(fix, write, comparison, names, success or success_of(get(comparison, "prove")) or text.RESOLVED) if word is not None else None
+    next_ = _next(fix, write, comparison, again, names, success or success_of(get(comparison, "prove")) or text.RESOLVED) if word is not None else None
     if since:
         lines[0] = replace(lines[0], text=since_line(lines[0].text, since, names))
         next_ = text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF

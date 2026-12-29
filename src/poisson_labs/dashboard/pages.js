@@ -136,7 +136,7 @@
   const LIMIT_LINE = /^This run catches a change of [\d.]+ points or more at least 4 times in 5, and can miss a smaller one\.$/;
   const LET_THROUGH_LINE = /^Prove's default asks a design to catch a change of /;
   const AFTER_THE_FINDINGS = /^(?:[\d,]+ scenarios? (?:was|were) not run\.$|Not compared: |Setup was [\d,]+ changes? behind |This is change #|This change was measured )/;
-  const AGAIN = ["is back: ", "is not worse here: ", "is still worse: "];
+  const AGAIN = ["is back: ", "is not worse here: ", "is not clearly back: ", "is still worse: "];
   const OTHERS_LINE = /^The other [\d,]+ showed no significant change\./;
 
   function linesOf(wording) { return (Array.isArray(wording && wording.lines) ? wording.lines : []).filter((line) => typeof line === "string" && line.trim()); }

@@ -90,6 +90,18 @@ def test_a_scenario_that_is_back_is_said_first_with_the_change_that_broke_it(das
     assert d.box(back)["y"] < d.box(d.part(page, "headline"))["y"]
 
 
+@pytest.mark.parametrize("state", ["is not worse here", "is not clearly back", "is still worse"])
+def test_a_scenario_that_is_not_back_has_the_same_place_and_the_answer_keeps_its_own(dash: Dash, standin: Standin, state: str) -> None:
+    """Whatever the first line says of a scenario an earlier change broke, it is no headline: the
+    line after it is the answer."""
+    line = f"refund-simple {state}: resolved 2 of 3, against the baseline's 3. It was 0 of 3 in change #9."
+    rest = [one for one in lines_of(standin, d.SWAP) if " is back: " not in one]
+    d.set_wording(standin, d.SWAP, lines=[line, *rest])
+    page = change(dash, d.SWAP)
+    assert pieces(page, "back") == [line] and d.part(page, "back").get_attribute("data-scenario") == "refund-simple"
+    assert d.text_of(d.part(page, "headline")) == rest[0]
+
+
 def test_the_limit_is_under_how_sure_whole(dash: Dash, standin: Standin) -> None:
     page = dash.open(sure(d.WORSE), ready="P2")
     assert lines_shown(page) == lines_of(standin, d.WORSE)

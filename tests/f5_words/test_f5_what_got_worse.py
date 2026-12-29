@@ -199,6 +199,93 @@ def test_a_fix_that_did_not_work_is_followed_by_where_and_not_by_a_pinned_test()
     assert lab.fix_check(docs.rent_desk_fix("fix-2"), docs.rent_desk("fix-2")["comparison"]).next == "/pin rent-desk-fix-2"
 
 
+# --- what an earlier change made worse ------------------------------------------------------------
+
+
+def renamed(comparison: dict[str, Any], old: str, new: str) -> dict[str, Any]:
+    """The comparison with one scenario under another's name."""
+    for one in [*comparison["prove"]["coverage"], *(cell for panel in comparison["prove"]["by_event"].values() for cell in panel["cells"])]:
+        if one["config"]["scenario"] == old:
+            one["config"]["scenario"] = new
+    return comparison
+
+
+def again(comparison: dict[str, Any], *earlier: dict[str, Any], **how: Any) -> list[str]:
+    return [line.text for line in t.lab().change(comparison, earlier=earlier, **how).lines if line.about == "again"]
+
+
+#: The change before: refund got worse in it, 79 of 182 against the baseline's 109.
+def broke(name: str = "refund") -> dict[str, Any]:
+    return renamed(docs.planted("0.7.5", "one_counted_three_flagged", name="desk-compare-1")[0], "refund", name)
+
+
+def test_a_scenario_marked_worse_and_not_counted_is_not_clearly_back() -> None:
+    """The line under it says that the scenario fell, but not clearly enough: the first line does
+    not say that it is not worse."""
+    now, _ = docs.planted("0.7.5", "flags_not_counted")
+    said = found(t.lab().change(now, earlier=[broke()]))
+    assert said == [
+        "refund is not clearly back: resolved 98 of 182, against the baseline's 109. It was 79 of 182 in change #1.",
+        "4 scenarios showed no significant change",
+        "resolved fell on cancel, seat_change, baggage and 1 more, but not clearly enough to count as worse."]
+
+
+def test_in_a_run_too_small_to_tell_nothing_is_said_to_be_back() -> None:
+    now, _ = docs.planted("0.7.5", "demo_errors")
+    assert now["verdict"] == "too small to tell"
+    assert found(t.lab().change(now, earlier=[broke("wrong_item")]))[:2] == [
+        "wrong_item is not clearly back: resolved 9 of 23, against the baseline's 9. It was 79 of 182 in change #1.",
+        "This run was too small to tell whether anything changed"]
+
+
+def test_a_mark_on_another_outcome_is_a_mark() -> None:
+    """A scenario is worse if it got worse on any outcome, and so it is not clearly back while one
+    is marked."""
+    now, _ = docs.planted("0.7.4", "nothing_moved")
+    held = now["prove"]["by_event"]
+    names = [cell["config"]["scenario"] for cell in held["resolved"]["cells"]]
+    before = broke(names[0])
+    assert [line.split(":")[0] for line in again(now, before)] == [f"{names[0]} is back"]
+    other = next(name for name in held if name != "resolved")
+    held[other]["cells"][0].update(verdict="worse", holm=False, holm_one_sided=False)
+    assert [line.split(":")[0] for line in again(now, before)] == [f"{names[0]} is not clearly back"]
+
+
+def test_a_coding_agent_reads_the_same_with_references() -> None:
+    now, _ = docs.planted("0.7.5", "flags_not_counted")
+    answer = t.lab().change(now, earlier=[broke()], names=False)
+    held = {one.ref: one.name for one in answer.refs}
+    back = [re.sub(r"\b(?:scenario|outcome) \d+\b", lambda ref: held.get(ref.group(), ref.group()), line) for line in found(answer)]
+    assert back == found(t.lab().change(now, earlier=[broke()])) and "refund" not in " ".join(found(answer))
+
+
+def unsure(comparison: dict[str, Any], how: str) -> dict[str, Any]:
+    """The fix's own comparison, as Prove prints one that does not show that the scenario is back:
+    marked worse and not counted, or of a run too small to tell."""
+    if how == "too small":
+        comparison["verdict"] = comparison["prove"]["verdict"] = "too small to tell"
+        return comparison
+    cell = next(one for one in comparison["prove"]["by_event"]["resolved"]["cells"] if one["config"]["scenario"] == "heating-credit")
+    cell.update(verdict="worse", holm=False, holm_one_sided=False)
+    return comparison
+
+
+@pytest.mark.parametrize("how", ["marked", "too small"])
+@pytest.mark.parametrize("names", [True, False], ids=["names", "references"])
+def test_a_fix_that_is_not_clearly_back_is_followed_by_where_and_not_by_a_pinned_test(how: str, names: bool) -> None:
+    lab = t.lab()
+    fix, before = docs.rent_desk_fix("fix-2"), docs.rent_desk("compare-1")["comparison"]
+    clear = lab.fix_check(fix, docs.rent_desk("fix-2")["comparison"], broke=before, names=names)
+    assert "is back: resolved 151 of 182" in t.said(clear)[0].replace("outcome 1", "resolved") and "pin" in clear.next
+    held = lab.fix_check(fix, unsure(docs.rent_desk("fix-2")["comparison"], how), broke=before, names=names)
+    if names:
+        assert t.said(held)[0] == "heating-credit is not clearly back: resolved 151 of 182, against the baseline's 144. It was 72 of 182 in change #1."
+        assert held.next == "/where heating-credit"
+    else:
+        assert " is not clearly back: " in t.said(held)[0] and "heating-credit" not in t.said(held)[0]
+        assert held.next == lab.fix_check(docs.rent_desk_fix("fix-3"), docs.rent_desk("fix-3")["comparison"], broke=before, names=False).next
+
+
 OWN_PLAN = {"made_by": "cli", "kind": "compare", "estimate_usd": "0", "keys": []}
 
 

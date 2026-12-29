@@ -115,6 +115,18 @@ def test_the_second_change_says_the_request_is_back(checked: tuple[Ran, str], br
     assert f"is back: {success} {now['events_b']} of {now['n_b']}" in said and f"It was {then['events_b']} of {then['n_b']} in change #1" in said, said
 
 
+def test_the_demos_own_fix_is_said_to_be_back_and_nothing_less(checked: tuple[Ran, str], browser: Any) -> None:
+    """The demo's run is not too small by the setting it keeps, and Prove marks nothing in it: the
+    request its edit broke is back, on the page and in the lines the chat and the terminal print."""
+    ran, _ = checked
+    system = ran.shown.address()[2]
+    first, second = (ran.stage.get(f"/comparisons/{system}-compare-{n}") for n in (1, 2))
+    back = "on_time_complaint is back: resolved 31 of 31, as many as the baseline. It was 0 of 31 in change #1."
+    assert second["verdict"] == "no significant change"
+    assert words.change(second, earlier=[first]).lines[0].text == back
+    assert d.words(d.part(change(checked, browser, 2), "back").inner_text()) == back
+
+
 def test_the_second_changes_headline_is_the_labs_sentence(checked: tuple[Ran, str], browser: Any) -> None:
     ran, _ = checked
     page = change(checked, browser, 2)
