@@ -6,22 +6,25 @@ same baseline run, newest first, and the first of them that ran it answers: if i
 it is back. After a fix check the question is asked of one change alone, the one the fix is for, and
 the answer can also be that a scenario is still worse.
 
-A scenario is back only where the run shows it. Where Prove marks it worse and does not count the
-mark, or finds the whole run too small to tell, it is not clearly back.
+A scenario is back only where the run shows it: Prove marks it worse on no outcome, and on every
+outcome that the earlier change made worse it is nearer to the baseline than to that change, with
+each of its conversations that gave no result counted against it. Halfway is not back. Where the run
+does not show it, or was too small to tell, it is not clearly back.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any
 
 from . import _text as text
 from ._found import Found, Mover, found
 from ._numbers import fmt
 from ._objects import Line
-from ._read import get, reads
-from ._refs import COMPARISON, DIFF, Names, apart, cell_for, cells_of, change_number, figures, panels_of, scenario_of, string
+from ._read import count, get, reads
+from ._refs import COMPARISON, DIFF, Names, apart, cell_for, cells_of, change_number, figures, panels_of, scenario_of, string, went
 
 #: What a scenario is by a comparison, in the order its lines are said.
 STILL_WORSE, NOT_CLEAR, BACK = "still worse", "not clearly back", "back"
@@ -63,17 +66,17 @@ def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
     held = _found(comparison)
     if held is None or not could_be_back(comparison):
         return ()
-    waiting, unclear = set(_scenarios(held)), _unclear(comparison, held)
+    waiting = set(_scenarios(held))
     out: dict[str, Again] = {}
     for one in earlier:
         then = _found(one)
         if then is None or not _same_baseline(comparison, one):
             continue
-        worse = {mover.scenario: mover for mover in then.of("worse")}
+        worse = _worse(then)
         for scenario in _scenarios(then) & waiting:
             waiting.discard(scenario)
             if scenario in worse:
-                said = _said(comparison, one, worse[scenario], NOT_CLEAR if scenario in unclear else BACK)
+                said = _by_the_run(comparison, held, one, worse[scenario])
                 if said is not None:
                     out[scenario] = said
     return tuple(out[scenario] for scenario in _order(held) if scenario in out)
@@ -85,9 +88,16 @@ def after_fix(comparison: Any, broke: Any) -> tuple[Again, ...]:
     held, then = _found(comparison), _found(broke)
     if held is None or then is None or not _same_baseline(comparison, broke):
         return ()
-    worse, unclear = {mover.scenario for mover in held.of("worse")}, _unclear(comparison, held)
-    said = [_said(comparison, broke, mover, STILL_WORSE if mover.scenario in worse else NOT_CLEAR if mover.scenario in unclear else BACK)
-            for mover in then.of("worse")]
+    still = _worse(held)
+    said = []
+    for scenario, broken in _worse(then).items():
+        if scenario in still:
+            # On an outcome the change made worse, where one of them still is.
+            events = [one.event for one in still[scenario]]
+            event = next((one.event for one in broken if one.event in events), events[0])
+            said.append(_said(comparison, broke, scenario, event, STILL_WORSE))
+        else:
+            said.append(_by_the_run(comparison, held, broke, broken))
     return tuple(one for one in said if one is not None)
 
 
@@ -130,15 +140,46 @@ def _unclear(comparison: Any, held: Found) -> set[str]:
     return {name for name in (scenario_of(cell) for cell in cells if get(cell, "verdict") == "worse") if name is not None}
 
 
-def _said(comparison: Any, broke: Any, mover: Mover, state: str) -> Again | None:
-    panel: Mapping[str, Any] = panels_of(get(comparison, "prove")).get(mover.event, {})
-    now, then = figures(cell_for(panel, mover.scenario)), figures(mover.cell)
+def _worse(held: Found) -> dict[str, tuple[Mover, ...]]:
+    """Each scenario a comparison found worse, with every outcome it got worse on."""
+    out = {scenario: tuple(one for one in moves if one.way == "worse") for scenario, moves in held.moves.items()}
+    return {scenario: moves for scenario, moves in out.items() if moves}
+
+
+def _cell(comparison: Any, event: str, scenario: str) -> Mapping[str, Any] | None:
+    return cell_for(panels_of(get(comparison, "prove")).get(event), scenario)
+
+
+def _by_the_run(comparison: Any, held: Found, broke: Any, broken: Sequence[Mover]) -> Again | None:
+    """What a scenario that this comparison does not count as worse is, by the outcomes `broken` that
+    the change `broke` made worse. It is said on the first of them, or on the first that is not back."""
+    scenario = broken[0].scenario
+    lost = next((one.after for one in held.lost if one.scenario == scenario), 0)
+    far = next((one for one in broken if not _nearer(_cell(comparison, one.event, scenario), lost, one.cell)), None)
+    clear = far is None and scenario not in _unclear(comparison, held)
+    order = [one.event for one in ((far, *broken) if far is not None else broken)]
+    said = (_said(comparison, broke, scenario, event, BACK if clear else NOT_CLEAR) for event in order)
+    return next((one for one in said if one is not None), None)
+
+
+def _nearer(cell: Any, lost: int, then: Any) -> bool:
+    """Whether a scenario's share of an outcome is nearer to the baseline's than to its share in the
+    change that made it worse, whose cell is `then`. Each of the `lost` conversations, which gave no
+    result, is counted as one that went the way that change went."""
+    base_events, base_of, events, of = (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b"))
+    bad = figures(then)
+    if bad is None or events is None or base_events is None or not base_of or not of:
+        return False
+    against = lost if went(then) == "rose" else 0
+    now, base, worse = Fraction(events + against, of + lost), Fraction(base_events, base_of), Fraction(bad[2], bad[3])
+    return abs(now - base) < abs(now - worse)
+
+
+def _said(comparison: Any, broke: Any, scenario: str, event: str, state: str) -> Again | None:
+    now, then = (figures(_cell(one, event, scenario)) for one in (comparison, broke))
     if now is None or then is None:
         return None
-    if state == BACK and now[2] * then[3] == then[2] * now[3]:
-        # The same share of its conversations as in the change that made it worse: nothing came back.
-        return None
-    return Again(mover.scenario, mover.event, state, now, then, string(get(broke, "name")))
+    return Again(scenario, event, state, now, then, string(get(broke, "name")))
 
 
 def _line(one: Again, write: Names) -> str:

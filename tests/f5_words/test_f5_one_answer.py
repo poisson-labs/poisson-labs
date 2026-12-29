@@ -304,3 +304,105 @@ def test_a_status_leaves_out_a_limit_that_is_no_finite_number(limit: Any) -> Non
     held["prove"]["by_event"]["resolved"]["max_mde_unchanged"] = limit
     assert t.lab().status_line(held) == "no significant change: 4 scenarios"
     assert lines(t.lab().verdict(held), "limit") == []
+
+
+# --- whether a scenario is back ---------------------------------------------------------------------
+
+
+def broke(resolved: tuple[int, int] = (109, 79), unresolved: tuple[int, int] | None = None) -> dict[str, Any]:
+    """The change before, which made `refund` worse."""
+    held = quiet("desk-compare-1")
+    lay(held, "resolved", "refund", *resolved, "worse", counts=True)
+    if unresolved:
+        lay(held, "unresolved", "refund", *unresolved, "worse", counts=True)
+    return say(held, "worse")
+
+
+def back(now: dict[str, Any], before: dict[str, Any]) -> str:
+    """The one line on `refund`, without its end, which says what it was in the change before."""
+    said = lines(t.lab().change(now, earlier=[before]), "again")
+    assert len(said) == 1 and said[0].endswith(" in change #1."), said
+    return said[0].partition(" It was ")[0]
+
+
+@pytest.mark.parametrize(("base", "then", "now", "said"), [
+    (143, 74, 137, "is not worse here: resolved 137 of 182, against the baseline's 143."),
+    (109, 90, 89, "is not clearly back: resolved 89 of 182, against the baseline's 109."),
+    (109, 90, 90, "is not clearly back: resolved 90 of 182, against the baseline's 109."),
+    (109, 79, 94, "is not clearly back: resolved 94 of 182, against the baseline's 109."),
+    (109, 79, 95, "is not worse here: resolved 95 of 182, against the baseline's 109."),
+    (109, 79, 109, "is back: resolved 109 of 182, as many as the baseline."),
+    (109, 79, 180, "is back: resolved 180 of 182, as many as the baseline.")], ids=lambda one: str(one)[:24])
+def test_a_scenario_is_back_where_it_is_nearer_to_the_baseline_than_to_the_change_that_broke_it(base: int, then: int, now: int, said: str) -> None:
+    """Halfway, 94 between 109 and 79, is not back."""
+    held = quiet()
+    lay(held, "resolved", "refund", base, now)
+    assert back(held, broke((base, then))) == f"refund {said}"
+
+
+def test_conversations_lost_to_errors_count_against_a_scenario() -> None:
+    """83 of 182 resolved and 40 gave no result, against 109 before and 79 in the change that broke
+    it. Of the conversations that both sides have, 83 of 142 resolved, more than the baseline's 69."""
+    now, _ = docs.planted("0.7.5", "errors_contradict", name="desk-compare-2")
+    assert back(now, broke()) == "refund is not clearly back: resolved 83 of 142, against the baseline's 69."
+
+
+def test_a_scenario_with_ten_conversations_left_of_182_is_not_back() -> None:
+    held = quiet()
+    lay(held, "resolved", "cancel", 109, 155, "safer", counts=True)
+    lay(held, "resolved", "refund", 5, 5, pairs=10, of=(182, 10))
+    cell(held, "resolved", "refund").update(events_a=109)
+    coverage(held, "refund", rows_a=182, rows_b=182, no_outcome_b=172)
+    assert back(say(held, "safer"), broke()) == "refund is not clearly back: resolved 5 of 10, against the baseline's 5."
+
+
+def test_it_is_back_on_every_outcome_the_change_made_worse_or_it_is_not_back() -> None:
+    """`resolved` is where it was. `unresolved` rose from 73 to 103, and is at 95: nearer to 103."""
+    held = quiet()
+    lay(held, "unresolved", "refund", 73, 95)
+    assert back(held, broke((109, 79), (73, 103))) == "refund is not clearly back: unresolved 95 of 182, against the baseline's 73."
+    lay(held, "unresolved", "refund", 73, 80)
+    assert back(held, broke((109, 79), (73, 103))) == "refund is back: resolved 109 of 182, as many as the baseline."
+
+
+def test_a_conversation_with_no_result_counts_against_an_outcome_that_is_bad_when_it_rises() -> None:
+    """73 of the 162 that gave a result ended unresolved, and 20 gave none: up to 93 of 182, nearer
+    to the 103 of the change that broke it than to the baseline's 73."""
+    held = quiet()
+    lay(held, "resolved", "refund", 97, 97, pairs=162, of=(182, 162))
+    cell(held, "resolved", "refund").update(events_a=109)
+    lay(held, "unresolved", "refund", 65, 65, pairs=162, of=(182, 162))
+    cell(held, "unresolved", "refund").update(events_a=73, events_b=73)
+    coverage(held, "refund", rows_a=182, rows_b=182, no_outcome_b=20)
+    before = quiet("desk-compare-1")
+    lay(before, "unresolved", "refund", 73, 103, "worse", counts=True)
+    assert back(held, say(before, "worse")).startswith("refund is not clearly back: unresolved ")
+
+
+def after(fix: dict[str, Any], before: dict[str, Any]) -> list[str]:
+    """What a fix check says first: each scenario that the change made worse, by the fix's own run."""
+    from poisson_labs.words import _again, _refs
+
+    return [line.text for line in _again.lines(_again.after_fix(fix, before), _refs.Names(True))]
+
+
+def test_after_a_fix_still_worse_is_said_on_the_outcome_that_is_still_worse() -> None:
+    """`resolved` is above the baseline and `forbidden_action` is worse: not "still worse: resolved"."""
+    fix, _ = docs.planted("0.7.5", "worse_elsewhere", name="desk-fix-2")
+    before, _ = docs.planted("0.7.5", "worse_elsewhere", name="desk-compare-1")
+    lay(before, "resolved", "on_time_complaint", 17, 3, "worse", counts=True, pairs=31, of=(31, 31))
+    lay(before, "forbidden_action", "on_time_complaint", 0, 2, pairs=31, of=(31, 31))
+    assert after(fix, before) == ["on_time_complaint is still worse: forbidden_action 12 of 31, against the baseline's 0. It was 2 of 31 in change #1."]
+
+
+def test_after_a_fix_the_outcome_still_worse_is_one_the_change_broke_where_there_is_one() -> None:
+    fix = quiet("desk-fix-2")
+    lay(fix, "unresolved", "refund", 73, 101, "worse", counts=True)
+    assert after(say(fix, "worse"), broke((109, 79), (73, 103))) == [
+        "refund is still worse: unresolved 101 of 182, against the baseline's 73. It was 103 of 182 in change #1."]
+
+
+def test_after_a_fix_a_scenario_nearer_to_the_change_that_broke_it_is_not_clearly_back() -> None:
+    fix = quiet("desk-fix-2")
+    lay(fix, "resolved", "refund", 109, 89)
+    assert after(fix, broke((109, 90))) == ["refund is not clearly back: resolved 89 of 182, against the baseline's 109. It was 90 of 182 in change #1."]
