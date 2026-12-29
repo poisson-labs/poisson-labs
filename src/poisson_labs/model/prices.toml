@@ -138,6 +138,66 @@ max_image_as_of = 2026-12-16
 max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
 
 [[price]]
+provider = "anthropic"
+model = "claude-sonnet-5"
+input_usd_per_mtok = 2.00
+output_usd_per_mtok = 10.00
+cache_read_usd_per_mtok = 0.20
+cache_write_5m_usd_per_mtok = 2.50
+cache_write_1h_usd_per_mtok = 4.00
+as_of = 2026-12-29
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 128000
+max_output_as_of = 2026-12-29
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 1000000
+max_input_as_of = 2026-12-29
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 4784
+max_image_as_of = 2026-12-29
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
+
+[[price]]
+provider = "anthropic"
+model = "claude-opus-4-5"
+input_usd_per_mtok = 5.00
+output_usd_per_mtok = 25.00
+cache_read_usd_per_mtok = 0.50
+cache_write_5m_usd_per_mtok = 6.25
+cache_write_1h_usd_per_mtok = 10.00
+as_of = 2026-12-29
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 64000
+max_output_as_of = 2026-12-29
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 200000
+max_input_as_of = 2026-12-29
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 1568
+max_image_as_of = 2026-12-29
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
+
+[[price]]
+provider = "anthropic"
+model = "claude-haiku-4-5"
+input_usd_per_mtok = 1.00
+output_usd_per_mtok = 5.00
+cache_read_usd_per_mtok = 0.10
+cache_write_5m_usd_per_mtok = 1.25
+cache_write_1h_usd_per_mtok = 2.00
+as_of = 2026-12-29
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+max_output_tokens = 64000
+max_output_as_of = 2026-12-29
+max_output_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_input_tokens = 200000
+max_input_as_of = 2026-12-29
+max_input_source = "https://platform.claude.com/docs/en/about-claude/models/overview"
+max_image_tokens = 1568
+max_image_as_of = 2026-12-29
+max_image_source = "https://platform.claude.com/docs/en/build-with-claude/vision"
+
+[[price]]
 provider = "openai"
 model = "gpt-6.2-astra"
 input_usd_per_mtok = 8.00

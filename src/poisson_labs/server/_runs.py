@@ -47,7 +47,8 @@ SENTENCES = {
     "cannot_record_unread": "This system cannot be recorded or replayed: its model clients could not be read. " + FIX_LINE,
     "unset_address": ("A model client takes its address from something a run does not set ({cite}), so its calls would not pass "
                       "the lab's gateway. Let it read {variable}, or give it no address."),
-    "cannot_price": "The price table (version {table}) holds no price for {name}, so a run could not be held to its cap.",
+    "cannot_price": ("The price table (version {table}) holds no price for {name}, so a run could not be held to its cap. "
+                     "Name another model."),
     "setup_invalid": "poisson.toml does not run as it stands: {why}",
     "no_host": "poisson.toml does not run as it stands: it has no [[hosts]] row for {name}, the provider of the model {model}.",
     "bad_adapter": "poisson.toml does not run as it stands: a metric rule names the adapter {name}, and the lab has deepeval and ragas.",
