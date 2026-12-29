@@ -1,5 +1,8 @@
 """What a finished run says of its conversations beside the count of their outcomes.
 
+A first run has one conversation of each customer, so with few of them each is named with its
+outcome.
+
 A rule on a tool is read from the tool calls the run recorded. An agent that runs its own tools can
 leave none, and its rule then never matches, or always does. A run with such a rule and no recorded
 tool call says that the rule could not be read. That a model asked for a tool does not prove that it
@@ -8,12 +11,16 @@ ran, so no rule is read from that.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from poisson_labs import _scored as said
 from poisson_labs.runs import _spec as specs
+from poisson_labs.runs import _store as stores
 
+#: The most customers whose outcomes are given one by one.
+MOST_NAMED = 10
 #: The rules that read a conversation's tool calls.
 ON_A_TOOL = ("tool_called", "tool_not_called")
 
@@ -29,6 +36,25 @@ def _lab(row: Mapping[str, Any]) -> Mapping[str, Any]:
 def _outcome(row: Mapping[str, Any]) -> str | None:
     held = row.get("outcome")
     return held if isinstance(held, str) and held else None
+
+
+def one_by_one(rows: Rows, doc: Mapping[str, Any]) -> list[str]:
+    """What a first run says under its count of outcomes: a line for each customer when there are two
+    to ten, in the setup's order."""
+    customers: dict[str, list[Mapping[str, Any]]] = {one: [] for one in specs.scenario_ids(dict(doc))}
+    for row in rows or []:
+        if _outcome(row) is None:
+            continue
+        customers.setdefault(str(stores.scenario_of(dict(row))), []).append(row)
+    customers = {one: held for one, held in customers.items() if held}
+    if not 1 < len(customers) <= MOST_NAMED:
+        return []
+    lines = []
+    for one, held in customers.items():
+        counts = Counter(said.shown(str(_outcome(row))) for row in held)
+        how = [outcome if len(held) == 1 else f"{outcome} {n} of {len(held)}" for outcome, n in counts.most_common()]
+        lines.append(said.CUSTOMER.format(customer=said.shown(one), ended=", ".join(how)))
+    return lines
 
 
 def unread_rules(rows: Rows, doc: Mapping[str, Any], other: Callable[[], Rows] | None = None) -> str | None:
@@ -55,4 +81,4 @@ def of_both(sides: Sequence[str | None]) -> str | None:
     return sides[0] if len(sides) == 2 and None not in sides else None
 
 
-__all__ = ["of_both", "unread_rules"]
+__all__ = ["MOST_NAMED", "of_both", "one_by_one", "unread_rules"]

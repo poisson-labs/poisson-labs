@@ -1082,6 +1082,10 @@ class Worker:
             if ended is not None:
                 fields["result"]["sentence"] = ended
                 line = f"{line} {ended}"
+            if each := endings.one_by_one(rows, doc):
+                fields["result"]["each"] = each
+                for one in each:
+                    lab.log(name, one)
         elif kind == "compare" and (status == "done" or fields.get("stop_reason") == "cap") and run_id is not None:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,

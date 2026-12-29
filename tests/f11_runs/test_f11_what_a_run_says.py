@@ -1,7 +1,8 @@
-"""What a finished run says of its conversations beside the count of their outcomes: a rule on a tool
-that could not be read because no tool call was recorded.
+"""What a finished run says of its conversations beside the count of their outcomes: which customer
+ended how when there are few, and a rule on a tool that could not be read because no tool call was
+recorded.
 
-It is in the job's result and in its log, and is printed under the result by `poisson approve` and
+Each is in the job's result and in its log, and is printed under the result by `poisson approve` and
 by the chat.
 """
 
@@ -13,9 +14,32 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
+import f11_system as system
 import pytest
 
 UNREAD = "The rule on {} could not be read: no tool call of this agent was recorded."
+OUTCOMES = {"success": "resolved", "failure": ["unresolved", "max_turns"], "default": "max_turns"}
+#: Who the customer is, and what it writes after the agent's first reply.
+WRITES = {"content": "Thanks. [END goal met]", "leaves": "This is useless. [END gave up]", "goes-on": "And another thing"}
+RULES = [{"outcome": "resolved", "when": "ended", "value": "goal_met"}, {"outcome": "unresolved", "when": "ended", "value": "gave_up"}]
+
+
+def customers(worlds: Any, *people: tuple[str, str], horizon: int = 2, version: int = 2) -> Any:
+    """A system whose scenarios are these customers, each `(id, who it is)`."""
+    scenarios = [{"id": one, "input": "alpha", "persona": who, "goal": "Get help."} for one, who in people]
+    conversation = {"turn_target": "agent.app:turn", "horizon": horizon, "simuser_model": system.CUSTOMER_MODEL, "customer_version": version}
+    world = worlds(system_options={"instrument": (), "conversation": conversation, "t_unit": "turns", "horizon": horizon, "scenarios": scenarios,
+                                   "outcomes": OUTCOMES, "rules": RULES if version == 2 else [{"outcome": "resolved", "when": "turns_at_most", "value": 1}]})
+
+    def say(got: Any) -> str:
+        prompt = got.json["messages"][0]["content"]
+        if "Who you are: " not in prompt:
+            return "reply to: " + got.json["messages"][-1]["content"]
+        said = WRITES[prompt.split("Who you are: ", 1)[1].split("\n", 1)[0]]
+        return "[DONE]" if version == 1 and "[END" in said else said
+
+    world.provider.say = say
+    return world
 
 
 def smoke(world: Any, *scenarios: str) -> dict[str, Any]:
@@ -58,12 +82,48 @@ def in_the_chat(job: Mapping[str, Any]) -> list[str]:
     return shown
 
 
+# --- each customer --------------------------------------------------------------------------------
+
+
+def test_a_first_run_of_several_customers_names_each_with_its_outcome(worlds: Any) -> None:
+    world = customers(worlds, ("refund-used", "content"), ("refund-unused", "leaves"), ("change-date", "content"))
+    job = smoke(world, "refund-used", "refund-unused", "change-date")
+    said = ["refund-used  resolved", "refund-unused  unresolved", "change-date  resolved"]
+    assert job["result"]["sentence"] == "2 of 3 conversations ended resolved; 1 of 3 conversations ended unresolved."
+    assert job["result"]["each"] == said
+    assert [line for line in world.log(job["name"]) if line in said] == said
+    for lines in (printed(world, job), in_the_chat(job)):
+        assert [line for line in lines if line in said] == said, lines
+
+
 def row(scenario: str, outcome: str | None, **lab: Any) -> dict[str, Any]:
     return {"config": {"scenario": scenario}, "outcome": outcome, "t": lab.pop("t", 1.0), "horizon": 8, "meta": {"lab": {"tools_called": [], "ended": None, **lab}}}
 
 
 def setup(*scenarios: str, **tables: Any) -> dict[str, Any]:
     return {"scenarios": [{"id": one} for one in scenarios], "conversation": {"horizon": 8}, "sweep": {"t_unit": "turns", "horizon": 8}, **tables}
+
+
+def test_from_two_customers_to_ten_are_named_and_one_or_eleven_are_not() -> None:
+    from poisson_labs.server import _ended as ended
+
+    many = [f"customer-{n}" for n in range(1, 12)]
+    for n in (1, 2, 10, 11):
+        lines = ended.one_by_one([row(one, "resolved") for one in reversed(many[:n])], setup(*many))
+        assert lines == ([f"{one}  resolved" for one in many[:n]] if n in (2, 10) else []), n
+
+
+def test_a_customer_with_no_outcome_is_not_given_one_and_one_with_two_conversations_is_counted() -> None:
+    from poisson_labs.server import _ended as ended
+
+    rows = [row("a", "resolved"), row("a", "unresolved"), row("b", "resolved"), row("b", "resolved"), row("c", None)]
+    assert ended.one_by_one(rows, setup("a", "b", "c")) == ["a  resolved 1 of 2, unresolved 1 of 2", "b  resolved 2 of 2"]
+    assert ended.one_by_one(None, setup("a")) == ended.one_by_one([], setup("a")) == []
+
+
+def test_a_full_run_names_no_customer(worlds: Any) -> None:
+    world = customers(worlds, ("refund-used", "content"), ("refund-unused", "leaves"))
+    assert "each" not in world.baseline()["result"]
 
 
 # --- a rule on a tool -----------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""The sentences about how conversations were scored.
+"""The sentences about how conversations were scored, and how they ended.
 
 The local server writes them, and the terminal, the chat and the MCP server show them as they are. No
 line of the MCP server's holds a name read from the repo, so `unnamed` gives the same sentence without
@@ -24,6 +24,7 @@ JUDGE_AT_COMMIT = ("The code a rule calls is not the same at that commit as it w
 UNREAD = "The rule on {tool} could not be read: no tool call of this agent was recorded."
 UNREAD_MORE = "The rules on {tools} could not be read: no tool call of this agent was recorded."
 UNREAD_UNNAMED = "A rule on a tool could not be read: no tool call of this agent was recorded."
+CUSTOMER = "{customer}  {ended}"
 
 _NAMED_OUTCOMES = re.compile(re.escape(OUTCOMES).replace(re.escape(": {what}"), "(: .+)"), re.DOTALL)
 
@@ -50,4 +51,4 @@ def unnamed(sentence: str) -> str:
     return sentence if held is None else sentence[: held.start(1)] + sentence[held.end(1):]
 
 
-__all__ = ["JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]
+__all__ = ["CUSTOMER", "JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]
