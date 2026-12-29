@@ -1209,8 +1209,10 @@ def _job_result(api: client.Api, job: Mapping[str, Any], asked: Mapping[str, Any
     log = _log(api, str(job["name"])) if asked.get("log") is True else None
     named = {"progress": dict(progress) if progress is not None else None, "started": _started(job), "stop_reason": job.get("stop_reason"),
              "finding": finding, "poll_after_s": POLL if status in ("queued", "running") else None, "log": log}
-    for about in ("call_limit", "any_answer"):
+    for about in ("call_limit", "rule_unread", "any_answer"):
         said = _get(job.get("result"), about)
+        if about == "rule_unread" and said:
+            said = scored.UNREAD_UNNAMED            # the tool's name is in the job's own document
         if isinstance(said, str) and said and not any(line["about"] == about for line in lines):
             lines = [*lines, _line(about, said)]
     answer = _answer(headline or DONE_RUN, lines, word=word, open=_page(api, job.get("system"), job.get("name")))

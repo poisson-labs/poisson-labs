@@ -19,6 +19,12 @@ RULES = ("The rules in poisson.toml are not the ones the baseline was scored wit
 JUDGE_AT_COMMIT = ("The code a rule calls is not the same at that commit as it was for the baseline, so a difference could come from "
                    "the rules and not from your agent.")
 
+# --- what a finished run says beside its count of outcomes -------------------------------------------
+
+UNREAD = "The rule on {tool} could not be read: no tool call of this agent was recorded."
+UNREAD_MORE = "The rules on {tools} could not be read: no tool call of this agent was recorded."
+UNREAD_UNNAMED = "A rule on a tool could not be read: no tool call of this agent was recorded."
+
 _NAMED_OUTCOMES = re.compile(re.escape(OUTCOMES).replace(re.escape(": {what}"), "(: .+)"), re.DOTALL)
 
 
@@ -33,10 +39,15 @@ def listed(names: list[str]) -> str:
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
+def unread(tools: list[str]) -> str:
+    """The sentence for rules on these tools, in a run that recorded no tool call."""
+    return UNREAD.format(tool=listed(tools)) if len(tools) == 1 else UNREAD_MORE.format(tools=listed(tools))
+
+
 def unnamed(sentence: str) -> str:
     """A sentence with no outcome's name in it; any other as it is."""
     held = _NAMED_OUTCOMES.fullmatch(sentence)
     return sentence if held is None else sentence[: held.start(1)] + sentence[held.end(1):]
 
 
-__all__ = ["JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "listed", "shown", "unnamed"]
+__all__ = ["JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]

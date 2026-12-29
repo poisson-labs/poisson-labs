@@ -30,6 +30,7 @@ from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _core as core
 from poisson_labs.runs import _spec as specs
 from poisson_labs.runs import _store as stores
+from poisson_labs.server import _ended as endings
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
 from poisson_labs.server import _measured as measured
@@ -110,6 +111,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
     limits: list[str] = []            # what a side's conversations stopped at their limit say
+    unread: list[str | None] = []     # and what each says of a rule on a tool that it could not read
 
     # The code of each side that runs a commit, exported into the job's own folder before either
     # side runs: a side that could not be made after the other ran would have been paid for, with
@@ -274,6 +276,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
         if (limited := jobs.call_limit(rows)) is not None:
             lab.log(name, limited)
             limits.append(limited)
+        unread.append(endings.unread_rules(rows, doc))
 
         if why == jobs.NO_AGENT_STEP or (looked_at and why is None and jobs.uncaptured(first)):
             # The first conversation is kept as it came out; nothing after it was paid for.
@@ -338,7 +341,7 @@ def _work(worker: Any, name: str, held: dict[str, Any]) -> Ending:
     said = lab.verdict_of(held)
     return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("exp", held), "name": name,
                                       "verdict": said["verdict"], "sentence": said["sentence"],
-                                      **jobs.notes(held, limits[0] if limits else None)}}, "The experiment finished."))
+                                      **jobs.notes(held, limits[0] if limits else None, endings.of_both(unread))}}, "The experiment finished."))
 
 
 def session_close(session: Any) -> None:
