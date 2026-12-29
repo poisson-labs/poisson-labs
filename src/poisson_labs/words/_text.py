@@ -149,20 +149,27 @@ TRACE_NOT_COMPARED = "Trace could not compare where this scenario's conversation
 TRACE_DIFFERENT = "Trace: where they end is different; runs die {direction} in the change than in the baseline (log-rank, p = {p})."
 TRACE_NO_DIFFERENCE = "Trace: no significant difference in where they end (p = {p}); it could not have detected a hazard ratio below {hr}."
 TRACE_TOO_SMALL = "Trace: too small to tell where they end; it could not have detected a hazard ratio below {hr}, and {asked} was asked for."
-#: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's range did,
-#: and not the limit. `{level}` is the range's own, "95% ", or nothing where Trace does not give it.
+#: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's test did, or
+#: its range, and not the limit. `{level}` is the range's own, "95% ", or nothing where Trace does not
+#: give it.
+TRACE_TEST = "Trace: different. {way} The {level}range of the per-step failure rate is {range} (log-rank, p = {p})."
 TRACE_INSIDE = "Trace: no significant difference. The {level}range of the per-step failure rate, {range}, lies inside the {asked}-fold change asked for."
 TRACE_REACHES = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, still reaches a {asked}-fold {way}."
 TRACE_FEW = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, rests on too few conversations to rule out a {asked}-fold change."
 #: The verdict and what decided it -> the line.
 TRACE_RANGED: Mapping[tuple[str | None, str | None], str] = MappingProxyType(
     {
+        ("different", "test"): TRACE_TEST,
         ("no significant difference", "range"): TRACE_INSIDE,
         ("too small to tell", "range"): TRACE_REACHES,
         ("too small to tell", "floor"): TRACE_FEW,
     }
 )
 TRACE_NO_VARIANCE = "Trace: too small to tell. These conversations give Trace's test no way to tell the two rates apart."
+#: Which way a difference goes, by Trace's counts.
+FAILS_MORE = "Over all steps, conversations still running fail more often in the change than in the baseline."
+FAILS_LESS = "Over all steps, conversations still running fail less often in the change than in the baseline."
+COUNTS_LEVEL = "The baseline has as many failures as Trace expected, so the counts do not say which way."
 #: The range itself. One with no upper end, and one that starts at 0, are said as such.
 RANGE = "{low} to {high} times the baseline's"
 RANGE_FROM = "from {low} times the baseline's up"

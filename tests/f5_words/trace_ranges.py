@@ -2,7 +2,8 @@
 that settled the verdict, and without it, as every Trace up to 0.7.0 writes it.
 
 The documents that name what decided are built by hand from Trace's published keys, one for each way
-a comparison can end. `ranged` gives them; `SETTLED` holds one of each with the line it is read out as.
+a comparison can end. `ranged` gives them; `DIFFERENT` and `SETTLED` hold one of each with the line it
+is read out as.
 """
 
 from __future__ import annotations
@@ -31,12 +32,33 @@ def ranged(verdict: str, decided_by: str | None, low: float | None, high: float 
             "mde_hazard_ratio": limit, "max_mde_hr": asked, "verdict": verdict, "decided_by": decided_by, "guidance": guidance}
 
 
+MORE_OFTEN = ranged("different", "test", 1.1406, 1.9792, ratio=1.5, p=0.00197, limit=1.412, observed=60.0, expected=75.0)
+LESS_OFTEN = ranged("different", "test", 0.4418, 0.8127, ratio=0.6, p=0.0008, limit=1.61, observed=75.0, expected=60.0)
+NONE_BEFORE = ranged("different", "test", 4.7702, None, ratio=None, p=2.3e-08, limit=None, observed=0.0, expected=11.5)
+NONE_AFTER = ranged("different", "test", 0, 0.2096, ratio=0, p=2.3e-08, limit=None, observed=23.0, expected=11.5)
+
 NO_DIFFERENCE = ranged("no significant difference", "range", 0.8381, 1.4177, ratio=1.0901)
 REACHES_A_RISE = ranged("too small to tell", "range", 0.8381, 1.4177, ratio=1.0901, asked=1.3)
 REACHES_A_FALL = ranged("too small to tell", "range", 0.24405, 1.12129, ratio=0.5714, asked=1.2, p=0.094, limit=None, observed=9.0, expected=7.4)
 REACHES_EITHER = ranged("too small to tell", "range", 0.5512, 1.9014, ratio=1.0237, p=0.871, limit=2.281)
 BY_THE_FLOOR = ranged("too small to tell", "floor", 0.4217, 2.3683, ratio=1.0, asked=3, p=1.0, limit=16.55, observed=7.0, expected=7.0)
 NO_VARIANCE = ranged("too small to tell", None, None, None, ratio=None, p=1.0, limit=None, observed=20.0, expected=20.0)
+
+#: Each way a comparison ends in a difference, and the line it is read out as.
+DIFFERENT: dict[str, tuple[dict[str, Any], str]] = {
+    "more often": (MORE_OFTEN, (
+        "Trace: different. Over all steps, conversations still running fail more often in the change than in the baseline. The 95% range of the "
+        "per-step failure rate is 1.14 to 1.98 times the baseline's (log-rank, p = 0.002).")),
+    "less often": (LESS_OFTEN, (
+        "Trace: different. Over all steps, conversations still running fail less often in the change than in the baseline. The 95% range of the "
+        "per-step failure rate is 0.44 to 0.81 times the baseline's (log-rank, p = 8.0e-04).")),
+    "no failure before": (NONE_BEFORE, (
+        "Trace: different. Over all steps, conversations still running fail more often in the change than in the baseline. The 95% range of the "
+        "per-step failure rate is from 4.77 times the baseline's up (log-rank, p = 2.3e-08).")),
+    "no failure after": (NONE_AFTER, (
+        "Trace: different. Over all steps, conversations still running fail less often in the change than in the baseline. The 95% range of the "
+        "per-step failure rate is from 0 to 0.21 times the baseline's (log-rank, p = 2.3e-08).")),
+}
 
 #: Each way a comparison ends without a difference, and the line it is read out as.
 SETTLED: dict[str, tuple[dict[str, Any], str]] = {

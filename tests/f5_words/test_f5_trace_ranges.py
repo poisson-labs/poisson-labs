@@ -61,6 +61,11 @@ def test_a_null_limit_changes_nothing(case: str) -> None:
     assert traces_line({**compared, "mde_hazard_ratio": None}) == line
 
 
+def test_a_figure_that_is_not_in_the_line_is_not_asked_of_the_document() -> None:
+    held = {**r.NO_DIFFERENCE, "p": None, "hazard_ratio": None, "guidance": None, "observed_a": None, "direction": None}
+    assert traces_line(held) == r.SETTLED["no significant difference"][1]
+
+
 @pytest.mark.parametrize(("level", "said"), [(0.99, "The 99% range of"), (0.975, "The 97.5% range of"), (0.9299999999999999, "The 93% range of"),
                                              (0.999999, "The 99.9999% range of"), (None, "The range of")])
 @pytest.mark.parametrize("case", ["no significant difference", "too small, a rise", "too small, by the floor"])
