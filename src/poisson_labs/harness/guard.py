@@ -188,18 +188,26 @@ def _hold_loader(module: Any) -> None:
 class _WhenLoaded:
     """Stands first among the finders. It finds nothing itself: when the agent imports
     python-dotenv's module, the other finders find it, and it is held once it has been run and
-    before the agent has it."""
+    before the agent has it. A finder that asks every finder in its turn, as this one does, is
+    given no second look."""
+
+    def __init__(self) -> None:
+        self._looking = threading.local()
 
     def find_spec(self, name: str, path: Any = None, target: Any = None) -> Any:
-        if name != ENV_FILE_LOADER:
+        if name != ENV_FILE_LOADER or getattr(self._looking, "now", False):
             return None
-        for finder in list(sys.meta_path):
-            look = getattr(finder, "find_spec", None)
-            spec = look(name, path, target) if look is not None and not isinstance(finder, _WhenLoaded) else None
-            if spec is not None:
-                self._hold_after(spec.loader)
-                return spec
-        return None
+        self._looking.now = True
+        try:
+            for finder in list(sys.meta_path):
+                look = getattr(finder, "find_spec", None)
+                spec = look(name, path, target) if look is not None else None
+                if spec is not None:
+                    self._hold_after(spec.loader)
+                    return spec
+            return None
+        finally:
+            self._looking.now = False
 
     @staticmethod
     def _hold_after(loader: Any) -> None:

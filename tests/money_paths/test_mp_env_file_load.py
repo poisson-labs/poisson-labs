@@ -217,6 +217,31 @@ def test_the_loader_is_held_as_the_agents_import_loads_it_and_not_loaded_before(
         assert [os.environ[name] for name in ("MP_REGION", "MP_TONE")] == ["run", "file"], again
 
 
+def test_two_copies_of_the_guard_in_one_process_do_not_ask_each_other_for_ever(guard: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A process that loads the lab a second time has two finders, one from each copy. The
+    loader is still found, and the copy that was loaded last holds it."""
+    import importlib.util
+    import os
+
+    with_no_loader_yet(monkeypatch)
+    spec = importlib.util.spec_from_file_location(guard.__name__, guard.__file__)
+    assert spec is not None and spec.loader is not None
+    second: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(second)
+    guard.hold_env_files()
+    second.hold(["MP_REGION"])
+    second.hold_env_files()
+    assert len([finder for finder in sys.meta_path if type(finder).__name__ == "_WhenLoaded"]) == 2
+    file = tmp_path / "settings"
+    file.write_text("MP_REGION=file\nMP_TONE=file\n", encoding="utf-8")
+    for name in ("MP_REGION", "MP_TONE"):
+        monkeypatch.setenv(name, "run")
+    from dotenv import load_dotenv
+
+    assert load_dotenv(file, override=True) is True
+    assert [os.environ[name] for name in ("MP_REGION", "MP_TONE")] == ["run", "file"]
+
+
 def test_a_module_of_the_agents_own_by_that_name_is_left_as_it_is(guard: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `dotenv.py` of the agent's own is its code: it is not replaced, and it does not stop a run."""
     with_no_loader_yet(monkeypatch)
