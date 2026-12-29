@@ -774,21 +774,26 @@ def texts_of(spans: list[dict[str, Any]]) -> dict[int, tuple[Any, Any]]:
     return out
 
 
+def answers_kept(row: dict[str, Any]) -> list[str]:
+    """What a conversation's record says the customer was told, turn by turn. It is written only
+    where text is kept (`[capture] content`), and an earlier version wrote none."""
+    meta = row.get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    told = lab.get("answers") if isinstance(lab, dict) else None
+    return told if isinstance(told, list) and all(isinstance(one, str) for one in told) else []
+
+
 def answers_told(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[dict[str, Any]]) -> list[tuple[int | None, dict[str, Any] | None, str]]:
     """What the customer was told in each turn whose last text is something else, as `(step, span,
     answer)`. A turn is what runs between two messages of the customer. The run's record holds
-    what each turn answered (`meta.lab.answers`) where text is kept; an earlier version kept none.
+    what each turn answered (`answers_kept`).
 
     A turn whose last text is the answer, to a few words, is left out: that call's output says it.
     `span` is the model call that wrote the answer among other text, or before another call wrote
     something else, and `step` that call's, counted from 0. `span` is `None` where no model wrote
     the answer: the agent's own code did, and `step` is the last of the turn, or `None` for a turn
     of no step. `_wrote` is the rule between the two."""
-    meta = row.get("meta")
-    lab = meta.get("lab") if isinstance(meta, dict) else None
-    told = lab.get("answers") if isinstance(lab, dict) else None
-    if not isinstance(told, list) or not all(isinstance(one, str) for one in told):
-        return []
+    told = answers_kept(row)
     place = {id(span): n for n, span in enumerate(spans)}
     customers = [n for n, span in enumerate(spans) if is_customer_turn(span)]
     turn_of = [sum(1 for at in customers if at < place[id(step)]) for step in steps]

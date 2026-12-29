@@ -809,7 +809,8 @@ class Lab:
     def rows_read(self, folder: Path, entry: dict[str, Any]) -> dict[str, Any]:
         """What a run's stored rows say that Prove's `runs/1` does not, read through Prove's own
         reader: `steps` when a conversation holds a step of the agent's among its stored spans, `text` when a span holds a prompt
-        or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
+        or an output (its own, or a model call's messages in its attributes) or its record holds
+        what the customer was told, and `rows`, how many there are (`None` when they cannot be read). A
         finished run's rows do not change, so its answer is kept for as long as Prove lists the
         run the same way and the run's folder in the store holds the same files, unchanged
         (`run_state`). One that is not finished is read again when there is more of it."""
@@ -825,6 +826,7 @@ class Lab:
             return {"steps": False, "text": False, "rows": None}
         steps = text = False
         for row in rows:
+            text = text or bool(tools.answers_kept(row))
             spans = tools.spans_of(row)
             if spans is None:
                 continue
