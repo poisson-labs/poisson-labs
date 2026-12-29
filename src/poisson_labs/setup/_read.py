@@ -143,6 +143,8 @@ class Read:
     model_cites: list[str] = field(default_factory=list)
     #: The environment variables the entry's calls read a model's name from.
     model_variables: set[str] = field(default_factory=set)
+    #: Whether `model` is only what such a variable falls back to: what runs when nobody chose one.
+    model_default: bool = False
     result_kind: str | None = None
     tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
     #: The lines that give tools the read could not name all of.
@@ -152,6 +154,11 @@ class Read:
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
     services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
     paths: list[str] = field(default_factory=list)
+    #: Every file of the folder the entry is found to use, the files read in the folder, and those of
+    #: them no path is named for (`_brought`).
+    used: list[str] = field(default_factory=list)
+    listed: tuple[str, ...] = ()
+    apart: set[str] = field(default_factory=set)
     #: The files `paths` names beyond the entry's own and its tools', and the folders named in their
     #: place: `(the path, whether it is a folder, the lines it was read at)`. One outside this
     #: folder, elsewhere in the checkout, starts with `..`.
@@ -320,6 +327,7 @@ def _entry(found: Read, reader: Any) -> None:
     named = list(dict.fromkeys(m for m, _ in models))
     if len(named) == 1:
         found.model = models[0][0]
+        found.model_default = all(_defaults_only(reader, call) for function in candidates for call in function.calls)
         found.model_cites = sorted({c for _, cites in models for c in cites}, key=_cite_order)
     elif several:
         found.models_shown = [(name, sorted({c for m, cites in models if m == name for c in cites}, key=_cite_order)) for name in named]
@@ -380,6 +388,7 @@ def _entry(found: Read, reader: Any) -> None:
         for host, line in function.http:
             services.setdefault(host, cite(function.module.rel, line))
     found.services = sorted(services.items())
+    found.used = sorted(modules)
     found.paths = sorted({rel.split("/", 1)[0] for rel in modules})
 
 
@@ -421,6 +430,7 @@ def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
             elif found.place and not found.from_top(rel).startswith("../"):
                 far.setdefault(rel, cites)
     own = found.paths
+    found.used, found.listed, found.apart = sorted({*found.used, *held}), files.files, apart
     held = {rel: cites for rel, cites in held.items() if not under(rel, own)}
     beside = listing.beside(root, found.place, [found.from_top(rel) for rel in far]) if far else set()
     for name in _named(sorted(held), files.files, apart):
@@ -429,6 +439,23 @@ def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
         found.brought.append((name, name not in held, list(dict.fromkeys(lines))))
     found.brought += [(rel, False, cites) for rel, cites in sorted(far.items()) if found.from_top(rel) in beside]
     found.paths = sorted([*own, *[name for name, _, _ in found.brought]], key=found.from_top)
+
+
+def beside_others(found: Read, theirs: list[str]) -> list[str]:
+    """`paths` without what other parts declare, `theirs` as counted from the checkout's top. A
+    folder that holds a file of theirs is named by the files in it that the agent uses and no other
+    part has."""
+    out: list[str] = []
+    for one in found.paths if "." not in theirs else []:
+        name = found.from_top(one)
+        if under(name, theirs):
+            continue
+        if not any(under(path, [name]) for path in theirs):
+            out.append(one)
+            continue
+        others = {rel for rel in found.listed if under(rel, [one]) and under(found.from_top(rel), theirs)}
+        out += _named([rel for rel in found.used if under(rel, [one]) and rel not in others], found.listed, found.apart | others)
+    return sorted(dict.fromkeys(out), key=found.from_top)
 
 
 def under(rel: str, paths: list[str]) -> bool:
@@ -497,6 +524,15 @@ def _conversation_models(reader: Any, call: Any) -> tuple[list[tuple[str, list[s
     if len(guard_texts) == 1:
         return [(name, cites + [c for cs in guard_fallbacks.values() for c in cs]) for name, cites in guard_texts.items()], []
     return list((guard_texts or guard_fallbacks).items()), []
+
+
+def _defaults_only(reader: Any, call: Any) -> bool:
+    """Whether the models of a call are each only what an environment variable falls back to. A
+    conversation's are its own agents', and its guardrails' where none of its own names one."""
+    agents = reader.reached(call) if call.starts else []
+    reads = [agent.read for _, agent in agents if agent.read is not None] or \
+        [agent.read for _, agent in reader.guards(agents) if agent.read is not None] if call.starts else [call.model]
+    return all(one is None or one.env is not None for one in reads)
 
 
 def _roots(found: Read, reader: Any) -> None:
