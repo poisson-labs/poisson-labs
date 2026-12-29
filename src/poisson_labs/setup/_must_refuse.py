@@ -84,30 +84,27 @@ def refused(outcomes: Any, held: Any) -> list[str] | None:
     return list(by_id)
 
 
-def without(lines: list[str], tables: Sequence[toml_text.Table], start: int, end: int, gone: set[str]) -> str:
-    """The file's lines from `start` to `end` with the rules above of each scenario in `gone` taken
-    out. A rule naming a scenario that is not there is one no run can load."""
-    out, at = [], start
-    for table in own_rules(lines, tables, gone):
-        if start <= table.start and table.own_end <= end:
-            out.append(toml_text.text_of(lines, at, table.start))
-            at = table.own_end
-            while at < end and not lines[at].strip():
-                at += 1                                # the blank lines that set it apart from the next
-    return "".join([*out, toml_text.text_of(lines, at, end)])
-
-
-def own_rules(lines: list[str], tables: Sequence[toml_text.Table], ids: set[str]) -> list[toml_text.Table]:
-    """The tables that are rules of these customers, as Poisson writes them."""
+def naming(lines: list[str], tables: Sequence[toml_text.Table], gone: set[str]) -> list[tuple[toml_text.Table, bool]]:
+    """The rules, whoever wrote them, that are for a scenario in `gone`, each with whether it is
+    for no other. A rule naming a scenario that is not there is one no run can load."""
     out = []
     for table in tables:
-        if table.path != "rule":
-            continue
-        held = _table(toml_text.text_of(lines, table.start + 1, table.own_end))
-        named, value = held.get("scenarios"), held.get("value")
-        if isinstance(named, list) and len(named) == 1 and named[0] in ids and isinstance(value, str) and held in rules(named, [value]):
-            out.append(table)
+        named = _table(toml_text.text_of(lines, table.start + 1, table.own_end)).get("scenarios") if table.path == "rule" else None
+        if isinstance(named, list) and any(one in gone for one in named if isinstance(one, str)):
+            out.append((table, all(isinstance(one, str) and one in gone for one in named)))
     return out
+
+
+def without(lines: list[str], table: toml_text.Table, alone: bool, gone: set[str], end: int) -> tuple[int, str]:
+    """What is left of one of those rules, and where the lines it stands for end: the rule with the
+    names taken out of it, or nothing of one that is for them alone, with the blank lines, up to
+    `end`, that set it apart from the next."""
+    if not alone:
+        return table.own_end, toml_text.without_names(lines, table, "scenarios", gone)
+    at = table.own_end
+    while at < end and not lines[at].strip():
+        at += 1
+    return at, ""
 
 
 # ---- the question

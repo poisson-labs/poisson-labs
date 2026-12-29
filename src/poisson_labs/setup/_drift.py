@@ -245,14 +245,13 @@ class _Look:
         # The rows in one run and `[axes.scenario]` further down, other tables between them (a
         # file a person laid out: its outcomes and rules under the rows, say). The hunk runs from
         # the first row to the axis, and every line between the two is kept as it is.
-        between: str | None = None
+        between = False
         if run is None and has_rows:
             at = [i for i, t in enumerate(self.tables) if t.path == "scenarios"]
             axis = toml_text.find(self.tables, axes_path, array=False)
             together = at == list(range(at[0], at[-1] + 1))
             if together and len(axis) == 1 and self.tables.index(axis[0]) > at[-1]:
-                run = [*self.tables[at[0]:at[-1] + 1], axis[0]]
-                between = toml_text.text_of(self.lines, run[-2].own_end, axis[0].start)
+                run, between = [*self.tables[at[0]:at[-1] + 1], axis[0]], True
         if run is None:
             return None, "", equal
         rows = {}
@@ -276,17 +275,24 @@ class _Look:
         else:
             changed = [(k, v) for k, v in axes.items() if have_axes.get(k) != v]
             parts.append(toml_text.set_keys(self.lines, axes_table, changed))
-        # The rules that say a customer must be refused go with the customer.
+        # A rule for a customer that is gone goes with it, and one for several loses its name. The
+        # hunk reaches as far as they stand, and every line between is kept as it is.
         gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
-        theirs = [one for one in must_refuse.own_rules(self.lines, self.tables, gone) if one.start >= run[-1].own_end]
-        last = max([run[-1].own_end, *(one.own_end for one in theirs)])
-        after = toml_text.text_of(self.lines, run[-1].own_end, last), must_refuse.without(self.lines, self.tables, run[-1].own_end, last, gone)
-        if between is not None:
+        theirs = must_refuse.naming(self.lines, self.tables, gone)
+        start = min([run[0].start, *(one.start for one, _ in theirs)])
+        end = max([run[-1].own_end, *(one.own_end for one, _ in theirs)])
+        if between:
             rows_text = "\n".join(parts[:-1])
-            rows_text += "" if rows_text.endswith("\n") else "\n"
-            kept = must_refuse.without(self.lines, self.tables, run[-2].own_end, run[-1].start, gone)
-            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]) + after[0], rows_text + kept + parts[-1] + after[1], equal
-        return self.span(run[0], run[-1]) + after[0], "\n".join(parts) + after[1], equal
+            edits = [(run[0].start, run[-2].own_end, rows_text + ("" if rows_text.endswith("\n") else "\n")), (run[-1].start, run[-1].own_end, parts[-1])]
+        else:
+            edits = [(run[0].start, run[-1].own_end, "\n".join(parts))]
+        for one, alone in theirs:
+            until, text = must_refuse.without(self.lines, one, alone, gone, end)
+            edits.append((one.start, until, text))
+        new, at = "", start
+        for first, last, text in sorted(edits):
+            new, at = new + toml_text.text_of(self.lines, at, first) + text, last
+        return toml_text.text_of(self.lines, start, end), new + toml_text.text_of(self.lines, at, end), equal
 
     def outcomes(self) -> tuple[str | None, str, bool]:
         want = self.want.get("outcomes") or {}

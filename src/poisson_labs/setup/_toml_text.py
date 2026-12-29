@@ -10,6 +10,7 @@ read as a table's header.
 from __future__ import annotations
 
 import re
+import tomllib
 from dataclasses import dataclass, field
 
 from . import _render as render
@@ -148,6 +149,42 @@ def comments(text: str) -> list[str]:
         if at is not None:
             out.append(line[at:].rstrip())
     return out
+
+
+#: What an array of texts is made of: a comment, or a text in single or double marks.
+_IN_ARRAY = re.compile(r"""#[^\r\n]*|"(?:\\.|[^"\\])*"|'[^']*'""")
+
+
+def without_names(lines: list[str], table: Table, key: str, gone: set[str]) -> str:
+    """The table's own lines with these texts taken out of the array `key` holds. The other texts,
+    their spacing and the comments stay as they are; a line that held only a text taken out goes."""
+    first, last = table.keys[key]
+    held = tomllib.loads(text_of(lines, table.start + 1, table.own_end))
+    left = [one for one in held[key] if one not in gone]
+    head, value = text_of(lines, table.start, first), text_of(lines, first, last)
+    start = _KEY.match(value).end()  # type: ignore[union-attr]
+    spans = [found for found in _IN_ARRAY.finditer(value, start) if not found.group().startswith("#")]
+    for at in range(len(spans) - 1, -1, -1):
+        if tomllib.loads(f"one = {spans[at].group()}")["one"] not in gone:
+            continue
+        begin, end = spans[at].span()
+        comma = re.compile(r"\s*,[ \t]*").match(value, end)
+        if comma:
+            end = comma.end()
+        elif not any(tomllib.loads(f"one = {one.group()}")["one"] in gone for one in spans[at + 1:]):
+            before = re.compile(r",[ \t]*$").search(value, start, begin)     # the last of them: the comma before it
+            begin = before.start() if before else begin
+        line, after = value.rfind("\n", 0, begin) + 1, value.find("\n", end) + 1
+        if after and line > start and not value[line:begin].strip() and not value[end:after].strip():
+            begin, end = line, after
+        value = value[:begin] + value[end:]
+    new = head + value + text_of(lines, last, table.own_end)
+    try:
+        if tomllib.loads("".join(new.splitlines(keepends=True)[1:])) == {**held, key: left}:
+            return new
+    except tomllib.TOMLDecodeError:
+        pass
+    return set_keys(lines, table, [(key, left)])
 
 
 def _split_trailer(rest: str) -> tuple[str, str]:
