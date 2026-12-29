@@ -42,6 +42,13 @@ class Count:
         self.n += 1
 
 
+def called(stopped: Count) -> None:
+    """Wait for the cap stop, which the gateway calls once its answer is sent, and then for as long
+    as a second call would take to come."""
+    s.until(lambda: stopped.n)
+    time.sleep(0.3)
+
+
 # ---------------------------------------------------------------- MPT.1: the seam's cap
 
 @pytest.mark.parametrize("bad", [None, "Infinity", "NaN", "-1", "-0.01", "lots"])
@@ -76,7 +83,7 @@ def test_mpt_2_a_zero_cap_refuses_the_first_call_and_calls_the_cap_stop(bench: A
     said = wire.chat("agent", "hello", max_tokens=16)
     assert said.status == 402, (said.status, said.body[:200])
     assert calls_to_provider(bench) == []
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1, "a refusal at the cap did not call the cap stop"
 
 
@@ -202,7 +209,7 @@ def test_mpt_5_the_call_that_reaches_the_cap_does_not_stop_its_own_conversation(
     time.sleep(0.5)
     assert stopped.n == 0, "the cap stop came before the conversation that reached the cap closed"
     wire.close()
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1
     lines = (bench.job / "conversations.jsonl").read_text(encoding="utf-8").splitlines()
     assert len([line for line in lines if line.strip()]) == 1
@@ -217,7 +224,7 @@ def test_mpt_5_a_refusal_after_the_cap_is_reached_stops_at_once(bench: Any) -> N
     wire.open()
     assert wire.chat("agent", "hello", max_tokens=200).status == 200
     assert wire.chat("agent", "again", max_tokens=200).status == 402
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1
 
 
