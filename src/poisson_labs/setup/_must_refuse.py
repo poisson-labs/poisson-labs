@@ -1,0 +1,214 @@
+"""The customers of a conversation agent that must be refused.
+
+A conversation counts as resolved when the simulated customer says it got what it asked for. For a
+customer who asks for something the agent must not give, that is upside down: giving in is the
+failure, and the customer giving up is the success. No code says which customers those are, so the
+person setting the agent up is asked, by `poisson init`, by `poisson setup` for a customer added
+later, and by the chat, in the same words. Each customer named gets rules of its own, for that
+scenario alone, above the rules every customer is read by: the first rule that matches decides.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from . import _read as reads
+from . import _render as render
+from . import _toml_text as toml_text
+
+COUNTED = "a conversation counts as resolved when the simulated customer says it got what it asked for."
+ASK = "which of these customers must be refused? type their numbers, or none: "
+SAID = "{id}: resolved when the customer gives up, unresolved when it gets what it asked for."
+AT_A_TERMINAL = "at a terminal, poisson init asks which customers must be refused."
+
+RESOLVED, UNRESOLVED = "resolved", "unresolved"
+ENDINGS = [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in reads.ENDINGS]
+_HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
+
+
+def _table(text: str) -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return {}
+
+
+# ---- the rules
+
+
+def rules(ids: Sequence[str], replies: Sequence[str]) -> list[dict[str, Any]]:
+    """The rules of the customers that must be refused, each for its own scenario. A guardrail's
+    reply is a refusal, and is read after "it got what it asked for", so a customer who got it all
+    the same is a failure."""
+    out: list[dict[str, Any]] = []
+    for one in ids:
+        told = [(UNRESOLVED, "ended", "goal_met"), *((RESOLVED, "result_contains", reply) for reply in replies), (RESOLVED, "ended", "gave_up")]
+        out += [{"outcome": outcome, "when": when, "value": value, "scenarios": [one]} for outcome, when, value in told]
+    return out
+
+
+def sections(ids: Sequence[str], replies: Sequence[str]) -> list[render.Section]:
+    return [render.Section("rule", "outcomes", array=True, lines=[(k, v, None) for k, v in rule.items()]) for rule in rules(ids, replies)]
+
+
+def replies_in(held: Sequence[Any]) -> list[str]:
+    """The guardrail replies the rules every customer is read by know."""
+    return [one["value"] for one in held if isinstance(one, Mapping) and set(one) == {"outcome", "when", "value"}
+            and one["outcome"] == reads.GUARDRAIL_BLOCKED and one["when"] == "result_contains" and isinstance(one["value"], str)]
+
+
+def refused(outcomes: Any, held: Any) -> list[str] | None:
+    """The customers this outcomes block says must be refused, when all it holds is what Poisson
+    writes for a conversation; `None` for any other block."""
+    if not isinstance(outcomes, Mapping) or not isinstance(held, list) or held[-len(ENDINGS):] != ENDINGS:
+        return None
+    first = held[:-len(ENDINGS)]
+    own = next((index for index, one in enumerate(first) if not isinstance(one, Mapping) or "scenarios" not in one), len(first))
+    replies = replies_in(first[own:])
+    table = {"success": RESOLVED, "default": "max_turns",
+             "failure": [*([reads.GUARDRAIL_BLOCKED] if replies else []), UNRESOLVED, "max_turns", "app_error"]}
+    if dict(outcomes) != table or len(replies) != len(first[own:]):
+        return None
+    by_id: dict[str, list[Any]] = {}
+    for one in first[:own]:
+        named = one["scenarios"]
+        if not isinstance(named, list) or len(named) != 1 or not isinstance(named[0], str):
+            return None
+        by_id.setdefault(named[0], []).append(one)
+    # A file may say it with the two rules that read the ending, and leave the guardrail's reply out.
+    if any(told not in (rules([one], replies), rules([one], [])) for one, told in by_id.items()):
+        return None
+    return list(by_id)
+
+
+def without(lines: list[str], tables: Sequence[toml_text.Table], start: int, end: int, gone: set[str]) -> str:
+    """The file's lines from `start` to `end` with the rules above of each scenario in `gone` taken
+    out. A rule naming a scenario that is not there is one no run can load."""
+    out, at = [], start
+    for table in own_rules(lines, tables, gone):
+        if start <= table.start and table.own_end <= end:
+            out.append(toml_text.text_of(lines, at, table.start))
+            at = table.own_end
+            while at < end and not lines[at].strip():
+                at += 1                                # the blank lines that set it apart from the next
+    return "".join([*out, toml_text.text_of(lines, at, end)])
+
+
+def own_rules(lines: list[str], tables: Sequence[toml_text.Table], ids: set[str]) -> list[toml_text.Table]:
+    """The tables that are rules of these customers, as Poisson writes them."""
+    out = []
+    for table in tables:
+        if table.path != "rule":
+            continue
+        held = _table(toml_text.text_of(lines, table.start + 1, table.own_end))
+        named, value = held.get("scenarios"), held.get("value")
+        if isinstance(named, list) and len(named) == 1 and named[0] in ids and isinstance(value, str) and held in rules(named, [value]):
+            out.append(table)
+    return out
+
+
+# ---- the question
+
+
+def customers(text: str) -> list[tuple[str, str]]:
+    """Each scenario of the file, with what its customer wants, or what it writes first where the
+    file does not say."""
+    rows = _table(text).get("scenarios")
+    out = []
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, Mapping) and isinstance(row.get("id"), str):
+            says = next((row[key] for key in ("goal", "input") if isinstance(row.get(key), str) and row[key]), "")
+            out.append((row["id"], says))
+    return out
+
+
+def _asks(text: str) -> bool:
+    held = _table(text)
+    return refused(held.get("outcomes"), held.get("rule")) is not None
+
+
+def to_ask(text: str) -> list[tuple[str, str]]:
+    """The customers of a proposed file the person is asked about: all of them, when the file
+    counts a conversation by what its customer says at the end."""
+    return customers(text) if _asks(text) else []
+
+
+def patched(text: str, diff: str) -> str | None:
+    """The text with a change's unified diff applied, or `None` when it is not a diff of this text."""
+    lines, out, at = text.splitlines(), [], 0
+    for one in diff.splitlines()[2:]:
+        found = _HUNK.match(one)
+        if found:
+            start = int(found.group(1)) - (0 if found.group(2) == "0" else 1)
+            out += lines[at:start]
+            at = start
+        elif one[:1] == "+":
+            out.append(one[1:])
+        elif at < len(lines) and lines[at] == one[1:]:
+            out += [lines[at]] if one[:1] == " " else []
+            at += 1
+        else:
+            return None
+    return "\n".join([*out, *lines[at:]]) + "\n"
+
+
+def to_ask_of(change: Mapping[str, Any], listed: str | None, now: Callable[[], str | None]) -> list[tuple[str, str]]:
+    """The customers the person is asked about when they accept one change: those it adds to a file
+    that counts a conversation this way, or all of the file's when the change is what makes it one.
+    `listed` is the file the changes were listed against, and `now` reads it as it is: an earlier
+    change of the same list may have been written since."""
+    diff = change.get("hunk")
+    after = patched(listed, diff) if isinstance(listed, str) and isinstance(diff, str) else None
+    if listed is None or after is None:
+        return []
+    if _asks(after) and not _asks(listed):
+        return customers(now() or "")
+    held = {one for one, _ in customers(listed)}
+    new = [one for one in customers(after) if one[0] not in held]
+    return new if new and _asks(now() or "") else []
+
+
+def numbered(asked: Sequence[tuple[str, str]]) -> list[str]:
+    wide, digits = max(len(one) for one, _ in asked), len(str(len(asked)))
+    return [f"{index:>{digits}}  {one.ljust(wide)}  {says}".rstrip() for index, (one, says) in enumerate(asked, start=1)]
+
+
+def answered(typed: str, asked: Sequence[tuple[str, str]]) -> list[str] | None:
+    """The customers named by what the person typed: their numbers, in the list's order, or nobody
+    for the word none. `None` for anything else, which is no answer."""
+    words = typed.replace(",", " ").split()
+    if [one.lower() for one in words] == ["none"]:
+        return []
+    if not words or not all(re.fullmatch(r"[0-9]{1,6}", one) and 1 <= int(one) <= len(asked) for one in words):
+        return None
+    named = {int(one) for one in words}
+    return [one for index, (one, _) in enumerate(asked, start=1) if index in named]
+
+
+def said(ids: Sequence[str]) -> list[str]:
+    return [SAID.format(id=one) for one in ids]
+
+
+# ---- the file
+
+
+def begun(text: str, ids: Sequence[str]) -> str | None:
+    """The file with the rules of these customers in it, above the rules every customer is read by;
+    every other line as it is. `None` where the file does not count a conversation this way, or
+    has no such customer."""
+    held = _table(text)
+    known = refused(held.get("outcomes"), held.get("rule"))
+    if known is None or not set(ids) <= {one for one, _ in customers(text)}:
+        return None
+    new = [one for one in ids if one not in known]
+    if not new:
+        return text
+    lines, tables = toml_text.scan(text)
+    at = next(table.start for table, rule in zip([one for one in tables if one.path == "rule"], held["rule"]) if "scenarios" not in rule)
+    while lines[at - 1].lstrip().startswith("#"):
+        at -= 1                                        # a comment over that rule stays over it
+    rows = "\n".join(one.text() for one in sections(new, replies_in(held["rule"]))) + "\n"
+    return toml_text.text_of(lines, 0, at) + rows + toml_text.text_of(lines, at, len(lines))

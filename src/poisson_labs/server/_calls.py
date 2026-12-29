@@ -695,7 +695,7 @@ def waiting_approve(lab: labs.Lab, slug: str) -> str | None:
 
 
 def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
-    data = req.fields(("by", "setup_sha256"))
+    data = req.fields(("by", "setup_sha256", "must_be_refused"))
     slug, folder = lab.system(system)
     # An accept may name the file the change was shown against, by the digest of its bytes. A
     # file that has changed since is refused before anything is written, as the setup PUT
@@ -722,6 +722,16 @@ def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
     after = setups.apply_hunk(setup.text, held["hunk"]) if setup.text is not None else None
     if after is None:
         raise wire.Refuse("refused", "stale")
+    # The customers this change adds that the person said must be refused: their rules are
+    # written with the change, so no run ever reads the one without the other.
+    refused = data.get("must_be_refused")
+    if refused is not None:
+        from poisson_labs.setup import _must_refuse as must_refuse
+
+        named = isinstance(refused, list) and all(isinstance(one, str) for one in refused)
+        after = must_refuse.begun(after, refused) if named else None
+        if after is None:
+            raise wire.Refuse("bad_request", "bad_value")
     record = setups.read_registration(folder)
     if not files.lab_folder_is_own(folder):
         raise wire.Refuse("refused", "lab_folder_not_own")

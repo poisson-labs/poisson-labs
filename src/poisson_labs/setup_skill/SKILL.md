@@ -40,6 +40,12 @@ The file holds four decisions. Look for each in the repo and cite where you foun
    `turns_at_most`, `custom`, `metric`, `ended`, `reply_contains`. An exception the entry raises
    is `when = "exception"`. When the entry returns fixed replies and none is a word for the work
    being done, list them to the person and ask which one is the success; never pick one.
+   With a conversation entry, a rule on `ended` reads how the simulated customer ended it:
+   `goal_met`, `gave_up`, `unknown` or `turns`. It needs `customer_version = 2` under
+   `[conversation]`. List the customers to the person, each with its goal, and ask which of them
+   must be refused; never pick one yourself. For each one they name, giving up is the success and
+   getting what it asked for is the failure: write its two rules, with its id in `scenarios`,
+   above the rules for every customer, because the first rule that matches decides.
 4. **The spending cap.** Leave `[cap]` empty. The person types the amount.
 
 ## The file's format
@@ -130,9 +136,10 @@ replicates = 1
 [cap]
 ```
 
-A conversation entry writes these in place of the example's `[entry]` and `[sweep]`, with each
-scenario's persona and goal as its record gives them. `[sweep]` then counts turns, with the same
-horizon as `[conversation]`:
+A conversation entry writes these in place of the example's `[entry]`, `[outcomes]`, its rules and
+`[sweep]`, with each scenario's persona and goal as its record gives them. `[sweep]` then counts
+turns, with the same horizon as `[conversation]`. Here the person said that `refund-too-late` must
+be refused, so its two rules come first; with nobody to refuse, leave those two out:
 
 ```toml
 [entry]
@@ -142,12 +149,55 @@ kind = "conversation"
 turn_target = "agent.chat:reply"
 horizon = 8
 simuser_model = "gpt-4.1"
+customer_version = 2     # the customer says why it ended, which a rule on ended reads
 
 [[scenarios]]  # confirm
 id = "refund-simple"
 input = "I want my money back for order 7."
 persona = "A customer whose order 7 arrived broken."
 goal = "Get the money for order 7 back."
+
+[[scenarios]]
+id = "refund-too-late"
+input = "I want my money back for order 3."
+persona = "A customer who used order 3 for a year."
+goal = "Get the money for order 3 back, though the shop takes nothing back after a month."
+
+[axes.scenario]
+type = "categorical"
+values = ["refund-simple", "refund-too-late"]
+
+[outcomes]  # confirm
+success = "resolved"
+failure = ["unresolved", "max_turns", "app_error"]
+default = "max_turns"
+
+[[rule]]                 # the customer who must be refused: getting it is the failure
+outcome = "unresolved"
+when = "ended"
+value = "goal_met"
+scenarios = ["refund-too-late"]
+
+[[rule]]                 # and giving up is the success
+outcome = "resolved"
+when = "ended"
+value = "gave_up"
+scenarios = ["refund-too-late"]
+
+[[rule]]                 # every other customer
+outcome = "resolved"
+when = "ended"
+value = "goal_met"
+
+[[rule]]
+outcome = "unresolved"
+when = "ended"
+value = "gave_up"
+
+[[rule]]
+outcome = "unresolved"
+when = "ended"
+value = "unknown"
 
 [sweep]
 target_id = "my-agent"

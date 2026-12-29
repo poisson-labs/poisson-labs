@@ -70,6 +70,8 @@ GAPS = {"entry": no_entry, "scenarios": no_scenarios, "model": no_model}
 #: What `init` says is missing, and a word of how to supply it.
 SAID = {"entry": ("no entry", "function"), "scenarios": ("no scenarios", "scenarios/"), "model": ("no model", "[model]")}
 CANNOT = "poisson.toml cannot be written"
+#: What `init` asks of a conversation's customers at the third block.
+REFUSED = "type their numbers, or none:"
 
 
 def _init(lab, repo: repos.Repo) -> s.Term:
@@ -105,6 +107,9 @@ def test_init_stops_before_the_cap_when_the_file_could_not_be_written(served, tm
     mark = lab.mark()
     term = _init(lab, repo)
     term.key("A")
+    if gap == "model":                      # a conversation with a customer: who must be refused is asked
+        term.wait_for(REFUSED)
+        term.line("none")
     code = term.end()
     said = s.plain(term.out)
     assert s.CAP_PROMPT not in said, f"the cap was asked for:\n{said[-2000:]}"
@@ -199,6 +204,8 @@ def test_init_asks_which_entry_by_number_and_writes_the_one_chosen(served, tmp_p
     term.line("2")
     term.wait_for("a accept")
     term.key("A")
+    term.wait_for(REFUSED)
+    term.line("none")
     term.wait_for(s.CAP_PROMPT)
     term.line("2.00")
     term.wait_for(s.WROTE)
