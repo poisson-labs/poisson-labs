@@ -5,7 +5,9 @@ server on a home folder inside that work folder, and prints three parts: the sys
 downstream of the last change, and a baseline's dry-run plan. It writes nothing in the folder it
 looks at, imports none of its code, asks no question, reads no input and starts no run. Of a
 folder inside a larger repo it reads that folder, as `poisson init --dir` does: its files, its
-edits and what the last commit changed in it, and nothing of the rest.
+edits and what the last commit changed in it, and nothing of the rest. Where the folder has a
+`poisson.toml` of its own that loads, all three are read from it. Where it has none, or one that
+does not load, setup's proposal is written in the copy and they are read from that.
 
 `poisson demo`, also `poisson look --demo`, lays the installed demo down in a folder of its own
 inside the folder it is run in, and tells it in six steps (`demo_story`): the folder, the read of
@@ -51,8 +53,9 @@ HELP = f"""poisson look [--work FOLDER] [DIR]
 poisson look --demo [--work FOLDER] [--no-open]
 
   Reads DIR (this folder, when none is given) through a copy and prints its system map, what is
-  downstream of your last change, and a baseline's dry-run plan. Nothing in DIR is written, none
-  of its code is run, no key is read and nothing is spent.
+  downstream of your last change, and a baseline's dry-run plan. All three are read from DIR's
+  own poisson.toml where it has one that loads, and from a proposed one where it has not.
+  Nothing in DIR is written, none of its code is run, no key is read and nothing is spent.
 
   --demo         the same as poisson demo: a sample agent laid down in a folder of its own
                  inside this one, run on recorded replies before and after one edit, in six
@@ -89,14 +92,17 @@ usage: {DEMO_USAGE}
 
 THROUGH_A_COPY = "Read through a copy of this folder. Nothing in the folder was written."
 PROPOSED = "The map and the plan are read from a proposed poisson.toml that no one has accepted. It was written in the copy only."
+OWN = "The map and the plan are read from this folder's own poisson.toml."
+NOT_LOADED = ("This folder's poisson.toml could not be read, so the map and the plan are read from a proposed one. It was written in the "
+              "copy only.")
 NOT_A_CHECKOUT = "This folder is not a git checkout, so it has no last change to follow."
 NO_COMMIT = "This repo has no commit yet, so it has no last change to follow."
 ONE_COMMIT = "This repo has one commit and no edits since, so there is no earlier version to compare with."
 EDITS = "Your last change: {n} files edited since the last commit."
 ONE_EDIT = "Your last change: 1 file edited since the last commit."
 #: Said under the look's downstream answer, which counts runs and reads a setup file in the copy.
-OF_THE_COPY = ("These lines are about the look's copy and its proposed poisson.toml. Runs recorded in your folder, and a setup file "
-               "accepted there, are not counted here.")
+OF_THE_COPY = ("These lines are about the look's copy. Runs recorded in your folder, and a setup file accepted there, are not counted "
+               "here.")
 LAST_COMMIT = "Your last change: the last commit, {n} files."
 NOT_IN_LAST_COMMIT = "The last commit changed nothing in this folder and nothing in it is edited since, so there is no last change to follow."
 NOT_FOUND = "The read did not find how your agent is called, so there is no map to follow and no plan to price."
@@ -148,9 +154,10 @@ WORK_TAKEN = "poisson look: the work folder is there and is not an empty folder.
 WORK_NOT_MADE = "poisson look: the work folder could not be made. Nothing was written."
 PARTS = ("system map", "downstream of your last change", "dry-run plan")
 
-#: What the copy's git never lists as an edit of the copy: the look's proposed file and what the
-#: lab and Prove keep there.
-EXCLUDED = ("poisson.toml", ".poisson/", "prove-runs/")
+SETUP = "poisson.toml"
+#: What the copy's git never lists as an edit of the copy: a setup file the look put there, and
+#: what the lab and Prove keep there.
+EXCLUDED = (SETUP, ".poisson/", "prove-runs/")
 #: Every git command on the folder looked at runs with these: no index refresh is written, and no
 #: monitor is started.
 SOURCE_FLAGS = ("--no-optional-locks", "--no-pager", "-c", "core.fsmonitor=false")
@@ -620,13 +627,19 @@ class _Look:
             stopped_at = self._walk(folder, copy)
         root = copy / place                     # the folder's own place in the copy
         root.mkdir(parents=True, exist_ok=True)
+        own, holds_one = _own_setup(folder)
+        # The person's file as the copy holds it, but for one git leaves out and one kept elsewhere.
+        theirs = own is not None and (root / SETUP).is_file() and not (root / SETUP).is_symlink()
+        self._leave_out(copy, place, EXCLUDED[1:] if theirs else EXCLUDED)
+        if not theirs:
+            self._put(root, own)
 
         lab = self._serve()
         made = lab.post("/systems", {"dir": str(root)})
         if not made.ok or not isinstance(made.body, dict):
             raise _Refused(made.sentence())
         name = quote(str(made.body["name"]), safe="")
-        proposal = self._proposal(lab, name)
+        proposal = self._proposal(lab, name) if own is None else {}
 
         _data("folder", folder if place else top or folder)
         _data("commit", head or "none")
@@ -637,14 +650,10 @@ class _Look:
                 _not_found(missing)
             _say(NOT_FOUND)
             return 0
-        (root / "poisson.toml").write_text(str(proposal["text"]), encoding="utf-8")
-        if (copy / ".git").is_dir():
-            exclude = copy / ".git" / "info" / "exclude"
-            exclude.parent.mkdir(parents=True, exist_ok=True)
-            with open(exclude, "a", encoding="utf-8") as handle:
-                handle.write("\n" + "".join(f"{one}\n" for one in EXCLUDED))
+        if own is None:
+            self._put(root, str(proposal["text"]).encode("utf-8"))
         _say(THROUGH_A_COPY)
-        _say(PROPOSED)
+        _say(OWN if own is not None else NOT_LOADED if holds_one else PROPOSED)
         read = proposal.get("read") if isinstance(proposal.get("read"), dict) else {}
         limit = read.get("limit") if read.get("stopped") == "too_many_files" else stopped_at
         if limit is not None:
@@ -743,6 +752,28 @@ class _Look:
             os.chmod(mine, mode)
             edits += 1
         return head, edits, last
+
+    @staticmethod
+    def _put(root: Path, data: bytes | None) -> None:
+        """The copy's `poisson.toml` made a file of these bytes, or taken away with none. What is
+        there is replaced and never written into: it may be a name for a file outside the copy."""
+        file = root / SETUP
+        if os.path.lexists(file):
+            file.unlink()
+        if data is not None:
+            file.write_bytes(data)
+
+    @staticmethod
+    def _leave_out(copy: Path, place: str, names: Sequence[str]) -> None:
+        """What the copy's git is told to leave out of its edits: the setup file of the folder looked
+        at and no other folder's, and what the tools keep wherever they keep it."""
+        if not (copy / ".git").is_dir():
+            return
+        exclude = copy / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        at = "/" + "".join("\\" + letter if letter in "*?[\\" else letter for letter in f"{place}/" * bool(place))
+        with open(exclude, "a", encoding="utf-8") as handle:
+            handle.write("\n" + "".join(f"{at}{one}\n" if one == SETUP else f"{one}\n" for one in names))
 
     def _only(self, copy: Path, place: str, head: str, last: bool) -> None:
         """The clone made a repo of one folder: that folder as it was at the commit before the last,
@@ -1263,6 +1294,29 @@ def _last_line(err: str) -> list[str]:
     """Git's last line, as a data line."""
     said = [line.strip() for line in err.splitlines() if line.strip()]
     return [f"  git       {said[-1]}"] if said else []
+
+
+def _own_setup(folder: Path) -> tuple[bytes | None, bool]:
+    """The folder's own `poisson.toml`, as its bytes, where it loads; and whether it has one at all.
+    It loads when it names the system, the change library reads its map tables and the loader a run
+    uses takes it. What a person still types may be missing: the cap, a persona, a goal. A file
+    kept outside the folder is not read, as no file of it is."""
+    from poisson_graph.map import check_setup
+
+    from poisson_labs.server import _setup as setups
+
+    file = folder / SETUP
+    if not os.path.lexists(file):
+        return None, False
+    if not os.path.isfile(file) or not os.path.realpath(file).startswith(os.path.realpath(folder).rstrip(os.sep) + os.sep):
+        return None, True
+    try:
+        data = file.read_bytes()
+    except OSError:
+        return None, True
+    setup = setups.Setup(data)
+    loads = setup.name is not None and not check_setup(data) and setup.loader_problem(folder) is None
+    return (data if loads else None), True
 
 
 def _not_found(missing: Mapping[str, Any]) -> None:
