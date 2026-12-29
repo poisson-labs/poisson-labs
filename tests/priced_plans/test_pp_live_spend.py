@@ -22,8 +22,17 @@ def test_a_running_jobs_spend_is_what_its_gateway_has_counted(worlds: Any) -> No
     name = world.start(plan["name"]).must_be(202).json["name"]
     asked = world.provider.count()
     s.until(lambda: world.job(name)["status"] == "running" and world.provider.count() > asked)
-    seen = world.job(name)
-    spent = seen["progress"]["spent_usd"]
+    # The provider has the first call before the gateway has its answer, and counts it. The second
+    # call leaves three seconds after that answer: the spend is read above 0 before it, or not at all.
+    looks: list[Any] = []
+
+    def counted_or_too_late() -> bool:
+        second = world.provider.count() > asked + 1
+        looks.append(world.job(name)["progress"]["spent_usd"])
+        return second or (looks[-1] is not None and Decimal(looks[-1]) > 0)
+
+    s.until(counted_or_too_late)
+    spent = looks[-1]
     world.stop(name)
     world.wait(name)
     assert spent is not None and Decimal(spent) > 0, f"a running job's spend reads {spent!r} after a priced call"
