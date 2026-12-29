@@ -67,16 +67,30 @@ def named(root: Path) -> str:
     the folder holds one and that name is a slug, so a proposal for a system a person has named
     keeps its name and can be accepted for it; else the folder's name made a slug. Only
     `[system] name` is read from the file here."""
+    name = _table(_written(root), "system").get("name")
+    return name if isinstance(name, str) and NAME.fullmatch(name) else slug(root.name)
+
+
+def _written(root: Path) -> dict[str, Any]:
+    """The folder's own `poisson.toml`, or nothing where there is none that parses."""
     text = listing.read_text(root, SETUP_NAME)
-    if text is not None:
-        try:
-            system = tomllib.loads(text).get("system")
-        except (tomllib.TOMLDecodeError, RecursionError):
-            system = None
-        name = system.get("name") if isinstance(system, dict) else None
-        if isinstance(name, str) and NAME.fullmatch(name):
-            return name
-    return slug(root.name)
+    try:
+        return tomllib.loads(text) if text is not None else {}
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return {}
+
+
+def _table(held: dict[str, Any], name: str) -> dict[str, Any]:
+    table = held.get(name)
+    return table if isinstance(table, dict) else {}
+
+
+def entry_written(root: Path) -> str | None:
+    """The function the folder's own `poisson.toml` names as its entry: the one a conversation's
+    turns are given to, else the one a call is made of."""
+    held = _written(root)
+    name = _table(held, "conversation").get("turn_target", _table(held, "entry").get("target"))
+    return name if isinstance(name, str) else None
 
 
 def cite(rel: str, line: int) -> str:
@@ -169,7 +183,8 @@ class Read:
 
 def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
     """One read of the folder. `entry` names the entry a person chose among several that fit,
-    as `module:function`; a name that is none of them chooses nothing."""
+    as `module:function`, and where it is not given the folder's own `poisson.toml` names it; a
+    name that is none of them chooses nothing."""
     files = listing.listing(folder)
     root = files.folder
     found = Read(root, named(root), files.whole, files.stopped, place=listing.place(root))
@@ -191,7 +206,7 @@ def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
                 scenario_files.append((rel, text))
     reader = python.read(texts)
     _scenarios(found, scenario_files)
-    _entry(found, reader, entry)
+    _entry(found, reader, entry if entry is not None else entry_written(root))
     _brought(found, reader, files)
     _outcomes(found)
     _recordable(found, reader)
@@ -237,9 +252,9 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     if fits:
         candidates = fits
     # Several fit: the one a person chose is the entry, and the read is of it alone.
-    picked = [function for function in candidates if function.symbol == chosen] if len(candidates) > 1 else []
-    if len(picked) == 1:
-        candidates = picked
+    picked = reader.function(chosen) if chosen is not None and len(candidates) > 1 else None
+    if any(function is picked for function in candidates):
+        candidates = [picked]
     found.entries = candidates
     if len(candidates) == 1:
         found.entry = candidates[0]
