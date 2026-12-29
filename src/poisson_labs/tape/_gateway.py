@@ -439,8 +439,12 @@ class Session:
         in the ledger, and a conversation that is open can still be closed, so what it spent
         is kept. The gateway stays up until `close()`."""
         with self._lock:
-            self._stopped = True
-            self._settled.notify_all()
+            self._stop()
+
+    def _stop(self) -> None:
+        """`stop`, called with the lock held."""
+        self._stopped = True
+        self._settled.notify_all()
 
     def close(self) -> Any:
         """Stop the gateway and write the side's files. A second call returns what the first did
@@ -878,7 +882,8 @@ class Session:
                 episode.provider_failed = reason
 
     def _cannot_price(self, model: str | None) -> _Answer:
-        """Refuse a call the price table cannot price, and tell the job once."""
+        """Refuse a call the price table cannot price, and tell the job once. A job that is told
+        fails, so nothing more is sent for it from here on, without waiting for it to say so."""
         then: tuple[Callable[[], Any], ...] = ()
         with self._lock:
             self.faults.append({"type": "cannot_price", "name": str(model)})
@@ -886,6 +891,7 @@ class Session:
                 self._fault_called = True
                 on_fault = self._on_fault
                 if on_fault is not None:
+                    self._stop()
                     then = (lambda: on_fault("cannot_price", model),)
         return _refusal("cannot_price", f"The price table (version {prices.prices_version()}) cannot price this call "
                                         f"for the model {model}: no row for it, or an answer with no usage.", then)
@@ -1277,7 +1283,8 @@ def gateway(*, mode: str, folder: str | os.PathLike[str], side: str, scenarios: 
     address, where the `agent` requests then go, with no key and at no cost. `commit` is the
     commit the run read; without it, the commit the setup's folder stands on. `pinned_date` is
     the date every conversation opens on. `on_cap()` is called once, when a request is first refused
-    at the cap or when the conversation whose call reached the cap closes, and `on_fault("cannot_price", model)` once when a call cannot be priced.
+    at the cap or when the conversation whose call reached the cap closes, and `on_fault("cannot_price", model)` once when a call cannot be priced:
+    a session with an `on_fault` answers no call after that one.
 
     `user_model` and `judge_model` are the simulated customer's model and the judges' models
     each conversation's line is to name; without them, the setup's own. `scenario_sha256` gives

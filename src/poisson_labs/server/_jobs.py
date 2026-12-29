@@ -352,6 +352,14 @@ def key_values_in_reach(setup: Any, folder: Path) -> list[str]:
     return sorted({value for value in held if value}, key=len, reverse=True)
 
 
+def refuse_calls(session: Any) -> None:
+    """Have a job's gateway answer no further call, whatever process of the run asks. A session
+    that cannot be stopped is left as it is."""
+    refuse = getattr(session, "stop", None)
+    if callable(refuse):
+        refuse()
+
+
 class Worker:
     """The one place jobs run."""
 
@@ -405,11 +413,8 @@ class Worker:
             child = self.child if self.now == name else None
             followed = self.spending.get(name) if self.now == name else None
         if followed is not None:
-            # The stop ends the job's spending now, not when Prove has wound down: the gateway
-            # answers no further call, whatever process of the run asks.
-            refuse = getattr(followed[0], "stop", None)
-            if callable(refuse):
-                refuse()
+            # The stop ends the job's spending now, not when Prove has wound down.
+            refuse_calls(followed[0])
         if child is not None:
             self._interrupt(child)
 
@@ -500,15 +505,15 @@ class Worker:
     def follow(self, name: str, session: Any, before: Any = None) -> None:
         """Read a running job's spend from its gateway as the sweep goes: what the job had spent
         before this sweep (`before`, else what its progress says), and the gateway's tally
-        since. A job that was already asked to stop has its gateway stopped here, before any
-        call can pass it."""
+        since. A job that was already asked to stop, or has failed, has its gateway stopped here,
+        before any call can pass it. At the cap each gateway holds its own."""
         if before is None:
             before = wire.money(self.lab.jobs[name]["job"]["progress"].get("spent_usd"))
         with self.wake:
             self.spending[name] = (session, Decimal(str(before)) if before is not None else Decimal(0))
-            stopped = self.stopping.get(name) == "person"
-        if stopped and callable(getattr(session, "stop", None)):
-            session.stop()
+            stopped = self.stopping.get(name) not in (None, "cap")
+        if stopped:
+            refuse_calls(session)
 
     def live_spend(self, name: str) -> str | None:
         """The running job's spend so far, or `None` when it is not followed. It is read with
@@ -817,11 +822,16 @@ class Worker:
             self._interrupt(child)
 
     def _on_fault(self, name: str, reason: str, model: Any) -> None:
-        """A call the gateway could not price: the job is interrupted and fails."""
+        """A call the gateway could not price, or a first conversation with no step of the agent
+        captured: the job is interrupted and fails. Its spending ends now, as at a person's
+        stop: a conversation in flight is cut, and what was finished is kept."""
         with self.wake:
             self.stopping.setdefault(name, reason)
             self.unpriced.setdefault(name, str(model))
             child = self.child if self.now == name else None
+            followed = self.spending.get(name) if self.now == name else None
+        if followed is not None:
+            refuse_calls(followed[0])
         if child is not None:
             self._interrupt(child)
 
