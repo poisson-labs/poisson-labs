@@ -29,6 +29,7 @@ from typing import Any
 from urllib.parse import quote
 
 from poisson_labs import __version__, client, mcp_read, reads, words
+from poisson_labs import _scored as scored
 from poisson_labs.words import _measure as measures
 from poisson_labs.words._plan import (
     APPROVAL,
@@ -221,7 +222,8 @@ def in_arguments(kind: Any, reason: Any, sentence: Any, step: Any) -> tuple[Any,
         if sized is not None and isinstance(sentence, str):
             sentence += BASELINE_SIZE_IS_THE_PERSONS.format(replicates=sized.group(1))
         step = _as_a_call(step)
-    return sentence, step
+    # The outcomes a sentence names are in the reason's `names`.
+    return scored.unnamed(sentence) if isinstance(sentence, str) else sentence, step
 
 
 def _as_a_call(step: str) -> str | None:
