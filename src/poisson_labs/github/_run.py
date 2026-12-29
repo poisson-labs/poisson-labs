@@ -353,8 +353,7 @@ class Run:
             return self.all_end(self.process_systems(), Ending("settings_not_read", "pending", words.status_note("settings_not_read")))
         systems = self.named(self.settings.systems)
         head = g.text(self.root, "rev-parse", "HEAD")
-        porcelain = g.git(self.root, "status", "--porcelain")
-        if head != e.head or not porcelain.ok or porcelain.out.strip():
+        if head != e.head or not g.as_committed(self.root, [system.path for system in systems]):
             return self.all_end(systems, Ending("wrong_commit", "error", words.status_note("wrong_commit")))
         try:
             self.lab = labs.connect()
