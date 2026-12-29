@@ -135,6 +135,7 @@ class Review:
         `# confirm`, and the cap left for the person to type. The file is written once
         when all four are accepted, and never before. Gives back whether it was written."""
         from poisson_labs import setup_cli as cli
+        from poisson_labs.setup import _must_refuse as must_refuse
 
         out = self.session.out
         proposal = self._proposal(lab, system)
@@ -167,9 +168,22 @@ class Review:
                 self._lines([one for one in parts[name] if one], blocks.get(name), None, found_all=True, problems=problems.get(name))
                 if not phrase.strip():
                     self.say(Item(prefix="  ", text=first_rule.UNDER), BLANK, *(Item(prefix="    ", text=one, value=True, whole=True) for one in copied))
+            elif name == "outcomes" and not out.script and (asked := must_refuse.to_ask(body)):
+                self._title(cli, name)
+                refused = self._must_be_refused(asked)
+                if refused is None:
+                    self.say(BLANK, Item(text=PROPOSE_LEFT))
+                    return False
+                body = must_refuse.begun(body, refused) or body
+                parts = cli.split_blocks(body)
+                problems = self._problems(lab, cli, system, body)
+                self.say(BLANK)
+                self._lines([one for one in parts[name] if one], blocks.get(name), None, problems=problems.get(name))
             else:
                 self._block(cli, name, lines if isinstance(lines, list) else parts[name], blocks.get(name), None,
                             note=CAP_NO_DEFAULT if name == "cap" else None, problems=problems.get(name))
+                if name == "outcomes" and must_refuse.to_ask(body):
+                    self.say(Item(prefix="    ", text=must_refuse.AT_A_TERMINAL))
             if out.script:
                 continue
             while True:
@@ -204,6 +218,22 @@ class Review:
             return False
         self.say(BLANK, *(Item(text=line) for line in cli.wrote_lines(final)))
         return True
+
+    def _must_be_refused(self, asked: list[tuple[str, str]]) -> list[str] | None:
+        """The customers the person says must be refused, asked as `poisson init` asks it. An
+        answer is needed: their numbers, or the word none. `None` at the end of input."""
+        from poisson_labs.setup import _must_refuse as must_refuse
+
+        self.say(Item(prefix="  ", text=must_refuse.COUNTED), BLANK,
+                 *(Item(prefix="  ", text=clean(one), value=True, whole=True) for one in must_refuse.numbered(asked)), BLANK)
+        while True:
+            typed = self.session.out.read_line(f"  {must_refuse.ASK.rstrip()}")
+            if typed is None:
+                return None
+            named = must_refuse.answered(typed, asked)
+            if named is not None:
+                self.say(*(Item(prefix="  ", text=clean(one), value=True, whole=True) for one in must_refuse.said(named)))
+                return named
 
     # --- a file no person accepted ---------------------------------------------------------------------
 

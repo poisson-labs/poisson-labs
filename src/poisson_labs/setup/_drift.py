@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _listing as listing
+from . import _must_refuse as must_refuse
 from . import _read as reads
 from . import _render as render
 from . import _toml_text as toml_text
@@ -286,13 +287,16 @@ class _Look:
         have = self.current.get("outcomes") if isinstance(self.current.get("outcomes"), dict) else {}
         rules = self.want.get("rule") or []
         have_rules = self.current.get("rule") if isinstance(self.current.get("rule"), list) else []
+        # The customers a person said must be refused keep the rules of their own, above these.
+        refused = must_refuse.refused(have, have_rules) or [] if any(one["when"] == "ended" for one in rules) else []
+        replies = must_refuse.replies_in(rules)
         if "success" not in want and isinstance(have.get("success"), str):
             # The repo does not say what success is and the file does, so what each reply counts as
             # is the person's: the file is behind only on a reply or an exception it has no rule for.
             told = [_told(one) for one in have_rules]
             equal = all(_told(one) in told for one in rules)
         else:
-            equal = all(have.get(k) == v for k, v in want.items()) and have_rules == rules
+            equal = all(have.get(k) == v for k, v in want.items()) and have_rules == [*must_refuse.rules(refused, replies), *rules]
         run = self.group("outcomes", "rule")
         if run is None or run[0].path != "outcomes" or len([t for t in run if t.path == "outcomes"]) != 1:
             return None, "", equal
@@ -302,7 +306,7 @@ class _Look:
         if "success" in want and self._as_poisson_wrote(have, have_rules) and not persons_comments(old):
             changed = [(k, v) for k, v in want.items() if have.get(k) != v]
             parts = [toml_text.set_keys(self.lines, run[0], changed)]
-            parts += [one.text() for one in render.rule_sections(self.found)]
+            parts += [one.text() for one in [*must_refuse.sections(refused, replies), *render.rule_sections(self.found)]]
             self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
             return old, "\n".join(parts), equal
         new = self._merged_outcomes(run, want, have, rules, have_rules)
@@ -318,14 +322,9 @@ class _Look:
     def _as_poisson_wrote(self, have: dict[str, Any], have_rules: list[Any]) -> bool:
         """Whether the block holds only what Poisson writes for some set of replies, so that the
         whole of it can be written again."""
-        endings = [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in reads.ENDINGS]
         wanted = [_told(one) for one in self.want.get("rule") or []]
-        if have_rules[-len(endings):] == endings:
-            first = have_rules[:-len(endings)]
-            table = {"success": "resolved", "default": "max_turns",
-                     "failure": [*([reads.GUARDRAIL_BLOCKED] if first else []), "unresolved", "max_turns", "app_error"]}
-            return have == table and all(isinstance(one, dict) and one.get("outcome") == reads.GUARDRAIL_BLOCKED and _reply(one) is not None
-                                         for one in first)
+        if have_rules[-len(must_refuse.ENDINGS):] == must_refuse.ENDINGS:
+            return must_refuse.refused(have, have_rules) is not None
         words = [_reply(one) for one in have_rules]
         success, failure, default = reads.counted([one for one in words if one is not None])
         if have != {k: v for k, v in (("success", success), ("failure", failure), ("default", default)) if v is not None}:
@@ -358,7 +357,8 @@ class _Look:
             if word is not None and _told(rule) not in wanted and not self._still_written(word):
                 gone.append(rule["outcome"])
             else:
-                rows.append((_told(rule), rule, table, before))
+                # A rule for some customers alone is no mark of where a rule for every one goes.
+                rows.append((None if "scenarios" in rule else _told(rule), rule, table, before))
         # A name another rule still tells is kept. An exception's rule follows the reply it was
         # counted with.
         gone = [one for one in dict.fromkeys(gone) if not any(rule.get("outcome") == one and rule.get("when") != "exception"
