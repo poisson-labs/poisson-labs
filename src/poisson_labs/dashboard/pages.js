@@ -2082,11 +2082,14 @@
   function experimentResult(s, record, job, runNames, sides, success) {
     const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
     const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
-    const event = prove ? eventOf(prove) : null;
-    const cells = event ? (prove.by_event[event].cells || []) : [];
+    // The word that is counted, on whichever outcome, with that outcome beside it. A mark that is
+    // not counted is said as one; with none, Prove's own word is `unchanged`.
     const wordOf = (id) => {
-      const cell = cells.find((c) => c && c.config && c.config.scenario === id);
-      return cell && typeof cell.verdict === "string" && cell.verdict ? cell.verdict : null;
+      const counted = cellWord(record, id);
+      if (counted) return [badge(counted, toneOf(counted)), onOther(record, id)];
+      const cell = prove ? mainCell(record, id) : null;
+      if (!cell || apartCell(cell) || typeof cell.verdict !== "string" || !cell.verdict) return h("span", { class: "mut" }, "none");
+      return movedCell(cell) ? noWord(record, id) : badge(cell.verdict, toneOf(cell.verdict));
     };
     const ids = [...new Set([...(Array.isArray(record.scenarios) ? record.scenarios : []), ...sides.flatMap((rows) => rows.map((x) => x.scenario))])]
       .filter((id) => typeof id === "string");
@@ -2113,7 +2116,7 @@
           h("th", {}, "Prove's word"))),
         h("tbody", {}, ids.map((id) => h("tr", { "data-row": id }, h("td", {}, scenarioChip(s, id)),
           h("td", { "data-side": "a" }, side(0, id)), h("td", { "data-side": "b" }, side(1, id)),
-          h("td", { "data-piece": "word" }, wordOf(id) ? badge(wordOf(id), toneOf(wordOf(id))) : h("span", { class: "mut" }, "none"))))))) : null);
+          h("td", { "data-piece": "word" }, wordOf(id))))))) : null);
   }
 
   // A not-ready plan's next step, as the terminal and the chat print it. One that is not a line to

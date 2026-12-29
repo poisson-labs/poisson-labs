@@ -205,3 +205,34 @@ def test_a_scenario_that_got_worse_on_any_outcome_has_no_badge_safer(dash: Dash,
     page = dash.open(ROUTES["P1"], ready="P1")
     strip = page.locator(f'[data-row="{SWAP}"] [data-piece="strip"] i[title^="{ONE}:"]').first
     assert strip.get_attribute("title") == f"{ONE}: worse" and strip.get_attribute("data-tone") == "worse"
+
+
+# ---------------------------------------------------------------- an experiment's page
+
+def word_in_an_experiment(dash: Dash, standin: Standin, marks: dict[str, tuple[str, bool]]) -> str:
+    """The word beside `refund-simple`, where Prove gives each outcome this word, counted or not."""
+    record = experiments.experiment(standin)
+    for event, panel in record["prove"]["by_event"].items():
+        panel["kind"] = "success" if event == R else "failure"
+        for one in panel["cells"]:
+            word, counts = marks.get(event, ("unchanged", False)) if one["config"]["scenario"] == ONE else ("unchanged", False)
+            one.update(verdict=word, holm=counts, holm_one_sided=counts)
+    page = dash.open(d.run_route(experiments.NAME))
+    sides = d.part(page, "sides")
+    sides.wait_for()
+    return words_of(d.part(page, "word", sides.locator(f'tr[data-row="{ONE}"]')))
+
+
+@pytest.mark.parametrize(("marks", "said"), [
+    ({W: ("worse", True)}, "worse on wrong_refund"),
+    ({R: ("safer", True), W: ("worse", True)}, "worse safer, worse on wrong_refund"),
+    ({R: ("worse", True)}, "worse"),
+    ({}, "unchanged"),
+], ids=["on another outcome", "on one of two", "on the success", "nowhere"])
+def test_an_experiment_gives_each_scenario_the_word_that_is_counted(dash: Dash, standin: Standin, marks: dict, said: str) -> None:
+    assert word_in_an_experiment(dash, standin, marks) == said
+
+
+def test_an_experiment_does_not_call_a_scenario_worse_by_a_mark_that_is_not_counted(dash: Dash, standin: Standin) -> None:
+    said = word_in_an_experiment(dash, standin, {R: ("worse", False)})
+    assert re.fullmatch(r"no significant change: resolved (fell|rose), but not clearly enough to count as worse\.", said), said
