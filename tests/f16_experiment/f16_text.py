@@ -60,18 +60,30 @@ def things(n: int, noun: str = "scenario") -> str:
     return f"{n} {noun}" + ("" if n == 1 else "s")
 
 
+def named(p: dict[str, Any], *words: str) -> str:
+    """The scenarios that moved, in Prove's order, as the verdict line ends: two at most are joined
+    by "and", and with both kinds of move in the line each has its word."""
+    moved = [(cell["config"]["scenario"], cell["verdict"]) for cell in p["cells"] if cell["verdict"] in words]
+    assert 1 <= len(moved) <= 2, moved
+    if len({word for _, word in moved}) > 1:
+        return ": " + ", ".join(f"{name} {word}" for name, word in moved)
+    return ": " + " and ".join(name for name, _ in moved)
+
+
 def lead(verdict: str, p: dict[str, Any], a: dict[str, Any], b: dict[str, Any]) -> str | None:
     """The words layer's verdict line with `after "{label}"` written as `with {side b} than with
-    {side a}`. The two words with no change name both sides with
-    `between {side a} and {side b}`."""
+    {side a}`, and the scenarios that moved named at its end. The two words with no change name
+    both sides with `between {side a} and {side b}`."""
     kinded = p.get("n_worse") is not None or p.get("n_safer") is not None
     n = sum(p.get(k) or 0 for k in (("n_safer", "n_worse") if kinded else ("n_higher", "n_lower"))) + (p.get("n_unchanged") or 0)
     tail = f"with {label(b)} than with {label(a)}"
     between = f"between {label(a)} and {label(b)}"
     event = p["event"]
+    if verdict in ("worse", "safer", "trade", "higher", "lower", "mixed"):
+        tail += named(p, *(("worse", "safer") if kinded else ("higher", "lower")))
     return {
         "no significant change": f"{things(n)} showed no significant change {between}",
-        "too small to tell": f"{things(n)} showed no significant change {between}, and this run was too small to tell",
+        "too small to tell": f"This experiment was too small to tell whether anything changed {between}",
         "worse": f"{p.get('n_worse')} of {things(n)} got worse {tail}",
         "safer": f"{p.get('n_safer')} of {things(n)} got safer {tail}",
         "trade": f"{p.get('n_worse')} of {things(n)} got worse and {p.get('n_safer')} got safer {tail}",
@@ -106,11 +118,16 @@ def points_up(fraction: str) -> str:
 
 def limit_line(max_mde_unchanged: str) -> str:
     """The limit sentence: the words layer's, said of an experiment."""
-    return f"This experiment could not have seen a change smaller than {points_up(max_mde_unchanged)} points."
+    return (f"This experiment catches a change of {points_up(max_mde_unchanged)} points or more at least 4 times in 5, "
+            "and can miss a smaller one.")
+
+
+#: The two words in whose answer the limit stands. In the others something moved, and it is in `/stats`.
+WITH_THE_LIMIT = ("no significant change", "too small to tell")
 
 
 def others_line(n_unchanged: int) -> str:
-    return f"The other {n_unchanged} showed no significant change."
+    return f"The other {n_unchanged} showed no significant change. A run this size can miss a small one."
 
 
 def whole_points(max_mde: str) -> str:

@@ -630,7 +630,7 @@ def test_pr_44_too_small_to_tell_is_pending_even_when_the_check_passes(scene: s.
     scene.verdict("too small to tell", True)
     done = scene.run()
     assert final(done)["state"] == "pending"
-    assert final(done)["description"].startswith("too small to tell: could not have seen under ")
+    assert final(done)["description"] == "too small to tell: 3 scenarios; catches 16.9 pts 4 times in 5; 5 not run"
     assert done.code == 0
 
 
@@ -716,7 +716,7 @@ def test_pr_45_the_body_of_every_status_call_has_exactly_the_four_keys(scene: s.
 def test_pr_46_over_a_check_that_runs_to_a_verdict_starting_running_then_one_final_status(scene: s.Scene) -> None:
     done = scene.run()
     assert descriptions(done) == [t.note("starting"), t.note("running", conversations=72, scenarios=3, cap="2.00"),
-                                  "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts; 5 not run"]
+                                  "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); 5 not run"]
     assert [one["state"] for one in done.statuses] == ["pending", "pending", "failure"]
     assert len({(one["context"], one["sha"]) for one in done.statuses}) == 1
     assert len(scene.github.calls("status")) == 3

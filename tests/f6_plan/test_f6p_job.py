@@ -241,7 +241,8 @@ def test_f6_57_a_running_job_says_how_far_it_is_and_counts_other_failures_apart(
 
 def test_f6_58_a_done_comparisons_finding_is_proves_own_with_f5s_limit_line(lab: Lab) -> None:
     """F6.58, OT30: `finding.verdict` and `finding.sentence` equal the job's result, which equal
-    O33's, and the limit line is the words layer's one sentence from that comparison's `diff/1`."""
+    O33's, and `finding.limit` is the words layer's one sentence from that comparison's `diff/1`.
+    The answer's own lines leave it out where a scenario moved, and hold it where none did."""
     held = done(lab)
     doc = lab.one("job", {"job": NAME}).doc
     finding = doc["finding"]
@@ -250,10 +251,10 @@ def test_f6_58_a_done_comparisons_finding_is_proves_own_with_f5s_limit_line(lab:
     assert finding["verdict"] == held["verdict"] == doc["job"]["result"]["verdict"] == "worse"
     assert finding["sentence"] == held["sentence"] == doc["job"]["result"]["sentence"]
     limit = s.words().limit_sentence(0.1684)
-    assert limit == "This run could not have seen a change smaller than 16.9 points."
+    assert limit == "This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one."
     assert limit in [held for held in finding.values() if isinstance(held, str)]
     assert doc["answer"]["word"] == "worse"
-    assert limit in s.sentences(doc["answer"])
+    assert limit not in s.sentences(doc["answer"]), "the limit is stated where something moved"
     assert "O33" in lab.backend.asked
 
 
@@ -266,11 +267,12 @@ def test_f6_58_each_of_proves_eight_words_is_passed_on_unchanged(lab: Lab, verdi
     assert s.verdict_words_in(doc["answer"]["headline"], [w for w in b.VERDICT_WORDS if w != verdict and w not in verdict]) == []
 
 
-def test_f6_58_when_every_scenario_moved_the_limit_line_says_so(lab: Lab) -> None:
-    """With no scenario left to state a limit from, the words layer's own line, and no number."""
+def test_f6_58_when_every_scenario_moved_there_is_no_limit_to_say(lab: Lab) -> None:
+    """With no scenario left to state a limit from, no limit line at all, and no number."""
     done(lab, limit=None)
     doc = lab.one("job", {"job": NAME}).doc
-    assert s.words().limit_sentence(None) in [held for held in doc["finding"].values() if isinstance(held, str)]
+    assert s.words().limit_sentence(None) is None and doc["finding"]["limit"] is None
+    assert not [line for line in s.sentences(doc["answer"]) if "catches a change of" in line or "limit" in line]
 
 
 def test_f6_58_a_done_baseline_has_a_record_and_no_verdict(lab: Lab) -> None:
@@ -325,7 +327,7 @@ def test_f6_58_a_document_with_an_unknown_schema_gives_no_verdict(lab: Lab, reas
         assert doc["finding"]["sentence"] in (None, s.NEWER_VERSION)
         assert "a newer poisson-labs may read it" not in made.text
     assert s.verdict_words_in(made.text) == []
-    assert "could not have seen" not in made.text
+    assert "catches a change of" not in made.text and "could not have seen" not in made.text
 
 
 def test_f6_58_a_verdict_word_nobody_knows_is_not_read_out(lab: Lab) -> None:
@@ -354,7 +356,7 @@ def test_f6_59_a_cap_stop_has_no_verdict_word_anywhere(lab: Lab) -> None:
     assert s.verdict_words_in(made.text) == [] and s.verdict_words_in(made.sent) == []
     said = " ".join([*s.sentences(doc["answer"]), doc["finding"]["sentence"] or ""])
     assert "cap" in said and "no verdict" in said.lower()
-    assert "could not have seen" not in made.text, "a limit is stated for a run that has no comparison"
+    assert "catches a change of" not in made.text and "could not have seen" not in made.text, "a limit is stated for a run that has no comparison"
 
 
 def test_f6_59_a_persons_stop_is_not_the_caps(lab: Lab) -> None:

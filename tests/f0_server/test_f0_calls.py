@@ -651,15 +651,20 @@ def with_limit(value: float) -> Any:
 
 
 def test_f0_76_lines_are_f5s_fixed_lines_with_no_model(labs: Any) -> None:
-    """F0.76: O41's `lines` for a comparison's verdict equal F5's fixed lines for that
-    document, the limit sentence among them with L rounded up; they are present with no model."""
+    """F0.76: O41's `lines` for a comparison's verdict equal F5's fixed lines for that document
+    and the ones before it, which say what is back, the limit sentence among them with L rounded
+    up; they are present with no model."""
     from poisson_labs import words
 
     lab = labs(mutate=with_limit(0.1231))
     comparison = lab.api.get(f"/comparisons/{q(lab.swap['name'])}").must_be(200).json
+    listed = [one["name"] for one in lab.api.get(f"/systems/{lab.s}/comparisons").must_be(200).json["items"]]
+    earlier = [lab.api.get(f"/comparisons/{q(name)}").must_be(200).json for name in listed[listed.index(comparison["name"]) + 1:]]
     body = wording(lab)
     assert body["sentence"] is None
-    assert body["lines"] == [line.text for line in words.verdict(comparison).lines]
+    assert body["lines"] == [line.text for line in words.change(comparison, earlier=earlier, whole=True).lines]
+    assert [line for line in body["lines"] if line in {one.text for one in words.verdict(comparison).lines}] == [
+        line.text for line in words.verdict(comparison).lines]
     assert words.limit_sentence(0.1231) in body["lines"]
     assert words.points_up(0.1231) in words.limit_sentence(0.1231)
 

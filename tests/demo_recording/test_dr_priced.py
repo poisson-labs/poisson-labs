@@ -24,7 +24,7 @@ BASIS = re.compile(r"measured: costliest of (\d+) conversations, (\d{4}-\d\d-\d\
 NOT_MEASURED = "Not priced: {u} of its {k} scenarios have no measured conversation on these models. A smoke of {u} conversations measures them first."
 OVER_CAP = re.compile(r"The estimate ~?\$(?P<estimate>\d[\d,]*(?:\.\d+)?) is above the cap \$(?P<cap>\d[\d,]*(?:\.\d+)?)\. Nothing was started\.")
 MEASURED_ROW = re.compile(r"costliest of (\d+) conversations, on (\d{4}-\d\d-\d\d); prices of (\d{4}-\d\d-\d\d)")
-SMOKE_NEXT = re.compile(r"(?:next\s+)?smoke\s+one conversation of each scenario not measured, then plan again")
+SMOKE_NEXT = "/plan smoke"
 KINDS = ["pilot", "recording"]
 
 
@@ -315,7 +315,7 @@ def test_pp_30_a_recording_plan_that_is_not_measured_says_the_sentence_and_the_s
     said = " ".join(texts(answer))
     assert sentence in said, said
     rows = [f"{r.label}   {' '.join(r.values)}" for r in answer.rows]
-    assert answer.next is not None and SMOKE_NEXT.fullmatch(answer.next.strip()), answer.next
+    assert answer.next == SMOKE_NEXT, answer.next
     assert "Run it?" not in said and "~$" not in said
     assert row(answer, "measured") is None
     everything = said + " " + " ".join(rows)

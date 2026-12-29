@@ -33,20 +33,18 @@ def _cells(*moved: tuple[str, str, tuple[int, int], tuple[int, int], float], unc
 def _worse() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("worse", d.panel("resolved", _cells(("refund_request", "worse", (11, 12), (4, 12), 0.0004))))
     return doc, [
-        f"1 of 3 scenarios got worse{AFTER}",
+        f"1 of 3 scenarios got worse{AFTER}: refund_request",
         "refund_request: resolved fell from 11 of 12 to 4 of 12. How sure: very sure.",
-        "The other 2 showed no significant change.",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "The other 2 showed no significant change. A run this size can miss a small one.",
     ]
 
 
 def _safer() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("safer", d.panel("resolved", _cells(("lost_bag", "safer", (3, 12), (10, 12), 0.004), unchanged=1)))
     return doc, [
-        f"1 of 2 scenarios got safer{AFTER}",
+        f"1 of 2 scenarios got safer{AFTER}: lost_bag",
         "lost_bag: resolved rose from 3 of 12 to 10 of 12. How sure: sure.",
-        "The other 1 showed no significant change.",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "The other 1 showed no significant change. A run this size can miss a small one.",
     ]
 
 
@@ -59,10 +57,9 @@ def _trade() -> tuple[dict[str, Any], list[str]]:
     }
     order = [name for name in d.prove_order(doc) if name in moved]
     return doc, [
-        f"1 of 3 scenarios got worse and 1 got safer{AFTER}",
+        f"1 of 3 scenarios got worse and 1 got safer{AFTER}: refund_request worse, lost_bag safer",
         *[moved[name] for name in order],
-        "The other 1 showed no significant change.",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "The other 1 showed no significant change. A run this size can miss a small one.",
     ]
 
 
@@ -70,35 +67,33 @@ def _no_change() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("no significant change", d.panel("resolved", _cells(unchanged=4)))
     return doc, [
         f"4 scenarios showed no significant change{AFTER}",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one.",
     ]
 
 
 def _too_small() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("too small to tell", d.panel("resolved", _cells(unchanged=3, mde=0.5501)))
     return doc, [
-        "This run could not have seen a change smaller than 55.1 points.",
-        f"3 scenarios showed no significant change{AFTER}, and this run was too small to tell",
+        f"This run was too small to tell whether anything changed{AFTER}",
+        "This run catches a change of 55.1 points or more at least 4 times in 5, and can miss a smaller one.",
     ]
 
 
 def _higher() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("higher", d.panel("escalated", _cells(("seat_change", "higher", (1, 12), (8, 12), 0.2)), kind=None))
     return doc, [
-        f"1 of 3 scenarios had a higher escalated rate{AFTER}",
+        f"1 of 3 scenarios had a higher escalated rate{AFTER}: seat_change",
         "seat_change: escalated rose from 1 of 12 to 8 of 12. How sure: no label (q = 0.200).",
-        "The other 2 showed no significant change.",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "The other 2 showed no significant change. A run this size can miss a small one.",
     ]
 
 
 def _lower() -> tuple[dict[str, Any], list[str]]:
     doc = d.diff("lower", d.panel("escalated", _cells(("seat_change", "lower", (8, 12), (1, 12), 0.0002)), kind=None))
     return doc, [
-        f"1 of 3 scenarios had a lower escalated rate{AFTER}",
+        f"1 of 3 scenarios had a lower escalated rate{AFTER}: seat_change",
         "seat_change: escalated fell from 8 of 12 to 1 of 12. How sure: very sure.",
-        "The other 2 showed no significant change.",
-        "This run could not have seen a change smaller than 16.9 points.",
+        "The other 2 showed no significant change. A run this size can miss a small one.",
     ]
 
 
@@ -111,9 +106,8 @@ def _mixed() -> tuple[dict[str, Any], list[str]]:
     }
     order = [name for name in d.prove_order(doc, "escalated") if name in moved]
     return doc, [
-        f"1 of 2 scenarios had a higher escalated rate and 1 a lower one{AFTER}",
+        f"1 of 2 scenarios had a higher escalated rate and 1 a lower one{AFTER}: seat_change higher, lost_bag lower",
         *[moved[name] for name in order],
-        t.NO_LIMIT,
     ]
 
 
@@ -136,9 +130,10 @@ def test_f5_18_the_signature_is_stage_4s() -> None:
 
 @pytest.mark.parametrize("word", list(EIGHT))
 def test_f5_18_each_of_the_eight_words_gives_section_6_2s_lines(word: str) -> None:
-    """F5.18: the verdict line for the word, a line for each scenario that moved in Prove's
-    order, the others line only when some moved, the limit from `max_mde_unchanged` rounded up,
-    and then the measured, tested and started lines. Every count is one of Prove's."""
+    """F5.18: the verdict line for the word with the scenarios that moved named in it, a line for
+    each of them in Prove's order, the others line only when some moved, the limit from
+    `max_mde_unchanged` rounded up where none did, and then the measured, tested and started
+    lines. Every count is one of Prove's."""
     prove, lines = EIGHT[word]()
     answer = t.lab().verdict(_comparison(prove))
     assert answer.word == word and answer.kind == "verdict"
@@ -148,29 +143,34 @@ def test_f5_18_each_of_the_eight_words_gives_section_6_2s_lines(word: str) -> No
 
 
 @pytest.mark.parametrize("word", list(EIGHT))
-def test_f5_18_too_small_to_tell_leads_with_the_limit_and_no_other_word_does(word: str) -> None:
-    """F5.18: "too small to tell" states the limit in a line of its own, first;
-    every other word states it after the moved lines and the others line."""
+def test_f5_18_too_small_to_tell_leads_with_so_and_no_other_word_does(word: str) -> None:
+    """F5.18: "too small to tell" says so first, and the limit in a line of its own right after;
+    no other word says the run was too small, and the limit is never its first line."""
     prove, _ = EIGHT[word]()
     lines = t.said(t.lab().verdict(_comparison(prove)))
-    limit = next(n for n, line in enumerate(lines) if line.startswith(("This run could not", "Every scenario moved")))
-    if word == "too small to tell":
-        assert limit == 0
-    else:
-        assert limit > 0 and not any(": " in line and "How sure" in line for line in lines[limit:])
+    small = [n for n, line in enumerate(lines) if "too small to tell" in line]
+    limit = [n for n, line in enumerate(lines) if line.startswith("This run catches a change of")]
+    assert small == ([0] if word == "too small to tell" else [])
+    assert limit == ([1] if word in t.WITH_THE_LIMIT else [])
 
 
 @pytest.mark.parametrize("word", list(EIGHT))
 def test_f5_18_every_verdict_states_its_limit_with_the_one_sentence(word: str) -> None:
     """F5.18, F5.19: the limit line is `limit_sentence(P.max_mde_unchanged)`, to the
-    character, in every answer with a verdict word. (It catches a limit line left out when
-    `safer`, or printed only for `worse`.)"""
+    character: once in the answer where no scenario moved, and once in `/stats` after every other,
+    never in both. (It catches a limit left out of both when `safer`, or said twice.) With every
+    scenario moved there is none to state, in either."""
     prove, _ = EIGHT[word]()
     event = next(iter(prove["by_event"]))
     lab = t.lab()
+    sentence = lab.limit_sentence(prove["by_event"][event]["max_mde_unchanged"])
+    assert (sentence is None) is (word == "mixed")
     for names in (True, False):
-        lines = t.said(lab.verdict(_comparison(prove), names=names))
-        assert lines.count(lab.limit_sentence(prove["by_event"][event]["max_mde_unchanged"])) == 1
+        answered, behind = (t.said(made(_comparison(prove), names=names)) for made in (lab.verdict, lab.stats))
+        if sentence is None:
+            assert not any("catches a change of" in line or "every scenario moved" in line.lower() for line in answered + behind)
+        else:
+            assert (answered.count(sentence), behind.count(sentence)) == ((1, 0) if word in t.WITH_THE_LIMIT else (0, 1))
 
 
 @pytest.mark.parametrize(("held", "printed"), [(0.1684, "16.9"), (0.168, "16.8"), (0.16801, "16.9"), (0.07, "7.0"), (0.3334, "33.4")])
@@ -181,8 +181,8 @@ def test_f5_18_the_limit_is_rounded_up(held: float, printed: str) -> None:
 
 
 def test_f5_18_the_others_line_only_when_some_moved() -> None:
-    """F5.18: "The other {n} showed no significant change." is there only when a scenario moved
-    and `n_unchanged` is above 0."""
+    """F5.18: "The other {n} showed no significant change. A run this size can miss a small one."
+    is there only when a scenario moved and `n_unchanged` is above 0."""
     lab = t.lab()
     none_moved, _ = _no_change()
     assert not any(line.startswith("The other") for line in t.said(lab.verdict(_comparison(none_moved))))
@@ -193,15 +193,21 @@ def test_f5_18_the_others_line_only_when_some_moved() -> None:
 
 
 def test_f5_18_every_count_is_one_of_proves() -> None:
-    """F5.18: the counts printed are Prove's own `n_worse`, `n_unchanged` and each cell's
-    `events_a`, `n_a`, `events_b`, `n_b`: with those changed in the document to numbers its cells
-    do not add up to, the lines print the document's numbers."""
+    """F5.18: the counts printed are Prove's own. The first line counts the cells Prove counts
+    toward its word, by the flag it sets on each, and not `n_worse`, which has the flagged cells
+    that do not count in it too; and a cell's figures are of the conversations both runs have, by
+    the shares Prove prints of those, where a run holds others."""
     prove, _ = _worse()
     panel = prove["by_event"]["resolved"]
-    panel["n_worse"], panel["n_unchanged"], panel["n_safer"] = 5, 31, 2
+    moved, near, _ = (next(c for c in panel["cells"] if c["config"]["scenario"] == name) for name in ("refund_request", "steady_0", "steady_1"))
+    near.update(verdict="worse", holm=False, holm_one_sided=False, events_b=5)
+    moved.update(holm=True, holm_one_sided=True, holm_one_sided_direction="lower", n_a=12, n_b=20, events_a=11, events_b=9, pairs=12,
+                 share_a={"value": 11 / 12}, share_b={"value": 4 / 12})
+    panel["n_worse"], panel["n_unchanged"] = 2, 1
     lines = t.said(t.lab().verdict(_comparison(prove)))
-    assert lines[0] == f"5 of 38 scenarios got worse{AFTER}"
-    assert "The other 31 showed no significant change." in lines
+    assert lines[0] == f"1 of 3 scenarios got worse{AFTER}: refund_request"
+    assert lines[1].startswith("refund_request: resolved fell from 11 of 12 to 4 of 12.")
+    assert lines[2:4] == ["resolved also fell on steady_0, but not clearly enough to count as worse.", t.OTHERS.format(n=1)]
 
 
 def test_f5_18_at_most_eight_moved_lines_then_the_count_of_the_rest() -> None:
@@ -221,7 +227,7 @@ def test_f5_18_at_most_eight_moved_lines_then_the_count_of_the_rest() -> None:
 
 def test_f5_18_not_run_and_setup_behind() -> None:
     """F5.18: the not-run line and the setup-behind line, in the singular and the plural,
-    after the limit line, and neither when the comparison has none."""
+    after the others line and the limit line, and neither when the comparison has none."""
     prove, _ = _worse()
     lab = t.lab()
     one = t.said(lab.verdict(_comparison(prove, not_run=["lost_bag"], setup_behind=1)))
@@ -230,13 +236,16 @@ def test_f5_18_not_run_and_setup_behind() -> None:
     assert "2 scenarios were not run." in two and "Setup was 2 changes behind when this ran." in two
     none = t.said(lab.verdict(_comparison(prove)))
     assert not any("not run" in line or "behind" in line for line in none)
-    assert two.index("2 scenarios were not run.") > two.index("This run could not have seen a change smaller than 16.9 points.")
+    assert two.index("2 scenarios were not run.") > two.index(t.OTHERS.format(n=2))
+    still, _ = _no_change()
+    three = t.said(lab.verdict(_comparison(still, not_run=["lost_bag", "seat_change"])))
+    assert three.index("2 scenarios were not run.") > three.index(t.LIMIT.format(L="16.9"))
 
 
 def test_f5_18_with_no_label_the_after_clause_is_left_out() -> None:
     prove, lines = _worse()
     answer = t.lab().verdict(d.comparison(prove, label=None))
-    assert t.said(answer)[0] == "1 of 3 scenarios got worse"
+    assert t.said(answer)[0] == "1 of 3 scenarios got worse: refund_request"
 
 
 def test_f5_18_the_event_is_resolved_or_proves_first_event() -> None:
@@ -247,10 +256,10 @@ def test_f5_18_the_event_is_resolved_or_proves_first_event() -> None:
     resolved = d.panel("resolved", _cells(("refund_request", "worse", (11, 12), (4, 12), 0.0004)))
     both = d.diff("worse", other, resolved)
     assert list(both["by_event"]) == ["escalated", "resolved"]
-    assert t.said(lab.verdict(_comparison(both)))[0] == f"1 of 3 scenarios got worse{AFTER}"
+    assert t.said(lab.verdict(_comparison(both)))[0] == f"1 of 3 scenarios got worse{AFTER}: refund_request"
     third = d.panel("wrong_refund", [d.cell("refund_request", "higher", before=(2, 12), after=(9, 12), q=0.2)], kind=None)
     none = d.diff("higher", other, third, events=["wrong_refund", "escalated"])
-    assert t.said(lab.verdict(_comparison(none)))[0] == f"1 of 1 scenario had a higher wrong_refund rate{AFTER}"
+    assert t.said(lab.verdict(_comparison(none)))[0] == f"1 of 1 scenario had a higher wrong_refund rate{AFTER}: refund_request"
 
 
 def test_f5_18_stopped_by_the_cap_has_the_word_stopped_and_no_verdict_word() -> None:
@@ -384,7 +393,8 @@ def test_f5_31_the_started_line_never_names_who() -> None:
 
 
 def test_f5_31_the_check_line_appears_exactly_when_fail_on_is_set() -> None:
-    """F5.31: from O35's `check/1` and `fail_on`; only when `fail_on` is set."""
+    """F5.31: from O35's `check/1` and `fail_on`; only when poisson.toml lists a `fail_on`. A word
+    that is only Prove's own default is no rule of the repo's, and gives no line."""
     prove, _ = _worse()
     lab = t.lab()
 
@@ -396,6 +406,7 @@ def test_f5_31_the_check_line_appears_exactly_when_fail_on_is_set() -> None:
     assert checks(d.o35(d.check(False), fail_on=None)) == []
     assert checks(d.o35(d.check(False), fail_on=[])) == []
     assert checks(d.o35(None)) == []
+    assert checks({**d.o35(d.check(False)), "fail_on": "worse"}) == []
     assert checks(None) == []
     answer = lab.verdict(_comparison(prove), check=d.o35(d.check(False)))
     assert t.said(answer)[-4:] == [MEASURED, TESTED, t.NOT_RECORDED, t.CHECK_FAILS], "out of order"
@@ -537,18 +548,21 @@ def test_f5_29_a_ref_is_frozen_and_built_with_keywords() -> None:
 
 def test_f5_43_a_verdicts_next_open_and_more() -> None:
     """F5.43: `next` is `/where {the first scenario that moved}` in the chat
-    and `where_runs_die for scenario 1` in the reference form; `open` is the change's page as a
-    route below the system, which the surface completes; `more` is `/stats` in the chat only."""
+    and the same with that scenario's reference in the reference form; `open` is the change's page as a
+    route below the system, which the surface completes; `more` is `/stats` in the chat only.
+    Where nothing moved, `next` is the plan that measures the next edit, said as that."""
     lab = t.lab()
     prove, _ = _trade()
     first = next(name for name in d.prove_order(prove) if name in ("refund_request", "lost_bag"))
     chat = lab.verdict(_comparison(prove))
     assert (chat.next, chat.open, chat.more) == (f"/where {first}", "/changes/3", "/stats")
     ref = lab.verdict(_comparison(prove), names=False)
-    assert (ref.next, ref.open, ref.more) == ("where_runs_die for scenario 1", "/changes/3", None)
-    assert t.refs(ref)["scenario 1"] == ("scenario", first)
+    written = next(name for name, held in t.refs(ref).items() if held == ("scenario", first))
+    assert (ref.next, ref.open, ref.more) == (f"where_runs_die for {written}", "/changes/3", None)
     none, _ = _no_change()
-    assert lab.verdict(_comparison(none)).next is None and lab.verdict(_comparison(none), names=False).next is None
+    still = lab.verdict(_comparison(none))
+    assert (still.next, still.next_note) == ("/plan compare", "after your next edit")
+    assert lab.verdict(_comparison(none), names=False).next == "plan, kind compare"
     assert lab.verdict(_comparison(none)).more == "/stats"
 
 

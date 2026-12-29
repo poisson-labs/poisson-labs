@@ -109,10 +109,10 @@ def test_a_setup_changes_evidence_reads_as_file_and_line_in_the_form_the_server_
     assert text.count("scenarios/added.toml:1") == 2, "a place cited twice is listed twice beside its sentence"
 
 
-# ---------------------------------------------------------------- a scenario's page carries the limit of the change it names
+# ---------------------------------------------------------------- a scenario's page carries the lines of the change it names
 
 
-LIMIT = "This run could not have seen a change smaller than 12.3 points."
+LIMIT = "This run catches a change of 12.3 points or more at least 4 times in 5, and can miss a smaller one."
 LINES = ["refund-simple resolved fell from 4 to 2 of 4.", LIMIT]
 
 
@@ -123,14 +123,16 @@ def moved(standin: Standin) -> None:
 
 def test_a_scenarios_page_shows_the_lines_of_the_change_its_badge_names(dash: Dash, standin: Standin) -> None:
     """Where a scenario's badge names a change's verdict word ("worse in #9"), the page shows that
-    change's own fixed lines, as the server gives them, the limit sentence among them."""
+    change's own fixed lines, as the server gives them. Something moved, so the limit is not among
+    them: it is one link away, under "How sure" on that change's page."""
     moved(standin)
     page = dash.open(ROUTES["P7"], ready="P7")
     badge = d.text_of(d.part(page, "badge").first)
     assert re.search(r" in #\d+$", badge), f"the fixture's scenario is not moved by a change: {badge!r}"
     lines = d.part(page, "verdict-line")
-    assert lines.count() == 1 and LIMIT in d.text_of(lines) and LINES[0] in d.text_of(lines)
+    assert lines.count() == 1 and LINES[0] in d.text_of(lines) and LIMIT not in d.main_text(page)
     assert badge in d.text_of(lines), "the lines do not say which change they are of"
+    assert d.part(page, "tool", lines).locator(f'a[href="/{S}/changes/{badge.rsplit("#", 1)[1]}"]').count() == 1, "no link to the change they are of"
 
 
 def test_a_scenarios_page_words_no_limit_where_the_server_gives_no_lines(dash: Dash, standin: Standin) -> None:
@@ -140,18 +142,21 @@ def test_a_scenarios_page_words_no_limit_where_the_server_gives_no_lines(dash: D
     assert d.part(page, "verdict-line").count() == 0
 
 
-def test_a_scenario_no_change_moved_shows_the_lines_of_the_change_its_badge_names(dash: Dash, standin: Standin) -> None:
+@pytest.mark.parametrize("still", [False, True], ids=["another scenario moved", "none moved"])
+def test_a_scenario_no_change_moved_shows_the_lines_of_the_change_its_badge_names(dash: Dash, standin: Standin, still: bool) -> None:
     """A scenario no change moved reads "no significant change in #N", N the newest change that
     was read and ran it. Those are a verdict's words, so that change's own fixed lines are shown
-    with them, the limit sentence among them."""
+    with them, the limit among them, whether or not that change moved another scenario."""
     moved(standin)
+    if still:
+        d.everywhere(standin, SWAP, lambda doc: doc.update(verdict="no significant change"))
     steady = next(row["scenario"] for row in standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
                   if row["scenario"] not in _moved_scenarios(standin))
     page = dash.open(f"/{S}/scenarios/{steady}", ready="P7")
     badge = d.text_of(d.part(page, "badge").first)
     assert re.fullmatch(r"no significant change in #\d+", badge), badge
     lines = d.part(page, "verdict-line")
-    assert lines.count() == 1 and LIMIT in d.text_of(lines) and badge in d.text_of(lines)
+    assert lines.count() == 1 and LINES[0] in d.text_of(lines) and LIMIT in d.text_of(lines) and badge in d.text_of(lines)
 
 
 def _moved_scenarios(standin: Standin) -> set[str]:
@@ -283,7 +288,7 @@ def test_what_a_plan_could_catch_is_proves_design_figure_worded_about(dash: Dash
     plan = sized(standin, "compare")
     page = dash.open(d.run_route(plan["name"]), ready="P4")
     shown = d.text_of(d.part(page, "value", d.fact(page, "catch")))
-    assert shown == "a change of about 51.26 points", shown
+    assert shown == "a change of about 51.3 points", shown
     assert "rollouts" not in d.main_text(page)
     none = sized(standin, "compare")
     none["sweep"]["design_mde"] = None

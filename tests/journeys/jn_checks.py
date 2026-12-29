@@ -65,8 +65,13 @@ def ended_step(funnel: dict[str, Any] | None) -> str | None:
 #: The sentence of what Poisson does: the first screen's one sentence.
 WHAT_IT_DOES = "Poisson tells you whether a change made your system better or worse, and how sure the measurement is."
 #: Any limit, however worded: a sentence of what a run could or could not have seen or caught.
-ANY_LIMIT = re.compile(r"could not have seen a change|could (?:have )?caught? a change|smallest (?:fall|rise|change) it could", re.I)
-LIMIT = re.compile(r"This run could not have seen a change smaller than ([0-9]+(?:\.[0-9]+)?) points\.")
+ANY_LIMIT = re.compile(r"catches a change of|could not have seen a change|could (?:have )?caught? a change|smallest (?:fall|rise|change) it could", re.I)
+LIMIT = re.compile(r"This run catches a change of ([0-9]+(?:\.[0-9]+)?) points or more at least 4 times in 5, and can miss a smaller one\.")
+#: Prove's words for a run in which something moved. Their limit is asked for: `/stats` in the
+#: chat, "How sure" on the change's page. Under the other two words it is part of the answer.
+MOVED = ("worse", "safer", "trade", "higher", "lower", "mixed")
+#: Where such an answer says its limit is: the chat's `more` row, or the link to the change's page.
+WHERE_ITS_LIMIT_IS = re.compile(r"(?m)^\s*(?:more\s+/stats\b|open\s+http\S+/changes/\d+)")
 GATE = re.compile(r"Prove's default asks a design to catch a change of ([0-9]+(?:\.[0-9]+)?) points; this demo's ([0-9]+) "
                   r"conversations a scenario a side were let through at ([0-9]+(?:\.[0-9]+)?) points\.")
 #: The words no screen or result may hold (JN.7).

@@ -36,10 +36,10 @@ from f0_support import q
 
 pytestmark = pytest.mark.journey
 #: The file setup writes checks every scenario. Steps 3 to 8 run under it as it was written.
-VERDICT = "worse: 1 of 8 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts"
+VERDICT = "worse: 1 of 8 scenarios (refund-simple 23 → 13 of 24)"
 RUNNING = "simulating 192 conversations of 8 scenarios, capped at $2.00"
 #: From step 9 the file on `main` asks for the smaller check: what a pull request reaches.
-SMALLER_VERDICT = "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); could not have seen under 16.9 pts; 5 not run"
+SMALLER_VERDICT = "worse: 1 of 3 scenarios (refund-simple 23 → 13 of 24); 5 not run"
 SMALLER_RUNNING = "simulating 72 conversations of 3 scenarios, capped at $2.00"
 NONE_REACHED = {name: "not_seen" for name in b.SCENARIOS}
 

@@ -12,8 +12,10 @@ as printed. From Prove's rows it takes facts and never a statistic.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import importlib
+import json
 import os
 import re
 import shlex
@@ -23,6 +25,7 @@ import stat
 import subprocess
 import threading
 import time
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from collections.abc import Callable, Iterable
@@ -769,6 +772,109 @@ def texts_of(spans: list[dict[str, Any]]) -> dict[int, tuple[Any, Any]]:
             output = "\n".join(messages["output"])
         out[id(span)] = (prompt, output)
     return out
+
+
+def answers_told(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[dict[str, Any]]) -> list[tuple[int | None, dict[str, Any] | None, str]]:
+    """What the customer was told in each turn whose last text is something else, as `(step, span,
+    answer)`. A turn is what runs between two messages of the customer. The run's record holds
+    what each turn answered (`meta.lab.answers`) where text is kept; an earlier version kept none.
+
+    A turn whose last text is the answer, to a few words, is left out: that call's output says it.
+    `span` is the model call that wrote the answer among other text, or before another call wrote
+    something else, and `step` that call's, counted from 0. `span` is `None` where no model wrote
+    the answer: the agent's own code did, and `step` is the last of the turn, or `None` for a turn
+    of no step. `_wrote` is the rule between the two."""
+    meta = row.get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    told = lab.get("answers") if isinstance(lab, dict) else None
+    if not isinstance(told, list) or not all(isinstance(one, str) for one in told):
+        return []
+    place = {id(span): n for n, span in enumerate(spans)}
+    customers = [n for n, span in enumerate(spans) if is_customer_turn(span)]
+    turn_of = [sum(1 for at in customers if at < place[id(step)]) for step in steps]
+    texts = texts_of(spans)
+    out: list[tuple[int | None, dict[str, Any] | None, str]] = []
+    for turn, answer in enumerate(told):
+        mine = [n for n, held in enumerate(turn_of) if held == turn]
+        written = {n: _ROLE.sub("", str(texts[id(steps[n])][1] or "")).strip() for n in mine}
+        models = [n for n in mine if steps[n].get("kind") == "llm"]
+        said = _worded(answer)
+        last = next((n for n in reversed(mine) if written[n] and not _is_document(written[n])), None)
+        if last in models and _same_reply(_worded(written[last]), said):
+            continue
+        by = next((n for n in reversed(models) if any(_wrote(_worded(text), said) for text in _texts_in(written[n]))), None)
+        out.append((mine[-1] if mine else None, None, answer) if by is None else (by, steps[by], answer))
+    return out
+
+
+#: The role a model's message is written after.
+_ROLE = re.compile(r"^\s*(?:assistant|agent)\s*:\s*", re.I)
+#: A tool call, as a message that makes one is written.
+_CALL = re.compile(r"[A-Za-z_][\w.]*\((.*)\)", re.S)
+#: A word: letters and digits. Chinese and Japanese set none apart, so there each letter is one.
+_WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\u3040-\u30ff\u3400-\u9fff]+")
+#: The agent's code may add this many words to a model's reply, or cut as many, and the reply is
+#: still what the customer was told. A text of no more words than this is a model's reply only
+#: when it is the whole of what the customer was told: else it is a route, a label or a number.
+FEW_WORDS = 3
+
+
+def _worded(text: str) -> list[str]:
+    return _WORD.findall(text.casefold())
+
+
+def _is_document(text: str) -> bool:
+    """Whether a text is a tool call or a document, which is no reply in words."""
+    return _CALL.fullmatch(text) is not None or _parsed(text) is not None
+
+
+def _parsed(text: str) -> Any:
+    if not text.startswith(("{", "[")):
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def _texts_in(text: str) -> list[str]:
+    """A model's text and each text it holds: the fields of a document, the arguments of a call,
+    and the lines of a message that has one of these beside its words."""
+    out = [text]
+    for part in dict.fromkeys([text, *text.splitlines()]):
+        call = _CALL.fullmatch(part.strip())
+        waiting = [_parsed((call.group(1) if call else part).strip())]
+        while waiting:
+            held = waiting.pop()
+            if isinstance(held, str):
+                out.append(held)
+            elif isinstance(held, (dict, list)):
+                waiting.extend(held.values() if isinstance(held, dict) else held)
+    return out
+
+
+def _holds(whole: list[str], part: list[str]) -> bool:
+    return bool(part) and f" {' '.join(part)} " in f" {' '.join(whole)} "
+
+
+def _same_reply(text: list[str], said: list[str]) -> bool:
+    """Whether a model's text is the reply the customer read, to a few words."""
+    if text == said:
+        return True
+    return abs(len(text) - len(said)) <= FEW_WORDS < len(text) and (_holds(text, said) or _holds(said, text))
+
+
+def _wrote(text: list[str], said: list[str]) -> bool:
+    """Whether a model wrote what the customer read: its text holds the answer whole, or is whole
+    in it and more than a few words long, or has more than half of its letters in words the two
+    share in one order. Anything else is the work of the agent's own code."""
+    if _holds(text, said) or (len(text) > FEW_WORDS and _holds(said, text)):
+        return True
+    half = sum(map(len, said)) / 2
+    if sum(len(word) * n for word, n in (Counter(text) & Counter(said)).items()) <= half:
+        return False
+    blocks = difflib.SequenceMatcher(None, text, said, autojunk=False).get_matching_blocks()
+    return sum(len(word) for block in blocks for word in said[block.b:block.b + block.size]) > half
 
 
 def scenario_of(row: dict[str, Any]) -> str | None:

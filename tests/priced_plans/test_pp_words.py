@@ -28,7 +28,7 @@ for _folder in ("f6_mcp", "f6_plan"):
 
 MEASURED_ROW = re.compile(r"^\s*measured\s+costliest of (\d+) conversations, on (\d{4}-\d\d-\d\d); prices of (\d{4}-\d\d-\d\d)\s*$", re.M)
 CALLS_ROW = re.compile(r"^\s*calls\s+\S.*$", re.M)
-SMOKE_NEXT = re.compile(r"^\s*(?:next\s+)?smoke\s+one conversation of each scenario not measured, then plan again\s*$", re.M)
+SMOKE_NEXT = re.compile(r"^\s*next\s+poisson, then /plan smoke\s*$", re.M)
 MEASURED = "Estimated at {estimate} from conversations measured on {date}, capped at {cap}."
 NOT_PRICED = "Not priced: Prove gave no estimate for this run. Capped at {cap}."
 OVER = "The estimate $2.40 is above the cap $2.00. Nothing was started."
@@ -103,8 +103,8 @@ def test_pp_30_an_unmeasured_smoke_keeps_its_words_and_has_no_measured_row(pair:
 def test_pp_30_a_plan_that_is_not_measured_says_the_one_sentence_and_the_smoke_next(pair: Any, measured: tuple, u: int) -> None:
     """PP.30: the plan's own sentence is "Not priced: {u} of its {k} scenarios have no measured
     conversation on these models. A smoke of {u} conversations measures them first.", word for
-    word. A person reads it under the word `not ready`, with the next row `smoke   one
-    conversation of each scenario not measured, then plan again`. Neither holds a name."""
+    word. A person reads it under the word `not ready`, and at the terminal the next step is the
+    smoke's plan as it is typed: `poisson, then /plan smoke`. Neither holds a name."""
     if measured:
         pp.smoke(pair, *measured)
     plan = pair.planned(kind="baseline")

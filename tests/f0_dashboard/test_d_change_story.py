@@ -31,7 +31,7 @@ STORY = ["edit", "what-ran", "what-it-did", "every-conversation"]
 
 
 def rest_line(n: int) -> str:
-    return f"The other {n} request{'' if n == 1 else 's'} showed no significant change. {SMALL_ONE}"
+    return f"The other {n:,} showed no significant change. {SMALL_ONE}"
 
 
 def worse_page(dash: Dash, query: str = "") -> Any:
@@ -95,7 +95,8 @@ def test_kd_69_the_edit_is_the_changes_diff_and_a_long_one_is_cut_at_40_lines(da
 def test_kd_69_what_it_did_shows_the_pair_the_rows_give(dash: Dash, standin: Standin) -> None:
     """KD.69: "What it did" holds one pair: of the first scenario Prove called worse, in the
     comparison's own order, the first pair in the rows' order that ended in the success outcome
-    before the change and not after it; with that scenario's counts before and after."""
+    before the change and not after it; with the server's own sentence of that scenario's counts
+    before and after."""
     def ended_well_before(body: dict, seen: Any) -> None:
         # The recorded rows hold no conversation of the worse scenario that ended well before the
         # change: give it two, after one that did not.
@@ -116,8 +117,9 @@ def test_kd_69_what_it_did_shows_the_pair_the_rows_give(dash: Dash, standin: Sta
     assert pair.count() == 1 and pair.get_attribute("data-scenario") == scenario and pair.get_attribute("data-seed") == str(first["seed"]), \
         (pair.get_attribute("data-scenario"), pair.get_attribute("data-seed"), scenario, first["seed"])
     said = d.text_of(did)
-    assert f"{len(worse)} of {len(cells)}" in said, said
-    assert f"resolved {worse[0]['events_a']} of {worse[0]['n_a']} before" in said and f"{worse[0]['events_b']} of {worse[0]['n_b']} after" in said, said
+    assert f"{len(worse)} of {len(cells)} scenarios" in said, said
+    counts = f"{scenario}: resolved fell from {worse[0]['events_a']} of {worse[0]['n_a']} to {worse[0]['events_b']} of {worse[0]['n_b']}."
+    assert counts in said and any(line.startswith(counts) for line in d.wording(standin, d.WORSE)["lines"]), said
 
 
 def test_kd_69_with_no_scenario_worse_it_holds_the_verdicts_sentence_and_no_pair(dash: Dash, standin: Standin) -> None:
@@ -135,7 +137,7 @@ def test_kd_69_how_sure_is_closed_and_the_words_sentence_stands_outside_it(dash:
     """KD.69: as the page opens, "How sure" is a closed button, the statistics are not shown, no
     figure of a limit and no outcome-by-outcome line is on the page, nothing says "Show the
     statistics", and the sentence that a run this size can miss a small change is shown beside
-    the count of the requests with no verdict."""
+    the count of the scenarios with no verdict, in the server's words."""
     page = worse_page(dash)
     toggle = d.part(page, "how-sure")
     assert toggle.count() == 1 and d.words(toggle.inner_text()) == "How sure" and toggle.get_attribute("aria-expanded") == "false"
@@ -146,6 +148,7 @@ def test_kd_69_how_sure_is_closed_and_the_words_sentence_stands_outside_it(dash:
     cells = d.comparison(standin, d.WORSE)["prove"]["by_event"]["resolved"]["cells"]
     unchanged = [c for c in cells if c["verdict"] not in ("worse", "safer")]
     assert d.text_of(d.part(page, "rest-line")) == rest_line(len(unchanged))
+    assert rest_line(len(unchanged)) in d.wording(standin, d.WORSE)["lines"]
     held = d.comparison(standin, d.WORSE)["verdict"]
     assert held in [d.words(t) for t in d.part(page, "badge").all_inner_texts()], "the closed page does not show the verdict's word"
     assert text.count("not run.") <= 1
@@ -211,7 +214,9 @@ def figure(text: str) -> str:
 def test_kd_69_one_limit_is_shown_for_a_change_and_it_is_the_same_on_its_three_pages(dash: Dash, standin: Standin) -> None:
     """KD.69: the newest change's limit is one figure: the comparison's own, as the server words
     it. The change page shows it (inside "How sure") and no other, though the plan the run came
-    from held another; the Changes list and the scenario's page for that change show the same."""
+    from held another; the Changes list for that change shows the same. The scenario's page, which
+    has no "How sure", states none where something moved. Where nothing moved the change page shows
+    it once, outside "How sure"."""
     def other_limit(body: dict, seen: Any) -> None:
         if isinstance(body, dict):
             sweep = body.setdefault("sweep", {}) if isinstance(body.get("sweep", {}), dict) else {}
@@ -222,14 +227,17 @@ def test_kd_69_one_limit_is_shown_for_a_change_and_it_is_the_same_on_its_three_p
     limit = next(line for line in d.wording(standin, d.SWAP)["lines"] if d.LIMIT_SENTENCE.fullmatch(line))
     wanted = figure(limit)
     page = dash.open(ROUTES["P2"] + "?stats=1", ready="P2")
-    on_change = POINTS.findall(" ".join(line for line in re.split(r"(?<=\.)\s", d.main_text(page)) if "could not have seen" in line))
+    on_change = POINTS.findall(" ".join(line for line in re.split(r"(?<=\.)\s", d.main_text(page)) if "This run catches a change of" in line))
     assert on_change == [wanted], on_change
     assert "11.1 points" not in d.main_text(page)
     listed = dash.open(ROUTES["P1"], ready="P1")
     assert float(figure(d.text_of(d.fact(listed, "smallest-change")))) == float(wanted), d.text_of(d.fact(listed, "smallest-change"))
     scenario = dash.open(ROUTES["P7"] + f"?change={d.number_of(d.SWAP)}", ready="P7")
-    shown = [m for m in d.LIMIT_SENTENCE.finditer(d.main_text(scenario))]
-    assert [figure(m.group(0)) for m in shown] == [wanted], d.main_text(scenario)[:600]
+    assert not d.LIMIT_SENTENCE.search(d.main_text(scenario)), d.main_text(scenario)[:600]
+    still = next(line for line in d.wording(standin, d.NO_CHANGE)["lines"] if d.LIMIT_SENTENCE.fullmatch(line))
+    page = dash.open(d.change_route(d.NO_CHANGE), ready="P2")
+    shown = list(d.LIMIT_SENTENCE.finditer(d.main_text(page)))
+    assert [figure(m.group(0)) for m in shown] == [figure(still)], d.main_text(page)[:600]
 
 
 # ================================================================ which field says a row is counted in the verdict

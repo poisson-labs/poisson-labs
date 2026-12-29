@@ -141,7 +141,8 @@ def test_f6_111_row_1_the_server_is_started_and_the_newest_change_is_read(served
 
 
 def test_f6_111_row_1_the_moved_scenarios_their_counts_and_the_limit(served: Any) -> None:
-    """Row 1: the moved scenarios by reference with their counts, and the limit sentence.
+    """Row 1: the moved scenarios by reference with their counts, and what the run can miss: the
+    limit sentence where nothing moved, and beside the others' count where something did.
 
     WAITING on the shared contract fixture: its `diff/1` documents are not Prove's shape (no
     `n_higher`, `max_mde_unchanged`, `events_a`, `n_a`, cell `verdict` or `q`), so F5 has no
@@ -150,8 +151,8 @@ def test_f6_111_row_1_the_moved_scenarios_their_counts_and_the_limit(served: Any
     (call,) = it.ask(("verdict", {}))
     doc = call.doc
     said = s.sentences(doc["answer"])
-    assert any(re.search(r"This run could not have seen a change smaller than [\d.]+ points\.|Every scenario moved significantly", line) for line in said), (
-        WAITING + "the shared fixture's diff/1 in Prove's own shape. The answer has no limit sentence: " + repr(said))
+    assert any(re.search(r"This run catches a change of [\d.]+ points or more at least 4 times in 5|A run this size can miss a small one\.", line) for line in said), (
+        WAITING + "the shared fixture's diff/1 in Prove's own shape. The answer does not say what the run can miss: " + repr(said))
     moved = [item for item in doc["lists"]["scenarios"]["items"] if item["ref"]]
     assert moved and all(isinstance(item["before"]["n"], int) for item in moved), WAITING + "the shared fixture's diff/1 in Prove's own shape"
     assert any(re.match(r"scenario \d+: ", line) for line in said)

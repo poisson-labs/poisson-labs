@@ -140,7 +140,8 @@ def test_jn_55_f6_the_chat_prints_the_verdict_with_its_limit_and_ran(f):
     diff = seen["diff"]
     chat = seen["chat"]
     assert re.search(rf"(?m)^\s*{re.escape(diff['verdict'])}\s", chat), chat[-2000:]
-    limit = c.LIMIT.search(chat.replace("\n           ", " "))
+    assert diff["verdict"] in c.MOVED and c.WHERE_ITS_LIMIT_IS.search(chat), "the chat does not say where the limit is"
+    limit = c.LIMIT.search(seen["stats"].replace("\n           ", " "))
     assert limit and limit.group(1) == c.limit_of(diff)
     assert re.search(r"(?m)^\s+ran\s+\S", chat)
 

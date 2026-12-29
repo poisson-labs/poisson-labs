@@ -9,17 +9,18 @@ scenarios it did not run, a count of records. Nothing here says what to do.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Any
 
 from . import _text as text
 from ._clean import clean
+from ._found import Mover, found
 from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
-from ._refs import event_of, success_of
+from ._refs import figures, success_of, things
 
 #: The lab's bound on a status description.
 LIMIT = 140
@@ -193,15 +194,16 @@ def _not_run(comparison: Mapping[str, Any]) -> int:
 
 def status_line(comparison: Mapping[str, Any]) -> str | None:
     """The line for a comparison (the comparison document, Prove's `diff/1` inside it): Prove's
-    word first, its counts, the first scenario that moved in a bracket, the limit (rounded up, as
-    `limit_sentence` gives it), and how many scenarios were not run.
-
-    With no limit to state, the line says why: unchanged scenarios with no detection limit, by
-    their count, or every scenario moved.
+    word first, how many scenarios moved and on which outcome where it is not the comparison's own,
+    the first of them in a bracket, the conversations lost to errors, and how many scenarios were
+    not run. Where nothing moved, or the run was too small to tell, the limit is part of the answer
+    and is said, rounded up as `limit_sentence` gives it; with no limit to state and unchanged
+    scenarios that have none, their count is.
 
     `None` for a comparison with no verdict, one stopped at the cap, a word that is not one of
     Prove's eight, or a document this version does not read. To fit 140 characters the bracket is
-    dropped first; the word, the counts, the limit and `not run` are never cut."""
+    dropped first, then an outcome's name is cut; the word, the counts, the limit and `not run`
+    never are."""
     if not reads(comparison, COMPARISON) or get(comparison, "stopped") == "cap":
         return None
     prove = get(comparison, "prove")
@@ -210,84 +212,74 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     word = get(comparison, "verdict")
     if word not in text.PROVE_VERDICTS or get(prove, "verdict") not in (None, word):
         return None
-    event, panel = event_of(prove)
+    held = found(prove)
     # With no success declared the line says so, unless it names the event it counts.
     undeclared = NO_SUCCESS if success_of(prove) is None and word not in text.NAMES_ITS_EVENT else ""
-    if event is None:
+    if held.event is None:
         return f"{word}{NO_SUCCESS}" if get(prove, "by_event") else None  # only `app_error` is held
-    # Prove says what the event is with `kind`: `failure`, `success`, or null for an event that
-    # is neither. Every panel carries `n_safer` and `n_worse`, null when there is no kind, so
-    # their presence says nothing. A document with no `kind` at all is read by those counts.
-    if "kind" in panel:
-        kinded = panel.get("kind") in ("failure", "success")
-    else:
-        kinded = count(panel.get("n_worse")) is not None and count(panel.get("n_safer")) is not None
-    keys = ("n_safer", "n_worse", "n_unchanged") if kinded else ("n_higher", "n_lower", "n_unchanged")
-    held = [count(panel.get(key)) for key in keys]
-    if any(one is None for one in held):
+    if not held.compared and not held.gone:
         return None
-    n = fmt("count", sum(held))  # type: ignore[arg-type]
-    c = {key: fmt("count", count(panel.get(key)) or 0) for key in ("n_safer", "n_worse", "n_higher", "n_lower")}
-    limit = panel.get("max_mde_unchanged")
+    limit = held.panel.get("max_mde_unchanged")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float, str, Decimal))):
         return None
-    # A null limit: unchanged scenarios with no detection limit (Prove 0.7.2 counts them), or
-    # every scenario moved.
-    without, _ = unchanged_without_limit(panel)
-    if limit is not None:
-        end = f"; could not have seen under {points_up(limit)} pts"
-    elif without:
-        end = f"; no limit: {fmt('count', without)} unchanged {'scenario has' if without == 1 else 'scenarios have'} none"
-    else:
-        end = "; every scenario moved, so no limit"
 
-    moved = None
-    cells = panel.get("cells") if isinstance(panel.get("cells"), (list, tuple)) else []
-    first = next((cell for cell in cells if isinstance(cell, Mapping) and get(cell, "verdict") not in (None, "unchanged")), None)
-    if first is not None:
-        scenario = get(get(first, "config"), "scenario")
-        figures = [count(get(first, key)) for key in ("events_a", "events_b", "n_b")]
-        if isinstance(scenario, str) and len(scenario) <= BRACKET_NAME and None not in figures:
-            a, b, n_b = (fmt("count", one) for one in figures)  # type: ignore[arg-type]
-            moved = f"{' '.join(clean(scenario).split())} {a} → {b} of {n_b}"
+    lost = sum(one.before + one.after for one in held.lost if not one.gone)
+    tail = f"; {fmt('count', len(held.gone))} gave no result" if held.gone else ""
+    tail += f"; {fmt('count', lost)} {'conversation' if lost == 1 else 'conversations'} lost to errors" if lost else ""
+    if word in text.SAYS_ITS_LIMIT:
+        without, _ = unchanged_without_limit(held.panel)
+        if limit is not None:
+            tail += f"; catches {points_up(limit)} pts 4 times in 5"
+        elif without:
+            tail += f"; no limit: {fmt('count', without)} unchanged {'scenario has' if without == 1 else 'scenarios have'} none"
     k = _not_run(comparison)
-    tail = (f"; {fmt('count', k)} not run" if k else "") + undeclared
-    worse, safer = count(panel.get("n_worse")), count(panel.get("n_safer"))
+    tail += (f"; {fmt('count', k)} not run" if k else "") + undeclared
+    all_ = things(held.scenarios, "scenario", "scenarios")
 
-    def line(bracket: str | None, name: str | None) -> str:
-        b = f" ({bracket})" if bracket else ""
-        # Prove's word is for every outcome it compared and the counts are one outcome's: a count
-        # of 0 of what the word says happened is left out.
-        if (word == "worse" and worse == 0) or (word == "safer" and safer == 0) or (word == "trade" and worse == 0):
-            return f"{word}{end}{tail}"
-        if word == "worse":
-            return f"worse: {c['n_worse']} of {n} scenarios{b}{end}{tail}"
-        if word == "safer":
-            return f"safer: {c['n_safer']} of {n} scenarios{b}{end}{tail}"
-        if word == "trade" and safer == 0:
-            return f"trade: {c['n_worse']} worse of {n} scenarios{end}{tail}"
+    def named(event: str, cap: int | None) -> str:
+        whole = " ".join(clean(event).split())
+        return whole if cap is None or len(whole) <= cap else whole[: max(cap - 1, 1)] + "…"
+
+    def on(movers: Sequence[Mover], cap: int | None) -> str:
+        events = {one.event for one in movers}
+        return "" if len(events) != 1 or held.event in events else f" on {named(movers[0].event, cap)}"
+
+    def bracket(movers: Sequence[Mover]) -> str:
+        first = movers[0]
+        a, _, b, n = figures(first.cell) or (0, 0, 0, 0)
+        if len(first.scenario) > BRACKET_NAME:
+            return ""
+        return f" ({' '.join(clean(first.scenario).split())} {fmt('count', a)} → {fmt('count', b)} of {fmt('count', n)})"
+
+    def line(shown: bool, cap: int | None) -> str:
+        if word in ("worse", "safer"):
+            movers = held.of(word)
+            if not movers:
+                return f"{word}{tail}"
+            return f"{word}: {fmt('count', len(movers))} of {all_}{on(movers, cap)}{bracket(movers) if shown else ''}{tail}"
         if word == "trade":
-            return f"trade: {c['n_worse']} worse and {c['n_safer']} safer of {n} scenarios{end}{tail}"
-        if word == "no significant change":
-            return f"no significant change: {n} scenarios{end}{tail}"
-        if word == "too small to tell":
-            if limit is None:
-                return f"too small to tell: {n} scenarios{end}{tail}"
-            return f"too small to tell: could not have seen under {points_up(limit)} pts; {n} scenarios{tail}"
-        if word == "higher":
-            return f"higher: {name} rate in {c['n_higher']} of {n} scenarios{b}{end}{tail}"
-        if word == "lower":
-            return f"lower: {name} rate in {c['n_lower']} of {n} scenarios{b}{end}{tail}"
-        return f"mixed: {name} rate higher in {c['n_higher']} and lower in {c['n_lower']} of {n} scenarios{end}{tail}"
+            worse, safer = held.of("worse"), held.of("safer")
+            if not worse:
+                return f"{word}{tail}"
+            said = f"trade: {fmt('count', len(worse))} worse{on(worse, cap)}"
+            said += f" and {fmt('count', len(safer))} safer{on(safer, cap)}" if safer else ""
+            return f"{said} of {all_}{tail}"
+        if word in text.SAYS_ITS_LIMIT:
+            some = f"{fmt('count', held.compared)} of " if held.gone else ""
+            return f"{word}: {some}{all_}{tail}"
+        event = named(str(held.event), cap)
+        if word == "mixed":
+            return (f"mixed: {event} rate higher in {fmt('count', len(held.of('higher')))} and lower in {fmt('count', len(held.of('lower')))} "
+                    f"of {all_}{tail}")
+        movers = held.of(word)
+        return f"{word}: {event} rate in {fmt('count', len(movers))} of {all_}{bracket(movers) if shown and movers else ''}{tail}"
 
-    named = " ".join(clean(event).split())
-    long = line(moved, named)
-    if len(long) <= LIMIT:
-        return long
-    short = line(None, named)
-    if len(short) <= LIMIT:
-        return short
-    # The line is over 140 even with the bracket dropped: only an event's name can make it so.
-    # The event's name is cut, and the word, the counts, the limit and `not run` stay whole.
-    room = len(named) - (len(short) - LIMIT) - 1
-    return line(None, named[: max(room, 1)] + "…")
+    for shown in (True, False):
+        said = line(shown, None)
+        if len(said) <= LIMIT:
+            return said
+    # Over 140 with the bracket dropped: only an outcome's name can make it so. It is cut to what
+    # room is left, and the word, the counts, the limit and `not run` stay whole.
+    longest = max(len(" ".join(clean(one).split())) for one in (held.event, *(one.event for one in held.movers)))
+    return next((said for said in (line(False, cap) for cap in range(longest, 1, -1)) if len(said) <= LIMIT), line(False, 2))
+

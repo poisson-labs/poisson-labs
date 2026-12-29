@@ -39,7 +39,9 @@ location before the entry is resolved, and `meta["lab"]["turn_sha256"]` is its d
 
 Every reply the agent gave in a conversation reaches the rules as the sample's `replies`, in
 order, which the `reply_contains` rule reads; `output` stays the last reply and a call has
-none. The replies are not written to the row.
+none. What the customer was told in each turn, a call's one answer among them, is written to the
+row as `meta["lab"]["answers"]` where `[capture] content` keeps text: a reply that the agent's own
+code wrote is in no span of a model.
 """
 
 from __future__ import annotations
@@ -462,6 +464,11 @@ def write_packages() -> None:
         pass
 
 
+def _kept(text: str, most: str | int) -> str:
+    """A text as the capture keeps one: whole, or its first `max_observation_bytes`."""
+    return text if not isinstance(most, int) else text.encode("utf-8")[:most].decode("utf-8", "ignore")
+
+
 @dataclass
 class _Raw:
     """What one episode produced, before the close report arrives."""
@@ -479,6 +486,9 @@ class _Raw:
     judged: dict[str, Judgement] = field(default_factory=dict)
     ended: str | None = None
     replies: tuple[str, ...] = ()
+    #: What the customer was told, one text for each of the agent's turns: what the entry point
+    #: gave back, whether a model wrote it or the agent's own code did.
+    answers: tuple[str, ...] = ()
     #: The spans of the conversation that were the agent's own, as the listener counted them.
     agent_steps: int = 0
 
@@ -778,6 +788,9 @@ class GenericApp(AppWrapper):
             try:
                 if setup.entry.kind == "call":
                     raw.output = self._call(given)
+                    # A dict or an object is no reply in words: its text is the lab's own of it.
+                    if setup.entry.result_kind == "str":
+                        raw.answers = (str(raw.output or ""),)
                 else:
                     raw.output, raw.turns = self._converse(card, session, raw)
             except HarnessFault:
@@ -786,6 +799,7 @@ class GenericApp(AppWrapper):
                 raise EntryError(self._placeless(f"the entry point raised {type(exc).__name__}: {exc}")) from exc
             except Exception as exc:
                 raw.error = exc
+                raw.answers = (*raw.answers, "")          # the turn that raised told the customer nothing
             finally:
                 if listener is not None:
                     tools, kinds, spans = listener.end()
@@ -887,7 +901,7 @@ class GenericApp(AppWrapper):
             raw.turns = len(history) // 2
             raise
         finally:
-            raw.replies = tuple(m["content"] for m in history if m["role"] == "assistant")
+            raw.replies = raw.answers = tuple(m["content"] for m in history if m["role"] == "assistant")
         raw.ended = outcome.ended
         return last[0], outcome.t
 
@@ -941,6 +955,8 @@ class GenericApp(AppWrapper):
             "ended": raw.ended,
             "turn_sha256": self.turn_sha256,
         }
+        if raw.answers and setup.capture.content:
+            meta["answers"] = [_kept(text, setup.capture.max_observation_bytes) for text in raw.answers]
         if closed.get("call_capped"):
             if CALL_CAP in self.OUTCOMES:
                 outcome = CALL_CAP

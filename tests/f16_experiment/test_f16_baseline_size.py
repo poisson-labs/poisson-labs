@@ -66,4 +66,5 @@ def test_the_command_that_starts_a_plan_prints_it(lab: ExLab, monkeypatch: pytes
     monkeypatch.setattr(client, "started", lambda *_, **__: client.Lab(int(lab.backend.address.split(":")[2].split("/")[0]), lab.backend.token,
                                                                         "install", "cli", lab.home))
     assert setup_cli.approve(plan["name"]) == 1
-    assert f"next       {NEXT}" in capsys.readouterr().out.splitlines()
+    # At the terminal a step of the chat's is typed in the chat: `poisson` opens it first.
+    assert f"next       poisson, then {NEXT}" in capsys.readouterr().out.splitlines()

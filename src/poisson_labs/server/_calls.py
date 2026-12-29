@@ -1057,6 +1057,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     told: dict[str, Any] | None = None       # a reason that carries its own sentence and data
     measure: Any = None
     no_price: list[str] = []
+    sized: int | None = None                 # the size Prove gave a baseline nobody chose one for
     if where == "own_cloud":
         not_ready = "where_not_here"
     elif smaller and whole and not covers:
@@ -1104,9 +1105,20 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             no_price = runs.unpriced(lab, slug, folder, scenarios=list(measure["unmeasured"]), made_at=made_at, models=side,
                                      held=held_digests) if measure["unmeasured"] else []
         cost = specs_cost(found.replay, measure)
-        dry = jobs.plan_dry_run(lab, folder, name, cost=cost, scenarios=picked, replicates=replicates,
-                                baseline=baseline if kind == "compare" else None, quiet=not_ready is not None,
-                                more=runs.run_words(demo, kind))
+
+        def dry_at(size: int) -> Any:
+            return jobs.plan_dry_run(lab, folder, name, cost=cost, scenarios=picked, replicates=size,
+                                     baseline=baseline if kind == "compare" else None, quiet=not_ready is not None,
+                                     more=runs.run_words(demo, kind))
+
+        dry = dry_at(replicates)
+        if kind == "baseline" and asked_replicates is None and demo is None and replicates == runs.PLACEHOLDER_SIZE and dry.needed is not None:
+            # Nobody chose the size the file holds, and Prove says which would do: asked again at
+            # it, once. A size Prove refuses too leaves the plan as the file has it.
+            again = dry_at(dry.needed)
+            if again.reason is None and again.sweep is not None:
+                sized = replicates = dry.needed
+                dry = again
         sweep, ran = dry.sweep, dry.ran
         printed = sweep.get("cost") if isinstance(sweep, dict) and isinstance(sweep.get("cost"), dict) else {}
         estimate = wire.money(printed.get("total_usd"))
@@ -1203,6 +1215,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # own says the cap does not count it.
         hosts = setup.plan_hosts() if found is not None and not found.replay else []
         says = [*held_to, *(found.says if found is not None else [])]
+        size_line = runs.sized_line(sized, sweep) if sized is not None else None
+        if size_line is not None:
+            says.append(size_line)
         if any(host["for"] == "tool" for host in hosts):
             says.append(runs.CAP_LINE)
         given = setup.agent_env() if found is not None and not found.replay else []
@@ -1653,7 +1668,8 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         # A fix plan's own keys are read back from its `fix` block.
         spec.update(wire.plain(importlib.import_module("poisson_labs.fix").revised(old["plan"])))
     if old["plan"].get("kind") == "baseline" and old.get("replicates") is not None:
-        # A baseline asked at a size is revised at that size.
+        # A baseline asked at a size is revised at that size. One that was given Prove's is given it
+        # again, by the setup file as it stands now.
         spec["replicates"] = old["replicates"]
     if old["plan"].get("kind") == DEMO_RECORDING:
         # A demo recording plan's own keys are read back from its block, and its patch from the plan.
@@ -2360,6 +2376,11 @@ def o40(lab: labs.Lab, req: Request, run: str, row: str) -> Any:
             if held is not None and held != "":
                 items.append({"step": place.get(id(span)), "span_id": tools.written_id(span.get("span_id")), "role": role,
                               "content": wrapped(held)})
+    # What the customer was told, where the last text of a turn is something else. An answer of the
+    # agent's own code is an output of no span; one a model wrote is a second output of its call.
+    for step, span, answer in tools.answers_told(stored, spans, steps):
+        items.append({"step": step, "span_id": None if span is None else tools.written_id(span.get("span_id")), "role": "output",
+                      "content": wrapped(answer)})
     if stored.get("error") and not any(span.get("error") for span in spans):
         items.append({"step": None, "span_id": None, "role": "error", "content": wrapped(stored["error"])})
     return 200, {"schema": "poisson.api.content/1", "captured": True, "items": items, "setting": None}
@@ -2500,7 +2521,12 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         return 200, answer
     try:
         words = importlib.import_module("poisson_labs.words")
-        told = words.verdict(comparison)
+        try:
+            beside = known_beside(lab, slug, folder, held, comparison)
+        except Exception as error:  # noqa: BLE001 - what is known beside the document is more to say, and the answer stands without it
+            server_log(lab, f"reading what was edited since a change was measured failed: {type(error).__name__}: {error}")
+            beside = {}
+        told = words.change(comparison, **beside, whole=True)
         answer["lines"] = [line.text for line in told.lines]
     except Exception:  # noqa: BLE001 - with no words layer there are no fixed lines and no sentence check
         words, told = None, None
@@ -2537,6 +2563,22 @@ def o41(lab: labs.Lab, req: Request) -> Any:
         if not failed:
             keep_wording(lab, record, part, answer)
     return 200, answer
+
+
+def known_beside(lab: labs.Lab, slug: str, folder: Path, held: dict[str, Any], comparison: dict[str, Any]) -> dict[str, Any]:
+    """What the answer for a comparison says that is not in its document, as the chat reads it for
+    itself: the files edited since, the changes before it, and whether the demo made its run."""
+    reads = importlib.import_module("poisson_labs.reads")
+    records = {one["job"]["name"]: one for one in lab.listed(slug)}
+    listed = [{"name": name, "verdict": lab.verdict_of(one)["verdict"]} for name, one in records.items()]
+
+    def before(name: str) -> dict[str, Any]:
+        return wire.plain(comparison_record(lab, slug, folder, records[name]))
+
+    plan = (lab.plans.get(held.get("plan") or "") or {}).get("plan")
+    return {"since": reads.edited_since(comparison, listed, folder, lambda: edits.kept(held["comparison"])),
+            "earlier": reads.earlier_changes(comparison, listed, before),
+            "own": "demo" in comparison and reads.demo_own(wire.plain(plan))}
 
 
 def demo_system(folder: Path) -> bool:

@@ -230,19 +230,19 @@ def test_ex_21_the_lead_is_f5s_with_the_two_arms_labels(verdict: str, a: dict, b
 
 
 def test_ex_21_the_answer_is_section_7s_line_for_line() -> None:
-    """EX.21: the answer: the lead, each scenario that moved with side `a`'s count first, the
-    others, and the limit, then `more` and `ran`."""
+    """EX.21: the answer: the lead, each scenario that moved with side `a`'s count first, and the
+    others, then `more` and `ran`. The limit is in `/stats`, where something moved."""
     record = documents.plain(documents.record("worse"))
     made = words().experiment(record)
     asked, lines = split(made, documents.QUESTION)
     assert asked is not None
     assert lines == [
-        "1 of 4 scenarios got worse with the model gpt-4.1-mini than with your working tree",
+        "1 of 4 scenarios got worse with the model gpt-4.1-mini than with your working tree: refund-partial",
         "refund-partial: resolved fell from 44 of 48 to 31 of 48. How sure: very sure.",
-        "The other 3 showed no significant change.",
-        "This experiment could not have seen a change smaller than 9.6 points.",
+        "The other 3 showed no significant change. A run this size can miss a small one.",
     ]
     assert made.more == "/stats" and made.ran == record["ran"]
+    assert text.limit_line("0.0951") in [line.text for line in words().experiment_stats(record).lines]
 
 
 @pytest.mark.parametrize("verdict", ["worse", "safer", "trade", "higher", "lower", "mixed"])
@@ -254,15 +254,19 @@ def test_ex_21_each_scenario_that_moved_has_its_line_with_side_a_first(verdict: 
     _, lines = split(words().experiment(record), documents.QUESTION)
     moved = [text.moved_line(cell) for cell in p["cells"] if cell["verdict"] != "unchanged"]
     assert lines[1:1 + len(moved)] == moved
-    assert text.others_line(p["n_unchanged"]) in lines
-    assert lines[-1] == text.limit_line("0.0951")
+    assert lines[-1] == text.others_line(p["n_unchanged"])
+    assert text.limit_line("0.0951") not in lines
 
 
 @pytest.mark.parametrize("limit, points", [("0.0951", "9.6"), ("0.1684", "16.9"), ("0.1", "10.0"), ("0.12301", "12.4")])
 def test_ex_21_the_limit_is_proves_figure_rounded_up(limit: str, points: str) -> None:
-    """EX.21: the limit is Prove's `max_mde_unchanged` as points, rounded up."""
-    _, lines = split(answer("worse", limit=limit), documents.QUESTION)
-    assert f"This experiment could not have seen a change smaller than {points} points." in lines
+    """EX.21: the limit is Prove's `max_mde_unchanged` as points, rounded up: in the answer where
+    nothing moved, and in `/stats` after it where something did."""
+    limit_line = f"This experiment catches a change of {points} points or more at least 4 times in 5, and can miss a smaller one."
+    for verdict in ("no significant change", "worse"):
+        _, lines = split(answer(verdict, limit=limit), documents.QUESTION)
+        behind = [line.text for line in words().experiment_stats(documents.plain(documents.record(verdict, limit=limit))).lines]
+        assert (lines.count(limit_line), behind.count(limit_line)) == ((0, 1) if verdict == "worse" else (1, 0)), (lines, behind)
 
 
 @pytest.mark.parametrize("verdict", text.EIGHT)
@@ -287,16 +291,18 @@ def test_ex_21_every_number_is_in_proves_document(verdict: str, a: dict, b: dict
         said = said.replace(label, " ")
     for scenario in documents.SCENARIOS:
         said = said.replace(scenario, " ")
+    # "At least 4 times in 5" is the design's own power, in words: no figure of this document.
+    said = said.replace("at least 4 times in 5", " ")
     for number in numbers_in(said):
         assert number in allowed, f"{number} is not one of Prove's: {lines}"
-    assert text.limit_line("0.0951") in lines
+    assert (text.limit_line("0.0951") in lines) is (verdict in text.WITH_THE_LIMIT)
 
 
 @pytest.mark.parametrize("verdict", ["no significant change", "too small to tell"])
 def test_ex_21_the_two_words_with_no_written_lead_are_held_by_shape(verdict: str) -> None:
     """EX.21: for the two words with no change, Prove's word leads and the lead names both sides
-    with `between`, side `a` first; no scenario has a moved line; the limit is stated, first when
-    the run was too small to tell. The lines are held word for word."""
+    with `between`, side `a` first; no scenario has a moved line; the limit is stated after it.
+    The lines are held word for word."""
     record = documents.plain(documents.record(verdict))
     made = words().experiment(record)
     _, lines = split(made, documents.QUESTION)
@@ -305,7 +311,7 @@ def test_ex_21_the_two_words_with_no_written_lead_are_held_by_shape(verdict: str
     a, b = record["arms"]["a"], record["arms"]["b"]
     lead, limit = text.lead(verdict, p_of(record), a, b), text.limit_line("0.0951")
     assert lead is not None and " between your working tree and the model gpt-4.1-mini" in lead
-    assert lines == ([limit, lead] if verdict == "too small to tell" else [lead, limit]), lines
+    assert lines == [lead, limit], lines
 
 
 def test_ex_21_a_record_the_cap_stopped_has_no_verdict_word() -> None:
@@ -346,14 +352,15 @@ def test_ex_17_a_newer_document_is_said_with_the_pin_back() -> None:
 def test_ex_21_the_reference_form_holds_no_name_and_the_same_figures() -> None:
     """EX.21: with `names=False` no scenario's name, no model's name and no word
     of the question is in a line, and the verdict word, the counts and the limit are the same
-    characters."""
+    characters. The limit is held where nothing moved."""
     named, referred = answer("worse"), answer("worse", names=False)
     assert referred.word == named.word == "worse"
     said = " ".join([referred.label or "", *[line.text for line in referred.lines]])
     for name in (*documents.SCENARIOS, "gpt-4.1-mini", documents.QUESTION, "refunds by 10 points"):
         assert name not in said, f"{name!r} is in the reference form"
     assert "44 of 48 to 31 of 48" in said and "How sure: very sure." in said
-    assert text.limit_line("0.0951") in [line.text for line in referred.lines]
+    still = [[line.text for line in answer("no significant change", names=names).lines] for names in (True, False)]
+    assert all(text.limit_line("0.0951") in lines for lines in still)
 
 
 # ---------------------------------------------------------------- EX.22

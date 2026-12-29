@@ -43,8 +43,10 @@ def test_the_experiment_counts_the_declared_success(success: str, word: str, lea
 
 @pytest.mark.parametrize("success", NAMES)
 def test_the_experiment_never_says_0_got_worse(success: str) -> None:
+    """A trade whose worse side is another outcome names that outcome, and counts it once."""
     said = lines(record(success, "safer", "0.7.1", verdict="trade", worse_elsewhere=True))
-    assert not any("0 of 4" in line or "got worse" in line for line in said), said
+    assert not any("0 of 4" in line or "0 got" in line for line in said), said
+    assert said[0].startswith("1 of 4 scenarios got worse on app_error and 1 got safer with the model"), said
 
 
 def test_the_experiment_says_when_no_success_is_declared() -> None:

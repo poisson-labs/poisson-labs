@@ -71,6 +71,12 @@ STILL_OLD = ("The lab's server is still version {old} and a run is going on. "
 WITH_KEYS = "The lab's server was started again with {names}."
 NO_KEYS_YET = ("The lab's server started before {names} was set and a run is going on. "
                "When the run ends: poisson down, then poisson up.")
+#: Said after either of the two, when the server that was stopped was given a key by the shell that
+#: started it and the one started now finds that key nowhere.
+KEY_GONE = (" {names} was set only where the old one was started, so no run finds it now. "
+            "Set it here, then: poisson down, then poisson up.")
+KEYS_GONE = (" {names} were set only where the old one was started, so no run finds them now. "
+             "Set them here, then: poisson down, then poisson up.")
 #: How `up --foreground` ends when the home is already served, for the `up` that started it.
 ALREADY_SERVED_CODE = 3
 
@@ -299,11 +305,30 @@ def older(version: Any) -> bool:
 def keys_it_lacks(home: Path, port: int) -> list[str]:
     """The keys a system set up here needs that this shell has and this home's running server finds
     nowhere, by name. A server that does not say lacks none."""
+    return [one["name"] for one in _keys(home, port) if one.get("found") is False and os.environ.get(one["name"])]
+
+
+def _keys(home: Path, port: int) -> list[dict[str, Any]]:
+    """What this home's running server says of each key a system set up here needs: its name, whether
+    it finds it and where, never a value. Nothing where it does not say."""
     token = files.read_token(home)
     answered = _call(port, "GET", "/api/v1/keys", token, files.ensure_install(home)) if token is not None else None
     listed = answered[1].get("keys") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
-    return [one["name"] for one in listed if isinstance(one, dict) and one.get("found") is False
-            and isinstance(one.get("name"), str) and os.environ.get(one["name"])] if isinstance(listed, list) else []
+    return [one for one in listed if isinstance(one, dict) and isinstance(one.get("name"), str)] if isinstance(listed, list) else []
+
+
+def keys_of_its_shell(home: Path, port: int) -> list[str]:
+    """The keys the running server was given by the shell that started it and this shell does not
+    have, by name. Read before it is stopped, for `gone`."""
+    return [one["name"] for one in _keys(home, port) if one.get("where") == "shell" and not os.environ.get(one["name"])]
+
+
+def gone(home: Path, port: int, had: list[str]) -> str:
+    """What the line of a restart ends with when the server started now finds one of the keys
+    `had` nowhere: which, and what to do. Nothing where it finds each."""
+    missing = {one["name"] for one in _keys(home, port) if one.get("found") is False} if had else set()
+    names = [name for name in had if name in missing]
+    return (KEY_GONE if len(names) == 1 else KEYS_GONE).format(names=" and ".join(names)) if names else ""
 
 
 def serving(home: Path) -> bool:
@@ -353,6 +378,7 @@ def up(port: int | None, foreground: bool) -> int:
     folder = os.getcwd()
     held = probe.read_address(home)
     notes: tuple[str, ...] = ()
+    had: list[str] = []
     if held is not None:
         found = _own_server(home, held[1])
         if found is probe.SLOW:
@@ -366,6 +392,7 @@ def up(port: int | None, foreground: bool) -> int:
             if old is None and not keys:
                 return _report(home, held[1], folder, ())       # already running: nothing is started
             said = {"old": old, "new": __version__, "names": " and ".join(keys)}
+            had = keys_of_its_shell(home, held[1])
             if not end_server(home, held[1]):
                 if not free(home, held[1]):
                     return _report(home, held[1], folder, ((STILL_OLD if old is not None else NO_KEYS_YET).format(**said),))
@@ -393,7 +420,7 @@ def up(port: int | None, foreground: bool) -> int:
     if foreground:
         if probe.listening(wanted):
             return _taken(wanted)
-        code = _serve_here(home, wanted, folder, notes)
+        code = _serve_here(home, wanted, folder, notes, had)
         if code != ALREADY_SERVED_CODE or os.environ.get("POISSON_LAB_BACKGROUND") == "1":
             return code         # started by a background `up`, which says the line itself
         return _fail(ALREADY_SERVED)
@@ -425,8 +452,13 @@ def up(port: int | None, foreground: bool) -> int:
         if not answers and child.poll() is None:
             _end(child, home, wanted)       # given up on, or interrupted: nothing started here is left
     if answers:
-        return _report(home, wanted, folder, notes)
+        return _report(home, wanted, folder, _with_gone(home, wanted, notes, had))
     return _fail("poisson up: the server did not answer in time. run poisson doctor to see its state.")
+
+
+def _with_gone(home: Path, port: int, notes: tuple[str, ...], had: list[str]) -> tuple[str, ...]:
+    """The notes of a restart, its line ending with the keys that are gone with the old server."""
+    return (notes[0] + gone(home, port, had), *notes[1:]) if notes else notes
 
 
 def bind_engines() -> None:
@@ -442,7 +474,7 @@ def bind_engines() -> None:
     engines.read_result = result_file.read_result        # `poisson open` reads a check's result
 
 
-def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> int:
+def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...], had: list[str]) -> int:
     """Serve in this process until it is interrupted or asked to stop, then remove the address
     file. This is `up --foreground`, and it is what a background `up` starts. The home's lock is
     held from before the port is taken until the server has closed; with the home already
@@ -469,7 +501,7 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
     files.write_address(home, port)
     try:
         if not background and not asked.is_set():
-            _report(home, port, folder, notes)
+            _report(home, port, folder, _with_gone(home, port, notes, had))
         while not asked.is_set():
             if running.stopped.wait(0.2):
                 break               # asked to stop, by `poisson down` or by a command that starts it again

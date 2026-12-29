@@ -22,7 +22,7 @@ from f4_support import COBALT, in_order, squeeze  # noqa: E402
 pytest_plugins = ("f4_verdict_where",)
 
 MOVED = "refund_request: resolved fell from 11 of 12 to 4 of 12. How sure: very sure."
-LIMIT = "This run could not have seen a change smaller than 33.4 points."
+OTHERS = "The other 3 showed no significant change. A run this size can miss a small one."
 STEP = "5 of 8 conversations that did not resolve in refund_request ended at step 3, the issue_refund tool call."
 NOT_ASKED = "Trace was not asked whether they end at different steps; that needs the hazard ratio worth catching."
 DIFFERENT = "Trace: where they end is different; runs die earlier in the change than in the baseline (log-rank, p = 0.004)."
@@ -42,8 +42,8 @@ def asked(lab: Lab, what: str) -> list[dict[str, Any]]:
 
 def test_f4_57_free_text_routed_to_verdict_makes_one_word_call_after_the_fixed_lines(lab: Lab) -> None:
     """F4.57: one ROUTE call; the routed command echoed and run as typed; its fixed lines
-    printed; then one WORD call; the sentences under the fixed lines, before the `next` row, with
-    the verdict's worded-by line."""
+    printed; then one WORD call; the sentences under the fixed lines, before the rows, with the
+    verdict's worded-by line; and the `next` row last."""
     lab.quiet()
     sentence = "refund_request got worse, and Prove is very sure."
     routed(lab, "/verdict", [], [sentence], mark="[F4 WORD IS CALLED]")
@@ -52,12 +52,12 @@ def test_f4_57_free_text_routed_to_verdict_makes_one_word_call_after_the_fixed_l
     assert [one["what"] for one in lab.box.model_asked() if one["what"] in ("route", "word")] == ["route", "word"]
     assert asked(lab, "route")[0]["request"]["question"] == ASKED
     assert lines[0] == "→ /verdict"
-    in_order(squeeze(ran.out), ["→ /verdict", 'worse 1 of 4 scenarios got worse after "tighten the refund prompt"', MOVED, LIMIT,
-                                "[F4 WORD IS CALLED]", sentence, f.WORDED_VERDICT, "next /where refund_request", "more /stats", "ran "])
+    in_order(squeeze(ran.out), ["→ /verdict", 'worse 1 of 4 scenarios got worse after "tighten the refund prompt": refund_request', MOVED, OTHERS,
+                                "[F4 WORD IS CALLED]", sentence, f.WORDED_VERDICT, "more /stats", "ran ", "next /where refund_request"])
     assert ran.out.count(sentence) == 1 and ran.out.count("worded by") == 1
     request = asked(lab, "word")[0]["request"]
     assert request["question"] == ASKED
-    assert MOVED in request["lines"] and LIMIT in request["lines"], "WORD is given the answer's fixed lines"
+    assert MOVED in request["lines"] and OTHERS in request["lines"], "WORD is given the answer's fixed lines"
     assert lab.paths("O33") == [f"/comparisons/{CHANGE_3}"]
 
 
@@ -100,7 +100,7 @@ def test_f4_57_a_sentence_with_a_number_is_never_printed_and_the_note_says_why(l
         assert sentence not in ran.out and squeeze(sentence) not in squeeze(ran.out)
     assert f.NO_NUMBER_NOTE in ran.out and "worded by" not in ran.out
     assert len(asked(lab, "word")) == 1, "WORD was called again to mend a dropped sentence"
-    holds(ran.out, [MOVED, LIMIT, f.NO_NUMBER_NOTE])
+    holds(ran.out, [MOVED, OTHERS, f.NO_NUMBER_NOTE])
     assert row(answer(ran), "next") == "/where refund_request", "the fixed lines and rows stand as they were"
 
 
@@ -220,7 +220,7 @@ def test_f4_59_each_note_prints_once_before_the_first_answer_of_its_kind(lab: La
     in_order(squeeze(text), [squeeze(notes["verdict"]), "worse 1 of 4 scenarios got worse", f.LEARNED_1,
                              squeeze(notes["where"]), "ended refund_request got worse in change #3", f.LEARNED_2])
     assert squeeze(text).count(squeeze(notes["verdict"])) == 1 and squeeze(text).count(squeeze(notes["where"])) == 1
-    assert text.count("learned ") == 2 and "learned 1 of 1" not in text and "of 5" not in text
+    assert text.count("learned ") == 2 and "learned 1 of 1" not in text and not re.search(r"learned \d of 5", text)
     note = next(line for line in text.splitlines() if notes["verdict"][:40] in line)
     assert re.match(r"learn\s{2,}", note)
     listed = items(text)
@@ -278,17 +278,25 @@ def test_f4_60_after_a_verdict_in_which_a_scenario_moved_enter_runs_where_echoed
     assert lines.count("› /where refund_request") == 1
 
 
-@pytest.mark.parametrize("line", ["/verdict 2", "/where", f"/where {SCENARIO}", "/stats", f"/where --run {ARM}", "/verdict 99", "/where --bogus"])
+@pytest.mark.parametrize("line", ["/where", f"/where {SCENARIO}", "/stats", f"/where --run {ARM}", "/verdict 99", "/where --bogus"])
 def test_f4_60_after_any_other_stage_4_answer_enter_does_nothing(lab: Lab, line: str) -> None:
-    """F4.60: after a verdict in which none moved, and after `/where` and `/stats`, there is no
-    `next`, and Enter does nothing. (It catches Enter after a verdict that moved nothing running
-    `/where`.)"""
+    """F4.60: after `/where` and `/stats` there is no `next`, and Enter does nothing. After a verdict
+    in which none moved Enter does nothing either (`test_f4_verdict_where_more.py`)."""
     lab.quiet()
     without = lab.script(line)
     made = len(lab.asked())
     with_empty = lab.script(line, "", "")
     assert answer(with_empty) == answer(without)
     assert len(lab.asked()) == made and "›" not in with_empty.out
+
+
+def test_f4_60_after_a_run_too_small_to_tell_enter_runs_its_plan_and_starts_nothing(lab: Lab) -> None:
+    """A run that was too small to tell has a `next`: the plan of a larger baseline. Enter runs
+    it, echoed first, and never `/where`; a plan is asked for, and nothing is started by it."""
+    lab.quiet()
+    ran = lab.script("/verdict 2", "")
+    assert "› /plan baseline" in ran.out and "› /where" not in ran.out
+    assert "O24" not in lab.asked() and "O28" not in lab.asked()
 
 
 def test_f4_60_after_the_not_measured_answer_enter_runs_its_plan_and_starts_nothing(labs: Any) -> None:
@@ -330,7 +338,7 @@ def test_f4_60_on_a_terminal_the_ghost_hint_offers_where_and_enter_runs_it(lab: 
         term.quiet()
         assert len(lab.asked("O37")) == made, "Enter ran something after an answer with no next"
         term.submit("/verdict 2")
-        assert "Enter runs" not in _hint(term), "a verdict in which none moved offers nothing"
+        assert _hint(term) == "Enter runs /plan baseline", "a run too small to tell offers the plan of a larger baseline"
         term.submit("/stats")
         assert "Enter runs" not in _hint(term)
         assert term.leave() == 0

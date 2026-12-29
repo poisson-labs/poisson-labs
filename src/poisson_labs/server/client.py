@@ -323,12 +323,13 @@ def _again(lab: Lab, can: bool, done: str, left: str, tell: Callable[[str], None
         if tell is not None:
             tell(line)
 
+    had = command.keys_of_its_shell(lab.home, lab.port) if can else []
     if not can or not command.end_server(lab.home, lab.port):
         say(left)
         return lab
     again = started(lab.client, failed=failed, on=lab.port)
     if again is not None:
-        say(done)
+        say(done + command.gone(again.home, again.port, had))
     return again
 
 

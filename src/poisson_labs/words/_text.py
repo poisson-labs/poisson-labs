@@ -56,8 +56,7 @@ FIRST_RUN = "Poisson tells you whether a change made your system better or worse
 
 # --- a verdict ------------------------------------------------------------------------------------
 
-LIMIT = "This run could not have seen a change smaller than {L} points."
-NO_LIMIT = "Every scenario moved significantly, so there is no scenario left to state a limit from."
+LIMIT = "This run catches a change of {L} points or more at least 4 times in 5, and can miss a smaller one."
 #: A null limit with scenarios that showed no significant change and have no detection limit in
 #: either direction: a change of any size could have gone unseen in them, so there is no limit to
 #: state, and it is not that every scenario moved. `{what}` is "run" or "experiment".
@@ -67,7 +66,28 @@ UNCHANGED_NO_LIMIT_MANY = ("{n} scenarios showed no significant change but have 
 UNCHANGED_NO_LIMIT_COUNTED = "{scenarios} showed no significant change but {have} no detection limit, so there is no limit to state for this {what}."
 MORE_MOVED = "{n} more scenarios moved. /stats lists them."
 MORE_MOVED_REF = "{n} more scenarios moved; they are in the list of scenarios."
-OTHERS = "The other {n} showed no significant change."
+OTHERS = "The other {n} showed no significant change. A run this size can miss a small one."
+#: `{what}` is "run" or "experiment".
+TOO_SMALL = "This {what} was too small to tell whether anything changed"
+#: Scenarios with a move Prove marks and does not count toward its verdict.
+UNCLEAR = "{event} {also}{verb} on {names}, but not clearly enough to count as {way}."
+#: Scenarios with nothing to compare, and scenarios that lost some of their conversations.
+GONE = "{n} of {scenarios} gave no result, because every conversation of {names} {side} ended in an error"
+LOST = "{k} of {scenario}'s {rows} conversations {side} ended in an error (none {other}), and {are} not counted."
+LOST_BOTH = "{a} of {scenario}'s {rows_a} conversations {before} and {b} of {rows_b} {then} ended in an error, and are not counted."
+MORE_LOST = "{scenarios} lost conversations to errors too."
+#: What the outcome is that a crash of the agent's own code gives.
+CRASHED = " {event} is the agent's own code stopping with an error."
+#: A scenario an earlier change made worse.
+BACK = "{scenario} is back: {event} {now} of {of}, as many as the baseline. It was {then} of {then_of} in {change}."
+NOT_WORSE = "{scenario} is not worse here: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
+#: Where Prove marks the scenario worse and does not count it, or the run was too small to tell.
+NOT_CLEARLY_BACK = "{scenario} is not clearly back: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
+STILL_WORSE = "{scenario} is still worse: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
+AN_EARLIER_CHANGE = "an earlier change"
+#: Files edited since the change was measured, after the answer's first line. The reference form
+#: counts them: a file's name is the repo's.
+SINCE = "{files} {have} changed since, and that is not measured"
 NOT_COMPARED = "Not compared: {names}, declared neither a success nor a failure."
 NOT_COMPARED_REF = "Not compared: {n}, {first} to {last}, declared neither a success nor a failure."
 STOPPED = "Stopped at the cap after {k} of {N}, {spent} of {cap}. There is no verdict."
@@ -94,6 +114,8 @@ STARTED: Mapping[tuple[str, str | None], str] = MappingProxyType(
 )
 MAKERS: tuple[str, ...] = ("scheduler", "runner", "action")
 FROM_A_PLAN = ", from a plan"
+#: The runs `poisson demo` makes itself: nobody started them.
+STARTED_BY_THE_DEMO = "Started by the demo."
 NOT_RECORDED = "Who started it is not recorded."
 CHECK_FAILS = "Prove's check against this repo's fail_on fails on this change."
 CHECK_HOLDS = "Prove's check against this repo's fail_on does not fail on this change."
@@ -149,6 +171,33 @@ TRACE_NOT_COMPARED = "Trace could not compare where this scenario's conversation
 TRACE_DIFFERENT = "Trace: where they end is different; runs die {direction} in the change than in the baseline (log-rank, p = {p})."
 TRACE_NO_DIFFERENCE = "Trace: no significant difference in where they end (p = {p}); it could not have detected a hazard ratio below {hr}."
 TRACE_TOO_SMALL = "Trace: too small to tell where they end; it could not have detected a hazard ratio below {hr}, and {asked} was asked for."
+#: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's test did, or
+#: its range, and not the limit. `{level}` is the range's own, "95% ", or nothing where Trace does not
+#: give it.
+TRACE_TEST = "Trace: different. {way} The {level}range of the per-step failure rate is {range} (log-rank, p = {p})."
+TRACE_INSIDE = "Trace: no significant difference. The {level}range of the per-step failure rate, {range}, lies inside the {asked}-fold change asked for."
+TRACE_REACHES = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, still reaches a {asked}-fold {way}."
+TRACE_FEW = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, rests on too few conversations to rule out a {asked}-fold change."
+#: The verdict and what decided it -> the line.
+TRACE_RANGED: Mapping[tuple[str | None, str | None], str] = MappingProxyType(
+    {
+        ("different", "test"): TRACE_TEST,
+        ("no significant difference", "range"): TRACE_INSIDE,
+        ("too small to tell", "range"): TRACE_REACHES,
+        ("too small to tell", "floor"): TRACE_FEW,
+    }
+)
+TRACE_NO_VARIANCE = "Trace: too small to tell. These conversations give Trace's test no way to tell the two rates apart."
+#: Which way a difference goes, by Trace's counts.
+FAILS_MORE = "Over all steps, conversations still running fail more often in the change than in the baseline."
+FAILS_LESS = "Over all steps, conversations still running fail less often in the change than in the baseline."
+COUNTS_LEVEL = "The baseline has as many failures as Trace expected, so the counts do not say which way."
+#: The range itself. One with no upper end, and one that starts at 0, are said as such.
+RANGE = "{low} to {high} times the baseline's"
+RANGE_FROM = "from {low} times the baseline's up"
+RANGE_FROM_0 = "from 0 to {high} times the baseline's"
+#: What a range reaches: (its upper end is past the size asked, its lower end is) -> the words.
+REACHES: Mapping[tuple[bool, bool], str] = MappingProxyType({(True, False): "rise", (False, True): "fall", (True, True): "change either way"})
 #: Trace's three comparison phrases (`compare/1`'s `comparison.verdict`).
 TRACE_PHRASES: tuple[str, ...] = ("different", "no significant difference", "too small to tell")
 NO_STEPS = "Their runs captured no steps, so where they ended is not known."
@@ -197,6 +246,11 @@ CATCH_ONE = (
 CATCH_NONE = "This run was too small to tell a change in {scenario}: Prove could catch no change here."
 CATCH_NOT_MEASURED = "No change has been measured, so there is no smallest change to state for {scenario}."
 NO_ROOM = "no room"
+#: What a run could see of a rise or a fall in one scenario, in the statistics.
+COULD_SEE = "could see a {way} of {points}"
+COULD_NOT_SEE = "could not have seen a {way}"
+NO_ROOM_FOR = "no room for a {way}"
+NO_FIGURE = "no figure for a {way}"
 
 # --- the systems on this machine, and the evidence ------------------------------------------------
 
@@ -228,6 +282,8 @@ RESOLVED = "resolved"
 APP_ERROR = "app_error"
 #: Prove's words for an event that is neither a success nor a failure: their lines name the event.
 NAMES_ITS_EVENT = frozenset({"higher", "lower", "mixed"})
+#: Prove's words for a comparison in which nothing moved: what the run can miss is part of the answer.
+SAYS_ITS_LIMIT = frozenset({"no significant change", "too small to tell"})
 #: An answer whose document declares no success outcome, in the setup check's own words for it.
 NO_SUCCESS = "No success outcome is declared ([outcomes] success: missing), so these counts are of {event}."
 NO_SUCCESS_NONE = "No success outcome is declared ([outcomes] success: missing), so there is no outcome to count."
@@ -249,6 +305,10 @@ OPEN_CHANGES = "/changes"
 #: The one step after a not-measured answer: the plan that measures it. Nothing runs before a `y`.
 NEXT_COMPARE = "/plan compare"
 NEXT_BASELINE = "/plan baseline"
+NEXT_COMPARE_REF = "plan, kind compare"
+NEXT_BASELINE_REF = "plan, kind baseline"
+#: Said beside a next step that has nothing to do yet. It is not part of what is typed.
+AFTER_YOUR_NEXT_EDIT = "after your next edit"
 OPEN_CHANGE = "/changes/{change}"
 OPEN_SCENARIO = "/scenarios/{scenario}"
 
@@ -290,8 +350,8 @@ LEARN: Mapping[str, str] = MappingProxyType(
         ),
         "verdict": (
             "A change is measured by simulating the same scenarios on the same seeds as the baseline and "
-            "comparing them scenario by scenario. The verdict word is Prove's. The last line says the "
-            "smallest change this run could have seen; anything smaller would not have shown."
+            "comparing them scenario by scenario. The verdict word is Prove's. A run can miss a small "
+            "change: /stats says how small."
         ),
         "where": (
             "Where runs die follows the conversations that did not resolve and finds the step most of "
