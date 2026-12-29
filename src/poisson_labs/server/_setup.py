@@ -462,6 +462,12 @@ class Setup:
                 found.append(placed)
         return found
 
+    def key_variables(self) -> set[str]:
+        """Every variable this file says a key is read from: the model client's, the one tool names
+        are keyed with, and each `[[hosts]]` row's. Never a key."""
+        named = [self.model_key, self.get("model", "key_env"), self.names_form["key_env"], *(row.get("env") for row in self.host_rows())]
+        return {name for name in named if isinstance(name, str) and name}
+
     def provider_key_variables(self) -> set[str]:
         """Every variable a model provider's key is read from in this file: the two providers'
         well-known ones, the `env` of each provider's own `[[hosts]]` row, and the model

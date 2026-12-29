@@ -4,11 +4,16 @@ takes for a verdict, what that process is not given, and what happens when it an
 
 from __future__ import annotations
 
+import json
+import os
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 import f23_desk as desk
+from f23_world import lab_source
 from poisson_labs.server import _hunt_rows as of_break
 
 #: The verdicts of Break 0.3.9: its checks' words, and its three signals where a team counts one as a failure.
@@ -43,3 +48,39 @@ def test_the_formats_page_says_when_a_verdict_is_own(small: Any) -> None:
     page = small.api.get("/results/format").raw.decode("utf-8")
     (line,) = [line for line in page.splitlines() if line.startswith("| `runs[].rows[].failure` |")]
     assert "A verdict that is none of Break's own is written `own`" in line
+
+
+# ---- what Break's process is given
+
+#: Variables that hold a key and whose names do not look like it.
+FOR_NAMES, FOR_A_HOST, NO_KEY = "DESK_NAMES_HMAC", "DESK_PROVIDER", "DESK_PLAIN"
+#: Read by every Python of the world before anything else: which of the three each was started with.
+NOTE = f'''import json
+import os
+import sys
+
+with open(os.environ["F23_GIVEN"], "a", encoding="utf-8") as out:
+    out.write(json.dumps({{"argv": sys.orig_argv, "given": [name for name in {(FOR_NAMES, FOR_A_HOST, NO_KEY)!r} if name in os.environ]}}) + "\\n")
+'''
+
+
+def test_breaks_process_is_given_no_key_whatever_its_variable_is_called(worlds: Any, tmp_path: Path) -> None:
+    (tmp_path / "note").mkdir()
+    (tmp_path / "note" / "sitecustomize.py").write_text(NOTE, encoding="utf-8")
+    given = tmp_path / "given.jsonl"
+    world = worlds(setup={"cloud": {"tool_names": "keyed", "key_env": FOR_NAMES}}, environ={
+        "PYTHONPATH": os.pathsep.join([str(tmp_path / "note"), lab_source()]), "F23_GIVEN": str(given),
+        FOR_NAMES: "the names' key", FOR_A_HOST: "a host's key", NO_KEY: "no key"})
+    setup = world.folder / "poisson.toml"
+    text, changed = re.subn(r'(?m)^env = "DESK_MODEL_KEY"$', f'env = "{FOR_A_HOST}"', setup.read_text(encoding="utf-8"))
+    assert changed == 1
+    setup.write_text(text, encoding="utf-8")
+    world.hunt("first", lab=False)
+    run = world.run_of("first", "search")
+    # Once for the run's own answer, and once for its record, whose names the server keys.
+    for ask in (world.answer, world.record):
+        given.unlink()
+        held = ask(run.name)
+        asked = [one for one in map(json.loads, given.read_text(encoding="utf-8").splitlines()) if "poisson_break" in " ".join(one["argv"])]
+        assert [one["given"] for one in asked] == [[NO_KEY]], asked
+    assert held["tool_names"] == "keyed"

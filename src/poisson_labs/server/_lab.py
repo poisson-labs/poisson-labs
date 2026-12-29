@@ -953,7 +953,7 @@ class Lab:
         if entry is None:
             listed = tools.runs_document(folder, str(found.store))["runs"]
             entry = next((one for one in listed if isinstance(one, dict) and one.get("run_id") == found.prove_id), {"run_id": found.prove_id})
-        read = self.hunt_read(found)
+        read = self.hunt_read(folder, found)
         digest, reason = read["version"]
         record = self.record("poisson.api.run/1", self.hunt_id(found), found.name(slug), wire.utc_text(found.manifest.get("created_at")))
         record.update(system=slug, role=None, episodes=read["rows"], cost_usd=self.run_cost(None, entry),
@@ -964,9 +964,9 @@ class Lab:
         record["hunt_target"] = read["target"]
         return record
 
-    def hunt_read(self, found: hunts.Found) -> dict[str, Any]:
+    def hunt_read(self, folder: Path, found: hunts.Found) -> dict[str, Any]:
         """What the rows of a hunt's run say of it, kept as `rows_read` keeps a finished run's: for as
-        long as the run's folder holds the same files, unchanged."""
+        long as the run's folder holds the same files, unchanged. `folder` is its system's."""
         key, place = (str(found.store), found.prove_id), found.store / found.prove_id
         state = tools.settled_state(place)
         kept = self._captured.get(key)
@@ -976,7 +976,8 @@ class Lab:
             rows = self.hunt_rows(found)
         except hunts.NoRecord:
             return {"steps": False, "text": False, "rows": None, "version": (None, "not_recorded"), "target": None}
-        records, _ = of_break.asked(found.hunt, rows, mix=False)
+        setup = setups.read(folder)
+        records, _ = of_break.asked(found.hunt, rows, mix=False, keys=() if setup is None else setup.key_variables())
         read = {**captured_by(rows), "rows": len(rows), "version": hunts.version_of(records), "target": hunts.target_of(records)}
         if state is not None and tools.settled_state(place) == state:
             self._captured[key] = (state, read)

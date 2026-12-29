@@ -369,12 +369,12 @@ def hunt_part(lab: Any, setup: setups.Setup, run: dict[str, Any], found: hunts.F
     }
 
 
-def hunt_read(lab: Any, found: hunts.Found) -> tuple[list[dict[str, Any]], list[dict[str, Any] | None], dict[str, Any] | None]:
+def hunt_read(lab: Any, setup: setups.Setup, found: hunts.Found) -> tuple[list[dict[str, Any]], list[dict[str, Any] | None], dict[str, Any] | None]:
     """The rows of a hunt's run, Break's record of each and the hunt's mix, or the refusal of its record."""
     try:
         hunts.check(found.hunt)
         stored = lab.hunt_rows(found)
-        return stored, *of_break.asked(found.hunt, stored, mix=True)
+        return stored, *of_break.asked(found.hunt, stored, mix=True, keys=setup.key_variables())
     except hunts.NoRecord as no:
         raise (wire.Refuse("not_found") if no.reason is None else wire.Refuse("refused", no.reason)) from None
 
@@ -447,8 +447,8 @@ def preview(lab: Any, key: str, system: str | None = None, of_hunt: str | None =
         kind = "baseline" if baseline is not None and baseline["runs"][0]["name"] == run["name"] else "run"
         known = lab.run_names(slug).get(run["prove"]["run_id"]) if hunt is None else None
         job = known["held"]["job"] if known else None
-    stored_hunt, said_hunt, mix = ([], [], None) if hunt is None else hunt_read(lab, hunt)
     setup = lab.setup_of(folder)
+    stored_hunt, said_hunt, mix = ([], [], None) if hunt is None else hunt_read(lab, setup, hunt)
     names = Names(setup, lab.home, folder)
     present = [run for run in wanted if run is not None]
     # Every row is read before a name is written, so a tool one run called is known in the other's

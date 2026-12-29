@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -95,16 +96,18 @@ said_out.flush()
 '''
 
 
-def asked(hunt: Path, rows: list[dict[str, Any]], *, mix: bool) -> tuple[list[dict[str, Any] | None], dict[str, Any] | None]:
+def asked(hunt: Path, rows: list[dict[str, Any]], *, mix: bool,
+          keys: Collection[str] = ()) -> tuple[list[dict[str, Any] | None], dict[str, Any] | None]:
     """Break's record of each row, `None` for a row Break's reader does not take, and the mix the
     hunt draws from, by its id and Break's word for its kind, or `None` for a hunt with none.
-    Without `mix`, neither the mix nor a row's share of it is asked for. Refuses, with `NoRecord`,
-    a hunt whose mix Break cannot read."""
+    Without `mix`, neither the mix nor a row's share of it is asked for. `keys` are the variables the
+    setup reads a key from: Break is given none of them, nor any whose name looks like a key's.
+    Refuses, with `NoRecord`, a hunt whose mix Break cannot read."""
     question = {"hunt": str(hunt), "mix": mix, "signals": SIGNALS, "rows": [row.get("meta") for row in rows]}
     try:
         done = subprocess.run([sys.executable, "-P", "-c", ROWS_SCRIPT], input=json.dumps(question).encode(),  # noqa: S603
                               capture_output=True, timeout=tools.TOOL_TIMEOUT,
-                              env=tools.without_keys({**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}))
+                              env=tools.without_keys({**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}, keys))
         lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
         said = json.loads(lines[-1]) if done.returncode == 0 and lines else None
     except (OSError, subprocess.SubprocessError, ValueError):
