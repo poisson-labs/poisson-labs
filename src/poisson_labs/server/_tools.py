@@ -467,8 +467,8 @@ def _runs_read(text_and_doc: tuple[str, Any]) -> Any:
     return doc
 
 
-def runs_document(folder: Path) -> Any:
-    """Prove's `runs/1` for the system's store. A store that is not there yet holds no run, and
+def runs_document(folder: Path, store: str | None = None) -> Any:
+    """Prove's `runs/1` for the system's store, or for `store` when one is named. A store that is not there yet holds no run, and
     Prove is not asked about it.
 
     Starting Prove takes a second or more, and most answers need this list, so the list Prove
@@ -484,10 +484,10 @@ def runs_document(folder: Path) -> Any:
     finds the store just written waits a moment for it to stop being fresh. Answers that need
     the list at the same moment wait for one listing. Each answer gets a document of its own."""
     command = find(PROVE)
-    store = store_of(folder)
+    store = store or store_of(folder)
     if not os.path.isdir(store):
         return {"runs": []}
-    args = prove(folder, "runs")
+    args = ["runs", "--json", "--store", store]
     key = (command, tuple(args), str(folder))
     with _LISTED_LOCK:
         lock = _LISTING.setdefault(key, threading.Lock())
@@ -518,19 +518,28 @@ def runs_document(folder: Path) -> Any:
         return doc
 
 
-def rows(folder: Path, run_id: str) -> list[dict[str, Any]]:
+def rows(folder: Path, run_id: str, store: str | None = None) -> list[dict[str, Any]]:
     """One run's conversations from Prove's own reader, read only through
-    `to_dict("records")`."""
-    return _read_rows(folder, run_id)
+    `to_dict("records")`: a run of the system's store, or of `store` when one is named."""
+    return _read_rows(folder, run_id, store)
 
 
-def _read_rows(folder: Path, run_id: str, **which: Any) -> list[dict[str, Any]]:
+def tally(store: str, run_id: str) -> dict[str, Any]:
+    """Prove's own counts of a run of the store named, from the run's rows."""
+    return dict(_prove_store().Store(store).tally(run_id).to_dict())
+
+
+def _prove_store() -> Any:
     try:
-        store = importlib.import_module("poisson_prove.store")
+        return importlib.import_module("poisson_prove.store")
     except ImportError as error:
         raise wire.Refuse("unavailable", "prove_missing") from error
+
+
+def _read_rows(folder: Path, run_id: str, store: str | None = None, **which: Any) -> list[dict[str, Any]]:
+    reader = _prove_store()
     try:
-        frame = store.Store(store_of(folder)).read(run_id, **{"trace": "full", **which})
+        frame = reader.Store(store or store_of(folder)).read(run_id, **{"trace": "full", **which})
         records = frame.to_dict("records")
     except Exception as error:  # noqa: BLE001 - whatever stops the reader, the rows cannot be read
         raise wire.Refuse("unavailable", "tool_failed") from error

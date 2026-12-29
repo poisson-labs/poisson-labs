@@ -384,9 +384,15 @@ class Setup:
 
     @property
     def cloud(self) -> dict[str, Any]:
-        send, names, key_env = self.get("cloud", "send"), self.get("cloud", "tool_names"), self.get("cloud", "key_env")
-        return {"send": send if isinstance(send, bool) else False,
-                "tool_names": names if names in ("clear", "keyed") else "clear",
+        send = self.get("cloud", "send")
+        return {"send": send if isinstance(send, bool) else False, **self.names_form}
+
+    @property
+    def names_form(self) -> dict[str, Any]:
+        """How a record writes a tool's name, and the variable its key is in. Whether anything is
+        sent is not read."""
+        names, key_env = self.get("cloud", "tool_names"), self.get("cloud", "key_env")
+        return {"tool_names": names if names in ("clear", "keyed") else "clear",
                 "key_env": key_env if isinstance(key_env, str) and _VARIABLE.match(key_env) else None}
 
     def problems(self, own_name: str | None = None, *, folder_files: list[str] | None = None) -> list[dict[str, Any]]:

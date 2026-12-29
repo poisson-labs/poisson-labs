@@ -28,6 +28,9 @@ These tests hold what such a record says, what it never says, and what the comma
   sign-in, and reaches nothing but the local server.
 - **The floors** (`test_f23_floors.py`). Break 0.3.9 and Prove 0.7.1, in each place the repository
   names them, and the two tables of tested versions at those or above.
+- **The edges** (`test_f23_edges.py`). A row Break has no answer for, a tool with no name, the
+  runs `recheck --fixed` throws away, the folder a killed command leaves, and what a person is told
+  when a hunt is not there, a folder cannot be written to, or the lab has no version to hand over.
 - **One hunt written out** (`test_f23_worked.py`). The two records of a small hunt, value by value
   and type by type, against `kept/worked/`.
 

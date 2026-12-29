@@ -174,6 +174,8 @@ output, a scenario's input, a path on the machine, a key, or the name of whoever
 Two of its fields carry a tool's own document whole, Trace's for where a run's conversations
 end and Prove's for a comparison; Trace's names each step by the name your code gives it. The
 local server serves the same format as a page at `/api/v1/results/format.html`.
+`poisson results write --hunt NAME --to FOLDER` writes the record of each run of one Break hunt
+into a folder, one file a run, and sends nothing.
 
 `poisson mcp install --for claude-code` writes your coding agent's config file in the project
 (`.mcp.json` for Claude Code) and nothing else. With `--here`, `--repo` or `--accept` it also
@@ -205,7 +207,7 @@ This release's tests ran against exactly these versions.
 | poisson-prove | 0.7.4 |
 | poisson-trace | 0.6.2 |
 | poisson-tasks | 0.5.0 |
-| poisson-break | 0.3.7 |
+| poisson-break | 0.3.9 |
 | poisson-labs-demo | 0.1.1 |
 | anthropic | 2.25.0 |
 | Python | 3.11, 3.12, 3.13 |

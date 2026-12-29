@@ -24,6 +24,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from poisson_labs.runs import _hunts as hunts
+
 from . import _files as files
 from . import _map as maps
 from . import _setup as setups
@@ -778,6 +780,10 @@ class Lab:
             known = made.get(entry["run_id"])
             if known is None and flying is not None and entry["run_id"] == flying[1]:
                 continue                       # a running job's own run: listed once the job holds it
+            hunted = None if known else hunts.in_store(Path(tools.store_of(folder)), entry["run_id"])
+            if hunted is not None:
+                out.append(self.hunt_record(slug, folder, hunted, entry, tags))
+                continue
             number = entry.get("number")
             name = known["name"] if known else f"{slug}-run-{number if isinstance(number, str) and number.isdigit() else index + 1}"
             job = known["held"]["job"] if known else None
@@ -823,6 +829,16 @@ class Lab:
             rows = tools.rows(folder, entry["run_id"])
         except wire.Refuse:
             return {"steps": False, "text": False, "rows": None}
+        found = {**self.captured_by(rows), "rows": len(rows)}
+        if listed_as[1] is not None and (not whole or run_state(folder, entry["run_id"]) == listed_as[1]):
+            self._captured[key] = (listed_as, found)
+        else:
+            self._captured.pop(key, None)
+        return dict(found)
+
+    @staticmethod
+    def captured_by(rows: list[dict[str, Any]]) -> dict[str, bool]:
+        """Whether these rows hold a step of the agent's, and whether they hold a prompt or an output."""
         steps = text = False
         for row in rows:
             spans = tools.spans_of(row)
@@ -834,12 +850,7 @@ class Lab:
             text = text or any(tools.holds_text(span) for span in spans)
             if steps and text:
                 break
-        found = {"steps": steps, "text": text, "rows": len(rows)}
-        if listed_as[1] is not None and (not whole or run_state(folder, entry["run_id"]) == listed_as[1]):
-            self._captured[key] = (listed_as, found)
-        else:
-            self._captured.pop(key, None)
-        return dict(found)
+        return {"steps": steps, "text": text}
 
     def run_cost(self, known: dict[str, Any] | None, entry: dict[str, Any]) -> str | None:
         """What a run cost. A run a job of this lab made cost what the gateway of its own side
@@ -879,6 +890,91 @@ class Lab:
                 if key in (record["name"], record["id"]) or (system is not None and key == self.result_id(record["id"])):
                     return slug, folder, record
         raise wire.Refuse("not_found")
+
+    # ---- a Break hunt's runs, which are found by name or by id and join no list
+
+    def run_or_hunts(self, key: str, system: str | None = None) -> tuple[str, Path, dict[str, Any], hunts.Found | None]:
+        """A run by its name or its id (`run`), and the hunt's run it is, when it is one. A hunt's run
+        that is in no list is given by its id, its name and when it was made."""
+        try:
+            slug, folder, run = self.run(key, system)
+        except wire.Refuse as refused:
+            hunted = self.hunt_run(key, system) if refused.error == "not_found" else None
+            if hunted is None:
+                raise
+            slug, folder, found = hunted
+            return slug, folder, {"id": self.hunt_id(found), "name": found.name(slug), "commit": None,
+                                  "created_at": wire.utc_text(found.manifest.get("created_at"))}, found
+        return slug, folder, run, hunts.in_store(Path(tools.store_of(folder)), run["prove"]["run_id"])
+
+    def hunt_run(self, key: str, system: str | None = None) -> tuple[str, Path, hunts.Found] | None:
+        """A hunt's run by its name or its id, with its system, looked for in Break's output folder of
+        each system, or `None`. With `system`, a system's name, only that system's are looked
+        through, and one is also found by the id of its result record."""
+        for slug, folder in self.folders().items():
+            if system not in (None, slug) or setups.read(folder) is None:
+                continue
+            for found in hunts.of_system(folder):
+                id = self.hunt_id(found)
+                if key in (found.name(slug), id) or (system is not None and key == self.result_id(id)):
+                    return slug, folder, found
+        return None
+
+    def hunt_id(self, found: hunts.Found) -> str:
+        return wire.derived_id(self.install, "run", found.own)
+
+    @staticmethod
+    def hunt_rows(found: hunts.Found) -> list[dict[str, Any]]:
+        """The rows of a hunt's run. Raises `hunts.NoRecord` for a run Prove's reader cannot read and
+        for one that holds a cell twice."""
+        try:
+            rows = tools.rows(found.hunt, found.prove_id, str(found.store))
+        except wire.Refuse as refused:
+            if refused.reason != "tool_failed":
+                raise
+            raise hunts.NoRecord("hunt_damaged") from None
+        return hunts.one_each(rows)
+
+    def hunt_record(self, slug: str, folder: Path, found: hunts.Found, entry: dict[str, Any] | None = None,
+                    tags: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """A hunt's run as `GET /runs/{run}` answers it. The lab did not make it, so it has no job, no
+        role, no commit and nothing it was measured with. Its version and the function Break called
+        are what Break wrote on its rows. `entry` is what Prove lists of the run, when it has been
+        asked."""
+        from . import _measured as measured
+        from . import _versions as versions
+
+        if entry is None:
+            listed = tools.runs_document(folder, str(found.store))["runs"]
+            entry = next((one for one in listed if isinstance(one, dict) and one.get("run_id") == found.prove_id), {"run_id": found.prove_id})
+        read = self.hunt_read(found)
+        digest, reason = read["version"]
+        record = self.record("poisson.api.run/1", self.hunt_id(found), found.name(slug), wire.utc_text(found.manifest.get("created_at")))
+        record.update(system=slug, role=None, episodes=read["rows"], cost_usd=self.run_cost(None, entry),
+                      captured={"steps": read["steps"], "text": read["text"]}, started=None, commit=None, prove=entry,
+                      **{key: None for key in measured.KEYS})
+        record["agent_version"] = None if digest is None else versions.named(self, slug, digest, tags)
+        record["not_versioned"], record["not_versioned_files"] = reason, None
+        record["hunt_target"] = read["target"]
+        return record
+
+    def hunt_read(self, found: hunts.Found) -> dict[str, Any]:
+        """What the rows of a hunt's run say of it, kept as `rows_read` keeps a finished run's: for as
+        long as the run's folder holds the same files, unchanged."""
+        key, place = (str(found.store), found.prove_id), found.store / found.prove_id
+        state = tools.settled_state(place)
+        kept = self._captured.get(key)
+        if kept is not None and state is not None and kept[0] == state:
+            return dict(kept[1])
+        try:
+            rows = self.hunt_rows(found)
+        except hunts.NoRecord:
+            return {"steps": False, "text": False, "rows": None, "version": (None, "not_recorded"), "target": None}
+        records = [hunts.record_of(row) for row in rows]
+        read = {**self.captured_by(rows), "rows": len(rows), "version": hunts.version_of(records), "target": hunts.target_of(records)}
+        if state is not None and tools.settled_state(place) == state:
+            self._captured[key] = (state, read)
+        return dict(read)
 
     @staticmethod
     def without_prove(record: dict[str, Any]) -> dict[str, Any]:

@@ -1863,6 +1863,9 @@ def o30(lab: labs.Lab, req: Request, run: str) -> Any:
     try:
         return 200, lab.run(run)[2]
     except wire.Refuse as refused:
+        hunted = lab.hunt_run(run) if refused.error == "not_found" else None
+        if hunted is not None:
+            return 200, lab.hunt_record(*hunted)
         return 200, imports.run_record(*imported_run(lab, run, refused))
 
 

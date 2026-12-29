@@ -266,6 +266,17 @@ class Reading:
         """Whether an edit to this file is another version."""
         return path in self._contents
 
+    def file_of(self, symbol: str) -> str:
+        """The file a function, `module:name`, is read from when its module is looked for in the
+        system's folder, counted from the top. The place it would be at, where it is in no file
+        that git lists."""
+        module = symbol.partition(":")[0]
+        try:
+            way = self._files.module(module, [self._place])
+        except Astray:
+            way = []
+        return way[-1] if way else _join(self._place, module.replace(".", "/") + ".py")
+
     def accounted(self, path: str) -> bool:
         """Whether a run may open this file and keep its version: the version covers it, the run
         is measured with it, it is the setup file, or our own tools write it."""
