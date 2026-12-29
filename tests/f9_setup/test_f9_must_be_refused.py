@@ -209,3 +209,14 @@ def test_a_new_guardrails_rule_goes_under_the_rules_of_a_customer_to_refuse_in_a
     (change,) = [one for one in s.pending(repo.folder, None) if one["key"] == "outcomes"]
     own = {"outcome": "resolved", "when": "tool_called", "value": "refund"}
     assert s.toml(change["hunk"]["new"])["rule"] == [*refused(ids[0]), guard, *ENDINGS, own]
+
+
+def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> None:
+    """Also where the file's last line is a comment."""
+    begun = s.lab("poisson_labs.setup._must_refuse").begun
+    text = conversation("freeze")
+    ended = text[text.index("[[rule]]"):text.index("[cap]")]
+    first = ended + text.replace(ended, "") + "# the end\n"
+    assert first.startswith("[[rule]]") and s.toml(first)["rule"] == ENDINGS
+    after = begun(first, ["freeze"])
+    assert s.toml(after)["rule"] == [*refused("freeze"), *ENDINGS] and after.endswith(first)

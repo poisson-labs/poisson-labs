@@ -205,7 +205,7 @@ def begun(text: str, ids: Sequence[str]) -> str | None:
         return text
     lines, tables = toml_text.scan(text)
     at = next(table.start for table, rule in zip([one for one in tables if one.path == "rule"], held["rule"]) if "scenarios" not in rule)
-    while lines[at - 1].lstrip().startswith("#"):
+    while at > 0 and lines[at - 1].lstrip().startswith("#"):
         at -= 1                                        # a comment over that rule stays over it
     rows = "\n".join(one.text() for one in sections(new, replies_in(held["rule"]))) + "\n"
     return toml_text.text_of(lines, 0, at) + rows + toml_text.text_of(lines, at, len(lines))
