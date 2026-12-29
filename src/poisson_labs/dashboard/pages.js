@@ -2609,6 +2609,7 @@
         for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
       });
       own(steps.length);
+      if (!steps.length && !between.size) for (const item of ofNoStep(view.content, []).values()) lines.push("written by the agent's own code:", `  ${item.role}: ${textOf(item) || ""}`);
       lines.push(`Tools called: ${(doc.tools_called || []).join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
       if (!view.content) lines.push("Text was not captured or not read, so this copies steps, tool names and the outcome.");
       PL.copyText(lines.join("\n"));
@@ -2736,7 +2737,8 @@
     if (!side || !pairDoc || !whole || !whole.mine || !whole.theirs) return null;
     const mine = turnsOf(doc, whole.mine);
     const theirs = turnsOf(pairDoc, whole.theirs);
-    const turn = mine[Math.min(landing.step, mine.length - 1)] || 0;
+    const bare = betweenSteps(whole.mine, mine).get(mine.length);
+    const turn = landing.step < mine.length ? mine[landing.step] : bare ? bare[0][0] : mine[mine.length - 1] || 0;
     const other = theirs[landing.step];
     if (landing.why !== "call" && (other === undefined || other === turn)) return null;
     const label = side === "after" ? "Before" : "After";

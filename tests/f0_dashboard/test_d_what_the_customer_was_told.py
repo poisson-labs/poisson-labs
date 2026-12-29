@@ -225,3 +225,35 @@ def test_a_side_whose_own_code_answered_that_message_had_not_ended_by_it(dash: D
     beside = d.part(page, "same-message", read(page))
     assert beside.get_attribute("data-turn") == "1" and "had ended" not in d.text_of(beside)
     assert d.text_of(d.part(page, "same-reply", beside)) == f"Agent: {REFUSED}{BY}"
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["a model's", "its own code's"])
+def test_where_a_side_ends_on_its_own_codes_reply_the_other_is_shown_at_that_message(dash: Dash, standin: Standin, own: bool) -> None:
+    """The two sides part where the opened one takes no further step: its own code answered the
+    customer's second message. Beside that reply stands the other side's to the second message,
+    a model's or its own code's before the step of a third."""
+    before, _ = later(standin, "no step")
+    if own:
+        talk(standin, before, [llm(FIRST, f"assistant: {ASKED}"), llm("user: Thanks.", "assistant: You are welcome.")], customers=(1,))
+        before["spans"].insert(1, {"id": "customer-0", "parent": None, "name": CUSTOMER})
+        said = {"step": None, "span_id": None, "role": "output", "content": {"untrusted": True, "text": FIXED, "truncated": False}}
+        standin.alter("GET", rf"/runs/{before['_run']}/rows/{before['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    transcript = read(dash.open(d.conversation_route() + AT, ready="P8"))
+    cell = d.text_of(transcript.locator('[data-pair-step="1"]'))
+    assert (FIXED if own else "It is refunded.") in cell and ASKED not in cell and "customer message 1" not in cell, cell
+    beside = d.part(transcript, "same-message")
+    assert beside.count() == (1 if own else 0)
+    if own:
+        assert beside.get_attribute("data-turn") == "1" and d.text_of(d.part(transcript, "same-reply", beside)) == f"Agent: {FIXED}{BY}"
+
+
+def test_the_copied_text_has_the_reply_of_a_conversation_of_no_step(dash: Dash, standin: Standin) -> None:
+    _, after = later(standin, "no step")
+    talk(standin, after, [])
+    said = {"step": None, "span_id": None, "role": "output", "content": {"untrusted": True, "text": FIXED, "truncated": False}}
+    standin.alter("GET", rf"/runs/{d.SWAP_RUN}/rows/{after['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    page = dash.open(d.conversation_route(), ready="P8")
+    page.wait_for_selector('[data-piece="transcript"][data-state="text"]')
+    page.get_by_role("button", name="Copy as text", exact=True).click()
+    page.wait_for_function("() => window.__copied.length > 0")
+    assert f"written by the agent's own code:\n  output: {FIXED}\nTools called: none" in dash.copied(page)[-1], dash.copied(page)[-1]
