@@ -418,13 +418,13 @@ def pair(scenario: str, seed: int, before: str | None, after: str | None) -> dic
 def test_the_demo_counts_what_prove_counts() -> None:
     """Prove marks three scenarios worse and counts one."""
     held = quiet()
-    for scenario in ("refund", "seat_change"):
+    for scenario in ("cancel", "seat_change"):
         lay(held, "resolved", scenario, 109, 101, "worse")
-    lay(held, "resolved", "cancel", 109, 60, "worse", counts=True)
-    rows = [pair("refund", 1, "resolved", "unresolved"), pair("cancel", 7, "resolved", "unresolved")]
+    lay(held, "resolved", "refund", 109, 60, "worse", counts=True)
+    rows = [pair("cancel", 1, "resolved", "unresolved"), pair("refund", 7, "resolved", "unresolved")]
     said, asked = last_step(say(held, "worse"), rows)
-    assert "made 1 of the 4 requests worse." in said and "cancel resolved 109 of 182 before the edit, 60 of 182 after" in said
-    assert "refund" not in said and {one.rsplit("/", 1)[-1].split("-")[0] for one in asked if "content" not in one} == {"cancel"}
+    assert "made 1 of the 4 requests worse." in said and "refund resolved 109 of 182 before the edit, 60 of 182 after" in said
+    assert "cancel" not in said and {one.rsplit("/", 1)[-1].split("-")[0] for one in asked if "content" not in one} == {"refund"}
 
 
 def test_the_demo_says_the_outcome_that_got_worse_and_quotes_a_conversation_that_ended_in_it() -> None:
