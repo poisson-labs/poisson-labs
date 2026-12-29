@@ -528,7 +528,8 @@ class Finished:
     """Whether a conversation's line is one of a conversation that ran: its side's run holds
     the row with the line's `config_hash` and `seed`, read through Prove's own reader, whatever
     the row's outcome: a conversation that ended on the agent's error, or with no outcome, spent
-    what it spent. The side's run is the one the job's record names for that side. For a job
+    what it spent. One that was cut off, by its line or for an older line by its row, cost less
+    than it would have, and is not one (`runs._store.ends_so`). The side's run is the one the job's record names for that side. For a job
     whose run is recorded, a row that is not there, and a run that cannot be read, measure
     nothing. A job still running, and one that ended with no run recorded, is read by its lines
     alone. A job that keeps a store of its own in its folder (a demo recording) is read from
@@ -537,6 +538,7 @@ class Finished:
     def __init__(self, lab: Any, folder: Path) -> None:
         self.lab = lab
         self.store = Path(tools.store_of(folder))
+        self.folder = folder
         self.read: dict[tuple[str, str], dict[tuple[Any, Any], Any] | None] = {}
 
     def run_of(self, job: str, side: Any) -> str | None:
@@ -555,7 +557,7 @@ class Finished:
                 return str(one["run"])
         return None
 
-    def outcomes(self, job: str, run: str) -> dict[tuple[Any, Any], Any] | None:
+    def cuts(self, job: str, run: str) -> dict[tuple[Any, Any], Any] | None:
         own = Path(self.lab.home) / "jobs" / job / "store"
         store = own if (own / run).is_dir() else self.store
         at = (str(store), run)
@@ -566,19 +568,31 @@ class Finished:
                 found = {}
                 for row in stores.rows(store, run):
                     seed = row.get("seed")
-                    found[(row.get("config_hash"), int(seed) if isinstance(seed, (int, float)) and seed == seed else seed)] = row.get("outcome")
+                    found[(row.get("config_hash"), int(seed) if isinstance(seed, (int, float)) and seed == seed else seed)] = stores.cut_off(row)
                 self.read[at] = found
             except Exception:  # noqa: BLE001 - Prove not importable, or a run its reader cannot read
                 self.read[at] = None
         return self.read[at]
 
+    def ends_so(self, cut: Any) -> bool:
+        from poisson_labs.runs import _spec as specs
+        from poisson_labs.runs import _store as stores
+
+        return stores.ends_so(cut, specs.read(self.folder / files.SETUP_NAME))
+
     def __call__(self, job: str, line: Any) -> bool:
+        from poisson_labs.runs import _store as stores
+
         record = self.lab.jobs.get(job)
         running = isinstance(record, dict) and (record.get("job") or {}).get("status") == "running"
         recorded = [run for run in ((record or {}).get("runs") or []) if isinstance(run, dict) and isinstance(run.get("prove_run"), str)]
         run = self.run_of(job, line.get("side"))
-        held = self.outcomes(job, run) if run is not None else None
+        held = self.cuts(job, run) if run is not None else None
         key = (line.get("config_hash"), line.get("seed"))
+        said = (held or {}).get(key)
+        cut = line.get("cut") or (said if stores.bears_out(line, said) else None)
+        if cut is not None and not self.ends_so(cut):
+            return False
         if held is not None and key in held:
             return True
         # A job still running has written the line before Prove has kept the row, and a job the

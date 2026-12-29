@@ -757,7 +757,7 @@ def measure(jobs: Iterable[tuple[str, str | Path]], scenarios: Iterable[str], *,
     `jobs` are the system's jobs as `(name, folder)`, the earliest made first. `scenarios` are
     the side's, in the setup's order, and `digests` each one's digest in the setup the side runs
     on. The three models are the side's. `made_at` is the plan's own time. `finished(job, line)`
-    says whether a line is one of a conversation that ran, whatever its outcome.
+    says whether a line is one of a conversation that ran and was not cut off, whatever its outcome.
 
     Only each job's `conversations.jsonl` is read: no tape and no ledger. A line measures its
     scenario when it carries every key of `MEASURE_KEYS`, names one of the side's scenarios with

@@ -145,10 +145,19 @@ class _Episode:
     capped: bool = False
     reached_cap: bool = False
     call_capped: bool = False
+    #: How the gateway cut the conversation off (`cut_off`); `None` for one it refused no call.
+    cut: str | None = None
     provider_failed: str | None = None
     misses: list[dict[str, Any]] = field(default_factory=list)
     tape: list[dict[str, Any]] | None = None
     used: list[bool] = field(default_factory=list)
+
+    def cut_off(self, how: str) -> None:
+        """Keep that the gateway refused the conversation a call: `stop` (its job was stopped or
+        had failed), `cap`, or `call_limit` for the agent's call past the limit. The first of
+        them stands, except that one at the limit may still be cut off by the cap or a stop."""
+        if self.cut is None or (self.cut == "call_limit" and how != "call_limit"):
+            self.cut = how
 
 
 def _refusal(word: str, message: str, then: tuple[Callable[[], Any], ...] = ()) -> _Answer:
@@ -585,12 +594,13 @@ class Session:
             if episode is None:
                 return _refusal("no_episode", "This process has no episode open.")
             unconsumed = self._after_replay(episode, ended=True)
-            whole = not episode.capped and episode.provider_failed is None
+            whole = episode.cut not in ("cap", "stop") and episode.provider_failed is None
             if self.mode != "replay" and whole and episode.taped:
                 self._write_tape(episode)
-            # A conversation's line is kept when it ran whole, and also when the cap cut it short
-            # after it spent: what it spent is part of what the scenario can cost. One a provider
-            # failed keeps none.
+            # A conversation's line is kept when it ran whole, and also when the cap or a stop cut
+            # it off after it spent: its calls are what a later plan knows of the agent's. The line
+            # of one that was cut off says so, and no price is made from it. One a provider failed
+            # keeps none.
             if self.mode != "replay" and episode.provider_failed is None and (whole or episode.cost > 0):
                 if self._folder is not None:
                     fmt.append_line(self._folder / fmt.CONVERSATIONS_NAME, {
@@ -600,7 +610,9 @@ class Session:
                         # what it would run: the models, the scenario as it was, the commit, the time.
                         "agent_model": self._model, "user_model": self._line_user, "judge_model": list(self._line_judges),
                         "scenario_sha256": self._digests.get(episode.scenario) if isinstance(episode.scenario, str) else None,
-                        "commit": self._commit, "at": _now()})
+                        "commit": self._commit, "at": _now(),
+                        **({} if episode.cut is None else {"cut": {
+                            "how": episode.cut, **({"limit": episode.call_cap} if episode.cut == "call_limit" else {})}})})
             report: dict[str, Any] = {
                 "misses": len(episode.misses), "unconsumed": unconsumed, "capped": episode.capped,
                 "call_capped": episode.call_capped, "calls_by_ns": dict(episode.calls),
@@ -636,15 +648,19 @@ class Session:
         reached, or the agent's call past the episode's call cap."""
         episode = self._episodes.get(proc)
         if self._stopped:
+            if episode is not None:
+                episode.cut_off("stop")
             return None, _refusal("closed", STOPPED)
         if episode is None:
             return None, _refusal("no_episode", "This process has no episode open.")
         if self.mode != "replay" and self._cap is not None and self._spent >= self._cap:
             episode.capped = True
+            episode.cut_off("cap")
             return None, _refusal("cap", "The run reached its spending cap; no further request is answered.", self._cap_stop())
         if namespace == "agent" and episode.call_cap is not None:
             if episode.agent_admitted >= episode.call_cap:
                 episode.call_capped = True
+                episode.cut_off("call_limit")
                 return None, _refusal("call_cap", f"The agent's call is past the episode's call cap of {episode.call_cap}.")
             episode.agent_admitted += 1
         return episode, None
@@ -684,12 +700,14 @@ class Session:
             left = self._cap - self._spent - self._reserved
             if self._stopped:
                 # The job was stopped while this call waited for room: it is not sent.
+                episode.cut_off("stop")
                 return None, _refusal("closed", STOPPED)
             if left > 0 and (wanted is None or wanted <= left):
                 break
             remaining = until - time.monotonic()
             if self._flying == 0 or self._closed or remaining <= 0:
                 episode.capped = True
+                episode.cut_off("cap")
                 if self.refused_call is None and wanted is not None and self._spent < self._cap:
                     self.refused_call = {
                         "namespace": namespace, "model": model, "output_limit": limit, "max_output_tokens": most,
@@ -782,7 +800,7 @@ class Session:
             if tiers:
                 return self._fault("billing_tier", ", ".join(tiers), BILLING_TIER.format(named=", ".join(tiers)))
         if not local and row is None:
-            return self._cannot_price(model)
+            return self._cannot_price(episode, model)
         if local:
             base, host = self._local, None
         else:
@@ -892,7 +910,7 @@ class Session:
             if episode.provider_failed is None:
                 episode.provider_failed = reason
 
-    def _cannot_price(self, model: str | None) -> _Answer:
+    def _cannot_price(self, episode: _Episode, model: str | None) -> _Answer:
         """Refuse a call the price table cannot price, and tell the job once. A job that is told
         fails, so nothing more is sent for it from here on, without waiting for it to say so."""
         then: tuple[Callable[[], Any], ...] = ()
@@ -903,6 +921,7 @@ class Session:
                 on_fault = self._on_fault
                 if on_fault is not None:
                     self._stop()
+                    episode.cut_off("stop")
                     then = (lambda: on_fault("cannot_price", model),)
         return _refusal("cannot_price", f"The price table (version {prices.prices_version()}) cannot price this call "
                                         f"for the model {model}: no row for it, or an answer with no usage.", then)
