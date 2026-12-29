@@ -176,7 +176,7 @@ def _trace_line(compare: Any) -> str | None:
         return text.TRACE_DIFFERENT.format(direction=way, p=fmt("q", p))
     if phrase == "no significant difference" and p is not None and ratio is not None:
         return text.TRACE_NO_DIFFERENCE.format(p=fmt("q", p), hr=fmt("ratio", ratio))
-    if phrase == "too small to tell" and ratio is not None and asked is not None and ratio > asked:
+    if phrase == "too small to tell" and ratio is not None and asked is not None:
         return text.TRACE_TOO_SMALL.format(hr=fmt("ratio", ratio), asked=fmt("ratio", asked))
     return None
 

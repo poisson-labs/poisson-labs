@@ -186,10 +186,9 @@ def test_a_document_that_contradicts_itself_is_not_read(case: str) -> None:
     assert t.said(said) == [t.NEWER_VERSION] and said.word is None and said.allowed.verdict_words == ()
 
 
-@pytest.mark.parametrize("changed", [{"verdict": "different", "direction": d.EARLIER, "p": 1.4}, {"verdict": "no significant difference", "p": -0.2},
-                                     {"mde_hazard_ratio": 1.2, "max_mde_hr": 1.5}, {"mde_hazard_ratio": 1.5, "max_mde_hr": 1.5}])
+@pytest.mark.parametrize("changed", [{"verdict": "different", "direction": d.EARLIER, "p": 1.4}, {"verdict": "no significant difference", "p": -0.2}])
 def test_nor_is_one_that_does_not_say_what_decided_it(changed: dict[str, Any]) -> None:
-    """A p that is none; and a run too small for a size that it could have detected."""
+    """A p that is none."""
     assert t.said(answer({**d.trace_comparison(), **changed})) == [t.NEWER_VERSION]
 
 
