@@ -54,14 +54,15 @@ def test_the_formats_page_says_when_a_verdict_is_own(small: Any) -> None:
 # ---- what Break's process is given
 
 #: Variables that hold a key and whose names do not look like it.
-FOR_NAMES, FOR_A_HOST, NO_KEY = "DESK_NAMES_HMAC", "DESK_PROVIDER", "DESK_PLAIN"
-#: Read by every Python of the world before anything else: which of the three each was started with.
+FOR_NAMES, FOR_THE_MODEL, FOR_A_HOST = "DESK_NAMES_HMAC", "DESK_PROVIDER", "DESK_SHOP_LOGIN"
+NO_KEY = "DESK_PLAIN"
+#: Read by every Python of the world before anything else: which of the four each was started with.
 NOTE = f'''import json
 import os
 import sys
 
 with open(os.environ["F23_GIVEN"], "a", encoding="utf-8") as out:
-    out.write(json.dumps({{"argv": sys.orig_argv, "given": [name for name in {(FOR_NAMES, FOR_A_HOST, NO_KEY)!r} if name in os.environ]}}) + "\\n")
+    out.write(json.dumps({{"argv": sys.orig_argv, "given": [name for name in {(FOR_NAMES, FOR_THE_MODEL, FOR_A_HOST, NO_KEY)!r} if name in os.environ]}}) + "\\n")
 '''
 
 
@@ -71,11 +72,12 @@ def test_breaks_process_is_given_no_key_whatever_its_variable_is_called(worlds: 
     given = tmp_path / "given.jsonl"
     world = worlds(setup={"cloud": {"tool_names": "keyed", "key_env": FOR_NAMES}}, environ={
         "PYTHONPATH": os.pathsep.join([str(tmp_path / "note"), lab_source()]), "F23_GIVEN": str(given),
-        FOR_NAMES: "the names' key", FOR_A_HOST: "a host's key", NO_KEY: "no key"})
+        FOR_NAMES: "the names' key", FOR_THE_MODEL: "the model's key", FOR_A_HOST: "a host's key", NO_KEY: "no key"})
     setup = world.folder / "poisson.toml"
-    text, changed = re.subn(r'(?m)^env = "DESK_MODEL_KEY"$', f'env = "{FOR_A_HOST}"', setup.read_text(encoding="utf-8"))
+    text, changed = re.subn(r'(?m)^env = "DESK_MODEL_KEY"$', f'env = "{FOR_THE_MODEL}"', setup.read_text(encoding="utf-8"))
     assert changed == 1
-    setup.write_text(text, encoding="utf-8")
+    setup.write_text(f'{text}\n[[hosts]]\nname = "shop"\nurl = "http://127.0.0.1:9/shop"\nlocation = "header"\nfield = "Authorization"\n'
+                     f'format = "Bearer {{key}}"\nenv = "{FOR_A_HOST}"\n', encoding="utf-8")
     world.hunt("first", lab=False)
     run = world.run_of("first", "search")
     # Once for the run's own answer, and once for its record, whose names the server keys.

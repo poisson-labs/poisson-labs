@@ -116,6 +116,14 @@ def test_a_hunts_name_finds_that_hunts_runs_and_nothing_else(worlds: Any) -> Non
     assert asked(world, theirs.name, system=other.sys, hunt="theirs").status == 200
 
 
+def test_a_hunts_name_finds_no_comparison_and_no_downstream_answer(labs: Any) -> None:
+    lab = labs()
+    answer = lab.api.post(f"/systems/{lab.s}/downstream", lab.fx.downstream("node")["request"]).must_be(200).json["id"]
+    for key, query in ((lab.swap["name"], {"system": lab.s}), (lab.swap["before"], {"system": lab.s}), (answer, {})):
+        assert lab.api.get(f"/results/{key}/preview", query=query).status == 200, key
+        assert lab.api.get(f"/results/{key}/preview", query={**query, "hunt": "first"}).status == 404, key
+
+
 # ---- what the command takes for a value
 
 
