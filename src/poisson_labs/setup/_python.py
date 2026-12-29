@@ -15,8 +15,8 @@ Five things are told from the code and never from a name:
 - A runner call may run a conversation's agent: a name or an attribute its module binds only to
   `Agent` objects and to a runner result's `last_agent`. Each agent so bound starts a
   conversation, and the agents its handoffs reach are part of it.
-- An agent's model is text, a name bound to text, or a read of an environment variable with a
-  text fallback.
+- A model's name is text, a name bound to text, or a read of an environment variable with a text
+  for its default.
 - An agent's model may instead be an object that makes the model calls itself (LiteLLM's
   `LitellmModel`, or a class of the repo's own). Only the SDK's OpenAI models built on an OpenAI
   client the reader knows call through that client; any other object never reads the provider's
@@ -98,8 +98,8 @@ class Client:
 
 @dataclass
 class ModelRead:
-    """How an agent's model is given: `text` the model's name, `cited` the lines it was read
-    from, and `env` the environment variable it is read from when `text` is only the fallback."""
+    """How a call or an agent is given its model: `text` the model's name, `cited` the lines it was
+    read from, and `env` the environment variable it is read from when `text` is only the default."""
 
     text: str
     cited: list[tuple[str, int]]
@@ -110,7 +110,6 @@ class ModelRead:
 class AgentObject:
     var: str
     line: int
-    model: tuple[str, list[int]] | None
     tools: list[str]
     tools_line: int | None
     #: The names of the agents it hands a conversation to, and of the guardrail functions it lists.
@@ -128,7 +127,7 @@ class Call:
     shape: str
     line: int
     client: Client | None
-    model: tuple[str, list[tuple[str, int]]] | None
+    model: ModelRead | None
     tools: list[str]
     tools_line: int | None
     #: For the Agents SDK's runner: the module and the `Agent` object it runs.
@@ -171,9 +170,8 @@ class Module:
     agents: dict[str, AgentObject] = field(default_factory=dict)
     functions: dict[str, Function] = field(default_factory=dict)
     env_names: list[str] = field(default_factory=list)
-    #: Names bound to a read of an environment variable with a text fallback:
-    #: `name -> (variable, fallback, line)`.
-    env_values: dict[str, tuple[str, str, int]] = field(default_factory=dict)
+    #: Names bound to a read of an environment variable with a text for its default.
+    env_values: dict[str, ModelRead] = field(default_factory=dict)
     #: Names bound at the top to a call that builds neither a client nor an agent:
     #: `name -> (the call, line)`.
     objects: dict[str, tuple[ast.Call, int]] = field(default_factory=dict)
@@ -229,18 +227,6 @@ def _names(node: ast.AST | None) -> list[str]:
     if isinstance(node, (ast.List, ast.Tuple)):
         return [e.id for e in node.elts if isinstance(e, ast.Name)]
     return []
-
-
-def _env_fallback(node: ast.AST | None) -> tuple[str, str] | None:
-    """`(variable, fallback)` for a read of an environment variable with a text fallback:
-    `os.environ.get("X") or "f"`, `os.environ.get("X", "f")` or `os.getenv("X", "f")`."""
-    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2:
-        variable, fallback = _env_variable(node.values[0], 1), _string(node.values[1])
-        return (variable, fallback) if variable is not None and fallback is not None else None
-    if isinstance(node, ast.Call) and len(node.args) == 2:
-        variable, fallback = _env_variable(node, 2), _string(node.args[1])
-        return (variable, fallback) if variable is not None and fallback is not None else None
-    return None
 
 
 #: The calls that read one environment variable, by their full dotted names.
@@ -341,15 +327,6 @@ def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AS
         return ".".join([imports.get(parts[0], parts[0]), *parts[1:]])
 
     return dotted, values.get
-
-
-def _env_variable(node: ast.AST, args: int) -> str | None:
-    if not isinstance(node, ast.Call) or len(node.args) != args or node.keywords:
-        return None
-    dotted = _dotted(node.func)
-    if dotted is None or (".".join(dotted[:-1]), dotted[-1]) not in ENV_READERS:
-        return None
-    return _string(node.args[0])
 
 
 def _imported(tree: ast.Module) -> list[tuple[str, int]]:
@@ -513,9 +490,9 @@ class _Reader:
             text = _string(value)
             if text is not None:
                 module.constants[var] = (text, node.lineno)
-            fallback = _env_fallback(value)
+            fallback = self._default(module, value)
             if fallback is not None:
-                module.env_values[var] = (*fallback, node.lineno)
+                module.env_values[var] = ModelRead(fallback.text, list(dict.fromkeys([(module.rel, node.lineno), *fallback.cited[1:]])), fallback.env)
         for node in module.tree.body:
             if not (isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None):
                 continue
@@ -528,12 +505,10 @@ class _Reader:
                 if shape is not None:
                     module.clients[var] = self._client(module, var, value, shape, node.lineno)
                 elif self._builds_agent(module, value):
-                    model = self._value(module, _keyword(value, "model"))
                     tools_kw = _keyword(value, "tools")
                     handoffs_kw = _keyword(value, SDK["handoffs"])
                     guards = [name for word in SDK["guardrails"] for name in _names(getattr(_keyword(value, word), "value", None))]
-                    module.agents[var] = AgentObject(var, node.lineno, None if model is None else (model[0], [ln for _, ln in model[1]]),
-                                                     _names(tools_kw.value if tools_kw else None),
+                    module.agents[var] = AgentObject(var, node.lineno, _names(tools_kw.value if tools_kw else None),
                                                      tools_kw.value.lineno if tools_kw else None,
                                                      self._handed(module, handoffs_kw.value if handoffs_kw else None), guards,
                                                      self._model_read(module, _keyword(value, "model")),
@@ -594,21 +569,46 @@ class _Reader:
                             found[1].handoffs.append(name)
 
     def _model_read(self, module: Module, keyword: ast.keyword | None) -> ModelRead | None:
-        """An agent's model: text, a name bound to text, or a read of an environment variable
-        with a text fallback, written in place or bound to a name."""
+        """The model a call or an agent is given: text, a name bound to text, or a read of an
+        environment variable with a text for its default, written in place or bound to a name."""
         if keyword is None:
             return None
-        held = self._value(module, keyword)
+        held = self._value(module, keyword.value)
         if held is not None:
-            return ModelRead(held[0], list(held[1]))
-        here = (module.rel, keyword.value.lineno)
-        inline = _env_fallback(keyword.value)
-        if inline is not None:
-            return ModelRead(inline[1], [here], inline[0])
-        if isinstance(keyword.value, ast.Name) and keyword.value.id in module.env_values:
-            variable, fallback, line = module.env_values[keyword.value.id]
-            return ModelRead(fallback, [here, (module.rel, line)], variable)
-        return None
+            return ModelRead(*held)
+        named = module.env_values.get(keyword.value.id) if isinstance(keyword.value, ast.Name) else None
+        if named is not None:
+            return ModelRead(named.text, [(module.rel, keyword.value.lineno), *named.cited], named.env)
+        return self._default(module, keyword.value)
+
+    def _default(self, module: Module, node: ast.AST | None) -> ModelRead | None:
+        """A read of an environment variable with a text, or a name bound to one, for its default:
+        `os.environ.get("X", "f")`, `os.getenv("X", "f")` or `os.getenv("X") or "f"`. The first line
+        cited is the read's own."""
+        read, default = node, None
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2:
+            read, default = node.values
+            if isinstance(read, ast.Call) and (len(read.args) != 1 or read.keywords):
+                return None
+        elif isinstance(node, ast.Call) and len(node.args) == 2 and not node.keywords:
+            default = node.args[1]
+        elif isinstance(node, ast.Call) and len(node.args) == 1 and [one.arg for one in node.keywords] == ["default"]:
+            default = node.keywords[0].value
+        if not isinstance(read, ast.Call) or default is None or self._full(module, read.func) not in ENV_GETS:
+            return None
+        variable, text = _string(read.args[0]), self._value(module, default)
+        if variable is None or text is None:
+            return None
+        return ModelRead(text[0], list(dict.fromkeys([(module.rel, read.lineno), *text[1]])), variable)
+
+    @staticmethod
+    def _full(module: Module, node: ast.AST) -> str | None:
+        """A node's full dotted name through the imports at its module's top."""
+        parts = _dotted(node)
+        if not parts:
+            return None
+        source, attr = module.imports.get(parts[0], (parts[0], None))
+        return ".".join([source, *([attr] if attr is not None else []), *parts[1:]])
 
     def _env_read(self, call: ast.Call) -> str | None:
         dotted = _dotted(call.func)
@@ -641,16 +641,15 @@ class _Reader:
 
         return dotted, bound
 
-    def _value(self, module: Module, keyword: ast.keyword | None) -> tuple[str, list[tuple[str, int]]] | None:
-        """A model's name with the lines it was read from: a text, or a name bound to one."""
-        if keyword is None:
-            return None
-        text = _string(keyword.value)
+    @staticmethod
+    def _value(module: Module, node: ast.expr) -> tuple[str, list[tuple[str, int]]] | None:
+        """A text, or a name bound to one, with the lines it was read from."""
+        text = _string(node)
         if text is not None:
-            return text, [(module.rel, keyword.value.lineno)]
-        if isinstance(keyword.value, ast.Name) and keyword.value.id in module.constants:
-            held, line = module.constants[keyword.value.id]
-            return held, [(module.rel, keyword.value.lineno), (module.rel, line)]
+            return text, [(module.rel, node.lineno)]
+        if isinstance(node, ast.Name) and node.id in module.constants:
+            held, line = module.constants[node.id]
+            return held, [(module.rel, node.lineno), (module.rel, line)]
         return None
 
     # ---- functions
@@ -745,7 +744,7 @@ class _Reader:
             if client is not None and path in BY_SHAPE[client.shape]["calls"]:
                 row = BY_SHAPE[client.shape]
                 tools_kw = _keyword(call, row["tools"])
-                function.calls.append(Call(client.shape, call.lineno, client, self._value(module, _keyword(call, row["model"])),
+                function.calls.append(Call(client.shape, call.lineno, client, self._model_read(module, _keyword(call, row["model"])),
                                            _names(tools_kw.value if tools_kw else None), tools_kw.value.lineno if tools_kw else None))
                 return
             row = BY_SHAPE["openai_agents"]
@@ -753,8 +752,7 @@ class _Reader:
                 found = self.agent_named(module, call.args[0].id) if call.args and isinstance(call.args[0], ast.Name) else None
                 if found is not None:
                     _, agent = found
-                    model = None if agent.model is None else (agent.model[0], [(found[0].rel, ln) for ln in agent.model[1]])
-                    function.calls.append(Call("openai_agents", call.lineno, None, model, list(agent.tools), agent.tools_line, found))
+                    function.calls.append(Call("openai_agents", call.lineno, None, agent.read, list(agent.tools), agent.tools_line, found))
                 elif call.args:
                     self._waiting.append((module, function, call))
                 return
@@ -875,7 +873,7 @@ class _Reader:
         model on a client that reads the variable, or a name or expression the reader cannot
         follow."""
         node = agent.model_node
-        if node is None or agent.read is not None or agent.model is not None:
+        if node is None or agent.read is not None:
             return []
         where, cited = home, [(home.rel, node.lineno)]
         if isinstance(node, ast.Name):
@@ -884,7 +882,7 @@ class _Reader:
                 return []
             where, node, line = bound
             cited.append((where.rel, line))
-        if not isinstance(node, ast.Call) or self._env_read(node) is not None or _env_fallback(node) is not None:
+        if not isinstance(node, ast.Call) or self._env_read(node) is not None or self._default(where, node) is not None:
             return []
         if isinstance(node.func, ast.Name):
             own = self.function_named(where, node.func.id)

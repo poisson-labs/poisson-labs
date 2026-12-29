@@ -117,6 +117,8 @@ class Read:
     provider: str | None = None
     model: str | None = None
     model_cites: list[str] = field(default_factory=list)
+    #: The environment variables the entry's calls read a model's name from.
+    model_variables: set[str] = field(default_factory=set)
     result_kind: str | None = None
     tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
@@ -231,11 +233,14 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
         found.entry = candidates[0]
         found.entry_kind = {1: "call", 2: "conversation"}.get(candidates[0].required)
     models = []
+    defaults = []
     shapes = set()
     several = False
     for function in candidates:
         for call in function.calls:
             shapes.add(call.shape)
+            reads = [call.model, *[agent.read for _, agent in reader.runs(call)]]
+            found.model_variables |= {one.env for one in reads if one is not None and one.env is not None}
             if call.starts:
                 held, guards = _conversation_models(reader, call)
                 several = several or len(held) > 1
@@ -243,7 +248,10 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
                 for name, cites in guards:
                     found.guardrail_models.setdefault(name, []).extend(cites)
             elif call.model is not None:
-                models.append((call.model[0], [cite(rel, line) for rel, line in call.model[1]]))
+                (models if call.model.env is None else defaults).append((call.model.text, [cite(*one) for one in call.model.cited]))
+    # A model written as text is the one a call runs on. What a variable's default names is asked
+    # for where no call says more.
+    models = models or defaults
     named = list(dict.fromkeys(m for m, _ in models))
     if len(named) == 1:
         found.model = models[0][0]
@@ -588,7 +596,7 @@ def _keys(found: Read, reader: Any, root: Path, env_files: list[str]) -> None:
         if text is not None:
             names |= set(data.env_names(text))
             del text
-    found.keys = sorted(names - MODEL_NAME_VARIABLES)
+    found.keys = sorted(names - MODEL_NAME_VARIABLES - found.model_variables)
 
 
 # ---- the four blocks' findings, and each decision key's evidence
