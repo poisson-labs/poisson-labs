@@ -189,9 +189,10 @@ def undeclared_line(prove: Any, write: Names) -> str | None:
 
 
 def moved_elsewhere(prove: Any) -> bool:
-    """Whether a scenario moved in an event other than the one the comparison is about."""
+    """Whether a scenario moved, by Prove's count, in an event other than the one the comparison
+    is about."""
     event, _ = event_of(prove)
-    return any(moved(cell) for name, panel in panels_of(prove).items() if name != event for cell in cells_of(panel))
+    return any(counted(cell) for name, panel in panels_of(prove).items() if name != event for cell in cells_of(panel))
 
 
 def cells_of(panel: Any) -> list[Mapping[str, Any]]:

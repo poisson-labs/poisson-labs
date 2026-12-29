@@ -12,7 +12,7 @@ conversations of one seed that gave an outcome on both sides. So the figures sai
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from . import _text as text
@@ -166,8 +166,7 @@ class Found:
 def found(prove: Any) -> Found:
     """What `prove`, a `diff/1`, found."""
     event, panel = event_of(prove)
-    panels = panels_of(prove)
-    ordered = ([(event, panel)] if event is not None else []) + [(name, one) for name, one in panels.items() if event is not None and name != event]
+    ordered = ([] if event is None else [(event, panel)]) + [(name, one) for name, one in panels_of(prove).items() if name != event]
     # Runs that declare no outcome a success or a failure are compared on each, and none leads.
     declared = any(get(one, "kind") in ("success", "failure") for _, one in ordered)
     held: dict[str, list[Mover]] = {}
@@ -333,6 +332,9 @@ def lines_of(word: str, prove: Any, held: Found, write: Names, sides: Sides, *, 
     Where nothing got worse, the scenarios with no result come first. The limit is not here: each
     answer places it."""
     lines: list[Line] = []
+    if held.event is None:
+        # Only `app_error` is compared: the line on what is declared says that nothing is counted.
+        held = replace(held, moves={})
 
     def add(said: str | None, about: str) -> None:
         if said is not None:

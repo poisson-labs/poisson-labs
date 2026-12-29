@@ -31,6 +31,7 @@ from . import _verdict
 from ._demo import let_through
 from ._again import could_be_back, open_in
 from ._any_answer import ANY_ANSWER
+from ._found import found
 from ._stop import all_errored, call_limit, host_refused, refused_call
 from ._experiment import stats as experiment_stats
 from ._fix import fix_stats
@@ -138,6 +139,7 @@ __all__ = [
     "fix_check",
     "fix_stats",
     "fmt",
+    "found",
     "guard",
     "guard_no_numbers",
     "how_sure",

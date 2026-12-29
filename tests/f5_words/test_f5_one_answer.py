@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+import f5_documents as d
 import f5_fixed_text as t
 import prove_documents as docs
 
@@ -208,3 +209,63 @@ def test_the_names_are_references_for_a_coding_agent_there_too() -> None:
     answer = t.lab().verdict(say(held, "higher"), names=False)
     assert lines(answer, "verdict") == ["1 of 4 scenarios had a higher outcome 1 rate: scenario 1"]
     assert [(one.ref, one.name) for one in answer.refs] == [("outcome 1", "handed_over"), ("scenario 1", "cancel")]
+
+
+# --- where runs die, with no scenario named ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(("case", "chosen"), [
+    ("one_counted_three_flagged", ("refund", "worse")), ("worse_elsewhere", ("on_time_complaint", "worse")),
+    ("crash_elsewhere", ("on_time_complaint", "worse")), ("errors_contradict", ("refund", "moved")), ("flags_not_counted", (None, "none_moved"))])
+def test_the_scenario_shown_is_the_one_the_first_line_names(case: str, chosen: tuple[str | None, str]) -> None:
+    """The first that got worse, on whichever outcome; with none, the first that moved; and the
+    whole run where Prove marks scenarios and counts none of them."""
+    from poisson_labs import reads
+
+    comparison, _ = docs.planted("0.7.5", case)
+    assert reads.choose_scenario(comparison) == chosen
+    first = lines(t.lab().verdict(comparison), "verdict")[0]
+    assert chosen[0] is None or chosen[0] in first
+
+
+def test_a_crash_is_shown_where_no_other_outcome_is_compared() -> None:
+    from poisson_labs import reads
+
+    held, _ = docs.planted("0.7.5", "crash_elsewhere")
+    held["prove"]["by_event"] = {"app_error": held["prove"]["by_event"]["app_error"]}
+    assert reads.choose_scenario(held) == ("on_time_complaint", "worse")
+    assert where(held)[:1] == ["on_time_complaint got worse in change #3, so it is the one shown."]
+    assert "on_time_complaint: app_error rose from 0 of 31 to 14 of 31. app_error is the agent's own code stopping with an error. How sure: sure." in where(held)
+
+
+def where(comparison: dict[str, Any]) -> list[str]:
+    """What `/where` says of a change, of the scenario it shows with none named."""
+    from poisson_labs import reads
+
+    scenario, chosen = reads.choose_scenario(comparison)
+    return [line.text for line in t.lab().where(d.worse_where(), comparison=comparison, chosen=chosen, scenario=scenario).lines]
+
+
+def test_where_gives_the_figure_of_the_outcome_that_got_worse() -> None:
+    held, _ = docs.planted("0.7.5", "worse_elsewhere")
+    said = where(held)
+    assert said[0] == "on_time_complaint got worse in change #3, so it is the one shown."
+    assert "on_time_complaint: forbidden_action rose from 0 of 31 to 12 of 31. How sure: fairly sure." in said
+
+
+def test_where_does_not_say_that_a_scenario_got_worse_that_is_not_counted() -> None:
+    """All four are marked and none counts: the whole run is shown, and a scenario asked for by
+    name has what Prove could catch in it, and no line that it fell."""
+    held, _ = docs.planted("0.7.5", "flags_not_counted")
+    assert where(held)[0] == "No scenario moved in change #3, so this is the whole run."
+    named = [line.text for line in t.lab().where(d.worse_where(), comparison=held, scenario="cancel").lines if line.about == "figure"]
+    assert len(named) == 1 and named[0].startswith("The smallest change Prove could catch here in cancel is ")
+
+
+def test_where_names_the_outcome_that_moved_where_none_is_declared() -> None:
+    held = undeclared("escalated", "handed_over")
+    rose(held, "handed_over", "cancel")
+    said = where(say(held, "higher"))
+    assert said[0] == "cancel moved in change #2, so it is the one shown."
+    assert "cancel: handed_over rose from 20 of 182 to 70 of 182. How sure: fairly sure." in said
+    assert not any("these counts are of escalated" in line for line in said)

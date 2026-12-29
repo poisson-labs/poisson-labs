@@ -410,22 +410,14 @@ class Where:
 
 
 def choose_scenario(comparison: Any) -> tuple[str | None, str]:
-    """Which scenario of a comparison is shown when none is named, and the word for why."""
-    _, panel = words.event_of(comparison.get("prove") if isinstance(comparison, Mapping) else None)
-    cells = [cell for cell in (panel.get("cells") or ()) if isinstance(cell, Mapping)] if isinstance(panel.get("cells"), (list, tuple)) else []
-
-    def named(cell: Mapping[str, Any]) -> str | None:
-        config = cell.get("config")
-        held = config.get("scenario") if isinstance(config, Mapping) else None
-        return held if isinstance(held, str) and held else None
-
-    for cell in cells:
-        if cell.get("verdict") == "worse" and named(cell):
-            return named(cell), "worse"
-    for cell in cells:
-        if isinstance(cell.get("verdict"), str) and cell.get("verdict") != "unchanged" and named(cell):
-            return named(cell), "moved"
-    return None, "none_moved"
+    """Which scenario of a comparison is shown when none is named, and the word for why: the first
+    that got worse, on whichever outcome; with none, the first that moved. Both as the answer
+    counts them (`words.found`), so one that Prove marks and does not count is neither."""
+    held = words.found(comparison.get("prove") if isinstance(comparison, Mapping) else None)
+    worse = held.of("worse")
+    if worse:
+        return worse[0].scenario, "worse"
+    return (held.movers[0].scenario, "moved") if held.movers else (None, "none_moved")
 
 
 def the_step(side: Any) -> int | None:

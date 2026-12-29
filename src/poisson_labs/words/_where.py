@@ -17,6 +17,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean
+from ._found import found, mover_line
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._objects import Answer, Line, Row
@@ -34,9 +35,7 @@ from ._refs import (
     how_sure,
     items,
     mappings,
-    moved,
     moved_elsewhere,
-    moved_line,
     number,
     scenario_of,
     scenario_route,
@@ -305,24 +304,31 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
                                                   before=fmt("count", count(get(beside, "reached")) or 0),
                                                   died=fmt("count", _died(beside))), tool=text.TRACE, about="before"))  # fmt: skip
 
-    # 4. The scenario's figure: its moved line, or what Prove could catch in it; for the whole
-    #    run, the run's limit; on a run with no comparison, that there is no figure.
+    # 4. The scenario's figure: its moved line, on the outcome it moved on, or what Prove could
+    #    catch in it; for the whole run, the run's limit; on a run with no comparison, that there
+    #    is no figure. It moved where Prove counts the move, as in the verdict's own lines.
     if comparison is not None:
         event, panel = event_of(get(comparison, "prove"))
+        moves = [one for one in found(get(comparison, "prove")).told if one.scenario == scenario]
+        figures_said = [(one, said_move) for one, said_move in ((one, mover_line(one, write)) for one in moves) if said_move is not None]
         if scenario is None:
             said_limit = panel_limit(panel, scenario=write.scenario)
             if said_limit is not None:
                 lines.append(Line(text=said_limit, tool=text.PROVE, about="limit"))
+        elif figures_said:
+            for one, said_move in figures_said:
+                held_names.append(one.event)
+                said_words += [one.way, how_sure(get(one.cell, "q"))]
+                lines.append(Line(text=said_move, tool=text.PROVE, about="figure"))
         elif event is not None:
             cell = cell_for(panel, scenario)
             if cell is not None:
                 held_names.append(event)
                 said_words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
-                figure = moved_line(cell, scenario=write.scenario(scenario), event=write.outcome(event)) if moved(cell) else None
-                if figure is None:
-                    figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
+                figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
                 lines.append(Line(text=figure, tool=text.PROVE, about="figure"))
-        undeclared = undeclared_line(get(comparison, "prove"), write)
+        # The line says which outcome is counted, so it is not said beside counts of another.
+        undeclared = undeclared_line(get(comparison, "prove"), write) if all(one.event == event for one, _ in figures_said) else None
         if undeclared is not None:
             lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
             held_names.append(event)
