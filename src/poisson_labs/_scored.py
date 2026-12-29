@@ -12,6 +12,12 @@ import re
 # --- a comparison that would be scored another way than its baseline --------------------------------
 
 OUTCOMES = "The outcomes in poisson.toml are not the ones the baseline was scored with: {what}. Measure a new baseline first."
+RULES = ("The rules in poisson.toml are not the ones the baseline was scored with, so a difference could come from the rules and not "
+         "from your agent. Measure a new baseline first.")
+#: For a comparison of a commit whose own judge is another one. A new baseline would be scored by the
+#: code that is here, so none is asked for.
+JUDGE_AT_COMMIT = ("The code a rule calls is not the same at that commit as it was for the baseline, so a difference could come from "
+                   "the rules and not from your agent.")
 
 _NAMED_OUTCOMES = re.compile(re.escape(OUTCOMES).replace(re.escape(": {what}"), "(: .+)"), re.DOTALL)
 
@@ -33,4 +39,4 @@ def unnamed(sentence: str) -> str:
     return sentence if held is None else sentence[: held.start(1)] + sentence[held.end(1):]
 
 
-__all__ = ["OUTCOMES", "listed", "shown", "unnamed"]
+__all__ = ["JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "listed", "shown", "unnamed"]

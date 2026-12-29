@@ -1112,7 +1112,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
-        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline)) is not None:
+        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, client=req.client)) is not None:
             # Both sides are scored one way, or a difference could come from the scoring.
             not_ready, told = scored["reason"], scored
         elif dry.reason is not None:
@@ -1556,7 +1556,7 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
-    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline)) is not None:
+    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), client=client)) is not None:
         return scored
     if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read

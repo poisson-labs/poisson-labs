@@ -3,7 +3,7 @@
 When `poisson.toml` scores conversations in another way than it did for the baseline, a difference
 could come from the scoring. The plan is then not ready, says why, and names the step that gets
 there. Nothing runs and nothing is spent. A comment, a cap, a price or the order of the keys is no
-change of the scoring.
+change of the scoring, and a baseline that does not say what it was scored with is compared.
 
 Through the local server on F11's fixture system, against F11's stand-in provider and stand-in
 Prove. Nothing here calls a model or spends.
@@ -11,9 +11,12 @@ Prove. Nothing here calls a model or spends.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
+import f11_system
 import lab_hosts
 import pytest
 
@@ -21,6 +24,8 @@ SHORT = {"id": "refund-simple", "input": "ask one"}
 OTHER = {"id": "order-status", "input": "ask two"}
 NEXT = "/plan baseline"
 OUTCOMES = "The outcomes in poisson.toml are not the ones the baseline was scored with: {what}. Measure a new baseline first."
+RULES = ("The rules in poisson.toml are not the ones the baseline was scored with, so a difference could come from the rules and not "
+         "from your agent. Measure a new baseline first.")
 FAILURES = 'failure = ["wrong_refund", "escalated"]'
 PAID_OUT = '[[rule]]\noutcome = "{outcome}"\nwhen = "result_contains"\nvalue = "paid"\n\n'
 
@@ -117,9 +122,126 @@ def test_a_new_baseline_is_the_step_that_gets_there(worlds: Any) -> None:
     assert plan["ready"] is True and job["status"] == "done", (plan["not_ready"], world.log(job["name"]))
 
 
+# --- the rules ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", [
+    first_rule("wrong_refund"),
+    lambda text: text.replace('value = "reply to:"', 'value = "reply"'),
+    lambda text: text.replace('default = "escalated"', 'default = "wrong_refund"'),
+], ids=["a rule added", "a rule edited", "another default"])
+def test_rules_that_are_not_the_baselines_hold_a_comparison_back(worlds: Any, change: Callable[[str], str]) -> None:
+    world = scored(worlds)
+    world.baseline()
+    edit(world, change)
+    held_back(compared(world), RULES)
+    world.baseline()
+    assert compared(world)["ready"] is True
+
+
+@pytest.mark.parametrize("arm", [{"kind": "model", "ref": None, "model": "gpt-4.1"}, {"kind": "ref", "ref": "HEAD", "model": None}],
+                         ids=["another model", "a commit"])
+def test_every_comparison_is_held_to_the_baselines_rules(worlds: Any, arm: dict[str, Any]) -> None:
+    world = scored(worlds)
+    world.baseline()
+    edit(world, first_rule("wrong_refund"))
+    held_back(compared(world, arm=arm), RULES)
+
+
+def test_an_agent_whose_version_is_not_known_is_held_to_its_baselines_rules(worlds: Any) -> None:
+    """The agent opens a file no part of the setup names, so its run has no version. What it was
+    scored with is known all the same."""
+    world = scored(worlds)
+    agent = world.folder / "agent" / "app.py"
+    (world.folder / "members.json").write_text("{}\n", encoding="utf-8")
+    text = agent.read_text(encoding="utf-8")
+    agent.write_text(text.replace('    out = act(message)\n', '    open("members.json", encoding="utf-8").read()\n    out = act(message)\n'), encoding="utf-8")
+    f11_system.git(world.folder, "add", "-A")
+    f11_system.git(world.folder, "commit", "-q", "-m", "the members")
+    job = world.baseline()
+    assert world.job_file(job["name"])["runs"][0]["not_versioned"] == "files_not_named"
+    edit(world, first_rule("wrong_refund"))
+    held_back(compared(world), RULES)
+
+
+def test_the_rules_an_agent_version_was_measured_with_are_its_runs_rules(worlds: Any) -> None:
+    """A run can say its rules by its agent version alone, whose digest has the pinned date in it."""
+    world = scored(worlds, pin={"date": "2026-03-02"})
+    name = world.baseline()["name"]
+    held = world.job_file(name)
+    run = held["runs"][0]
+    assert run.pop("rules") != run["agent_version"]["measured_with"]["rules"]
+    (world.job_folder(name) / "job.json").write_text(json.dumps(held), encoding="utf-8")
+    world.backend.restart()
+    assert compared(world)["ready"] is True
+    edit(world, first_rule("wrong_refund"))
+    held_back(compared(world), RULES)
+
+
+def test_the_code_a_rule_calls_is_part_of_the_rule(worlds: Any) -> None:
+    world = scored(worlds, rules=[{"outcome": "resolved", "when": "custom", "target": "agent.judge:good"}])
+    judge = world.folder / "agent" / "judge.py"
+    judge.write_text("def good(sample):\n    return True\n", encoding="utf-8")
+    f11_system.git(world.folder, "add", "-A")
+    f11_system.git(world.folder, "commit", "-q", "-m", "a judge")
+    world.baseline()
+    assert compared(world)["ready"] is True
+    judge.write_text("def good(sample):\n    return bool(sample.output)\n", encoding="utf-8")
+    held_back(compared(world), RULES)
+    # The commit still holds the judge the baseline was scored with, and runs it.
+    ref = {"kind": "ref", "ref": "HEAD", "model": None}
+    assert compared(world, arm=ref)["ready"] is True
+
+
+def test_a_commit_whose_own_judge_is_another_is_held_back_and_no_baseline_is_asked_for(worlds: Any) -> None:
+    """A new baseline would be scored by the judge that is here, so it would not help."""
+    world = scored(worlds, rules=[{"outcome": "resolved", "when": "custom", "target": "agent.judge:good"}])
+    judge = world.folder / "agent" / "judge.py"
+    judge.write_text("def good(sample):\n    return True\n", encoding="utf-8")
+    f11_system.git(world.folder, "add", "-A")
+    f11_system.git(world.folder, "commit", "-q", "-m", "a judge")
+    judge.write_text("def good(sample):\n    return bool(sample.output)\n", encoding="utf-8")
+    f11_system.git(world.folder, "commit", "-q", "-a", "-m", "another judge")
+    world.baseline()
+    assert compared(world)["ready"] is True
+    plan = compared(world, arm={"kind": "ref", "ref": "HEAD~1", "model": None})
+    assert plan["ready"] is False and plan["not_ready"]["next"] is None
+    assert plan["not_ready"]["sentence"] == ("The code a rule calls is not the same at that commit as it was for the baseline, so a difference could "
+                                             "come from the rules and not from your agent.")
+
+
+@pytest.mark.parametrize(("at_the_end", "kept"), [("a" * 64, {"rules": "a" * 64}), ("b" * 64, {}), (None, {})], ids=["the same", "others", "not read"])
+def test_a_run_whose_rules_changed_while_it_ran_keeps_none(tmp_path: Path, at_the_end: str | None, kept: dict[str, str]) -> None:
+    """Its conversations were scored in two ways, so no comparison is held to either."""
+    from poisson_labs.server import _measured as measured
+
+    class Version:
+        def at_end(self, rows: Any) -> dict[str, Any]:
+            return {}
+
+    start = measured.Start(None, {"rules": "a" * 64}, Version(), lambda: at_the_end)
+    assert measured.at_end(start, None, tmp_path).said == kept
+
+
+def test_a_plan_kept_from_before_is_asked_again(worlds: Any) -> None:
+    """A plan that was ready is held to the same checks as a new one when it is read and started."""
+    world = scored(worlds)
+    name = world.baseline()["name"]
+    plan = compared(world)
+    assert plan["ready"] is True
+    held = world.job_file(name)
+    held["runs"][0]["rules"] = "0" * 64
+    (world.job_folder(name) / "job.json").write_text(json.dumps(held), encoding="utf-8")
+    world.backend.restart()
+    held_back(world.api.get(f"/plans/{plan['name']}").must_be(200).json, RULES)
+    started = world.start(plan["name"])
+    assert started.status != 202 and started.json["sentence"] == RULES
+
+
 @pytest.mark.parametrize(("change", "sentence"), [
+    (first_rule("wrong_refund"), RULES),
     (swap(FAILURES, 'failure = ["paid_out", "wrong_refund", "escalated"]'), OUTCOMES.format(what="paid_out is new")),
-], ids=["an outcome added"])
+], ids=["a rule added", "an outcome added"])
 def test_a_fix_check_is_held_to_its_baselines_scoring(worlds: Any, change: Callable[[str], str], sentence: str) -> None:
     """Its new side is compared with the baseline too."""
     world = scored(worlds, scenarios=[SHORT, {"id": "order-status", "input": "say no"}])
@@ -128,6 +250,24 @@ def test_a_fix_check_is_held_to_its_baselines_scoring(worlds: Any, change: Calla
     base = world.commit("the setup file as it is now")
     agent_changed(world)
     held_back(world.planned(kind="fix", failing_from=failing, base=base, max_mde="0.5"), sentence)
+
+
+def test_a_pull_requests_check_runs_with_rules_that_moved_and_not_with_other_outcomes(worlds: Any) -> None:
+    """Prove refuses to compare two runs that declare other outcomes, so that check could only fail.
+    With other rules it gives a verdict."""
+    world = scored(worlds)
+    world.baseline()
+    check = world.api.with_(client="action")
+
+    def asked() -> dict[str, Any]:
+        world.measure({"kind": "compare"})
+        plan: dict[str, Any] = check.post(f"/systems/{world.sys}/plans", {"kind": "compare", "where": "this_machine", "cap_usd": "5.00"}).must_be(201).json
+        return plan
+
+    edit(world, first_rule("wrong_refund"))
+    assert asked()["ready"] is True, asked()["not_ready"]
+    edit(world, swap(FAILURES, 'failure = ["paid_out", "wrong_refund", "escalated"]'))
+    held_back(asked(), OUTCOMES.format(what="paid_out is new"))
 
 
 # --- what is no change of the scoring -------------------------------------------------------------
@@ -145,3 +285,28 @@ def test_an_edit_that_scores_nothing_differently_holds_nothing_back(worlds: Any,
     edit(world, change)
     plan = compared(world)
     assert plan["ready"] is True, plan["not_ready"]
+
+
+def test_the_date_a_run_is_pinned_to_is_no_rule(worlds: Any) -> None:
+    world = scored(worlds, pin={"date": "2026-03-02"})
+    world.baseline()
+    edit(world, swap('date = "2026-03-02"', 'date = "2026-03-03"'))
+    plan = compared(world)
+    assert plan["ready"] is True, plan["not_ready"]
+
+
+def test_a_baseline_that_does_not_say_its_rules_is_compared_and_its_outcomes_are_still_known(worlds: Any) -> None:
+    """As an earlier version of the lab keeps a baseline: with no word of the rules. The outcomes
+    are in the sweep file the job ran."""
+    world = scored(worlds)
+    name = world.baseline()["name"]
+    held = world.job_file(name)
+    for key in ("rules", "agent_version", "not_versioned", "not_versioned_files"):
+        held["runs"][0].pop(key, None)
+    (world.job_folder(name) / "job.json").write_text(json.dumps(held), encoding="utf-8")
+    world.backend.restart()
+    edit(world, first_rule("wrong_refund"))
+    plan = compared(world)
+    assert plan["ready"] is True, plan["not_ready"]
+    edit(world, swap(FAILURES, 'failure = ["paid_out", "wrong_refund", "escalated"]'))
+    held_back(compared(world), OUTCOMES.format(what="paid_out is new"))
