@@ -50,7 +50,6 @@ def collect() -> dict[str, Any]:
     import poisson_labs
     from poisson_labs import demo as demos
     from poisson_labs import demo_story as story
-    from poisson_labs import words
     from poisson_labs.server import client
 
     here = Path(os.getcwd())
@@ -77,10 +76,7 @@ def collect() -> dict[str, Any]:
     name = listed[0]["name"]
     comparison = get(f"/comparisons/{q(name)}")
     rows = {"items": story.all_items(lab, f"/comparisons/{q(name)}/rows")}
-    setup, _ = story.setup_of(folder)
-    event, panel = words.event_of(comparison.get("prove"))
-    cells = [cell for cell in (panel.get("cells") or []) if isinstance(cell, dict)]
-    _, pair = story.pick_pair(cells, rows["items"], event or story.success_of(setup))
+    _, pair = story.pick_pair(comparison.get("prove"), rows["items"])
     content: dict[str, Any] = {"before": None, "after": None}
     conversation: dict[str, Any] = {"before": None, "after": None}
     if pair is not None:

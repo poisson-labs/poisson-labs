@@ -318,15 +318,25 @@ def free_replay(plan: Mapping[str, Any]) -> bool:
             and not plan.get("keys") and free)
 
 
+def got_worse(prove: Any) -> tuple[Any, ...]:
+    """The scenarios that got worse, one move for each: those that are counted. Where Prove's word
+    is worse and its document counts none, those it marks, so that the word is never left alone."""
+    from poisson_labs import words
+
+    found = words.found(prove)
+    word = prove.get("verdict") if isinstance(prove, Mapping) else None
+    return found.of("worse") or tuple(one for one in found.unclear if word == "worse" and one.way == "worse")
+
+
 def pick_pair(prove: Any, pairs: Sequence[Mapping[str, Any]]) -> tuple[str | None, dict[str, Any] | None]:
-    """The conversation the result quotes. The scenario is the first that is counted as worse, as
+    """The conversation the result quotes. The scenario is the first that got worse, as
     the first line names them; the pair is its first, in the rows' order, that went the way the
     scenario did on the outcome it got worse on: it ended in that outcome before and not after
     where the outcome fell, and after and not before where it rose. A side that gave no result
     shows neither. No scenario worse gives none; one with no such pair gives the scenario alone."""
     from poisson_labs import words
 
-    worse = words.found(prove).of("worse")
+    worse = got_worse(prove)
     if not worse:
         return None, None
     first, fell = worse[0], words.went(worse[0].cell) == "fell"
@@ -947,7 +957,7 @@ class Story:
         s = self.screen
         s.heading(6, HEADINGS[6])
         found = words.found(comparison.get("prove"))
-        worse = found.of("worse")
+        worse = got_worse(comparison.get("prove"))
         safer = [one for one in found.of("safer") if one.scenario not in {held.scenario for held in worse}]
         rest = found.others
         files = [one for one in comparison.get("files") or [] if isinstance(one, str)] if isinstance(comparison.get("files"), list) else []

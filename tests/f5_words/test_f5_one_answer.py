@@ -427,6 +427,19 @@ def test_the_demo_counts_what_prove_counts() -> None:
     assert "cancel" not in said and {one.rsplit("/", 1)[-1].split("-")[0] for one in asked if "content" not in one} == {"refund"}
 
 
+def test_the_demo_names_what_is_marked_where_the_word_is_worse_and_nothing_is_counted() -> None:
+    """Prove's word is worse only where it counts one. A document that says worse and counts none
+    still has the scenario it marks, and never "changed none" beside the word WORSE."""
+    held = quiet()
+    lay(held, "resolved", "refund", 10, 0, "worse", pairs=10, of=(10, 10))
+    rows = [pair("refund", 7, "resolved", "unresolved")]
+    said, asked = last_step(say(held, "worse"), rows)
+    assert "made 1 of the 4 requests worse." in said and "refund resolved 10 of 10 before the edit, 0 of 10 after" in said
+    assert any("refund-7-after" in one for one in asked)
+    said, _ = last_step(say(copy.deepcopy(held), "no significant change"), rows)
+    assert "changed none of the 4 requests" in said
+
+
 def test_the_demo_says_the_outcome_that_got_worse_and_quotes_a_conversation_that_ended_in_it() -> None:
     held, _ = docs.planted("0.7.5", "worse_elsewhere")
     rows = [pair("on_time_complaint", 1, "resolved", "unresolved"), pair("on_time_complaint", 2, "resolved", None),
