@@ -74,6 +74,8 @@ CLIENTS: dict[str, Client] = {
     "codex": Client("codex", "Codex", (".codex", "config.toml"), "codex", ".codex", ("mcp",), toml=True),
 }
 GENERIC = "generic"
+#: Where the downstream layer keeps the record of a checkout, beside its setup file.
+RECORD_FOLDER = (".poisson", "lab")
 FOR_WORDS = (*CLIENTS, GENERIC)
 
 # --- what it says --------------------------------------------------------------------------------
@@ -109,6 +111,9 @@ WOULD_REPLACE = (
     "    --accept writes a new record. nothing of the old one is kept unless --here and --repo "
     "are given again."
 )
+
+#: Said when the skill or the record of the checkout would not be inside the project.
+LEADS_OUT = "{path} leads out of this project, so nothing was written."
 
 USAGE = (
     "poisson mcp install --for claude-code | codex | cursor | generic "
@@ -451,6 +456,13 @@ def _plan(client: Client, top: str, entry: dict[str, Any], repair: bool) -> _Pla
     return _plan_json(client, path, entry, repair)
 
 
+def _stays_inside(top: str, parts: Sequence[str], *, below: str | None = None) -> None:
+    """Refuse a path of the lab's own that is not inside the project. Nothing is written."""
+    path = setup_skill.outside(top, parts, below=below)
+    if path is not None:
+        raise _Refusal(LEADS_OUT.format(path=path))
+
+
 class _Appeared(OSError):
     """A file is there now where install was to make a new one."""
 
@@ -637,10 +649,13 @@ def _run(asked: _Asked) -> int:
             if below != SETUP_NAME and not below.startswith(os.pardir):
                 args += ["--setup", below.replace(os.sep, "/")]
     entry = entry_for(args)
+    # The setup skill, decided here so a refusal leaves everything as it was: first that it is
+    # inside the project, before any file on its path is read.
+    if asked.skill and asked.client in setup_skill.PATHS:
+        _stays_inside(top, setup_skill.PATHS[asked.client])
     if client is not None and client_is_here(client):
         plan = _plan(client, top, entry, asked.repair)
 
-    # The setup skill, decided here so a refusal leaves everything as it was.
     skill_state: str | None = None
     if asked.skill and asked.client in setup_skill.PATHS:
         skill_state = setup_skill.state(top, asked.client)
@@ -664,6 +679,8 @@ def _run(asked: _Asked) -> int:
             replaced, record = True, None
         # The first install in a checkout takes the setup file as accepted as it stands.
         accept = accept or record is None or record.accepted_at is None
+        if accept or records:
+            _stays_inside(top, RECORD_FOLDER, below=os.path.dirname(setup))
 
     # 2. The lab's record, which the downstream layer writes.
     if setup is not None and (accept or records):
