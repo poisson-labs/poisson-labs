@@ -38,6 +38,9 @@ OWN = "own"
 #: The longest position of a change that is written. A longer one is left out whole.
 CALL_LIMIT = 128
 
+#: What Break's record of a row holds, as the script below prints it.
+ROW_PARTS = {"agent_version", "target", "case", "condition", "changes", "calls", "failure", "signals", "strategy", "probability", "answer"}
+
 #: Reads one JSON document on its input: the hunt's folder, what each row holds under `meta`, the
 #: signals to read, and whether the hunt's mix is asked for. Prints one JSON line: the mix, whether
 #: Break could read it, and for each row Break's record of it, or null for a row its reader does not
@@ -96,6 +99,16 @@ said_out.flush()
 '''
 
 
+def _is_an_answer(said: Any) -> bool:
+    """Whether what the child printed last is the script's own answer. Something else in the child may
+    print after it."""
+    if not isinstance(said, dict) or not {"mix", "mix_read", "rows"} <= said.keys():
+        return False
+    mix, rows = said["mix"], said["rows"]
+    return (isinstance(said["mix_read"], bool) and (mix is None or (isinstance(mix, dict) and {"id", "kind"} <= mix.keys()))
+            and isinstance(rows, list) and all(row is None or (isinstance(row, dict) and ROW_PARTS <= row.keys()) for row in rows))
+
+
 def asked(hunt: Path, rows: list[dict[str, Any]], *, mix: bool,
           keys: Collection[str] = ()) -> tuple[list[dict[str, Any] | None], dict[str, Any] | None]:
     """Break's record of each row, `None` for a row Break's reader does not take, and the mix the
@@ -112,7 +125,7 @@ def asked(hunt: Path, rows: list[dict[str, Any]], *, mix: bool,
         said = json.loads(lines[-1]) if done.returncode == 0 and lines else None
     except (OSError, subprocess.SubprocessError, ValueError):
         said = None
-    if not isinstance(said, dict):
+    if not _is_an_answer(said):
         raise RuntimeError("Break did not answer what it says of a hunt's rows")
     if not said["mix_read"]:
         raise NoRecord("hunt_damaged")

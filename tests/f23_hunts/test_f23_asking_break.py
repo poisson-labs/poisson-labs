@@ -14,6 +14,7 @@ import pytest
 
 import f23_desk as desk
 from f23_world import lab_source
+from poisson_labs.runs._hunts import NoRecord
 from poisson_labs.server import _hunt_rows as of_break
 
 #: The verdicts of Break 0.3.9: its checks' words, and its three signals where a team counts one as a failure.
@@ -84,3 +85,36 @@ def test_breaks_process_is_given_no_key_whatever_its_variable_is_called(worlds: 
         asked = [one for one in map(json.loads, given.read_text(encoding="utf-8").splitlines()) if "poisson_break" in " ".join(one["argv"])]
         assert [one["given"] for one in asked] == [[NO_KEY]], asked
     assert held["tool_names"] == "keyed"
+
+
+# ---- an answer of another shape
+
+WHOLE = {"mix": None, "mix_read": True, "rows": [None]}
+SHAPES = {
+    "an-empty-object": {}, "a-list": [], "no-rows": {"mix": None, "mix_read": True}, "no-mix": {"mix_read": True, "rows": [None]},
+    "no-word-on-the-mix": {"mix": None, "rows": [None]}, "a-word-for-yes": {**WHOLE, "mix_read": "yes"}, "rows-in-a-text": {**WHOLE, "rows": "x"},
+    "rows-by-name": {**WHOLE, "rows": {"one": None}}, "a-row-that-is-a-number": {**WHOLE, "rows": [3]}, "a-row-with-nothing-in-it": {**WHOLE, "rows": [{}]},
+    "a-row-with-a-part-missing": {**WHOLE, "rows": [{key: value for key, value in of_a_row().items() if key != "calls"}]},
+    "a-mix-with-nothing-in-it": {**WHOLE, "mix": {}}, "a-mix-that-is-a-text": {**WHOLE, "mix": "the mix"},
+}
+
+
+def answering(monkeypatch: pytest.MonkeyPatch, said: Any) -> Any:
+    """What the lab makes of a process that prints this after its own answer."""
+    monkeypatch.setattr(of_break, "ROWS_SCRIPT", f"print({json.dumps(WHOLE)!r})\nprint({json.dumps(said)!r})")
+    return of_break.asked(Path("a-hunt"), [{"meta": {}}], mix=True)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_an_answer_of_another_shape_is_no_answer(monkeypatch: pytest.MonkeyPatch, shape: str) -> None:
+    with pytest.raises(RuntimeError, match="^Break did not answer what it says of a hunt's rows$"):
+        answering(monkeypatch, SHAPES[shape])
+
+
+def test_an_answer_of_the_right_shape_is_taken(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert answering(monkeypatch, WHOLE) == ([None], None)
+    row, mix = of_a_row(), {"id": "0" * 64, "kind": "declared"}
+    assert answering(monkeypatch, {"mix": mix, "mix_read": True, "rows": [row]}) == ([row], mix)
+    with pytest.raises(NoRecord) as no:
+        answering(monkeypatch, {"mix": None, "mix_read": False, "rows": []})
+    assert no.value.reason == "hunt_damaged"
