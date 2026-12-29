@@ -7,7 +7,9 @@ over-cap plan is held by the plan's own module tests.)
 from __future__ import annotations
 
 import contextlib
+import os
 import re
+import signal
 from decimal import Decimal
 import subprocess
 import time
@@ -198,7 +200,9 @@ class JourneyF(Run):
 
     def _step_F_8(self) -> None:
         """A second run of every scenario, asked for with "Run all instead" on the smaller
-        comparison's page, stopped as soon as it reads `running`."""
+        comparison's page, stopped once it reads `running` and one conversation has finished. Its
+        sweep is paused there until the server has answered the stop, so that the stop finds
+        conversations left to run however slow the machine is."""
         assert self.browser is not None
         lab = self.m.lab()
         tries: list[dict[str, Any]] = []
@@ -237,13 +241,27 @@ class JourneyF(Run):
                     lab.wait(job["name"])
                 tries.append({"attempt": attempt + 1, "caught": caught, "job": job["name"] if job else None})
                 continue
-            self.click_text("Stop")
-            dialog = self.browser.page.wait_for_selector('[role="alertdialog"], dialog[open]', timeout=10000)
-            asked.append((dialog.inner_text() if dialog else "").strip())
-            self.click_text("Stop the run")
             assert job is not None, "Start started no job"
+            sweep = self.pause_sweep(job["name"])
+            if sweep is None:
+                lab.wait(job["name"])
+                tries.append({"attempt": attempt + 1, "caught": "its sweep ended before it was paused", "job": job["name"]})
+                continue
+            try:
+                self.click_text("Stop")
+                dialog = self.browser.page.wait_for_selector('[role="alertdialog"], dialog[open]', timeout=10000)
+                asked.append((dialog.inner_text() if dialog else "").strip())
+                # The page draws itself anew, and asks `/doctor`, once its stop is answered. It does not
+                # read the answer's body, so the browser may never report the answer itself.
+                with self.browser.page.expect_request(lambda request: urlpath(request.url).endswith("/doctor"), timeout=30000):
+                    self.click_text("Stop the run")
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(sweep, signal.SIGCONT)
             ended = lab.wait(job["name"])
             time.sleep(1.5)
+            with contextlib.suppress(Exception):        # the page reads the job again by itself
+                self.browser.page.wait_for_function("() => document.querySelector('main[data-page]').dataset.state === 'stopped'", timeout=30000)
             self.browser.ready()
             view = self.view("F.8")
             dialogs = self.browser.page.evaluate("() => document.querySelectorAll('[role=\"alertdialog\"], dialog[open]').length")
@@ -258,6 +276,32 @@ class JourneyF(Run):
             return
         self.keep("F.8", tries=tries)
         raise AssertionError(f"the second run was never caught running in {TRIES} tries: {tries}")
+
+    def pause_sweep(self, job: str) -> int | None:
+        """Pause a running job's sweep once one of its conversations has finished: the process group
+        that is paused, for the caller to let go on. `None` when every conversation finished first."""
+        lab = self.m.lab()
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            held = lab.get(f"/jobs/{m.q(job)}")
+            if held["status"] in m.TERMINAL_STATES:
+                return None
+            if held["progress"]["episodes_done"]:
+                try:
+                    sweeps = {os.getpgid(pid) for pid, command in m.programs_of(self.m.env) if "poisson-prove" in command and " sweep " in command}
+                    if not sweeps:
+                        return None
+                    [sweep] = sweeps
+                    os.killpg(sweep, signal.SIGSTOP)
+                except ProcessLookupError:
+                    return None
+                progress = lab.get(f"/jobs/{m.q(job)}")["progress"]
+                if progress["episodes_done"] < progress["episodes_total"]:
+                    return sweep
+                os.killpg(sweep, signal.SIGCONT)
+                return None
+            time.sleep(0.05)
+        raise AssertionError(f"no conversation of {job} finished in 120 seconds")
 
     def end(self) -> None:
         lab = self.m.lab()

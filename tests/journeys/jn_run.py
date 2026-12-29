@@ -151,6 +151,14 @@ class Run:
 
     # ---- the browser
 
+    def browser_asked(self, term: m.Terminal, seconds: float = 30.0) -> list[str]:
+        """Each address the browser was asked to open, once there is one or `seconds` have passed. The
+        chat asks after it has seen its job end, which can be a while after the job ended."""
+        deadline = time.monotonic() + seconds
+        while not self.m.opened() and time.monotonic() < deadline:
+            term.read(0.5)
+        return list(self.m.opened())
+
     def open_browser(self) -> m.Browser:
         if self.browser is None:
             self.browser = m.Browser(self.m.kept)

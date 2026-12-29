@@ -344,8 +344,8 @@ class JourneyB(Run):
         job = self.new_job(before)
         assert job is not None, f"`y` started no job\n{self.screens()}"
         done = lab.wait(job["name"], while_reading=[t])
+        opened = self.browser_asked(t)
         t.quiet(2.0, 30.0)
-        opened = list(self.m.opened())
         browser = self.open_browser()
         if not opened:
             self.detours["B.3-browser"] = "the chat opened no browser: the dashboard was opened through a one-time code"

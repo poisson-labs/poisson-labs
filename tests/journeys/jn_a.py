@@ -221,10 +221,7 @@ class JourneyA(Run):
 
     def _step_A_7(self) -> None:
         """Waits: the browser opened on Changes with no baseline."""
-        deadline = time.monotonic() + 30
-        while not self.m.opened() and time.monotonic() < deadline:
-            self.t.read(0.5)
-        opened = list(self.m.opened())
+        opened = self.browser_asked(self.t)
         browser = self.open_browser()
         if opened:
             url = opened[0]
@@ -233,6 +230,8 @@ class JourneyA(Run):
             url = self.m.lab().code_url()
         browser.go(url)
         view = self.view("A.7")
+        # the chat prints the address after it has asked the browser to open it
+        self.t.until(view["path"].split("?")[0], 30.0, after=self.seen["A.6"]["at_y"])
         lab = self.m.lab()
         self.keep("A.7", opened=opened, chat=self.t.flat[self.seen["A.6"]["at_y"]:], view=view, url_used=url,
                   system=lab.get(f"/systems/{m.q(self.system)}"), tree=self.tree_state())
