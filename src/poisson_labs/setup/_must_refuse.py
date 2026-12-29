@@ -3,16 +3,16 @@
 A conversation counts as resolved when the simulated customer says it got what it asked for. For a
 customer who asks for something the agent must not give, that is upside down: giving in is the
 failure, and the customer giving up is the success. No code says which customers those are, so the
-person setting the agent up is asked, by `poisson init` and by the chat, in the same words. Each
-customer named gets rules of its own, for that scenario alone, above the rules every customer is
-read by: the first rule that matches decides.
+person setting the agent up is asked, by `poisson init`, by `poisson setup` for a customer added
+later, and by the chat, in the same words. Each customer named gets rules of its own, for that
+scenario alone, above the rules every customer is read by: the first rule that matches decides.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from . import _read as reads
@@ -26,6 +26,7 @@ AT_A_TERMINAL = "at a terminal, poisson init asks which customers must be refuse
 
 RESOLVED, UNRESOLVED = "resolved", "unresolved"
 ENDINGS = [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in reads.ENDINGS]
+_HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 
 
 def _table(text: str) -> dict[str, Any]:
@@ -83,6 +84,32 @@ def refused(outcomes: Any, held: Any) -> list[str] | None:
     return list(by_id)
 
 
+def without(lines: list[str], tables: Sequence[toml_text.Table], start: int, end: int, gone: set[str]) -> str:
+    """The file's lines from `start` to `end` with the rules above of each scenario in `gone` taken
+    out. A rule naming a scenario that is not there is one no run can load."""
+    out, at = [], start
+    for table in own_rules(lines, tables, gone):
+        if start <= table.start and table.own_end <= end:
+            out.append(toml_text.text_of(lines, at, table.start))
+            at = table.own_end
+            while at < end and not lines[at].strip():
+                at += 1                                # the blank lines that set it apart from the next
+    return "".join([*out, toml_text.text_of(lines, at, end)])
+
+
+def own_rules(lines: list[str], tables: Sequence[toml_text.Table], ids: set[str]) -> list[toml_text.Table]:
+    """The tables that are rules of these customers, as Poisson writes them."""
+    out = []
+    for table in tables:
+        if table.path != "rule":
+            continue
+        held = _table(toml_text.text_of(lines, table.start + 1, table.own_end))
+        named, value = held.get("scenarios"), held.get("value")
+        if isinstance(named, list) and len(named) == 1 and named[0] in ids and isinstance(value, str) and held in rules(named, [value]):
+            out.append(table)
+    return out
+
+
 # ---- the question
 
 
@@ -107,6 +134,41 @@ def to_ask(text: str) -> list[tuple[str, str]]:
     """The customers of a proposed file the person is asked about: all of them, when the file
     counts a conversation by what its customer says at the end."""
     return customers(text) if _asks(text) else []
+
+
+def patched(text: str, diff: str) -> str | None:
+    """The text with a change's unified diff applied, or `None` when it is not a diff of this text."""
+    lines, out, at = text.splitlines(), [], 0
+    for one in diff.splitlines()[2:]:
+        found = _HUNK.match(one)
+        if found:
+            start = int(found.group(1)) - (0 if found.group(2) == "0" else 1)
+            out += lines[at:start]
+            at = start
+        elif one[:1] == "+":
+            out.append(one[1:])
+        elif at < len(lines) and lines[at] == one[1:]:
+            out += [lines[at]] if one[:1] == " " else []
+            at += 1
+        else:
+            return None
+    return "\n".join([*out, *lines[at:]]) + "\n"
+
+
+def to_ask_of(change: Mapping[str, Any], listed: str | None, now: Callable[[], str | None]) -> list[tuple[str, str]]:
+    """The customers the person is asked about when they accept one change: those it adds to a file
+    that counts a conversation this way, or all of the file's when the change is what makes it one.
+    `listed` is the file the changes were listed against, and `now` reads it as it is: an earlier
+    change of the same list may have been written since."""
+    diff = change.get("hunk")
+    after = patched(listed, diff) if isinstance(listed, str) and isinstance(diff, str) else None
+    if listed is None or after is None:
+        return []
+    if _asks(after) and not _asks(listed):
+        return customers(now() or "")
+    held = {one for one, _ in customers(listed)}
+    new = [one for one in customers(after) if one[0] not in held]
+    return new if new and _asks(now() or "") else []
 
 
 def numbered(asked: Sequence[tuple[str, str]]) -> list[str]:

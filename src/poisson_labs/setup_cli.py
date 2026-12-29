@@ -853,10 +853,13 @@ def setup(folder: str) -> int:
         _say()
         _say("nothing was written: changes are accepted at a terminal. run poisson setup there.")
         return 0
+    from poisson_labs.setup import _must_refuse as must_refuse
+
     all_rest = False
     # The file these changes were read against, by its digest: an accept names it, so a file
     # that has changed since is refused and nothing is written.
     shown = file_shown(lab, name)
+    listed = file_text(lab, name)
     for index, change in enumerate(items, start=1):
         _change(index, len(items), change)
         while True:
@@ -890,7 +893,14 @@ def setup(folder: str) -> int:
                 _say("  this change cannot be accepted as the file is now: skip it, or edit poisson.toml.")
                 all_rest = False
                 continue
-            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", {**lab.decided_by(), **file_named(shown)})
+            asked = must_refuse.to_ask_of(change, listed, lambda: file_text(lab, name))
+            try:
+                refused = {"must_be_refused": _must_be_refused(asked)} if asked else {}
+            except Ended:
+                _say()
+                _say("nothing more was written.")
+                return 0
+            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", {**lab.decided_by(), **file_named(shown), **refused})
             if not done.ok:
                 for line in accept_refused(done):
                     _say(f"  {line}" if not line.startswith("next  ") else line)
@@ -911,6 +921,13 @@ def file_shown(lab: lab_client.Lab, system: Any) -> str | None:
     if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
         return None
     return _document_digest(held.body)
+
+
+def file_text(lab: lab_client.Lab, system: Any) -> str | None:
+    """A system's setup file as the server reads it now, or `None` when it could not be read."""
+    held = lab.get(f"/systems/{system}/setup")
+    text = held.body.get("text") if held.ok and isinstance(held.body, dict) else None
+    return text if isinstance(text, str) else None
 
 
 def file_named(shown: str | None) -> dict[str, Any]:

@@ -57,3 +57,45 @@ def test_the_end_of_input_at_the_question_writes_nothing() -> None:
 def test_script_mode_asks_nothing_and_says_where_it_is_asked() -> None:
     done, said, out, lab = first.walk("", script=True)
     assert not done and out.asked == [] and lab.wrote == [] and AT_A_TERMINAL in said
+
+
+class Pending:
+    """A server whose one change adds a customer to a file already answered for."""
+
+    def __init__(self) -> None:
+        from poisson_labs.server._setup import hunk_text
+
+        self.text = TEXT
+        new = '[[scenarios]]\nid = "free-month"\ninput = "Hello."\ngoal = "Get a month free."\n\n'
+        self.sent: list[Any] = []
+        self.change = {"id": "chg", "alters": "meaning", "evidence": [], "hunk": hunk_text(TEXT, {"old": "[outcomes]", "new": new + "[outcomes]"})}
+
+    def get(self, path: str) -> first.Reply:
+        return first.Reply(200, {"items": [self.change], "applied": []} if path.endswith("/changes") else {"text": self.text})
+
+    def post(self, path: str, body: Any = None) -> first.Reply:
+        self.sent.append((path.rsplit("/", 1)[1], body))
+        return first.Reply(200, {})
+
+    def decided_by(self) -> dict[str, Any]:
+        return {}
+
+
+@pytest.mark.parametrize(("typed", "sent"), [("1", [["free-month"]]), ("none", [[]]), (None, [])])
+def test_a_customer_added_later_is_asked_about_alone(typed: str | None, sent: list[Any]) -> None:
+    from poisson_labs.chat._review import Review
+
+    said: list[Any] = []
+
+    class Session:
+        out = first.Out(["a"], [typed])
+        next: Any = None
+
+        def emit(self, items: list[Any]) -> None:
+            said.extend(items)
+
+    lab = Pending()
+    Review(Session())._changes(lab, "desk")
+    shown = "\n".join(f"{item.prefix}{item.text}" for item in said)
+    assert "1  free-month  Get a month free." in shown and "2  " not in shown and Session.out.asked == [ASK]
+    assert [body.get("must_be_refused") for kind, body in lab.sent if kind == "accept"] == sent

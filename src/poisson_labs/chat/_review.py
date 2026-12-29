@@ -411,10 +411,12 @@ class Review:
             self.say(BLANK, Item(text=CHANGES_PIPED))
             return
         from poisson_labs import setup_cli
+        from poisson_labs.setup import _must_refuse as must_refuse
 
         all_rest = False
         # The file these changes were read against: an accept names it, as `poisson setup` does.
         shown = setup_cli.file_shown(lab, quote(system, safe=""))
+        listed = setup_cli.file_text(lab, quote(system, safe=""))
         for index, change in enumerate(items, start=1):
             self._change(index, len(items), change)
             while True:
@@ -436,8 +438,13 @@ class Review:
                     self.say(Item(prefix="  ", text=NOT_PLACED))
                     all_rest = False
                     continue
+                asked = must_refuse.to_ask_of(change, listed, lambda: setup_cli.file_text(lab, quote(system, safe="")))
+                refused = self._must_be_refused(asked) if asked else []
+                if refused is None:
+                    self.say(BLANK, Item(text=NOTHING_MORE))
+                    return
                 done = lab.post(f"/systems/{quote(system, safe='')}/setup/changes/{quote(str(change.get('id')), safe='')}/accept",
-                                {**lab.decided_by(), **setup_cli.file_named(shown)})
+                                {**lab.decided_by(), **setup_cli.file_named(shown), **({"must_be_refused": refused} if asked else {})})
                 if not done.ok:
                     for line in setup_cli.accept_refused(done):
                         self.line(line, prefix="  ")

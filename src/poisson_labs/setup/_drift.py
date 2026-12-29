@@ -276,11 +276,17 @@ class _Look:
         else:
             changed = [(k, v) for k, v in axes.items() if have_axes.get(k) != v]
             parts.append(toml_text.set_keys(self.lines, axes_table, changed))
+        # The rules that say a customer must be refused go with the customer.
+        gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
+        theirs = [one for one in must_refuse.own_rules(self.lines, self.tables, gone) if one.start >= run[-1].own_end]
+        last = max([run[-1].own_end, *(one.own_end for one in theirs)])
+        after = toml_text.text_of(self.lines, run[-1].own_end, last), must_refuse.without(self.lines, self.tables, run[-1].own_end, last, gone)
         if between is not None:
             rows_text = "\n".join(parts[:-1])
             rows_text += "" if rows_text.endswith("\n") else "\n"
-            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]), rows_text + between + parts[-1], equal
-        return self.span(run[0], run[-1]), "\n".join(parts), equal
+            kept = must_refuse.without(self.lines, self.tables, run[-2].own_end, run[-1].start, gone)
+            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]) + after[0], rows_text + kept + parts[-1] + after[1], equal
+        return self.span(run[0], run[-1]) + after[0], "\n".join(parts) + after[1], equal
 
     def outcomes(self) -> tuple[str | None, str, bool]:
         want = self.want.get("outcomes") or {}
