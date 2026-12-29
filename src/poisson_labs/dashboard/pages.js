@@ -847,6 +847,36 @@
   /** Whether an item is what the agent's own code answered: an output of no span. */
   function ownWords(item) { return !!item && item.role === "output" && item.span_id === null; }
 
+  /** The items that say what the customer was told: what the agent's own code answered, and a call's
+   * second output, which is what was sent of its text. */
+  function toldIn(content) {
+    const calls = new Set();
+    return new Set(((content && content.items) || []).filter((item) => {
+      if (!item || item.role !== "output" || item.span_id === undefined) return false;
+      const told = ownWords(item) || calls.has(item.span_id);
+      calls.add(item.span_id);
+      return told;
+    }));
+  }
+
+  /** A conversation's items by their step, `none` for those of no step. What was told in the same
+   * words as its call's own output is left out: a transcript says it once. */
+  function itemsByStep(content) {
+    const told = toldIn(content);
+    const byStep = new Map();
+    for (const item of (content && content.items) || []) {
+      const step = item.step === null || item.step === undefined ? "none" : item.step;
+      if (!byStep.has(step)) byStep.set(step, []);
+      const held = byStep.get(step);
+      if (!(told.has(item) && held.some((one) => one.role === "output" && one.span_id === item.span_id && sayTheSame(one, item)))) held.push(item);
+    }
+    return byStep;
+  }
+
+  function sayTheSame(output, told) {
+    return (textOfItem(output) || "").trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim() === (textOfItem(told) || "").trim();
+  }
+
   /** Beside a reply no model wrote. */
   function ownCode() { return h("span", { class: "mut", "data-piece": "own-code" }, " (written by the agent's own code)"); }
 
@@ -903,29 +933,30 @@
    * words (its last of that turn) with the step it was written at, and each tool it called in
    * that turn before the reply, with what the tool gave back. `own` is whether the agent's own
    * code wrote the reply and no model: the server gives it as an output of no span, after the
-   * turn's last step. `silent` is whether that code answered with nothing. */
+   * turn's last step. `silent` is whether the customer was told nothing. */
   function sideOf(doc, content, turns, turn) {
     const mine = new Set(turns.map((held, n) => (held === turn ? n : -1)).filter((n) => n >= 0));
     let customer = null;
     let reply = null;
     let silent = false;
+    const said = toldIn(content);
     for (const item of (content && content.items) || []) {
       // A conversation of no step has one turn, and its one answer is at no step.
       if (!item || !(mine.has(item.step) || (!turns.length && ownWords(item)))) continue;
       if (item.role === "prompt" && customer === null && !cutShort(item)) {
-        const said = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
-        if (said.length && said[said.length - 1][1].trim()) customer = said[said.length - 1][1].trim();
+        const asked = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
+        if (asked.length && asked[asked.length - 1][1].trim()) customer = asked[asked.length - 1][1].trim();
       } else if (item.role === "output") {
-        const own = ownWords(item);
-        const words = own ? (textOfItem(item) || "").trim() : wordsOf(item);
-        if (words) reply = { step: item.step, text: words, own };
-        else if (own) silent = true;
+        const told = said.has(item);
+        const words = told ? (textOfItem(item) || "").trim() : wordsOf(item);
+        if (words) reply = { step: item.step, text: words, own: ownWords(item), told };
+        else if (told) { reply = null; silent = true; }
       }
     }
     const steps = (doc && doc.steps) || [];
     const called = new Set(((doc && doc.tools_called) || []).map(String));
     const tools = [...mine].sort((x, y) => x - y)
-      .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || n < reply.step || (reply.own && n === reply.step)))
+      .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || reply.told || n < reply.step))
       .map((n) => ({ name: String(steps[n].name), step: n, result: resultOf(content, n) }));
     return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, own: !!reply && reply.own, silent, tools,
              turns: turns.length ? turns[turns.length - 1] + 1 : 0 };
@@ -2504,12 +2535,7 @@
     const copyAsText = h("button", { type: "button", class: "btn2", "data-copy": "conversation" }, "Copy as text");
     copyAsText.addEventListener("click", () => {
       const lines = [title, toolLine ? toolLine.querySelector(".sentence").textContent : `${doc.outcome}`];
-      const byStep = new Map();
-      for (const item of (view.content && view.content.items) || []) {
-        const k = item.step === null || item.step === undefined ? "none" : item.step;
-        if (!byStep.has(k)) byStep.set(k, []);
-        byStep.get(k).push(item);
-      }
+      const byStep = itemsByStep(view.content);
       steps.forEach((step, i) => {
         lines.push(`Step ${i + 1}: ${step.name} (${step.kind})`);
         for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
@@ -2600,7 +2626,8 @@
     const steps = doc.steps || [];
     let from = step - 1;
     while (from >= 0 && steps[from].kind === "tool") from -= 1;
-    const said = ((content && content.items) || []).filter((item) => item && item.step === from && item.role === "output" && !ownWords(item)).map(textOfItem).filter((text) => text !== null);
+    const told = toldIn(content);
+    const said = ((content && content.items) || []).filter((item) => item && item.step === from && item.role === "output" && !told.has(item)).map(textOfItem).filter((text) => text !== null);
     if (!said.length) return null;
     const name = String(steps[step].name);
     const lines = said.join("\n").replace(/^\s*(assistant|agent)\s*:\s*/i, "").split("\n");
@@ -2679,17 +2706,8 @@
     const steps = doc.steps || [];
     const other = (pairDoc && pairDoc.steps) || [];
     const first = doc.pair ? doc.pair.first_difference : null;
-    const byStepOf = (held) => {
-      const byStep = new Map();
-      for (const item of (held && held.items) || []) {
-        const k = item.step === null || item.step === undefined ? "none" : item.step;
-        if (!byStep.has(k)) byStep.set(k, []);
-        byStep.get(k).push(item);
-      }
-      return byStep;
-    };
-    const byStep = byStepOf(content);
-    const theirByStep = byStepOf(pairContent);
+    const byStep = itemsByStep(content);
+    const theirByStep = itemsByStep(pairContent);
     const turn = (item) => {
       const text = textOf(item);
       const c = item.content !== undefined ? item.content : item;
