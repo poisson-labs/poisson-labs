@@ -36,10 +36,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - A scenario's two figures are of the conversations both runs have. Conversations that ended in an
   error are said beside them, and a scenario with no result is named first.
 - A scenario whose outcome moved, but not clearly enough to count, is said in a line of its own.
-- **When files changed after a change was measured, the first line says so** and names them. The
-  next step is then `/plan compare`.
-- **After a fix, the first thing said is whether the scenario is back**, in the chat, at the
-  terminal, on the page and in the `fix_check` tool.
+- **When a file git tracks was edited after a change was measured, the first line says so** and
+  names it. The next step is then `/plan compare`. A new file is named only where git tracked it
+  when the change was measured.
+- **After a fix, the first thing said is whether the scenario is back**, is not clearly back or is
+  still worse, in the chat, at the terminal, on the page and in the `fix_check` tool.
 - The sentence on what a run can miss now reads "This run catches a change of 17.2 points or more at
   least 4 times in 5, and can miss a smaller one." It is on the first screen where nothing moved,
   and in `/stats` and "How sure" otherwise. After an experiment, `/stats` shows that experiment's
@@ -49,9 +50,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   placeholder size, and the plan says so.
 - The change's page has the answer under its title, and shows a setup file that is the same on both
   sides as one closed line. It says "scenarios" where it said "requests".
-- The change's page shows what the customer was told also where the agent's own code wrote it, for
-  runs made with this version. The answer is kept on this machine under the same setting as the
-  rest of the text.
+- The change's page shows what the customer was told also where the agent's own code wrote it, or
+  sent one part of what a model wrote, for runs made with this version. The answer is kept on this
+  machine under the same setting as the rest of the text.
 - **`poisson init` can finish for an agent that answers in its own words.** Such an agent has no fixed
   reply, so its code does not say which answers are good, and `init` stopped after its last block. It
   now asks one question, and so does the chat's first setup: a word or phrase that every good answer
