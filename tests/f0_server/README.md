@@ -29,8 +29,8 @@ temporary folders.
 
 **No test runs Prove, Trace or a model.** Each is stood in (below). `git` and poisson-graph's
 run-layer writer are real, and so is the store of `test_f0_run_in_flight_first_moment.py`, which
-Prove's own `Store` writes and reads. The change library's `downstream` is stood in, because the contract
-fixture's envelopes are made up.
+Prove's own `Store` writes and reads. The change library's `downstream` is stood in, because the
+contract fixture's envelopes are made up.
 
 **Jobs of every kind.** The contract fixture's own system runs smokes, baselines, comparisons,
 proposals and imports. The tests of what an ended job says of its record need the other kinds too,
