@@ -110,7 +110,7 @@ def write(hunt_name: str, to: str) -> int:
         return _no(f"there is no hunt named {hunt_name} in {hunts.output_name(folder)}.")
     found, unread = hunts.runs_of(hunt)
     if unread:
-        # A run with no manifest to read has no name to ask the server by.
+        # A run with no manifest to read has no name to ask the server by, and nor has a store.
         return _no(f"{unread[0]}: {wire.SENTENCES['refused', 'hunt_damaged']}")
     if not found:
         return _no(f"the hunt {hunt_name} holds no run yet.")

@@ -154,12 +154,13 @@ def _is_a_run(folder: Path) -> bool:
 
 def runs_of(hunt: Path) -> tuple[list[Found], list[str]]:
     """The runs of a hunt's store that have Break's mark, and Prove's ids of those whose manifest
-    cannot be read."""
+    cannot be read; the hunt's own name in their place where its store cannot be. A hunt with no
+    store has no run yet."""
     found, unread = [], []
     try:
-        folders = [hunt / "store" / name for name in sorted(os.listdir(hunt / "store")) if not name.startswith(".")]
+        folders = [hunt / "store" / name for name in _inside(hunt / "store") if not name.startswith(".")]
     except OSError:
-        return [], []
+        return [], [hunt.name]
     for folder in folders:
         manifest = _document(folder / "manifest.json")
         if manifest is not None:
