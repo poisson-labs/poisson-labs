@@ -234,6 +234,28 @@ def test_a_scenario_worse_on_another_outcome_is_quoted_by_a_conversation_that_en
     assert button == d.part(page, "open-conversation").get_attribute("href")
 
 
+# ---------------------------------------------------------------- a run that was too small
+
+def test_a_run_too_small_for_its_errors_points_at_them(dash: Dash, standin: Standin) -> None:
+    """The chat's next step for it is `/where` with the scenario that lost the conversation."""
+    verdict(standin, d.TOO_SMALL, "too small to tell")
+    quiet(standin, d.TOO_SMALL)
+    scenario = standin.lists[f"/comparisons/{d.TOO_SMALL}/rows"]["items"][0]["scenario"]
+    plant(standin, d.TOO_SMALL, scenario, [(R, R), (E, E), (R, None)])
+    page = dash.open(d.change_route(d.TOO_SMALL), ready="P2")
+    assert page.locator("main", has_text="Plan a larger run").count() == 0
+    link = page.locator("main a", has_text="See where it fails").first
+    assert (link.get_attribute("href") or "").endswith(f"?tab=scenarios&scenario={scenario}")
+
+
+def test_a_run_too_small_that_lost_none_points_at_a_larger_one(dash: Dash, standin: Standin) -> None:
+    quiet(standin, d.TOO_SMALL)
+    scenario = standin.lists[f"/comparisons/{d.TOO_SMALL}/rows"]["items"][0]["scenario"]
+    plant(standin, d.TOO_SMALL, scenario, [(R, R), (E, E), (R, R)])
+    page = dash.open(d.change_route(d.TOO_SMALL), ready="P2")
+    assert page.locator("main button", has_text="Plan a larger run").count() == 1
+
+
 # ---------------------------------------------------------------- an experiment's page
 
 def word_in_an_experiment(dash: Dash, standin: Standin, marks: dict[str, tuple[str, bool]]) -> str:

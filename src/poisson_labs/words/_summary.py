@@ -208,7 +208,8 @@ def summary(report: Mapping[str, Any]) -> str:
             out.line(f"{lead}{spanned(line.text, names)} · {line.tool or 'the lab'}")
             out.gap()
         if told.word == "too small to tell":
-            out.line(TOO_SMALL_NEXT)
+            # The chat's own next step: where conversations were lost, a larger run loses its own.
+            out.line(TOO_SMALL_NEXT if told.next in (None, text.NEXT_BASELINE) else f"next  poisson, then {code(told.next)}")
             out.gap()
     else:
         said = str(ending.get("description") or "")

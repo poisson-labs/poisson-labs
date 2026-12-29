@@ -441,3 +441,27 @@ def test_the_demo_gives_the_counts_of_the_pairs() -> None:
     held, _ = docs.planted("0.7.5", "errors_contradict")
     said, _ = last_step(held, [])
     assert "made 1 of the 4 requests better." in said and "refund resolved 69 of 142 before the edit, 83 of 142 after" in said
+
+
+# --- a run that was too small, on a pull request ----------------------------------------------------
+
+LARGER = "A larger baseline is the next step: more conversations for each scenario."
+
+
+def test_a_pull_request_points_at_the_errors_that_made_a_run_too_small() -> None:
+    """One conversation of 728 ended in an error. A larger run would lose its own: the next step is
+    the one the chat gives, the conversations of the scenario that lost it."""
+    held = quiet()
+    lay(held, "resolved", "refund", 109, 109, pairs=181, of=(182, 181))
+    coverage(held, "refund", rows_a=182, rows_b=182, no_outcome_b=1)
+    say(held, "too small to tell")
+    assert t.lab().verdict(held).next == "/where refund"
+    said = summary(held)
+    assert "next  poisson, then `/where refund`" in said.splitlines() and LARGER not in said
+
+
+def test_a_pull_request_points_at_a_larger_baseline_where_no_conversation_was_lost() -> None:
+    held = say(quiet(), "too small to tell")
+    assert t.lab().verdict(held).next == "/plan baseline"
+    said = summary(held)
+    assert LARGER in said.splitlines() and "/where" not in said

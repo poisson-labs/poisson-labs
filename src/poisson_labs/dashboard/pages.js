@@ -607,7 +607,12 @@
     let primary = null;
     let whereItFails = null;
     if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
-    else if (pageState === "read" && c.verdict === "too small to tell") primary = planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
+    else if (pageState === "read" && c.verdict === "too small to tell") {
+      // The chat's next step: where conversations were lost to errors, a larger run loses its own.
+      const lost = lostIn(c);
+      primary = lost ? primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(lost)}`)
+        : planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
+    }
     else if (pageState === "read" && c.verdict !== "no significant change" && moved) {
       // The conversation to read first: the one "What it did" quotes, on the change's side.
       const funnelAt = `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`;
