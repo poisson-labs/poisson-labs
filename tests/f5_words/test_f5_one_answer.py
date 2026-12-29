@@ -269,3 +269,25 @@ def test_where_names_the_outcome_that_moved_where_none_is_declared() -> None:
     assert said[0] == "cancel moved in change #2, so it is the one shown."
     assert "cancel: handed_over rose from 20 of 182 to 70 of 182. How sure: fairly sure." in said
     assert not any("these counts are of escalated" in line for line in said)
+
+
+# --- "also fell" ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("counted", "said"), [
+    ((109, 150, "safer"), "resolved fell on cancel, but not clearly enough to count as worse."),
+    ((109, 79, "worse"), "resolved also fell on cancel, but not clearly enough to count as worse.")])
+def test_also_is_said_only_where_a_counted_move_went_the_same_way(counted: tuple[int, int, str], said: str) -> None:
+    held = quiet()
+    before, after, word = counted
+    lay(held, "resolved", "refund", before, after, word, counts=True)
+    lay(held, "resolved", "cancel", 109, 95, "worse")
+    assert lines(t.lab().verdict(say(held, word)), "unclear") == [said]
+
+
+def test_also_is_not_said_of_a_move_on_another_outcome() -> None:
+    """`refund` ended unresolved more often, which is a rise, and `resolved` fell on `cancel`."""
+    held = quiet()
+    lay(held, "unresolved", "refund", 73, 110, "worse", counts=True)
+    lay(held, "resolved", "cancel", 109, 95, "worse")
+    assert lines(t.lab().verdict(say(held, "worse")), "unclear") == ["resolved fell on cancel, but not clearly enough to count as worse."]

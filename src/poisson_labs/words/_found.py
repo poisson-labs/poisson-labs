@@ -310,12 +310,14 @@ def lost_lines(held: Found, write: Names, sides: Sides, *, cap: int) -> list[str
 
 
 def unclear_lines(held: Found, write: Names) -> list[str]:
-    """The scenarios whose move Prove marks and does not count, a line for each way."""
+    """The scenarios whose move Prove marks and does not count, a line for each way. The outcome
+    `also` fell, or rose, where a move on it that counts went the same way."""
     out = []
-    also = "also " if any(one.event == held.event for one in held.movers) else ""
+    told = {went(one.cell) for one in held.told if one.event == held.event}
     for way in dict.fromkeys(one.way for one in held.unclear):
         mine = [one for one in held.unclear if one.way == way]
-        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also=also, verb=went(mine[0].cell), names=_named(mine, write), way=way))
+        verb = went(mine[0].cell)
+        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also="also " if verb in told else "", verb=verb, names=_named(mine, write), way=way))
     return out
 
 
