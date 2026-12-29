@@ -149,6 +149,26 @@ TRACE_NOT_COMPARED = "Trace could not compare where this scenario's conversation
 TRACE_DIFFERENT = "Trace: where they end is different; runs die {direction} in the change than in the baseline (log-rank, p = {p})."
 TRACE_NO_DIFFERENCE = "Trace: no significant difference in where they end (p = {p}); it could not have detected a hazard ratio below {hr}."
 TRACE_TOO_SMALL = "Trace: too small to tell where they end; it could not have detected a hazard ratio below {hr}, and {asked} was asked for."
+#: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's range did,
+#: and not the limit. `{level}` is the range's own, "95% ", or nothing where Trace does not give it.
+TRACE_INSIDE = "Trace: no significant difference. The {level}range of the per-step failure rate, {range}, lies inside the {asked}-fold change asked for."
+TRACE_REACHES = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, still reaches a {asked}-fold {way}."
+TRACE_FEW = "Trace: too small to tell. The {level}range of the per-step failure rate, {range}, rests on too few conversations to rule out a {asked}-fold change."
+#: The verdict and what decided it -> the line.
+TRACE_RANGED: Mapping[tuple[str | None, str | None], str] = MappingProxyType(
+    {
+        ("no significant difference", "range"): TRACE_INSIDE,
+        ("too small to tell", "range"): TRACE_REACHES,
+        ("too small to tell", "floor"): TRACE_FEW,
+    }
+)
+TRACE_NO_VARIANCE = "Trace: too small to tell. These conversations give Trace's test no way to tell the two rates apart."
+#: The range itself. One with no upper end, and one that starts at 0, are said as such.
+RANGE = "{low} to {high} times the baseline's"
+RANGE_FROM = "from {low} times the baseline's up"
+RANGE_FROM_0 = "from 0 to {high} times the baseline's"
+#: What a range reaches: (its upper end is past the size asked, its lower end is) -> the words.
+REACHES: Mapping[tuple[bool, bool], str] = MappingProxyType({(True, False): "rise", (False, True): "fall", (True, True): "change either way"})
 #: Trace's three comparison phrases (`compare/1`'s `comparison.verdict`).
 TRACE_PHRASES: tuple[str, ...] = ("different", "no significant difference", "too small to tell")
 NO_STEPS = "Their runs captured no steps, so where they ended is not known."
