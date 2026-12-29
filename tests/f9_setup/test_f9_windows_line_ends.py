@@ -8,12 +8,14 @@ other, also where the block stands in several places of the file or in none.
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import f9_repos as repos
 import f9_support as s
 from test_f9_init_existing import _init, _own_file, _sent_text
 from test_f9_must_be_refused import ENDINGS, conversation, gym, records, refused
@@ -52,6 +54,33 @@ def test_a_file_is_accepted_with_its_marks_out_and_its_line_ends_kept(served, tm
     sent = _sent_text(lab, mark)
     assert sent == windows(s.accepted_text({"text": text})) and "# confirm" not in sent
     assert (repo.folder / "poisson.toml").read_bytes().decode() == sent
+
+
+def test_an_edit_of_a_block_in_two_places_is_what_the_walk_writes(served, tmp_path: Path) -> None:
+    """The person puts a rule above the scenarios, so the outcomes stand on both sides of them,
+    and then edits the outcomes."""
+    lab, repo = served(), repos.chat(tmp_path / repos.SYSTEM)
+    program, rule = tmp_path / "editor.py", '[[rule]]\noutcome = "resolved"\nwhen = "result_contains"\nvalue = "on its way"\n\n'
+    program.write_text(f"import pathlib, sys\nfile = pathlib.Path(sys.argv[1])\ntext = file.read_text()\n"
+                       f"file.write_text(text.replace('on its way', 'on its road') if '[outcomes]' in text else {rule!r} + text)\n", encoding="utf-8")
+    text = s.propose(repo.folder)["text"]
+    mark = lab.mark()
+    term = s.Term(["init", "--dir", str(repo.folder)], env=lab.environ({"EDITOR": f"{sys.executable} {program}"}), cwd=repo.folder)
+    term.read(quiet=1.5, limit=60)
+    term.key("a")
+    term.key("e")
+    term.read(quiet=1.5, limit=20)
+    term.key("a")
+    term.key("e")
+    term.wait_for("on its road", 20)
+    term.key("a")
+    term.key("a")
+    term.wait_for(s.CAP_PROMPT, 20)
+    term.line("2.00")
+    term.wait_for(s.WROTE, 20)
+    term.end()
+    first = text.index("[[scenarios]]")
+    assert _sent_text(lab, mark) == s.accepted_text({"text": text[:first] + rule.replace("way", "road") + text[first:]})
 
 
 def test_an_accepted_change_is_written_with_the_files_line_ends(served, tmp_path: Path) -> None:
