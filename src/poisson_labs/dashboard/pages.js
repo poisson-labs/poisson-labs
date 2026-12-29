@@ -66,38 +66,83 @@
     return movedCell(cell) && [cell.holm_one_sided, cell.holm].find((held) => typeof held === "boolean") !== false;
   }
 
-  /** Where a scenario of a comparison moved, by a move Prove counts: Prove's word for it and the
-   * outcome it is about. The outcome the comparison is about is read first, then the others in
+  /** Whether the two sides of a cell have no conversation in common that gave an outcome, so there
+   * is nothing to compare. The words layer's `apart`. */
+  function apartCell(cell) { return !!cell && cell.pairs === 0; }
+
+  /** Every move of a comparison that Prove counts: the scenario, Prove's word, the outcome it is
+   * about and its cell. The outcome the comparison is about is read first, then the others in
    * Prove's order. */
+  function movesOf(comparison) {
+    const prove = comparison && !comparison.not_read ? comparison.prove : null;
+    if (!prove || !prove.by_event) return [];
+    const main = eventOf(prove);
+    return [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || [])
+      .filter((cell) => countedCell(cell) && !apartCell(cell) && cell.config && cell.config.scenario)
+      .map((cell) => ({ scenario: cell.config.scenario, word: cell.verdict, event, cell, other: event !== successEvent(prove) })));
+  }
+
+  /** The one move a scenario is known by: the one that made it worse, where one did, and else its
+   * first. */
   function cellMove(comparison, scenario) {
+    const mine = movesOf(comparison).filter((move) => move.scenario === scenario);
+    return mine.find((move) => move.word === "worse") || mine[0] || null;
+  }
+
+  /** The first scenario a comparison counts as worse, in the order its first line names them. The
+   * quoted conversation, the button above it and the table's order are of this one. */
+  function firstWorse(comparison) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
     const main = eventOf(prove);
-    for (const event of new Set([...(main ? [main] : []), ...eventsOf(prove)])) {
-      for (const cell of prove.by_event[event].cells || []) {
-        if (countedCell(cell) && cell.config && cell.config.scenario === scenario) {
-          return { word: cell.verdict, event, other: event !== successEvent(prove) };
-        }
-      }
+    const order = [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || []).map((cell) => (cell.config || {}).scenario));
+    const moves = order.map((id) => cellMove(comparison, id));
+    return moves.find((move) => move && move.word === "worse") || null;
+  }
+
+  /** The first of a scenario's pairs that shows how it got worse: it ended in the outcome before
+   * and not after where that is the success, and after and not before where it is a failure. A side
+   * that gave no result shows neither. */
+  function pairOf(pairs, move) {
+    const fell = !move.other;
+    const ends = (one) => !!one && gaveOutcome(one);
+    return pairs.find((p) => p.scenario === move.scenario && ends(p.before) && ends(p.after)
+      && (p.before.outcome === move.event) === fell && (p.after.outcome === move.event) !== fell) || null;
+  }
+
+  /** Whether a conversation gave an outcome: one that ended in an error gave none. */
+  function gaveOutcome(one) { return one.outcome !== null && one.outcome !== undefined; }
+
+  /** How many conversations ended in a cell's outcome, as `[before, of, after, of]`: of the pairs,
+   * which are what Prove tested, where it has them, and else of each side's own. `null` where the
+   * cell does not hold the counts. The words layer's `figures` is the same rule. */
+  function countsOf(cell) {
+    const held = ["events_a", "n_a", "events_b", "n_b"].map((k) => cell[k]);
+    if (held.some((n) => typeof n !== "number") || !held[1] || !held[3]) return null;
+    if (typeof cell.pairs === "number" && !(cell.pairs === held[1] && cell.pairs === held[3])) {
+      const shares = [cell.share_a, cell.share_b].map((share) => (share && typeof share.value === "number" ? share.value * cell.pairs : null));
+      if (!cell.pairs || shares.includes(null)) return null;
+      const whole = shares.map(Math.round);
+      if (shares.every((n, i) => Math.abs(n - whole[i]) < 0.01)) return [whole[0], cell.pairs, whole[1], cell.pairs];
     }
-    return null;
+    return held;
   }
 
   /** Prove's own word for one scenario of a comparison, where Prove counts it. */
   function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
 
   /** What stands beside a scenario's word: the outcome it is about, where that is not the success
-   * the counts beside it are of; and, for a word other than `worse`, each other outcome the
-   * scenario got worse on, so a success that rose never hides a failure that rose with it. */
+   * the counts beside it are of; and, where a move other than its first made it worse, the first
+   * one's word and each outcome it got worse on. */
   function onOther(comparison, scenario) {
-    const move = cellMove(comparison, scenario);
+    const [move, ...more] = movesOf(comparison).filter((one) => one.scenario === scenario);
     if (!move) return null;
-    const { prove } = comparison;
-    const worse = move.word === "worse" ? [] : eventsOf(prove).filter((event) => event !== move.event
-      && (prove.by_event[event].cells || []).some((cell) => countedCell(cell) && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
+    const worse = move.word === "worse" ? [] : more.filter((one) => one.word === "worse");
     return [
+      // The badge is `worse`: what the scenario's first outcome did is said beside it.
+      worse.length ? h("small", { "data-piece": "also-word" }, ` ${move.word}`) : null,
       move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
-      worse.map((event) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, event))),
+      worse.map((one) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, one.event))),
     ];
   }
 
