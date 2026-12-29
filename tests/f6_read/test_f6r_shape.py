@@ -436,7 +436,16 @@ def test_f6_87_the_counts_words_limits_and_labels_are_the_chats_characters(lab: 
             assert _figures(mine) == _figures(said), (mine, said)
         _tools_own_lines_stand_where_they_should(call.doc)
     text = "\n".join(_own(made[0].doc))
-    assert "1,746 conversations" in text and "smaller than 16.9 points" in text and "How sure: very sure." in text
+    assert "1,746 conversations" in text and "How sure: very sure." in text
+    assert "points" not in text, "the limit is stated where something moved"
+    # Where nothing moved the limit is in both answers, rounded up as the chat's is.
+    newest = lab.world.comparisons[d.SYSTEM][0]
+    still = d.diff("no significant change", d.panel("resolved", [d.cell(name, mde=0.1) for name in d.SCENARIOS], max_mde_unchanged=0.1684))
+    newest.update(prove=still, verdict=still["verdict"], sentence=still["sentence"])
+    ours, theirs = _own(lab.one("verdict", {}).doc), _f5_said(e.verdict(lab, NEWEST, names=True))
+    assert [_figures(line) for line in ours] == [_figures(line) for line in theirs]
+    limit = "This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one."
+    assert ours.count(limit) == theirs.count(limit) == 1
 
 
 def test_f6_87_evidence_is_f5s_reference_form(lab: Lab) -> None:

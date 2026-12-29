@@ -22,11 +22,12 @@ from . import _plan as plan_words
 from . import _text as text
 from ._clean import clean, slot
 from ._fix import WHERE, money, points_asked
-from ._lines import panel_limit
-from ._numbers import fmt, points_up
+from ._found import OF_A_CHANGE, Sides, facts, found, lines_of, with_limit
+from ._numbers import fmt
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
 from ._read import count, get, newer_version, reads
-from ._refs import DIFF, Names, allowed, cells_of, event_of, how_sure, items, moved, moved_line, number, scenario_of, string, things, undeclared_line
+from ._refs import DIFF, Names, allowed, items, string
+from ._verdict import figures_behind
 
 PLAN = "poisson.api.plan/1"
 EXPERIMENT = "poisson.api.experiment/1"
@@ -77,7 +78,6 @@ CALLS_WITH = "the system's model, {models}, the simulated customer's model"
 #: `between`, side `a` first, so neither side is read as the one the other is measured against.
 WITH = " with {b} than with {a}"
 BETWEEN = " between {a} and {b}"
-TOO_SMALL = ", and this run was too small to tell"
 STOPPED = "Stopped at the cap while the second side ran. There is no verdict."
 
 
@@ -250,99 +250,34 @@ def experiment(record: Any, *, names: bool = True) -> Answer:
 
     word = get(record, "verdict")
     prove = get(record, "prove")
-    event, panel = event_of(prove)
-    counts = {key: count(get(panel, key)) for key in ("n_safer", "n_worse", "n_unchanged", "n_higher", "n_lower")}
-    c = {key: None if value is None else fmt("count", value) for key, value in counts.items()}
-
-    def total(keys: tuple[str, ...]) -> int | None:
-        held = [counts[key] for key in keys]
-        return None if any(one is None for one in held) else sum(held)  # type: ignore[arg-type]
-
-    kinded = total(("n_safer", "n_worse", "n_unchanged"))
-    n = kinded if kinded is not None else total(("n_higher", "n_lower", "n_unchanged"))
-    scenarios = None if n is None else things(n, "scenario", "scenarios")
+    held = found(prove)
     label_a, label_b = arm_label(a, write), arm_label(b, write)
-
-    first = None
-    if scenarios is not None and label_a is not None and label_b is not None:
+    than = between = ""
+    sides = OF_A_CHANGE
+    if label_a is not None and label_b is not None:
         than = WITH.format(a=label_a, b=label_b)
         between = BETWEEN.format(a=label_a, b=label_b)
-        # A count of 0 is never said: the word is for every outcome Prove compared, the counts one's.
-        if word == "worse" and counts["n_worse"]:
-            first = f"{c['n_worse']} of {scenarios} got worse{than}"
-        elif word == "safer" and counts["n_safer"]:
-            first = f"{c['n_safer']} of {scenarios} got safer{than}"
-        elif word == "trade" and counts["n_worse"] and counts["n_safer"] == 0:
-            first = f"{c['n_worse']} of {scenarios} got worse{than}"
-        elif word == "trade" and counts["n_worse"] and counts["n_safer"]:
-            first = f"{c['n_worse']} of {scenarios} got worse and {c['n_safer']} got safer{than}"
-        elif word == "no significant change":
-            first = f"{scenarios} showed no significant change{between}"
-        elif word == "too small to tell":
-            first = f"{scenarios} showed no significant change{between}{TOO_SMALL}"
-        elif word == "higher" and c["n_higher"] and event:
-            first = f"{c['n_higher']} of {scenarios} had a higher {write.outcome(event)} rate{than}"
-        elif word == "lower" and c["n_lower"] and event:
-            first = f"{c['n_lower']} of {scenarios} had a lower {write.outcome(event)} rate{than}"
-        elif word == "mixed" and c["n_higher"] and c["n_lower"] and event:
-            first = f"{c['n_higher']} of {scenarios} had a higher {write.outcome(event)} rate and {c['n_lower']} a lower one{than}"
-
-    # One line for each scenario that moved, in Prove's order of the cells, side `a`'s count first.
-    numbers: list[tuple[str, str]] = []
-    held_names: list[Any] = [event, *_arm_names(a, b)]
-    said_words: list[Any] = [word]
-    bounds: list[tuple[str, str]] = []
-    moved_lines: list[str] = []
-    moved_names: list[str] = []
-    cap = 8
-    for cell in cells_of(panel):
-        scenario = scenario_of(cell)
-        held_names.append(scenario)
-        said_words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
-        numbers += [(fmt("count", one), "count") for one in (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")) if one is not None]
-        q = number(get(cell, "q"))
-        if q is not None:
-            numbers.append((fmt("q", q), "q"))
-        if scenario is None or not moved(cell) or not event:
-            continue
-        if len(moved_names) >= cap:
-            # Past the eighth it is counted, and neither written nor referred to.
-            if moved_line(cell, scenario="", event="") is not None:
-                moved_names.append(scenario)
-            continue
-        line = moved_line(cell, scenario=write.scenario(scenario), event=write.outcome(event))
-        if line is not None:
-            moved_lines.append(line)
-            moved_names.append(scenario)
-
-    lines: list[Line] = [] if first is None else [Line(text=first, tool=text.PROVE, about="verdict")]
-    undeclared = None if first is not None and word in text.NAMES_ITS_EVENT else undeclared_line(prove, write)
-    if undeclared is not None:
-        lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
-    lines += [Line(text=line, tool=text.PROVE, about="moved") for line in moved_lines]
-    if len(moved_names) > cap:
-        more = text.MORE_MOVED if names else text.MORE_MOVED_REF
-        lines.append(Line(text=more.format(n=fmt("count", len(moved_names) - cap)), tool=text.PROVE, about="more_moved"))
-    if moved_names and counts["n_unchanged"]:
-        lines.append(Line(text=text.OTHERS.format(n=c["n_unchanged"]), tool=text.PROVE, about="others"))
-    # The limit, said of an experiment. It leads when the run was too small to tell.
-    said_limit = panel_limit(panel, of="experiment", scenario=write.scenario)
-    if said_limit is not None:
-        held = get(panel, "max_mde_unchanged")
-        limit = Line(text=said_limit, tool=text.PROVE, about="limit")
-        if held is not None:
-            bounds.append((points_up(held), "limit"))
-            numbers.append((points_up(held), "points"))
-        lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
-
-    numbers += [(printed, "count") for printed in c.values() if printed is not None]
+        sides = Sides(before=f"with {label_a}", after=f"with {label_b}", not_before=f"with {label_a}", not_after=f"with {label_b}", then=f"with {label_b}")
+    lines = lines_of(word, prove, held, write, sides, names=names, than=than, between=between, what="experiment")
+    # The limit, said of an experiment, where nothing moved.
+    lines = with_limit(lines, word, held, write, of="experiment")
+    held_names, said_words, numbers, bounds = facts(prove, held)
     sentence = string(get(record, "sentence"))
-    held_allowed: Allowed = allowed(lines, names=held_names, words=said_words, numbers=numbers, bounds=bounds, also=[sentence] if sentence else ())
+    held_allowed: Allowed = allowed(lines, names=[*held_names, *_arm_names(a, b)], words=[word, *said_words], numbers=numbers, bounds=bounds, also=[sentence] if sentence else ())
     return Answer(kind="experiment", word=word, label=label, lines=tuple(lines), rows=(), next=None, open=None,
                   more=text.MORE_STATS if names else None, ran=ran, allowed=held_allowed, refs=write.refs)
 
 
-__all__ = ["REASONS", "arm_label", "asked", "experiment", "plan", "slot"]
+def stats(record: Any, *, names: bool = True) -> Answer:
+    """What `/stats` prints after an experiment: the figures behind its answer, as after a change,
+    with side `a` before side `b`, and what the experiment can miss."""
+    if not read(record) or get(record, "stopped") == "cap":
+        return experiment(record, names=names)
+    runs = [string(get(get(get(record, "runs"), side), "run")) for side in ("a", "b")]
+    return figures_behind(get(record, "verdict"), get(record, "prove"), runs, _Write(names), of="experiment", ran=_ran(get(record, "ran")))
+
+
+__all__ = ["REASONS", "arm_label", "asked", "experiment", "plan", "slot", "stats"]
 
 
 def _not_read_line(not_read: Any) -> Line:

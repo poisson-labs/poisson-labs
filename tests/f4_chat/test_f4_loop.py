@@ -586,7 +586,7 @@ def test_f4_19_two_sentences_are_printed_whole_under_the_fixed_lines_before_the_
     two = ["1 scenario reaches a changed part.", "24 runs were recorded for it."]
     box.model(route=[{"command": "/downstream", "args": []}], word=[{"sentences": two}])
     ran = box.script("what does this reach")
-    in_order(squeeze(ran.out), [squeeze(HEADLINE), SENTENCES[0], *two, WORDED_BY, HERE_COMMAND, RAN])
+    in_order(squeeze(ran.out), [squeeze(HEADLINE), SENTENCES[0], *two, WORDED_BY, RAN, HERE_COMMAND])
     assert ran.out.count(two[0]) == 1 and ran.out.count("worded by") == 1
 
 

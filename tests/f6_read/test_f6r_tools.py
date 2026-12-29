@@ -23,7 +23,9 @@ from f6r_support import Lab
 SCENARIO = "refund_request"
 NEWEST = "cs-agents-compare-3"
 BASE, ARM = "cs-agents-base-1", "cs-agents-arm-3"
-LIMIT = re.compile(r"This run could not have seen a change smaller than [\d.]+ points\.|Every scenario moved significantly")
+LIMIT = re.compile(r"This run catches a change of [\d.]+ points or more at least 4 times in 5, and can miss a smaller one\.")
+#: The two words in whose answer the limit is stated. Under the others something moved.
+WITH_THE_LIMIT = ("no significant change", "too small to tell")
 
 
 def _lab(tmp_path: Path, world: World, **more: Any) -> Lab:
@@ -173,9 +175,9 @@ def _eight_world() -> World:
 
 def test_f6_95_every_answer_with_a_verdict_word_states_its_limit(tmp_path: Path) -> None:
     """F6.95: an answered `verdict` gives F5's `verdict()` reference-form lines for O33's
-    document, with the limit sentence in every answer that has a verdict word; every count in
-    `answer` is one of Prove's in O33's `prove`; the word is O33's `verdict`. (It catches the
-    limit printed only for `worse`.)"""
+    document, with the limit sentence once where no scenario moved and in no other answer, whose
+    scenarios' own limits are in `lists.scenarios`; every count in `answer` is one of Prove's in
+    O33's `prove`; the word is O33's `verdict`. (It catches a limit left out when nothing moved.)"""
     lab = _lab(tmp_path, _eight_world())
     try:
         made = lab.ask(*[("verdict", {"change": str(10 + n)}) for n in range(8)])
@@ -188,15 +190,25 @@ def test_f6_95_every_answer_with_a_verdict_word_states_its_limit(tmp_path: Path)
             # The tool's own which-change line is first of the lines; the rest are F5's.
             assert doc["answer"]["lines"][0] == {"about": "which_change", "sentence": s.WHICH_CHANGE_ASKED.format(n=10 + n), "next": None}
             said = s.f5_sentences(doc["answer"])
-            assert said == e.said(e.verdict(lab, name))
+            before = [e.comparison(lab, one)[1] for one in (*(f"cs-agents-compare-{10 + m}" for m in reversed(range(n))), NEWEST, "cs-agents-compare-2")]
+            assert said == e.said(e.change(lab, name, earlier=before))
             event = "resolved" if "resolved" in o33["prove"]["by_event"] else o33["prove"]["events"][0]
             panel = o33["prove"]["by_event"][event]
-            assert said.count(words.limit_sentence(panel["max_mde_unchanged"])) == 1, (word, said)
-            assert sum(bool(LIMIT.search(line)) for line in said) == 1
+            stated = 1 if word in WITH_THE_LIMIT else 0
+            assert said.count(words.limit_sentence(panel["max_mde_unchanged"])) == stated, (word, said)
+            assert sum(bool(LIMIT.search(line)) for line in said) == stated
+            assert all("mde" in item["limit"] for item in doc["lists"]["scenarios"]["items"])
             proves = {str(v) for cell in panel["cells"] for v in (cell["events_a"], cell["n_a"], cell["events_b"], cell["n_b"])}
             proves |= {str(panel[k]) for k in ("n_safer", "n_worse", "n_unchanged", "n_higher", "n_lower") if panel[k] is not None}
             proves |= {str(len(panel["cells"]))}
             for line in said:
+                if " is back: " in line:
+                    # What it is now is this change's, and what it was is the change's it names.
+                    was = next(one for one in before if one["name"].endswith(f"-compare-{re.search(r'change #([0-9]+)', line)[1]}"))
+                    held = {(c["events_b"], c["n_b"]) for c in was["prove"]["by_event"][event]["cells"] if c["verdict"] == "worse"}
+                    assert tuple(int(one) for one in re.search(r"It was (\d+) of (\d+) in", line).groups()) in held, line
+                    assert re.search(r" (\d+) of \d+, as many as the baseline", line)[1] in proves, line
+                    continue
                 if "of" in line and ("scenario" in line.split(":")[0] or "showed" in line or "The other" in line) and "measured" not in line:
                     counts = re.findall(r"(?<![\w#.])\d+(?![\w.])", s._REF.sub("", line))
                     assert set(counts) <= proves, (line, counts)
@@ -205,16 +217,17 @@ def test_f6_95_every_answer_with_a_verdict_word_states_its_limit(tmp_path: Path)
         lab.close()
 
 
-def test_f6_96_too_small_to_tell_states_the_limit_before_any_other_line(tmp_path: Path) -> None:
-    """F6.96: a `too small to tell` answer states the limit first: it is the headline. The
-    tool's own which-change line stands first of the lines, ahead of F5's."""
+def test_f6_96_too_small_to_tell_says_so_first_and_then_the_limit(tmp_path: Path) -> None:
+    """F6.96: a `too small to tell` answer says so first: it is the headline, and the limit is the
+    line after it. The tool's own which-change line stands first of the lines, ahead of F5's."""
     lab = _lab(tmp_path, _eight_world())
     try:
         doc = lab.one("verdict", {"change": "14"}).doc
         assert doc["answer"]["word"] == "too small to tell"
-        assert doc["answer"]["headline"] == "This run could not have seen a change smaller than 55.1 points."
+        assert doc["answer"]["headline"].startswith("This run was too small to tell whether anything changed")
         assert doc["answer"]["lines"][0]["about"] == "which_change"
-        assert "too small to tell" in doc["answer"]["lines"][1]["sentence"]
+        assert doc["answer"]["lines"][1]["sentence"] == (
+            "This run catches a change of 55.1 points or more at least 4 times in 5, and can miss a smaller one.")
     finally:
         lab.close()
 
@@ -423,11 +436,12 @@ def test_f6_99_the_started_line_is_built_from_kind_and_client_words_never_a_name
 
 def test_f6_99_the_check_line_appears_exactly_when_o35_gives_a_fail_on(tmp_path: Path) -> None:
     """F6.99: the check line appears exactly when O35 gives a `fail_on`; `lists.check` is
-    `{fail_on, fails}`, or `null` when the repo sets none."""
+    `{fail_on, fails}`, or `null` when the repo sets none, or the word is Prove's own default."""
     world = worse_world()
     cases = [(d.o35(d.check(False)), "Prove's check against this repo's fail_on fails on this change.", {"fail_on": ["worse"], "fails": True}),
              (d.o35(d.check(True)), "Prove's check against this repo's fail_on does not fail on this change.", {"fail_on": ["worse"], "fails": False}),
-             (d.o35(d.check(False), fail_on=None), None, None), (d.o35(None, fail_on=None), None, None)]
+             (d.o35(d.check(False), fail_on=None), None, None), (d.o35(None, fail_on=None), None, None),
+             ({**d.o35(d.check(False)), "fail_on": "worse"}, None, None)]
     for n, (check, _, _) in enumerate(cases):
         world.add_comparison(d.SYSTEM, d.comparison(d.worse_diff(), name=f"cs-agents-compare-{30 + n}"), check=check)
     lab = _lab(tmp_path, world)
@@ -643,9 +657,10 @@ def test_f6_103_the_scenarios_figure(lab: Lab) -> None:
     assert "The smallest change Prove could catch here in scenario 1 is a rise of 29.2 points in resolved; there was no room for a fall." in said[2]
     assert "The smallest change Prove could catch here in scenario 1 is 16.9 points either way." in said[3]
     assert "No change has been measured, so there is no smallest change to state for scenario 1." in said[4]
-    assert "This run could not have seen a change smaller than 55.1 points." in said[5], "for the whole run, the limit sentence"
+    limit = "This run catches a change of 55.1 points or more at least 4 times in 5, and can miss a smaller one."
+    assert limit in said[5], "for the whole run, the limit sentence"
     for n, lines in enumerate(said):
-        assert sum("smallest change" in line or "How sure" in line or "could not have seen" in line for line in lines) == 1, (n, lines)
+        assert sum("smallest change" in line or "How sure" in line or "catches a change of" in line for line in lines) == 1, (n, lines)
     for call in made:
         assert "chance" not in call.doc["answer"]["headline"].lower() and "by chance" not in s.answer_text(call.doc["answer"]).lower()
 

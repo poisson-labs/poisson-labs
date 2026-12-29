@@ -670,6 +670,25 @@ SAME_CODE = (SAME_CODE_START + "it was taken with the uncommitted changes that a
              "changes, set them aside, take the baseline again on the last commit, bring them back, then plan the comparison.")
 
 
+#: The `[sweep] replicates` that `poisson init` writes: a place for the number, and no size anybody
+#: chose. A baseline is then planned at the one Prove asks for.
+PLACEHOLDER_SIZE = 1
+#: What the plan says of that size. Its start is fixed, for the surfaces that give it a row of its own.
+SIZED_END = " conversations for each scenario, the number Prove asks for to see a change of "
+
+
+def sized_line(replicates: int, sweep: Any) -> str | None:
+    """What a baseline's plan says of a size Prove gave: the number, and the change it is for, which
+    is what Prove's own document says this design can see. `None` where it says none."""
+    from poisson_labs import words
+
+    design = sweep.get("design_mde") if isinstance(sweep, dict) else None
+    sees = wire.plain(design.get("mde")) if isinstance(design, dict) else None
+    if isinstance(sees, bool) or not isinstance(sees, (int, float)) or sees <= 0:
+        return None
+    return f"{words.fmt('count', replicates)}{SIZED_END}{words.points_up(sees).removesuffix('.0')} points"
+
+
 def uncommitted_line(changed: str | None) -> str | None:
     """The baseline plan's line for a working tree with uncommitted edits, naming the files
     (the first eight, then how many more), or `None` for a tree with none or one git cannot
@@ -798,6 +817,8 @@ class Dry:
     reason: str | None = None
     sentence: str | None = None
     data: dict[str, Any] = field(default_factory=dict)
+    #: The conversations a scenario that Prove's refusal says would do, when it says.
+    needed: int | None = None
 
 
 def last_line(err: str) -> str | None:
@@ -863,7 +884,7 @@ def dry_run(folder: Path, spec: Path, pairing: list[str]) -> Dry:
         line, sentence = refused(ran.err)
         needed = size_needed(ran.out)
         step = {} if needed is None else {"next": f"/plan baseline --replicates {needed}"}
-        return Dry(reason="prove_refused", sentence=sentence, data={"line": line, **step})
+        return Dry(reason="prove_refused", sentence=sentence, data={"line": line, **step}, needed=needed)
     if ran.code != 0:
         raise wire.Refuse("unavailable", "tool_failed")
     try:

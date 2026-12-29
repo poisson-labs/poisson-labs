@@ -105,7 +105,7 @@ def limit_line(fix: dict) -> str:
     drop = fix["trace"]["limits"]["drop"]
     if drop is None:
         return "This check has no limit to give on these counts."
-    return f"This check could not have seen a drop smaller than {up(drop)} points."
+    return f"This check catches a drop of {up(drop)} points or more at least 4 times in 5, and can miss a smaller one."
 
 
 def guidance_line(fix: dict) -> str:
@@ -117,7 +117,10 @@ def guidance_line(fix: dict) -> str:
 
 
 def first_part(fix: dict) -> list[str]:
-    parts = [lead(fix), counts_line(fix), limit_line(fix)]
+    """Trace's part. Beside a difference its limit is under `/stats`."""
+    parts = [lead(fix), counts_line(fix)]
+    if fix["verdict"] != "different":
+        parts.append(limit_line(fix))
     if fix["verdict"] == "too small to tell":
         parts.append(guidance_line(fix))
     return parts
@@ -343,7 +346,7 @@ def test_fp_36_the_limit_is_rounded_up(drop: float, points: str) -> None:
     doc = docs.trace("no_difference.json")
     doc["limits"]["drop"] = drop
     said = texts(words().fix_check(docs.fix_record(doc), comparison()), "Trace")
-    assert f"This check could not have seen a drop smaller than {points} points." in said, said
+    assert f"This check catches a drop of {points} points or more at least 4 times in 5, and can miss a smaller one." in said, said
     assert up(drop) == points
 
 
@@ -351,15 +354,22 @@ def test_fp_36_no_limit() -> None:
     for document in ("no_limit.json", "too_small_no_number.json"):
         said = texts(words().fix_check(docs.fix_record(document), comparison()), "Trace")
         assert "This check has no limit to give on these counts." in said
-        assert not any("could not have seen" in line for line in said)
+        assert not any("catches a drop" in line or "could not have seen" in line for line in said)
 
 
-def test_fp_36_the_limit_is_limits_drop_and_no_other_figure() -> None:
-    doc = docs.trace("different_less.json")
-    doc["limits"].update(rise=0.3333, max_mde=0.4444)
+@pytest.mark.parametrize("document", ["different_less.json", "no_difference.json"])
+def test_fp_36_the_limit_is_limits_drop_and_no_other_figure(document: str) -> None:
+    """Where Trace found a difference its limit is under `/stats`, and in no first line."""
+    doc = docs.trace(document)
+    doc["limits"].update(drop=0.1238, rise=0.3333, max_mde=0.4444)
     doc["guidance"] = None
-    said = flat(texts(words().fix_check(docs.fix_record(doc), comparison()), "Trace"))
-    assert "smaller than 12.4 points" in said and "33.4" not in said and "44.5" not in said
+    fix = docs.fix_record(doc)
+    first = flat(texts(words().fix_check(fix, comparison()), "Trace"))
+    behind = flat(texts(words().fix_stats(fix, docs.plan_record())))
+    differs = fix["verdict"] == "different"
+    assert (first.count("a drop of 12.4 points or more"), behind.count("a drop of 12.4 points or more")) == ((0, 1) if differs else (1, 0))
+    for said in (first, behind):
+        assert "33.4" not in said and "44.5" not in said
 
 
 # ---------------------------------------------------------------- FP.37: the guidance line and next

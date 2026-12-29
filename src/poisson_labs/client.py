@@ -202,6 +202,10 @@ class Api:
     def comparison(self, name: str) -> Reply | None:
         return self.get(_path("/comparisons/", name))
 
+    def diff(self, comparison: str) -> Reply | None:
+        """The edit kept with a comparison."""
+        return self.get(_path("/comparisons/", comparison, "/diff"))
+
     def check(self, comparison: str) -> Reply | None:
         return self.get(_path("/comparisons/", comparison, "/check"))
 
@@ -250,6 +254,31 @@ class Api:
     def all_comparisons(self, system: str) -> tuple[Reply | None, list[Any]]:
         first = self.comparisons(system)
         return first, (first.get("items") if first is not None and first.ok and isinstance(first.get("items"), list) else [])
+
+
+class Through(Api):
+    """The read calls, asked through a client a command already holds: a command that starts and
+    follows a run has the server's own client, and reads the answer with the reader the chat has."""
+
+    def __init__(self, lab: Any) -> None:
+        super().__init__(lab.client, "", "127.0.0.1", lab.port, "", None, None)
+        self._lab = lab
+
+    def get(self, route: str, query: Mapping[str, Any] | None = None, *, content: bool = False, timeout: float = READ_SECONDS) -> Reply | None:
+        asked = {key: value for key, value in (query or {}).items() if value is not None}
+        try:
+            held = self._lab.get(route + ("?" + urlencode(asked) if asked else ""), timeout=timeout,
+                                 headers={"X-Poisson-Content": "yes"} if content else None)
+        except OSError:
+            return None
+        return Reply(held.status, held.text, held.body)
+
+
+def folder_of(system: str) -> Path | None:
+    """The folder a system is registered from, by the server's own pointers in the home folder."""
+    from poisson_labs.server.client import Lab
+
+    return Lab(0, "", "", "", home_folder()).folders().get(system)
 
 
 def at_home(word: str) -> Api | None:

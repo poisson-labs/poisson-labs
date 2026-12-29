@@ -111,27 +111,35 @@ def test_f5_19_one_writer_of_each_limit() -> None:
     """F5.19: `limit_sentence` is the only function that writes the run's limit, and
     `catch_line` the only one that writes a scenario's figure. Each sentence's words are written
     once in the words layer's source, so no second function can word either its own way.
-    (It catches the limit worded "would not have shown".)"""
+    (It catches the limit worded "would not have shown", or as it was before, "could not have
+    seen".)"""
     import poisson_labs.words as words
 
     files = {path.name: path.read_text(encoding="utf-8") for path in sorted(Path(words.__file__).parent.glob("*.py"))}
     source = "\n".join(files.values())
-    for phrase in ("could not have seen a change smaller than", "so there is no scenario left to state a limit from",
+    for phrase in ("This run catches a change of",
                    "smallest change Prove could catch here", "Prove could catch no change here"):
         assert len([name for name, text in files.items() if phrase in text]) == 1, phrase
-    for phrase in ("could not have seen a change smaller than", "so there is no scenario left to state a limit from",
-                   "Prove could catch no change here"):
+    for phrase in ("This run catches a change of", "Prove could catch no change here"):
         assert len(re.findall(re.escape(phrase), source)) == 1, phrase
-    for loose in ("would not have shown a change", "could not have detected a change", "smallest change Prove could see"):
+    for loose in ("would not have shown a change", "could not have detected a change", "smallest change Prove could see",
+                  "could not have seen a change", "no scenario left to state a limit from"):
         assert loose not in source
 
 
 # --- F5.21: statistics ------------------------------------------------------------------------------
 
 
+def seen(way: str, cell: dict[str, Any]) -> str:
+    """What the run could see of a rise or a fall, a limit rounded up, or that it had no room for one."""
+    if cell[f"mde_{way}"] is not None:
+        return f"could see a {way} of {t.lab().points_up(cell[f'mde_{way}'])}"
+    return {"no room": f"no room for a {way}"}.get(cell[f"mde_{way}_note"], f"could not see a {way}")
+
+
 def test_f5_21_stats_gives_one_row_per_cell_in_proves_order_with_the_held_numbers() -> None:
     """F5.21: one row per cell of the event, in Prove's order: the two rates, q, p, the
-    interval, and what the run could see up and down, a limit rounded up or Prove's own note."""
+    interval, and what the run could see of a rise and of a fall."""
     lab = t.lab()
     prove = d.worse_diff()
     answer = lab.stats(d.comparison(prove))
@@ -142,15 +150,14 @@ def test_f5_21_stats_gives_one_row_per_cell_in_proves_order_with_the_held_number
     cells = {c["config"]["scenario"]: c for c in prove["by_event"]["resolved"]["cells"]}
     for name, text in by_name.items():
         cell = cells[name]
-        shape = re.fullmatch(r"(\S+) → (\S+) points\s+q (\S+)\s+p (\S+)\s+interval (\S+) to (\S+) \((\S+)\)\s+could see (.+) up, (.+) down", text)
+        shape = re.fullmatch(r"(\S+) → (\S+) points\s+q (\S+)\s+p (\S+)\s+interval (\S+) to (\S+) \((\S+)\)\s+(.+), (.+)", text)
         assert shape, text
         rate_a, rate_b, q, p, lo, hi, _level, up, down = shape.groups()
         assert (rate_a, rate_b) == (lab.fmt("points", cell["rate_a"]), lab.fmt("points", cell["rate_b"]))
         assert (q, p) == (lab.fmt("q", cell["q"]), lab.fmt("q", cell["p"]))
         assert (lo, hi) == (lab.fmt("points", cell["ci_lo"]), lab.fmt("points", cell["ci_hi"]))
-        assert up == (lab.points_up(cell["mde_rise"]) if cell["mde_rise"] is not None else cell["mde_rise_note"])
-        assert down == (lab.points_up(cell["mde_fall"]) if cell["mde_fall"] is not None else cell["mde_fall_note"])
-    assert by_name["irregular_ops"].endswith("could see 29.2 up, no room down")
+        assert up == seen("rise", cell) and down == seen("fall", cell), text
+    assert by_name["irregular_ops"].endswith("could see a rise of 29.2, no room for a fall")
     assert by_name["refund_request"].startswith("91.7 → 33.3 points  q 4.0e-04  p 1.0e-04")
     assert any(prove["method"] in " ".join(row.values) for row in answer.rows), "the test's name"
     assert answer.ran == d.comparison(prove)["ran"]

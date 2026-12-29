@@ -81,6 +81,8 @@ class Answer:
     allowed: Allowed
     #: The reference form's references, in order of first appearance; empty in the chat's form.
     refs: tuple[Ref, ...] = ()
+    #: What is said beside `next` and is no part of what is typed, or `None`.
+    next_note: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

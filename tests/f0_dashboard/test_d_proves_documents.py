@@ -174,7 +174,7 @@ def test_a_scenario_moved_in_a_later_event_reads_that_cells_word(dash: Dash, sta
         events = list(prove["by_event"])
         for event in events:
             cell_of(prove, STEADY, event)["verdict"] = "unchanged"
-        cell_of(prove, STEADY, events[-1])["verdict"] = "worse"
+        cell_of(prove, STEADY, events[-1]).update(verdict="worse", holm=True)
 
     alter_prove(standin, change)
     page = dash.open(f"/{d.S}/scenarios/{STEADY}", ready="P7")

@@ -188,6 +188,11 @@ NO_DETECTABLE_CHANGE = f"An experiment needs the size of change it has to be abl
 NO_SIZE_FOR_A_FIX = f"A fix check needs the size of change it has to be able to see. {HOW_TO_GIVE_SIZE}"
 OLD_COMMIT_UNKNOWN = ("The run that found these conversations did not run on a commit, so the old code is not known. "
                       "Name it with base, the commit that holds the old code.")
+EDIT_NEVER_COMMITTED = ("That edit was never committed, so the lab has no copy of the old code to run beside your fix. "
+                        "A plan of kind compare measures your fix against the baseline{back}. To run both sides, commit the version "
+                        "with the bad edit and name that commit with base.")
+#: Where the edit made a scenario worse. Which ones is in the comparison's own lists, and not in a sentence of this tool.
+AND_WHETHER_BACK = " and says whether what that edit made worse is back"
 NO_PIN_SCENARIO = "Name the scenario whose outcome rule decides this conversation, as scenario in pin_of."
 #: (the plan's kind, the reason word): the sentence in the tool's arguments.
 IN_ARGUMENTS: Mapping[tuple[str, str], str] = {
@@ -215,7 +220,9 @@ def in_arguments(kind: Any, reason: Any, sentence: Any, step: Any) -> tuple[Any,
     typed in the chat that holds a flag is said in the tool's arguments where they can say it,
     in the sentence where the step is the person's, and is left out otherwise."""
     if isinstance(kind, str) and isinstance(reason, str) and (kind, reason) in IN_ARGUMENTS and sentence not in KEPT_AS_SAID:
-        sentence = IN_ARGUMENTS[(kind, reason)]
+        never = kind == "fix" and isinstance(sentence, str) and sentence.startswith(EDIT_NEVER_COMMITTED.partition(" A plan")[0])
+        sentence = (EDIT_NEVER_COMMITTED.format(back=AND_WHETHER_BACK if " back. " in sentence else "") if never
+                    else IN_ARGUMENTS[(kind, reason)])
     if isinstance(step, str) and step.startswith("/") and _FLAG.search(step):
         sized = _BASELINE_AT.fullmatch(step)
         if sized is not None and isinstance(sentence, str):
@@ -1150,7 +1157,7 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         finding = {"kind": kind, "name": name, "verdict": None, "sentence": ended, "limit": None}
         return finding, ([_line("outcome", DONE_OUTCOME)] if ended is not None else []), None, DONE_RUN, None, []
     comparison = _read(api, f"/comparisons/{quote(name, safe='')}").doc
-    f5 = words.verdict(comparison, names=False)
+    f5 = reads.ended(api, str(_get(comparison, "runs", "after", "system")), comparison, names=False)
     word = f5.word if f5.word in mcp_read._VERDICTS else None
     texts = [{"about": line.about or "line", "sentence": line.text, "next": line.next} for line in f5.lines]
     limit = None
@@ -1162,10 +1169,8 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         _, panel = words.event_of(_get(comparison, "prove"))
         # The limit names a scenario as the verdict's lines refer to it.
         refs = {one.name: one.ref for one in f5.refs if one.kind == "scenario"}
-        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario)) or words.limit_sentence(None)
+        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario))
         sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else _get(result, "sentence")
-        if not any(line["sentence"] == limit for line in texts):
-            texts.append({"about": "limit", "sentence": limit, "next": None})
     if word is not None and _get(comparison, "prove", "seed_identity_match") is False:
         texts.insert(0, {"about": "not_same", "sentence": NOT_SAME, "next": None})
     finding = {"kind": kind, "name": name, "verdict": word, "sentence": sentence if isinstance(sentence, str) else None, "limit": limit}

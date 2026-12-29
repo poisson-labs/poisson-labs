@@ -87,20 +87,28 @@ def test_pr_60_the_first_block_is_words_verdicts_lines_each_with_its_tools_name(
 
 @pytest.mark.parametrize(("limit", "printed"), [("0.1684", "16.9"), ("0.2", "20.0"), ("0.07001", "7.1")])
 def test_pr_60_the_limit_sentence_is_limit_sentences(scene: s.Scene, limit: str, printed: str) -> None:
+    """The limit is in part 4 whatever moved, and in the first block only where nothing did."""
     scene.verdict("worse", False, limit=limit)
     done = scene.run()
     sentence = words().limit_sentence(json.loads(limit))
-    assert printed in sentence
-    assert sentence in flat(parts(done.summary)["first"])
-    assert sentence in flat(parts(done.summary)["4"]), "part 4 gives the limit sentence again"
-    assert len(set(re.findall(r"could not have seen a change smaller than ([0-9.]+) points", done.summary))) == 1
+    assert f"catches a change of {printed} points or more" in sentence
+    assert sentence not in flat(parts(done.summary)["first"])
+    assert flat(parts(done.summary)["4"]).count(sentence) == 1, "part 4 gives the limit sentence"
+    assert len(set(re.findall(r"catches a change of ([0-9.]+) points or more", done.summary))) == 1
 
 
-def test_pr_60_with_no_limit_the_summary_says_every_scenario_moved(scene: s.Scene) -> None:
+def test_pr_60_where_nothing_moved_the_limit_is_in_the_first_block_too(scene: s.Scene) -> None:
+    scene.verdict("no significant change", True, limit="0.1684")
+    done = scene.run()
+    sentence = words().limit_sentence(0.1684)
+    assert flat(parts(done.summary)["first"]).count(sentence) == 1 and flat(parts(done.summary)["4"]).count(sentence) == 1
+
+
+def test_pr_60_with_every_scenario_moved_the_summary_says_no_limit_at_all(scene: s.Scene) -> None:
     scene.verdict("worse", False, all_moved=True)
     done = scene.run()
-    assert words().limit_sentence(None) in flat(parts(done.summary)["first"])
-    assert "smaller than" not in done.summary
+    assert words().limit_sentence(None) is None
+    assert not re.search(r"catches a change of|smaller than|state a limit|limit to state", done.summary), done.summary
 
 
 def test_pr_60_no_number_in_the_first_block_is_the_labs_own(scene: s.Scene) -> None:

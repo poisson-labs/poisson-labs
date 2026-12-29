@@ -77,7 +77,8 @@ PLAN_PIN_FORMS: tuple[str, ...] = ("/plan pin RUN|CHANGE|FIX --scenario NAME --s
 PRODUCTION_FORMS: tuple[str, ...] = ("/production", "/production READ [--all]", "/production read READER PATH… -- FLAGS…",
                                      "/production pick READ N [--keep-customer-text]", "/production show CASE")
 NO_FIX_CHECK = "No fix check has been made on this system yet."
-NO_FIX_CHECK_NEXT = "/plan fix --detect "
+NO_FIX_CHECK_NEXT = "/plan fix --detect 20"
+NO_FIX_CHECK_SIZE = "20 is the change it will be sized to see, in points: 20 more conversations in 100 that resolve."
 WRONG_WHERE = "that is not a form of /where. type /help for its forms."
 #: A refusal's first word, by the contract's error word.
 REFUSAL_WORDS: dict[str, str] = {"not_found": "not found", "not_allowed": "not allowed"}

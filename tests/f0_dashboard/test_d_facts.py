@@ -49,8 +49,8 @@ def test_d_62_the_verdict_line_shows_o41s_lines_as_given(dash: Dash, standin: St
 def test_d_62_the_page_follows_altered_lines(dash: Dash, standin: Standin) -> None:
     """D.62: with `lines` altered in the stand-in, the page shows the altered lines: it words no
     limit of its own and rounds nothing."""
-    planted = ["2 of 9 scenarios got worse after \"planted\"", "The other 7 showed no significant change.",
-               "This run could not have seen a change smaller than 16.9 points."]
+    planted = ["2 of 9 scenarios got worse after \"planted\": a, b", "The other 7 showed no significant change. A run this size can miss a small one.",
+               "This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one."]
     d.set_wording(standin, SWAP, lines=planted)
     page = dash.open(sure(SWAP), ready="P2")
     assert lines_shown(page) == planted
@@ -64,7 +64,7 @@ def test_d_62_with_no_lines_no_limit_is_worded(dash: Dash, standin: Standin) -> 
     page = dash.open(sure(SWAP), ready="P2")
     assert lines_shown(page) == []
     text = d.text_of(verdict_line(page)).lower()
-    assert "could not have seen" not in text and "smaller than" not in text and "points" not in text
+    assert "catches a change of" not in text and "could not have seen" not in text and "smaller than" not in text and "points" not in text
 
 
 def test_d_62_no_served_file_holds_the_retired_limit_words() -> None:
@@ -298,7 +298,7 @@ def test_d_19_a_comparison_that_is_not_read_shows_no_verdict_and_no_figure(dash:
     assert not [b for b in badges if b in EIGHT or found in b], f"a badge shows a verdict, or what the document said: {badges}"
     assert verdict_line(page).count() == 0 or not d.numbers_in(d.text_of(verdict_line(page)))
     text = d.main_text(page).lower()
-    assert CATCH not in text and "could not have seen" not in text and "better" not in text
+    assert CATCH not in text and "catches a change of" not in text and "could not have seen" not in text and "better" not in text
     page = dash.open(ROUTES["P1"], ready="P1")
     row = page.locator(f'[data-row="{name}"]')
     assert not [b for b in d.part(page, "badge", row).all_inner_texts() if d.words(b) in EIGHT or d.words(b) == "better"]

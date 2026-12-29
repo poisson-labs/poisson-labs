@@ -74,16 +74,17 @@ def older_server_line(version: str) -> str:
     return text.OLDER_SERVER.format(version=clean(version))
 
 
-def limit_sentence(max_mde_unchanged: float | None, *, of: str = "run", without: int = 0, first: str | None = None) -> str:
+def limit_sentence(max_mde_unchanged: float | None, *, of: str = "run", without: int = 0, first: str | None = None) -> str | None:
     """The one limit sentence, for every surface, and the only function that words the run's
-    limit: the limit as points, rounded up. `of` names what ran when it was not one run against
-    a baseline: an experiment's two sides are "This experiment".
+    limit: the limit as points, rounded up, and how often a change of that size is caught, which
+    is the power Prove works it out at. `of` names what ran when it was not one run against a
+    baseline: an experiment's two sides are "This experiment".
 
-    With `None` there is no number to state, for one of two reasons. When `without` is above 0,
-    that many scenarios showed no significant change and have no detection limit, and the
-    sentence says so, naming `first`, the first of them, as the caller writes it (a name or its
-    reference). Otherwise every scenario moved, and it says that. A number is stated whatever
-    `without` holds."""
+    With `None` there is no number to state. When `without` is above 0, that many scenarios
+    showed no significant change and have no detection limit, and the sentence says so, naming
+    `first`, the first of them, as the caller writes it (a name or its reference). Otherwise
+    Prove marked every scenario, no limit is left to state, and there is no sentence. A number is
+    stated whatever `without` holds."""
     if max_mde_unchanged is None:
         if isinstance(without, int) and not isinstance(without, bool) and without > 0:
             if first and without == 1:
@@ -92,7 +93,7 @@ def limit_sentence(max_mde_unchanged: float | None, *, of: str = "run", without:
                 return text.UNCHANGED_NO_LIMIT_MANY.format(n=without, first=first, what=of)
             return text.UNCHANGED_NO_LIMIT_COUNTED.format(scenarios=f"{without} scenario" if without == 1 else f"{without} scenarios",
                                                           have="has" if without == 1 else "have", what=of)
-        return text.NO_LIMIT
+        return None
     said = text.LIMIT.format(L=points_up(max_mde_unchanged))
     return said if of == "run" else f"This {of}" + said.removeprefix("This run")
 
@@ -105,7 +106,7 @@ def unchanged_without_limit(panel: Any) -> tuple[int, str | None]:
     poisson-prove 0.7.2 the value is also null when such a scenario exists:
     `n_unchanged_without_limit` counts them and `max_mde_unchanged_cell` holds the
     `config_hash` of the first. The count is read only when the limit is null. A count of 0, or
-    none (0.7.1 and older print none), leaves the null meaning that every scenario moved. The
+    none (0.7.1 and older print none), leaves the null meaning that Prove marked every scenario. The
     name is the scenario of the panel's cell with that `config_hash`, `None` when no cell has it."""
     if not isinstance(panel, Mapping) or panel.get("max_mde_unchanged") is not None:
         return 0, None
@@ -119,7 +120,8 @@ def unchanged_without_limit(panel: Any) -> tuple[int, str | None]:
 
 def panel_limit(panel: Any, *, of: str = "run", scenario: Callable[[str], str] = slot) -> str | None:
     """The limit sentence for a `diff/1` panel, as `limit_sentence` words it: `None` when the
-    panel has no `max_mde_unchanged`, or holds one that is not a number or null. `scenario`
+    panel has no `max_mde_unchanged`, holds one that is not a number or null, or leaves no limit
+    to state. `scenario`
     writes the name of the first scenario with no detection limit: the name itself, or the
     caller's reference to it."""
     if not isinstance(panel, Mapping) or "max_mde_unchanged" not in panel:

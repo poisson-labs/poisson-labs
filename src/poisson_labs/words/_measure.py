@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from ._plan import MEASURED_ROW, SMOKE_NEXT
+from ._read import get
 
 
 def _is_block(value: Any) -> bool:
@@ -89,7 +90,6 @@ def row(plan: Any) -> str | None:
 
 
 def smoke_next(not_ready: Any) -> str | None:
-    """The next row of a plan that is not measured: the smoke, said with no scenario's name."""
-    if isinstance(not_ready, Mapping) and not_ready.get("reason") == "not_measured":
-        return f"smoke   {SMOKE_NEXT}"
-    return None
+    """The next step of a plan that is not measured: the smoke of what no conversation has measured,
+    as it is typed in the chat, with no scenario's name."""
+    return SMOKE_NEXT if get(not_ready, "reason") == "not_measured" else None

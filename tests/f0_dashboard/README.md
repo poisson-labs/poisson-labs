@@ -120,6 +120,7 @@ tab, present only while it shows. The lead of a page is `[data-lead]`.
 | `tabs` | the row of the five tabs |
 | `breadcrumb`, `title` | the page head. `title` is the `h1` |
 | `badge` | a status or verdict badge. Its text is the word. `data-tone` is `worse`, `safer`, `neutral`, `outline`, `trade` or `direction` |
+| `answer` | the first line the server words of a change: under the title of its page, and in the newest change's row on P1 |
 | `band` | the band of facts. Each fact is `[data-fact="…"]`: `baseline`, `working-tree`, `smallest-change`, `setup` (P1); `run`, `baseline`, `cost`, `started-by`, `time`, `simulated` (P2, P5); `conversations`, `estimate`, `planned-by`, `started-by`, `cost` (P4); `change`, `run`, `scenario`, `cost`, `started-by`, `ended-at` (P8). A fact holds its value in `value` |
 | `verdict-line` | the verdict sheet. In it: the `badge`, `sentence`, `tool`, and `lines` holding one `line` for each of O41's `lines` |
 | `worded`, `worded-by` | the model-worded sentence and the line saying which model |
@@ -138,10 +139,13 @@ tab, present only while it shows. The lead of a page is `[data-lead]`.
 | `stats` | the opened statistics, shown only while "How sure" is open: the server's fixed lines for the change (the limit sentence among them, once), the outcome-by-outcome line and the table |
 | `not-seen`, `leaves-out` | on a plan's page, how many scenarios recorded runs did not show reaching the change, in how many conversations and when: `not-seen` in a plan that covers every scenario, with its link to the smaller comparison, `leaves-out` in one that left them out, with its link to the full one |
 | `run-reached`, `run-all` | on a plan's page, the sheet each of those links opens (`?reached=1`, `?all=1`). It holds the button that makes the other plan |
-| `edit` | "The edit" on a change's page: the file's name and the diff's added and removed lines, each `[data-diff="add"]` or `[data-diff="del"]`. Over 40 lines, 40 are shown and `edit-more` ("Show all") shows the rest |
+| `edit` | "The edit" on a change's page: the file's name and the diff's added and removed lines, each `[data-diff="add"]` or `[data-diff="del"]`. Over 40 lines, 40 are shown and `edit-more` ("Show all") shows the rest. `same-file` is the setup file where both sides ran on the same one: last, and closed |
 | `what-ran`, `what-it-did`, `where-it-lands`, `every-conversation` | the blocks of a change's page under the edit, in this order from the top; the `band` of facts comes after them |
-| `pair` | in `what-it-did`, the one conversation shown before and after, with `data-scenario` and `data-seed`. Each side is `[data-side="before"]` or `"after"`, holding `reply` (the agent's last words, as captured) and `ended` (the outcome). `rule-line` is the setup rule that decided the after side; `open-conversation` links to the conversation's page, opened at the step that decided it (`?at=decided`) |
-| `rest-line` | in `what-it-did`, the count of the requests with no verdict and the sentence that a run this size can miss a small change |
+| `pair` | in `what-it-did`, the one conversation shown before and after, with `data-scenario` and `data-seed`. Each side is `[data-side="before"]` or `"after"`, holding `reply` (the agent's last words, as captured, with `own-code` after them where the agent's own code wrote them) and `ended` (the outcome). `rule-line` is the setup rule that decided the after side; `open-conversation` links to the conversation's page, opened at the step that decided it (`?at=decided`) |
+| `back`, `moved-line`, `finding` | in `what-it-did`, the server's lines for the change, each once: `back` for a scenario an earlier change made worse, `moved-line` for each scenario that moved, `finding` for any other |
+| `rest-line` | in `what-it-did`, the count of the scenarios with no verdict and the sentence that a run this size can miss a small change |
+| `limit-line` | in `what-it-did`, the limit sentence and the demo's line on it, where nothing moved or the run was too small to tell. Anywhere else they are in `stats` alone |
+| `unclear` | in a row of `every-conversation`, that the outcome moved and not clearly enough to count |
 | `reason` | in a row of `every-conversation` (`[data-row="<scenario id>"]`), why two different counts got no verdict |
 | `demo-banner`, `next` | on the demo's system only: the banner saying this was a recorded demo, and the block of what to try next. No other system's page has either |
 | `funnel-sheet` | the sheet of the funnel, with `data-state`: `drawn`, `not-captured`, `no-step-counts`, `none-failing`, `not-asked` (Trace was not asked about this change's side, and the sheet says why), `trace-refused` (it was asked and gave no answer) |

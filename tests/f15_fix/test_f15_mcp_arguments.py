@@ -142,6 +142,7 @@ def test_every_sentence_of_the_lab_that_holds_a_flag_is_one_the_tools_put_in_the
         "An experiment needs the size of change it has to be able to see. Give it in points with --detect.": mcp_plan.NO_DETECTABLE_CHANGE,
         "The run that found these conversations did not run on a commit, so the old code is not known. Name it with --base.":
             mcp_plan.OLD_COMMIT_UNKNOWN,
+        _fix.REASONS["old_commit_unknown_edit"]: mcp_plan.EDIT_NEVER_COMMITTED,
         "Name the scenario whose outcome rule decides this conversation, with --scenario.": mcp_plan.NO_PIN_SCENARIO,
         _fix.OLD_CODE_BASE: _fix.OLD_CODE_BASE_REF,
         _fix.OLD_SIZE: _fix.OLD_SIZE_REF,

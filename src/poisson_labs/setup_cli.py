@@ -736,7 +736,7 @@ def init(folder: str) -> int:
         if lab is None:
             return 1
         _plan_lines(made)
-        return _first_conversation(lab, made)
+        return _first_conversation(lab, made, folder)
     return 0
 
 
@@ -744,12 +744,28 @@ OPENED = "The dashboard is open in your browser at that address. Run a baseline 
 NOT_OPENED = "No browser could be opened on this machine. The dashboard is at that address."
 
 
+#: The reasons a plan waits whose own next step is said as the command ends.
+SAYS_ITS_NEXT = ("over_cap", "cap_under_hold", "capture_missing", "key_missing", "tool_missing", "prove_refused", "old_commit_unknown",
+                 "baseline_too_small", "no_baseline")
 #: What a plan waits for whose next step is another program's command: the plan made is the one to
 #: approve after it.
 AFTER_IT = ("capture_missing",)
 
 
-def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
+#: The end of `poisson init` where the file it wrote is not committed: a change is measured from a
+#: commit, and a file that no commit has is in every diff until then.
+COMMIT_IT = "next  commit poisson.toml, then poisson"
+
+
+def _not_committed(folder: str) -> bool:
+    """Whether the folder is a git checkout whose HEAD does not hold its `poisson.toml` as it stands."""
+    from poisson_labs.server import _tools as tools
+
+    here = Path(folder)
+    return tools.is_checkout(here) and bool(tools.git(here, "status", "--porcelain", "--untracked-files=normal", "--", "poisson.toml"))
+
+
+def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any], folder: str) -> int:
     """After `poisson init` writes the file: the plan for one conversation is asked about here,
     at the terminal the four blocks were accepted at. Only `y` starts it; its line is followed
     to its end, and the dashboard is then opened once on the system's changes, through a
@@ -760,7 +776,7 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
         held = plan.get("not_ready") or {}
         _say(f"not ready  {held.get('sentence') or ''}")
         step = held.get("next") if isinstance(held.get("next"), str) and held["next"] else None
-        _say(f"next       {step}" if step is not None else later)
+        _say(f"next       {in_chat(step)}" if step is not None else later)
         if held.get("reason") in AFTER_IT:
             _say(f"then       poisson approve {plan['name']}")
         return 0
@@ -778,7 +794,7 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
         return 1
     job = started.body.get("name")
     _say(f"started  {job} · it runs on the lab's local server")
-    code = _follow(lab, job, then=None)
+    code = _follow(lab, job, ends=False)
     held = lab.get(f"/jobs/{job}")
     if code != 0 or not held.ok or not isinstance(held.body, dict) or held.body.get("status") != "done":
         return code
@@ -786,6 +802,8 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any]) -> int:
     if plain is not None:
         _say(f"{'open':<10}  {plain}")
         _say(f"{'':<10}  {OPENED if opened else NOT_OPENED}")
+    if _not_committed(folder):
+        _say(COMMIT_IT)
     return 0
 
 
@@ -1013,6 +1031,10 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
+    # The size of a baseline nobody chose one for.
+    for said in plan.get("says") or []:
+        if isinstance(said, str) and SIZED_END in said:
+            out.append(f"           size      {said}")
     # A baseline of a working tree with uncommitted edits, and a comparison whose baseline already
     # ran them: said before anything starts.
     for said in plan.get("says") or []:
@@ -1165,7 +1187,9 @@ def accepted_text(folder: Any, document: dict[str, Any]) -> str | None:
 UNACCEPTED_HEAD = "poisson.toml has not been accepted by a person as it stands. accept these first:"
 #: The plan's lines about keys, as the server writes them: an agreed `[[hosts]]` row, and the
 #: line of `.env` a key is read from.
-#: How the plan's line about uncommitted edits starts (the server's, `server/_runs.py`).
+#: What the plan's line on a size Prove gave holds, and how its line about uncommitted edits starts
+#: (the server's, `server/_runs.py`).
+SIZED_END = " conversations for each scenario, the number Prove asks for to see a change of "
 UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
 #: How a comparison's line starts when its baseline already ran the tree's uncommitted edits.
 SAME_CODE_START = "The baseline ran this same code: "
@@ -1331,8 +1355,8 @@ def approve(name: str, cap: str | None = None) -> int:
     found = lab.get(f"/plans/{name}")
     if not found.ok:
         _say(f"poisson approve: {found.sentence()}")
-        if isinstance(found.body, dict) and found.body.get("next"):
-            _say(f"next  {found.body['next']}")
+        if isinstance(found.body, dict) and isinstance(found.body.get("next"), str) and found.body["next"]:
+            _say(f"next  {in_chat(found.body['next'])}")
         return 1
     plan = found.body
     lab, plan = _with_keys(lab, plan, "poisson approve")
@@ -1433,9 +1457,9 @@ def approve(name: str, cap: str | None = None) -> int:
 
             held_back = plan.get("not_ready") or {}
             _say(f"not ready  {held_back.get('sentence') or ''}")
-            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in ("over_cap", "cap_under_hold", "capture_missing", "key_missing", "tool_missing", "prove_refused") else None)
+            step = measures.smoke_next(held_back) or (held_back.get("next") if held_back.get("reason") in SAYS_ITS_NEXT else None)
             if isinstance(step, str) and step:
-                _say(f"next       {step}")
+                _say(f"next       {in_chat(step)}")
                 if held_back.get("reason") in AFTER_IT:
                     _say(f"then       poisson approve {plan['name']}")
             return 1
@@ -1467,7 +1491,7 @@ def approve(name: str, cap: str | None = None) -> int:
         if started.status != 202:
             _say(f"poisson approve: {started.sentence()}")
             if isinstance(started.body, dict) and isinstance(started.body.get("next"), str):
-                _say(f"next  {started.body['next']}")
+                _say(f"next  {in_chat(started.body['next'])}")
             return 1
         _say(f"started  {started.body.get('name')} · it runs on the lab's local server")
         code = _follow(lab, started.body.get("name"))
@@ -1509,11 +1533,86 @@ def _start(lab: lab_client.Lab, name: str) -> Any:
     return lab.post(f"/plans/{name}/start", lab.decided_by())
 
 
-def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then /verdict") -> int:
+def in_chat(step: str) -> str:
+    """A next step as it works at a terminal: one of the chat's own commands is typed in the chat."""
+    return f"poisson, then {step}" if step.startswith("/") else step
+
+
+def _next(step: str | None, note: str | None = None) -> list[str]:
+    if not step:
+        return []
+    return [f"{'next':<10}  {in_chat(step)}", *([f"{'':<10}  {note}"] if note else [])]
+
+
+def _found(lab: lab_client.Lab, job: dict[str, Any]) -> tuple[list[str], list[str]] | None:
+    """What a finished run found, as the chat says it: the answer's own lines, then the link to its
+    page and what to type next. `None` for a run read for no change, and where the answer cannot be
+    read."""
+    from urllib.parse import quote
+
+    from poisson_labs import client, reads, words
+
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    kind, name, system = result.get("kind"), result.get("name"), job.get("system")
+    if not isinstance(name, str) or not isinstance(system, str):
+        return None
+    api = client.Through(lab)
+    parts: list[tuple[str | None, str | None, list[str]]] = []
+    try:
+        if kind == "fix":
+            made = reads.fix_check(api, system, name)
+            answer = made.answer()
+            parts = made.parts(answer)
+        elif kind == "comparison":
+            answer = reads.ended(api, system, reads.need(api.comparison(name)).doc)
+        elif kind == "experiment":
+            answer = words.experiment(reads.need(api.experiment(name)).doc)
+        elif kind == "baseline":
+            _, _, record = reads.system_named(api, system)
+            answer = words.not_measured(baseline=reads.need(reads.baseline_of(api, system)).doc, system=record)
+        else:
+            return None
+    except (reads.Refused, OSError):
+        return None
+    if answer.word is None:
+        return None                     # a document of a later version of the lab
+    said: list[str] = []
+    for lead, _, lines in parts or [(answer.word, None, [line.text for line in answer.lines])]:
+        said += [f"{(lead or '') if at == 0 else '':<10}  {_printable(line)}" for at, line in enumerate(lines)]
+    for row in answer.rows:
+        said += [f"{'':<10}  {_printable(row.label) if at == 0 else '':<10}  {_printable(value)}" for at, value in enumerate(row.values)]
+    page = [f"{'open':<10}  http://localhost:{lab.port}/{quote(system, safe='')}{answer.open}"] if answer.open else []
+    return said, [*page, *_next(answer.next, answer.next_note)]
+
+
+def _after_a_smoke(lab: lab_client.Lab, job: dict[str, Any]) -> str:
+    """What comes after a smoke: the baseline, or the comparison where there is a baseline, or
+    another smoke while a scenario has no conversation to price it from. The server is asked what
+    that plan would say, and keeps none."""
+    from urllib.parse import quote
+
+    from poisson_labs.words import _measure as measures
+
+    if not isinstance(job.get("system"), str):
+        return "/plan baseline"
+    system = f"/systems/{quote(job['system'], safe='')}"
+    kind = "baseline"
+    try:
+        kind = "compare" if lab.get(f"{system}/baseline").ok else "baseline"
+        asked = lab.post(f"{system}/plans", {"kind": kind, "preview": True})
+    except OSError:
+        return f"/plan {kind}"
+    waits = asked.body.get("not_ready") if asked.ok and isinstance(asked.body, dict) else None
+    step = measures.smoke_next(waits) or (waits.get("next") if isinstance(waits, dict) and waits.get("reason") == "prove_refused" else None)
+    return step if isinstance(step, str) and step else f"/plan {kind}"
+
+
+def _follow(lab: lab_client.Lab, name: Any, *, ends: bool = True) -> int:
     """The run's line, redrawn in place from the job's own progress at most
     once a second, and its answer when it ends. Ctrl-C asks once; only `y` stops the run,
     and anything else leaves this command with the run going on at the lab's local server.
-    `then` is the next step printed under a run that ended done, when there is one."""
+    `ends` is whether the command ends with the run: then the answer and what to type next
+    are printed under one that ended done."""
     from urllib.parse import quote
 
     from poisson_labs.chat import _run as runs
@@ -1576,17 +1675,20 @@ def _follow(lab: lab_client.Lab, name: Any, *, then: str | None = "poisson, then
                 _say(f"{'log':<10}  {one['line']}")
     else:
         _say(f"{'done':<10}  {name}")
-        # What it found, where the job says: a comparison's or an experiment's verdict word and
-        # sentence, and how a smoke's conversations ended.
+        # What it found, as the chat says it. Where that cannot be read, what the job itself says:
+        # a verdict's word and Prove's sentence, and how a smoke's conversations ended.
         result = held.get("result") if isinstance(held.get("result"), dict) else {}
+        found = _found(lab, held) if ends else None
+        said, last = found if found is not None else ([], [])
         word, sentence = result.get("verdict"), result.get("sentence")
-        if isinstance(sentence, str) and sentence:
-            shown = "".join(ch for ch in sentence if ch.isprintable())
-            _say(f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{shown}")
-        for note in runs.notes(held):
-            _say(f"{'':<10}  {note}")
-        if then is not None:
-            _say(f"{'next':<10}  {then}")
+        if found is None and isinstance(sentence, str) and sentence:
+            said = [f"{'result':<10}  {word + ' · ' if isinstance(word, str) and word else ''}{_printable(sentence)}"]
+        for line in [*said, *(f"{'':<10}  {note}" for note in runs.notes(held) if not any(note in one for one in said))]:
+            _say(line)
+        if found is None and ends:
+            last = _next(_after_a_smoke(lab, held) if result.get("kind") == "run" else "/verdict")
+        for line in last:
+            _say(line)
     failures = runs.failures_line(held.get("progress"))
     if failures is not None:
         _say(f"{'':<10}  {failures}")

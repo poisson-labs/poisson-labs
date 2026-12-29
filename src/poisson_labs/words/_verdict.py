@@ -8,12 +8,16 @@ line whose figures the document does not hold is left out, never filled in.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import dataclasses
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
 from . import _text as text
+from ._again import again
+from ._again import lines as again_lines
 from ._clean import clean, slot
+from ._found import OF_A_CHANGE, OF_AN_EDIT, Found, facts, few, found, lines_of, with_limit
 from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
@@ -30,10 +34,7 @@ from ._refs import (
     change_number,
     change_route,
     event_of,
-    how_sure,
     items,
-    moved,
-    moved_line,
     number,
     scenario_of,
     string,
@@ -133,10 +134,13 @@ def _tested(comparison: Mapping[str, Any]) -> str | None:
     return text.TESTED_NO_COST.format(conversations=said) if cost is None else text.TESTED.format(conversations=said, cost=cost)
 
 
-def started_line(started: Any) -> str | None:
+def started_line(started: Any, *, demo: bool = False) -> str | None:
     """Who or what started it, from the kind of starter and the client word. A person's
     name, a plan's name and an id are never read into it. A starter the table does not have
-    gives no line: it is not guessed."""
+    gives no line: it is not guessed. `demo` is whether the demo's own command made the run:
+    then the demo started it, whoever is on its record."""
+    if demo:
+        return text.STARTED_BY_THE_DEMO
     if started is None:
         return text.NOT_RECORDED
     by = get(get(started, "by"), "id")
@@ -153,10 +157,10 @@ def started_line(started: Any) -> str | None:
 
 
 def _check(check: Any) -> str | None:
-    """The check line, only when a `fail_on` is given and Prove's check says whether it passes.
-    The `fail_on` is the repo's list, or the one word Prove's own document holds."""
-    fail_on = get(check, "fail_on")
-    if not (items(fail_on) or (isinstance(fail_on, str) and fail_on)):
+    """The check line, only when the setup file lists a `fail_on` and Prove's check says whether
+    it passes. With none in the file, Prove's own document holds one word there, which is its own
+    default and nobody's rule."""
+    if not items(get(check, "fail_on")):
         return None
     passed = get(get(check, "check"), "passed")
     if not isinstance(passed, bool):
@@ -164,31 +168,55 @@ def _check(check: Any) -> str | None:
     return text.CHECK_HOLDS if passed else text.CHECK_FAILS
 
 
-def _let_through(comparison: Any, prove: Any) -> str | None:
+def let_through_line(comparison: Any) -> Line | None:
     """The demo's line beside the limit: Prove's default, and the size this demo's design was
     let through at. Said only of a demo system's comparison (`demo.replicates`), and only where
     Prove's own document says the setting was recorded with both runs."""
     from ._demo import let_through
 
-    demo = get(comparison, "demo")
+    demo, prove = get(comparison, "demo"), get(comparison, "prove")
     if not isinstance(demo, Mapping) or get(prove, "threshold_source") != "recorded":
         return None
-    return let_through(get(prove, "threshold"), get(demo, "replicates"))
+    said = let_through(get(prove, "threshold"), get(demo, "replicates"))
+    return None if said is None else Line(text=said, tool=text.PROVE, about="let_through")
 
 
 def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = None, flips: Any = None) -> Answer:
-    """The answer for one comparison: the verdict line for Prove's word, a line for each
-    scenario that moved, the others, the limit, what was not run or not compared; then when it
-    was measured, what was simulated, who started it and whether Prove's check fails on it.
+    """The answer for one comparison, from its own document and its check. `flips` is the
+    comparison's rows, and adds no line. `change` is the same answer with what is known beside
+    the document."""
+    del flips
+    return change(comparison, names=names, check=check)
 
-    `check` is the comparison's check. `flips` is the comparison's rows, and adds no line. With
-    `names=False` every name slot is a reference and the names are in `refs`.
+
+def change(
+    comparison: Mapping[str, Any],
+    *,
+    names: bool = True,
+    check: Any = None,
+    since: Sequence[str] = (),
+    earlier: Sequence[Any] = (),
+    own: bool = False,
+    whole: bool = False,
+    write: Names | None = None,
+) -> Answer:
+    """The answer for one comparison: the scenarios an earlier change made worse that are back;
+    the first line for Prove's word, which names what moved; a line for each scenario that moved,
+    the conversations lost to errors, the moves that do not count, the others; the limit, where
+    nothing moved; what was not run or not compared; then when it was measured, what was
+    simulated, who started it and whether Prove's check fails on it.
+
+    `check` is the comparison's check. `since` names the files edited since the change was
+    measured, `earlier` holds the comparisons before this one, newest first, and `own` says that
+    the demo's own command made the run. `whole` is for the change's page, which holds the limit
+    beside the statistics and gets both from one answer: the limit is then in the lines whatever
+    moved. With `names=False` every name slot is a reference and the
+    names are in `refs`; `write` is the writer to number them with.
 
     A document in a schema this version does not read, a comparison the server did not read out,
     or a verdict word that is not one of Prove's eight, gives no verdict word: for a document of
     Prove's at a higher major than this version reads, the sentence that pins Prove back; for
     anything else, the newer-version line."""
-    del flips
     if not reads(comparison, COMPARISON):
         return newer_version()
     if get(comparison, "not_read") is not None:
@@ -208,97 +236,20 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
     if word not in text.PROVE_VERDICTS:
         return newer_version(ran=ran)
 
-    write = Names(names)
+    write = Names(names) if write is None else write
     label = string(get(comparison, "label"))
-    event, panel = event_of(prove)
-    counts = {key: count(get(panel, key)) for key in (*KINDED, "n_higher", "n_lower")}
+    held = found(prove)
+    sides = OF_A_CHANGE if get(get(comparison, "arm"), "kind") in ("model", "ref") else OF_AN_EDIT
     after = f' after "{slot(label)}"' if label and names else ""
-    numbers: list[tuple[str, str]] = []
-    held_names: list[Any] = [label, event]
-    said_words: list[Any] = [word]
-    bounds: list[tuple[str, str]] = []
-
-    def total(keys: tuple[str, ...]) -> int | None:
-        held = [counts[key] for key in keys]
-        return None if any(one is None for one in held) else sum(held)  # type: ignore[arg-type]
-
-    n = total(KINDED) if total(KINDED) is not None else total(KINDLESS)
-    scenarios = None if n is None else things(n, "scenario", "scenarios")
-    c = {key: None if value is None else fmt("count", value) for key, value in counts.items()}
-
-    # --- the verdict line. Prove's word is for every outcome it compared and the counts are one
-    #     outcome's, so a count of 0 does not mean that nothing got worse: it is never said.
-    first = None
-    if scenarios is not None:
-        if word == "worse" and counts["n_worse"]:
-            first = f"{c['n_worse']} of {scenarios} got worse{after}"
-        elif word == "safer" and counts["n_safer"]:
-            first = f"{c['n_safer']} of {scenarios} got safer{after}"
-        elif word == "trade" and counts["n_worse"] and counts["n_safer"] == 0:
-            first = f"{c['n_worse']} of {scenarios} got worse{after}"
-        elif word == "trade" and counts["n_worse"] and counts["n_safer"]:
-            first = f"{c['n_worse']} of {scenarios} got worse and {c['n_safer']} got safer{after}"
-        elif word == "no significant change":
-            first = f"{scenarios} showed no significant change{after}"
-        elif word == "too small to tell":
-            first = f"{scenarios} showed no significant change{after}, and this run was too small to tell"
-        elif word == "higher" and c["n_higher"] and event:
-            first = f"{c['n_higher']} of {scenarios} had a higher {write.outcome(event)} rate{after}"
-        elif word == "lower" and c["n_lower"] and event:
-            first = f"{c['n_lower']} of {scenarios} had a lower {write.outcome(event)} rate{after}"
-        elif word == "mixed" and c["n_higher"] and c["n_lower"] and event:
-            first = f"{c['n_higher']} of {scenarios} had a higher {write.outcome(event)} rate and {c['n_lower']} a lower one{after}"
-
-    # --- one line per scenario that moved, in Prove's order of the cells
-    moved_lines: list[str] = []
-    moved_names: list[str] = []
-    for cell in cells_of(panel):
-        scenario = scenario_of(cell)
-        held_names.append(scenario)
-        said_words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
-        numbers += [(fmt("count", one), "count") for one in (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")) if one is not None]
-        q = number(get(cell, "q"))
-        if q is not None:
-            numbers.append((fmt("q", q), "q"))
-        if scenario is None or not moved(cell) or not event:
-            continue
-        if len(moved_names) >= MOVED_CAP:
-            # Past the eighth it is counted, and neither written nor referred to.
-            if moved_line(cell, scenario="", event="") is not None:
-                moved_names.append(scenario)
-            continue
-        line = moved_line(cell, scenario=write.scenario(scenario), event=write.outcome(event))
-        if line is not None:
-            moved_lines.append(line)
-            moved_names.append(scenario)
-
-    lines: list[Line] = [] if first is None else [Line(text=first, tool=text.PROVE, about="verdict")]
-    undeclared = None if first is not None and word in text.NAMES_ITS_EVENT else undeclared_line(prove, write)
-    if undeclared is not None:
-        lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
-    lines += [Line(text=line, tool=text.PROVE, about="moved") for line in moved_lines]
-    if len(moved_names) > MOVED_CAP:
-        more = text.MORE_MOVED if names else text.MORE_MOVED_REF
-        lines.append(Line(text=more.format(n=fmt("count", len(moved_names) - MOVED_CAP)), tool=text.PROVE, about="more_moved"))
-    # --- the others
-    if moved_names and counts["n_unchanged"]:
-        lines.append(Line(text=text.OTHERS.format(n=c["n_unchanged"]), tool=text.PROVE, about="others"))
-    # --- the limit, from the one function that words it. It leads when the run was too small
-    #     to tell.
-    said_limit = panel_limit(panel, scenario=write.scenario)
-    if said_limit is not None:
-        held = get(panel, "max_mde_unchanged")
-        limit = Line(text=said_limit, tool=text.PROVE, about="limit")
-        if held is not None:
-            bounds.append((points_up(held), "limit"))
-            numbers.append((points_up(held), "points"))
-        lines.insert(0, limit) if word == "too small to tell" else lines.append(limit)
-        # On a demo system, where Prove says the gate's setting was the one both runs kept:
-        # what its design was let through at, on the line after the limit.
-        through = _let_through(comparison, prove)
-        if through is not None:
-            lines.insert(lines.index(limit) + 1, Line(text=through, tool=text.PROVE, about="let_through"))
+    lines = again_lines(again(comparison, earlier), write)
+    lines += lines_of(word, prove, held, write, sides, names=names, than=after, cap=MOVED_CAP)
+    if since and lines:
+        lines[0] = dataclasses.replace(lines[0], text=since_line(lines[0].text, since, names))
+    # On a demo system, where Prove says the gate's setting was the one both runs kept: what its
+    # design was let through at, on the line after the limit.
+    lines = with_limit(lines, word, held, write, beside=let_through_line(comparison), whole=whole)
     # --- what was not run, not compared, and how far the setup was behind
+    held_names, said_words, numbers, bounds = facts(prove, held)
     not_run = get(get(comparison, "tested"), "not_run")
     not_run = len(not_run) if isinstance(not_run, (list, tuple)) else count(not_run)
     if not_run:
@@ -317,8 +268,9 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
         lines.append(Line(text=f"Setup was {things(behind, 'change', 'changes')} behind when this ran.", tool=text.PROVE, about="setup_behind"))
     # --- the four lines after: measured, tested, started, check
     measured, measured_names = _measured(comparison)
-    held_names += measured_names
-    for about, said_line in (("measured", measured), ("tested", _tested(comparison)), ("started", started_line(get(comparison, "started")))):
+    held_names += [label, *since, *measured_names]
+    started = started_line(get(comparison, "started"), demo=own)
+    for about, said_line in (("measured", measured), ("tested", _tested(comparison)), ("started", started)):
         if said_line is not None:
             lines.append(Line(text=said_line, tool=None, about=about))
     checked = _check(check)
@@ -328,12 +280,8 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
 
     # --- what the guard accepts: every number printed, every number in the fields read above,
     #     and Prove's own sentence for the comparison, which is the tool's.
-    numbers += [(printed, "count") for printed in c.values() if printed is not None]
     sentence = string(get(comparison, "sentence"))
-    if names:
-        next_ = text.NEXT_WHERE.format(scenario=clean(moved_names[0])) if moved_names else None
-    else:
-        next_ = text.NEXT_WHERE_REF.format(scenario=write.scenario(moved_names[0])) if moved_names else None
+    next_, note = _next(word, held, write, names, bool(since))
     return Answer(
         kind="verdict",
         word=word,
@@ -344,9 +292,38 @@ def verdict(comparison: Mapping[str, Any], *, names: bool = True, check: Any = N
         open=change_route(comparison, names),
         more=text.MORE_STATS if names else None,
         ran=ran,
-        allowed=allowed(lines, names=held_names, words=said_words, numbers=numbers, bounds=bounds, also=[sentence] if sentence else ()),
+        allowed=allowed(lines, names=held_names, words=[word, *said_words], numbers=numbers, bounds=bounds, also=[sentence] if sentence else ()),
         refs=write.refs,
+        next_note=note,
     )
+
+
+def since_line(first: str, files: Sequence[str], names: bool) -> str:
+    """The first line, with the files edited since the change was measured."""
+    if names:
+        said = few([slot(name) for name in files])
+    else:
+        said = things(len(files), "file", "files")
+    return f"{first.removesuffix('.')}. {text.SINCE.format(files=said, have='has' if len(files) == 1 else 'have')}"
+
+
+def _next(word: str, held: Found, write: Names, names: bool, since: bool) -> tuple[str | None, str | None]:
+    """What comes next, and what is said beside it. The folder as it is now, where a file was
+    edited since; the conversations of the first scenario that moved, or of one that lost its
+    conversations; a larger baseline, where the run was too small; and with
+    nothing moved, the next edit."""
+    if since:
+        return (text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF), None
+    ends = next((one.scenario for one in (*held.movers, *held.gone)), None)
+    if ends is None and word == "too small to tell" and held.lost:
+        ends = max(held.lost, key=lambda one: one.before + one.after).scenario
+    if ends is not None:
+        return (text.NEXT_WHERE.format(scenario=clean(ends)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(ends))), None
+    if word == "too small to tell":
+        return (text.NEXT_BASELINE if names else text.NEXT_BASELINE_REF), None
+    if word == "no significant change":
+        return (text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF), text.AFTER_YOUR_NEXT_EDIT
+    return None, None
 
 
 # --- nothing measured, and the baseline -----------------------------------------------------------
@@ -470,19 +447,22 @@ def catch_line(cell: Any, *, scenario: str, event: str, names: bool = True) -> L
 
 
 def _level(value: Any) -> str | None:
+    """A level as a percentage, to two decimals at most."""
     held = number(value)
     if held is None:
         return None
-    return f"{(Decimal(str(held)) * 100).normalize():f}%"
+    return f"{(Decimal(str(held)) * 100).quantize(Decimal('0.01')).normalize():f}%"
 
 
 def _could_see(cell: Mapping[str, Any], way: str) -> tuple[str, str | None]:
-    """What the run could see in one direction: the limit, rounded up, or Prove's own note."""
+    """What the run could see of a rise or a fall, in words, and the limit it holds, rounded up."""
     figure = number(get(cell, f"mde_{way}"))
     if figure is not None:
-        return points_up(figure), points_up(figure)
+        return text.COULD_SEE.format(way=way, points=points_up(figure)), points_up(figure)
     note = string(get(cell, f"mde_{way}_note"))
-    return (clean(note) if note else "no figure"), None
+    if note is None:
+        return text.NO_FIGURE.format(way=way), None
+    return (text.NO_ROOM_FOR if note == text.NO_ROOM else text.COULD_NOT_SEE).format(way=way), None
 
 
 def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
@@ -492,8 +472,17 @@ def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
         return _stopped(comparison, names)
     if not readable(comparison):
         return unreadable(comparison)
-    prove = get(comparison, "prove")
-    write = Names(names)
+    runs = [string(get(get(get(comparison, "runs"), side), "name")) for side in ("before", "after")]
+    through = let_through_line(comparison)
+    return figures_behind(get(comparison, "verdict"), get(comparison, "prove"), runs, Names(names), and_with_it=() if through is None else (through,),
+                          open_=change_route(comparison, names), ran=_ran(comparison))
+
+
+def figures_behind(word: Any, prove: Any, runs: Sequence[str | None], write: Names, *, of: str = "run", and_with_it: Sequence[Line] = (),
+                   open_: str | None = None, ran: str | None = None) -> Answer:
+    """What `/stats` prints of one `diff/1`, a change's or an experiment's: its cells' figures, the
+    test and the two `runs`, and the limit, said of what ran (`of`), where the answer with the
+    verdict `word` leaves it out. `and_with_it` stands under the limit."""
     _, panel = event_of(prove)
     rows: list[Row] = []
     numbers: list[tuple[str, str]] = []
@@ -509,7 +498,7 @@ def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
         q, p = fmt("q", figures[2]), fmt("q", figures[3])
         (up, up_limit), (down, down_limit) = _could_see(cell, "rise"), _could_see(cell, "fall")
         rows.append(Row(label=write.scenario(scenario),
-                        values=(f"{rate_a} → {rate_b} points  q {q}  p {p}  interval {lo} to {hi} ({level})  could see {up} up, {down} down",)))  # fmt: skip
+                        values=(f"{rate_a} → {rate_b} points  q {q}  p {p}  interval {lo} to {hi} ({level})  {up}, {down}",)))  # fmt: skip
         numbers += [(rate_a, "points"), (rate_b, "points"), (lo, "points"), (hi, "points"), (q, "q"), (p, "q")]
         for limit in (up_limit, down_limit):
             if limit is not None:
@@ -520,13 +509,19 @@ def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
     if method:
         rows.append(Row(label="test", values=(clean(method),)))
         held_names.append(method)
-    runs = [string(get(get(get(comparison, "runs"), side), "name")) for side in ("before", "after")]
     if all(runs):
         rows.append(Row(label="runs", values=tuple(clean(name) for name in runs)))  # type: ignore[arg-type]
         held_names += runs
     event, _ = event_of(prove)
     undeclared = undeclared_line(prove, write)
     lines = () if undeclared is None else (Line(text=undeclared, tool=text.PROVE, about="no_success"),)
+    # What the run can miss, where the verdict leaves it to be asked for.
+    limit = get(panel, "max_mde_unchanged")
+    said_limit = panel_limit(panel, of=of) if limit is not None and word not in text.SAYS_ITS_LIMIT else None
+    if said_limit is not None:
+        lines += (Line(text=said_limit, tool=text.PROVE, about="limit"), *and_with_it)
+        bounds.append((points_up(limit), "limit"))
+        numbers.append((points_up(limit), "points"))
     held = allowed(lines, names=[*held_names, event] if lines else held_names, numbers=numbers, bounds=bounds)
-    return Answer(kind="stats", word="stats", label=None, lines=lines, rows=tuple(rows), next=None, open=change_route(comparison, names),
-                  more=None, ran=_ran(comparison), allowed=held, refs=write.refs)  # fmt: skip
+    return Answer(kind="stats", word="stats", label=None, lines=lines, rows=tuple(rows), next=None, open=open_,
+                  more=None, ran=ran, allowed=held, refs=write.refs)  # fmt: skip

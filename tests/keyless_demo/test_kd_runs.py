@@ -434,12 +434,20 @@ def test_kd_18_a_design_with_no_gate_setting_passes_none_and_another_system_pass
 
 # ---------------------------------------------------------------- KD.19
 
+LET_THROUGH = "Prove's default asks a design to catch a change of"
+#: What every limit sentence holds, whatever its figure.
+AT_LEAST = "at least 4 times in 5"
+
+
 def three_surfaces(world: Any, job: dict) -> tuple[dict, str, str, dict]:
-    """One finished comparison as Prove printed it, as the chat's answer says it, as the MCP
-    `job` result holds it, and as the change's page is served it (O33, asked as the dashboard
-    asks; what the page draws is left to the dashboard's own tests)."""
+    """One finished comparison as Prove printed it, as the chat says it with its statistics behind
+    `/stats`, as the MCP `job` result holds it, and as the change's page is served it (O33, asked as
+    the dashboard asks; what the page draws is left to the dashboard's own tests). The limit is part
+    of the answer only where nothing moved, so here the chat's own answer holds none."""
     name = job["result"]["name"]
-    chat = re.sub(r"\s+", " ", world.chat("/verdict"))
+    chat = re.sub(r"\s+", " ", world.chat("/verdict", "/stats"))
+    answer = re.sub(r"\s+", " ", world.chat("/verdict"))
+    assert "worse" in answer and AT_LEAST not in answer and LET_THROUGH not in answer, answer
     text, structured = world.mcp("job", {"job": job["name"]})
     page = world.as_dashboard("GET", f"/comparisons/{kw.q(name)}")
     assert page.status == 200, page.text
@@ -449,11 +457,11 @@ def three_surfaces(world: Any, job: dict) -> tuple[dict, str, str, dict]:
 @pytest.mark.server
 def test_kd_19_the_limit_sentence_is_beside_the_verdict_on_every_surface(world: Any) -> None:
     """KD.19: the words layer's one limit sentence, with the figure from that
-    comparison's `diff/1`, is beside the verdict in the chat's answer and in the MCP `job`
-    result, and the change's page is served the same figure and verdict. The page shows the
-    sentence inside "How sure", which is closed until asked for, and not beside the verdict
-    (`tests/f0_dashboard/test_d_change_story.py` holds what it draws); this test holds what it
-    is served."""
+    comparison's `diff/1`, is one step behind the verdict in the chat, where a scenario moved
+    (`/stats`), and in the MCP `job` result, and the change's page is served the same figure and
+    verdict. The page shows the sentence inside "How sure", which is closed until asked for, and not
+    beside the verdict (`tests/f0_dashboard/test_d_change_story.py` holds what it draws); this test
+    holds what it is served."""
     s.lab(s.DEMO)
     words = s.lab("poisson_labs.words")
     world.lay()
@@ -467,7 +475,7 @@ def test_kd_19_the_limit_sentence_is_beside_the_verdict_on_every_surface(world: 
     assert "worse" in chat and sentence in chat, chat
     assert "worse" in tool and sentence in tool.replace("\\n", " "), tool
     assert page["verdict"] == "worse" and limit_of(page["prove"]) == figure
-    assert sentence in [line.text for line in words.verdict(page).lines], "F5's answer for what the page is served has no limit sentence"
+    assert sentence in [line.text for line in words.change(page, whole=True).lines], "F5's answer for what the page is served has no limit sentence"
     # the figure is that comparison's: the other comparison's surfaces say its own
     _, other = world.done("compare", all=True)
     printed2, chat2, tool2, page2 = three_surfaces(world, other)
@@ -491,16 +499,13 @@ def test_kd_19_the_figure_is_proves_and_not_the_labs(world: Any) -> None:
     assert sentence in chat and sentence in tool.replace("\\n", " ") and limit_of(page["prove"]) == 0.3141
 
 
-LET_THROUGH = "Prove's default asks a design to catch a change of"
-
-
 @pytest.mark.server
 def test_kd_19_what_the_design_was_let_through_at_is_said_beside_the_limit(worlds: Any, gated_demo: Any) -> None:
     """On the demo, where the comparison's `diff/1` holds the gate's setting its runs kept
     (`threshold`, `threshold_source: recorded`), the words layer's one line saying Prove's
     default and what this demo's design was let through at follows the limit sentence, in the
-    chat's answer, in the MCP `job` result and in the words layer's answer for what the change's
-    page is served. Both of its figures are that document's and the demo's own. On the page the
+    chat's `/stats` and in the words layer's answer for what the change's page is served. The MCP
+    `job` result holds the limit as its finding's own, and neither sentence among its lines. Both of its figures are that document's and the demo's own. On the page the
     two lines are shown together inside "How sure" (closed until asked for), in this order; the
     demo's own command prints neither."""
     s.lab(s.DEMO)
@@ -515,9 +520,10 @@ def test_kd_19_what_the_design_was_let_through_at_is_said_beside_the_limit(world
         line = words.let_through(printed["threshold"], gated_demo.manifest["replicates"])
         assert line and line.startswith(LET_THROUGH), line
         assert f"{words.limit_sentence(limit_of(printed))} {line}" in chat, chat
-        held = [one["sentence"] for one in json.loads(json.loads(tool)[0])["answer"]["lines"]]
-        assert held[held.index(words.limit_sentence(limit_of(printed))) + 1] == line, held
-        said = [one.text for one in words.verdict(page).lines]
+        told = json.loads(json.loads(tool)[0])
+        assert told["finding"]["limit"] == words.limit_sentence(limit_of(printed)), told
+        assert not [one for one in told["answer"]["lines"] if AT_LEAST in one["sentence"] or LET_THROUGH in one["sentence"]], told
+        said = [one.text for one in words.change(page, whole=True).lines]
         at = said.index(words.limit_sentence(limit_of(printed)))
         assert said[at + 1] == line, said
         assert page["prove"]["threshold"] == printed["threshold"] and page["prove"]["threshold_source"] == "recorded"
@@ -538,7 +544,7 @@ def test_kd_19_a_demo_whose_design_holds_no_setting_says_no_such_line(world: Any
     assert printed["threshold_source"] == "default", printed
     assert words.limit_sentence(limit_of(printed)) in chat
     assert LET_THROUGH not in chat and LET_THROUGH not in tool
-    assert not [one.text for one in words.verdict(page).lines if LET_THROUGH in one.text]
+    assert not [one.text for one in words.change(page, whole=True).lines if LET_THROUGH in one.text]
 
 
 # ---------------------------------------------------------------- KD.20

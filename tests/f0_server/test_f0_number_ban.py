@@ -70,6 +70,14 @@ def test_f0_55_eleven_of_the_sixteen_planted_sentences_hold_a_number() -> None:
     assert len(PLANTED) == 16 and len(WITH_A_NUMBER) == 11
 
 
+def test_f0_55_a_models_own_words_for_what_a_run_can_miss_are_never_shown(labs: Any) -> None:
+    """The limit is the words layer's to state. A model that states one of its own is not shown."""
+    said = "The run catches a change of 1 point or more at least 4 times in 5."
+    lab = labs(wording=[said])
+    body = wording(lab)
+    assert body["sentence"] is None and body["checked"] is False and said not in json.dumps(body)
+
+
 def test_f0_55_a_sentence_with_no_number_that_the_ban_passes_is_shown(labs: Any) -> None:
     """The ban drops numbers and nothing more: a sentence of the answer's own verdict word, with
     no number, is shown whole."""

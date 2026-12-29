@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from poisson_labs import words
@@ -148,6 +150,10 @@ def baseline_of(api: Api, system: str) -> Reply | None:
 # --- a fix check ----------------------------------------------------------------------------------
 
 
+#: What leads the line that says whether a fix brought its scenarios back.
+FIX_CHECK = "fix check"
+
+
 @dataclasses.dataclass
 class Fix:
     """What a fix check's answer is worded from: the fix's record, and the document of the fix's
@@ -158,12 +164,38 @@ class Fix:
     fix: Reply | None = None
     comparison: Reply | None = None
     success: str | None = None
+    #: The comparison of the change the fix is for, where the fix was planned from a change.
+    broke: Reply | None = None
+    #: The files edited in the system's folder since the fix was measured.
+    since: list[str] = dataclasses.field(default_factory=list)
+
+    def answer(self, *, names: bool = True) -> words.Answer:
+        """The fix check's answer, which the chat, the terminal and the tool say."""
+        assert self.fix is not None
+        return words.fix_check(self.fix.doc, None if self.comparison is None else self.comparison.doc, success=self.success, names=names,
+                               broke=None if self.broke is None else self.broke.doc, since=self.since)
+
+    def parts(self, answer: words.Answer) -> list[tuple[str | None, str | None, list[str]]]:
+        """The answer's lines in their parts, each with the word that leads it and its tool:
+        whether the scenarios are back leads with the check's own name, and each part under it with
+        its tool's word, Trace's for the first and Prove's for the second. After a run the cap
+        stopped no verdict's word leads any."""
+        theirs = words.verdict(self.comparison.doc).word if self.comparison is not None else None
+        out: list[tuple[str | None, str | None, list[str]]] = []
+        for line in answer.lines:
+            lead = "stopped" if answer.word == "stopped" else FIX_CHECK if line.about == "again" else \
+                answer.word if line.tool == "Trace" else theirs if line.tool == "Prove" else None
+            if not out or out[-1][:2] != (lead, line.tool):
+                out.append((lead, line.tool, []))
+            out[-1][2].append(line.text)
+        return out
 
 
 def fix_check(api: Api, system: str, name: str | None = None) -> Fix:
     """A fix check by its name or id, or, with none named, the newest the server lists.
-    It asks the system's fix list, the fix's record and its comparison, and, for a fix that made
-    recordings and no comparison, the setup."""
+    It asks the system's fix list, the fix's record, its comparison and the one of the change it is
+    for, and, for a fix that made recordings and no comparison, the setup. Where the folder does not
+    stand as the fix left it, it asks whether a change was measured after it, and what it edited."""
     if name is None:
         listed = need(api.fixes(system))
         items = listed.get("items") if isinstance(listed.get("items"), list) else []
@@ -175,6 +207,14 @@ def fix_check(api: Api, system: str, name: str | None = None) -> Fix:
     comparison = fix.get("comparison")
     held = api.comparison(comparison) if isinstance(comparison, str) and comparison else None
     made = Fix(fix, held if held is not None and held.ok else None)
+    source = fix.get("failing_from")
+    of, run = (source.get(key) for key in ("name", "run")) if isinstance(source, Mapping) else (None, None)
+    # A fix is planned from a change or from a run alone, whose name is the run's own.
+    if made.comparison is not None and isinstance(of, str) and of and of != run:
+        broke = api.comparison(of)
+        made.broke = broke if broke is not None and broke.ok else None
+    if made.comparison is not None:
+        made.since = _since(api, system, made.comparison.doc)
     if made.comparison is None and fix.get("recorded"):
         made.success = success_outcome(api, system)
     return made
@@ -194,11 +234,142 @@ class Verdict:
     pairs: Reply | None = None
     pair_items: list[Any] = dataclasses.field(default_factory=list)
     baseline: Reply | None = None
+    beside: Beside = dataclasses.field(default_factory=lambda: Beside())
+
+    def answer(self, *, names: bool = True) -> words.Answer:
+        """The change's own answer, which every surface on this machine says."""
+        assert self.comparison is not None
+        return words.change(self.comparison.doc, names=names, check=None if self.check is None else self.check.doc, **self.beside.said())
 
 
-def verdict(api: Api, system: str, change: str | None, *, check: bool = True, pairs: bool = True) -> Verdict:
-    """The system's comparisons, then the change chosen, its check and its rows for the seeds of
-    its conversations; the baseline when no change has been measured."""
+@dataclasses.dataclass
+class Beside:
+    """What a change's answer says that is not in its own document: the files edited since it was
+    measured, the changes before it, newest first, and whether the demo's command made its run."""
+
+    since: list[str] = dataclasses.field(default_factory=list)
+    earlier: list[Any] = dataclasses.field(default_factory=list)
+    own: bool = False
+
+    def said(self) -> dict[str, Any]:
+        return {"since": self.since, "earlier": self.earlier, "own": self.own}
+
+
+def earlier_changes(comparison: Any, listed: list[Mapping[str, Any]], read: Callable[[str], Any]) -> list[Any]:
+    """The changes before this one that say whether a scenario is back, newest first, each asked
+    for by its name. None is asked for where a scenario got worse in this one, and none past the
+    last that could have made one worse or past the one every scenario is found in."""
+    at = next((n for n, one in enumerate(listed) if one.get("name") == _named(comparison)), None)
+    if at is None or not words.could_be_back(comparison):
+        return []
+    waiting, out = list(listed[at + 1:]), []
+    while any(one.get("verdict") in ("worse", "trade") for one in waiting) and words.open_in(comparison, out):
+        then = read(str(waiting.pop(0).get("name")))
+        if then is not None:
+            out.append(then)
+    return out
+
+
+def _since(api: Api, system: str, comparison: Any) -> list[str]:
+    """`edited_since` for a comparison read by its name alone: the system's changes are asked for
+    only where the folder does not stand as its run left it."""
+    from poisson_labs.client import folder_of
+
+    folder = folder_of(system)
+    if folder is None or not _moved_on(comparison, folder):
+        return []
+    try:
+        _, listed = listed_changes(api, system)
+    except Refused:
+        return []
+    return edited_since(comparison, listed, folder, lambda: _kept(api, comparison))
+
+
+def _kept(api: Api, comparison: Any) -> Any:
+    """The files of the edit kept with a comparison, or `None` where none can be read."""
+    reply = api.diff(str(_named(comparison)))
+    return reply.doc.get("files") if reply is not None and reply.ok and isinstance(reply.doc, Mapping) else None
+
+
+def _moved_on(comparison: Any, folder: Path) -> bool:
+    """Whether a change measured the system's folder itself, and the folder no longer stands as
+    that run left it."""
+    from poisson_labs.server import _measured
+
+    runs = comparison.get("runs") if isinstance(comparison, Mapping) else None
+    after = (runs.get("after") if isinstance(runs, Mapping) else None) or {}
+    arm = comparison.get("arm") if isinstance(comparison, Mapping) else None
+    if not isinstance(arm, Mapping) or arm.get("kind") != "working_tree" or not all(after.get(key) for key in _measured.NEEDED):
+        return False
+    return not _measured.stands(dict(after), folder)
+
+
+def edited_since(comparison: Any, listed: list[Mapping[str, Any]], folder: Path | None, kept: Callable[[], Any]) -> list[str]:
+    """The files edited in the system's folder since a change was measured, for the newest change
+    listed, where what it measured was the folder itself. `kept` reads the edit kept with it, and is
+    asked only where the folder does not stand as that run left it."""
+    from poisson_labs.server import _edits
+
+    newest = bool(listed) and listed[0].get("name") == _named(comparison)
+    if folder is None or not newest or not _moved_on(comparison, folder):
+        return []
+    runs = comparison["runs"]
+    return _edits.since(folder, dict(runs["after"]), (runs.get("before") or {}).get("commit"), kept())
+
+
+def demo_own(plan: Any) -> bool:
+    """Whether a plan is one `poisson demo` makes and starts itself on a demo system: the command's
+    own baseline or comparison, with no key to use and nothing to pay. The dashboard's `demoOwn` is
+    the same rule."""
+    if not isinstance(plan, Mapping) or plan.get("made_by") != "cli" or plan.get("kind") not in ("baseline", "compare"):
+        return False
+    try:
+        free = plan.get("estimate_usd") not in (None, "") and Decimal(str(plan["estimate_usd"])) == 0
+    except ArithmeticError:
+        return False
+    return free and not plan.get("keys")
+
+
+def ended(api: Api, system: str, comparison: Any, *, names: bool = True) -> words.Answer:
+    """The answer for the change a job just measured, by its comparison's document. The system's
+    changes are asked for only where a scenario could be back, or where the folder has moved on:
+    another change can be newer than the one whose job ended last."""
+    from poisson_labs.client import folder_of
+
+    listed = [comparison]
+    folder = folder_of(system)
+    if words.could_be_back(comparison) or (folder is not None and _moved_on(comparison, folder)):
+        try:
+            _, listed = listed_changes(api, system)
+        except Refused:
+            pass
+    return words.change(comparison, names=names, **beside(api, system, comparison, listed).said())
+
+
+def beside(api: Api, system: str, comparison: Any, listed: list[Mapping[str, Any]]) -> Beside:
+    """What is known beside a change's document. Each call is made only where its answer could be
+    said, and one that is not answered says nothing."""
+    from poisson_labs.client import folder_of
+
+    def doc(reply: Reply | None) -> Any:
+        return reply.doc if reply is not None and reply.ok else None
+
+    started = comparison.get("started") if isinstance(comparison, Mapping) else None
+    plan = started.get("plan") if isinstance(started, Mapping) else None
+    own = isinstance(comparison.get("demo"), Mapping) and isinstance(plan, str) and demo_own(doc(api.plan(plan)))
+    return Beside(since=edited_since(comparison, listed, folder_of(system), lambda: _kept(api, comparison)),
+                  earlier=earlier_changes(comparison, listed, lambda name: doc(api.comparison(name))), own=own)
+
+
+def _named(comparison: Any) -> str | None:
+    held = comparison.get("name") if isinstance(comparison, Mapping) else None
+    return held if isinstance(held, str) else None
+
+
+def verdict(api: Api, system: str, change: str | None, *, check: bool = True, pairs: bool = True, more: bool = True) -> Verdict:
+    """The system's comparisons, then the change chosen, its check, its rows for the seeds of its
+    conversations, and what is known beside its document (`more`); the baseline when no change has
+    been measured."""
     _, listed = listed_changes(api, system)
     name = change_name(listed, change)
     if name is None:
@@ -210,6 +381,8 @@ def verdict(api: Api, system: str, change: str | None, *, check: bool = True, pa
     if pairs:
         first, made.pair_items = api.pairs(held)
         made.pairs = need(first)
+    if more:
+        made.beside = beside(api, system, made.comparison.doc, listed)
     return made
 
 

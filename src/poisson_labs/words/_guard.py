@@ -358,9 +358,13 @@ def _guard(sentences: Sequence[str], answer: Any, *, numbers: bool) -> Guarded:
     if not 1 <= len(given) <= 2 or not all(_plain(sentence) for sentence in given):
         return Guarded(shown=None, reason=reasons[1])
     held = _Held(getattr(answer, "allowed", None))
+    # A line of the answer itself, word for word, says what the answer says: "at least 4 times in 5"
+    # in the limit's own sentence is no bound a model made up.
+    own = {line.text for line in getattr(answer, "lines", ())} if numbers else set()
     failed: set[int] = set()
     for sentence in given:
-        failed |= _failing(sentence, held, numbers=numbers)
+        if sentence not in own:
+            failed |= _failing(sentence, held, numbers=numbers)
     if failed:
         # The first failing check's phrase, over all the sentences. The whole is dropped.
         return Guarded(shown=None, reason=reasons[min(failed)])
@@ -370,8 +374,8 @@ def _guard(sentences: Sequence[str], answer: Any, *, numbers: bool) -> Guarded:
 def guard(sentences: Sequence[str], answer: Any) -> Guarded:
     """Whether a model's sentences may be shown under `answer`.
 
-    When every check holds, `shown` is the sentences exactly as given. When any fails, `shown`
-    is `None`: the whole of what the model wrote is dropped, never cut or repaired, and
+    When every check holds, `shown` is the sentences exactly as given, and a line of the answer's
+    own, quoted word for word, is held to none of them. When any fails, `shown` is `None`: the whole of what the model wrote is dropped, never cut or repaired, and
     `reason` is the first failing check's phrase, for the guard's note."""
     return _guard(sentences, answer, numbers=True)
 
