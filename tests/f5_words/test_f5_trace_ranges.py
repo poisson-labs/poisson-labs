@@ -151,3 +151,56 @@ def test_a_models_sentence_may_repeat_the_range_and_the_size_and_no_other() -> N
         assert guard((sentence,), held).shown, guard((sentence,), held)
     for sentence in ("The range still reaches a 1.5-fold rise.", "The range is 0.84 to 1.53 times the baseline's.", "Trace found no significant difference."):
         assert not guard((sentence,), held).shown, sentence
+
+
+CONTRADICTORY = {
+    "no difference, and a rise past the size asked": (r.NO_DIFFERENCE, {"hazard_ratio_hi": 2.5}),
+    "no difference, and a fall past the size asked": (r.NO_DIFFERENCE, {"hazard_ratio_lo": 0.4}),
+    "no difference, and no upper end": (r.NO_DIFFERENCE, {"hazard_ratio_hi": None}),
+    "no difference, and a range from 0": (r.NO_DIFFERENCE, {"hazard_ratio_lo": 0}),
+    "a size asked that is no change": (r.NO_DIFFERENCE, {"max_mde_hr": 1, "hazard_ratio_lo": 1, "hazard_ratio_hi": 1}),
+    "a size asked that is under 1": (r.REACHES_EITHER, {"max_mde_hr": 0.5}),
+    "the ends the wrong way round": (r.NO_DIFFERENCE, {"hazard_ratio_lo": 1.4, "hazard_ratio_hi": 0.8}),
+    "the ends of a difference the wrong way round": (r.MORE_OFTEN, {"hazard_ratio_lo": 1.98, "hazard_ratio_hi": 1.14}),
+    "a lower end under 0": (r.REACHES_A_FALL, {"hazard_ratio_lo": -0.5}),
+    "both ends under 0": (r.REACHES_A_FALL, {"hazard_ratio_lo": -2.0, "hazard_ratio_hi": -1.0}),
+    "a difference, its counts one way and its range the other": (r.MORE_OFTEN, {"hazard_ratio_lo": 0.14, "hazard_ratio_hi": 0.5}),
+    "fewer failures by the counts, and more by the range": (r.LESS_OFTEN, {"hazard_ratio_lo": 1.14, "hazard_ratio_hi": 1.98}),
+    "a count under 0": (r.MORE_OFTEN, {"observed_a": -5.0}),
+    "a p over 1": (r.MORE_OFTEN, {"p": 1.4}),
+    "a p under 0": (r.MORE_OFTEN, {"p": -0.1}),
+    "a p that is no number": (r.NO_DIFFERENCE, {"p": "0.5"}),
+    "a level of 95": (r.NO_DIFFERENCE, {"hazard_ratio_level": 95}),
+    "a level of 0": (r.MORE_OFTEN, {"hazard_ratio_level": 0}),
+    "a level that is no number": (r.REACHES_A_RISE, {"hazard_ratio_level": "95%"}),
+    "no variance, and a range": (r.NO_VARIANCE, {"hazard_ratio_lo": 1.5, "hazard_ratio_hi": 2.5}),
+    "no variance, and a p over 1": (r.NO_VARIANCE, {"p": 3}),
+}
+
+
+@pytest.mark.parametrize("case", list(CONTRADICTORY))
+def test_a_document_that_contradicts_itself_is_not_read(case: str) -> None:
+    """Its word, its range, its counts and the size asked do not go together: no part is said."""
+    held, changed = CONTRADICTORY[case]
+    said = answer({**held, **changed})
+    assert t.said(said) == [t.NEWER_VERSION] and said.word is None and said.allowed.verdict_words == ()
+
+
+@pytest.mark.parametrize("changed", [{"verdict": "different", "direction": d.EARLIER, "p": 1.4}, {"verdict": "no significant difference", "p": -0.2},
+                                     {"mde_hazard_ratio": 1.2, "max_mde_hr": 1.5}, {"mde_hazard_ratio": 1.5, "max_mde_hr": 1.5}])
+def test_nor_is_one_that_does_not_say_what_decided_it(changed: dict[str, Any]) -> None:
+    """A p that is none; and a run too small for a size that it could have detected."""
+    assert t.said(answer({**d.trace_comparison(), **changed})) == [t.NEWER_VERSION]
+
+
+@pytest.mark.parametrize(("low", "high", "asked", "said"), [
+    (0.66666666, 1.2, 1.5, "0.66666666 to 1.20 times the baseline's, still reaches a 1.5-fold fall."),
+    (0.8, 1.5000000001, 1.5, "0.80 to 1.5000000001 times the baseline's, still reaches a 1.5-fold rise."),
+    (1e-9, 1.2, 1.5, "0.000000001 to 1.20 times the baseline's, still reaches a 1.5-fold fall."),
+    (0.8, 1.5000000000000002, 1.5, "0.80 to 1.5000000000000002 times the baseline's, still reaches a 1.5-fold rise."),
+    (1e-30, 1.2, 1.5, f"0.{'0' * 29}1 to 1.20 times the baseline's, still reaches a 1.5-fold fall."),
+])
+def test_an_end_is_never_written_on_the_other_side_of_the_size_asked(low: float, high: float, asked: float, said: str) -> None:
+    """However near to it: the end has the digits that Trace's own number has."""
+    line = traces_line(r.ranged("too small to tell", "range", low, high, asked=asked))
+    assert line == f"Trace: too small to tell. The 95% range of the per-step failure rate, {said}"

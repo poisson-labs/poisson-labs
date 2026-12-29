@@ -90,22 +90,29 @@ def _past(low: float, high: float | None, asked: float) -> tuple[bool, bool]:
 
 def _end(value: float, asked: float | None) -> str:
     """An end of a range, to two decimals. It has more where two would put it on another side of
-    0, of 1 or of the size asked than Trace's own number is on."""
+    0, of 1 or of the size asked than Trace's own number is on, up to every digit of it."""
     def side(end: float) -> tuple[bool, ...]:
         return end > 0, end > 1, end < 1, *(() if asked is None else _past(end, end, asked))
 
-    return next((shown for shown in (f"{value:.{places}f}" for places in range(2, 8)) if side(float(shown)) == side(value)), f"{value:.2f}")
+    return next((shown for shown in (f"{value:.{places}f}" for places in range(2, 8)) if side(float(shown)) == side(value)),
+                f"{Decimal(repr(value)):f}")
 
 
 def _counted_way(held: Any) -> str | None:
     """Which way the failures went, by Trace's counts: fewer in the baseline than Trace expected of
     it is more often in the change. Counts that differ by the rounding of a sum are level."""
     observed, expected = (number(get(held, key)) for key in ("observed_a", "expected_a"))
-    if observed is None or expected is None:
+    if observed is None or expected is None or observed < 0 or expected < 0:
         return None
     if math.isclose(observed, expected, rel_tol=1e-12):
         return text.COUNTS_LEVEL
     return text.FAILS_MORE if observed < expected else text.FAILS_LESS
+
+
+def _none_or(held: Any, key: str, low: float, high: float) -> bool:
+    """Whether a figure is absent or null, or a number from `low` to `high`."""
+    value = number(get(held, key))
+    return get(held, key) is None if value is None else low <= value <= high
 
 
 def _range_line(held: Mapping[str, Any]) -> str | None:
@@ -113,23 +120,32 @@ def _range_line(held: Mapping[str, Any]) -> str | None:
     conversations did, or, where it is null, the test had nothing to go on. `None` where the
     document's parts do not go together, so that nothing is guessed."""
     phrase, decided = string(get(held, "verdict")), string(get(held, "decided_by"))
+    if not _none_or(held, "p", 0, 1) or not _none_or(held, "hazard_ratio_level", 0, 1) or get(held, "hazard_ratio_level") in (0, 1):
+        return None
     if phrase == "too small to tell" and get(held, "decided_by") is None:
-        return text.TRACE_NO_VARIANCE
+        # With nothing to go on there is no range either.
+        return text.TRACE_NO_VARIANCE if get(held, "hazard_ratio_lo") is None and get(held, "hazard_ratio_hi") is None else None
     template = text.TRACE_RANGED.get((phrase, decided))
     low, high, level, p = (number(get(held, key)) for key in ("hazard_ratio_lo", "hazard_ratio_hi", "hazard_ratio_level", "p"))
     # An upper end of null is Trace's word for none. One that is missing, or no number, is not.
     if template is None or low is None or (high is None and held.get("hazard_ratio_hi", "") is not None):
         return None
     low, high = float(low), None if high is None else float(high)
+    if low < 0 or (high is not None and high < low):
+        return None
     asked = size = None
     if phrase == "different":
         way = None if p is None else _counted_way(held)
+        if (way == text.FAILS_MORE and high is not None and high <= 1) or (way == text.FAILS_LESS and low >= 1):
+            return None
     else:
         given = number(get(held, "max_mde_hr"))
-        if given is None:
+        if given is None or given <= 1:
             return None
         asked, size = float(given), f"{Decimal(str(given)).normalize():f}"       # as it was given: 1.5, and 2 for 2.0
         way = text.REACHES.get(_past(low, high, asked))
+        if phrase == "no significant difference" and way is not None:
+            return None
     if way is None and "{way}" in template:
         return None
     if high is None:
@@ -150,6 +166,8 @@ def _trace_line(compare: Any) -> str | None:
     if isinstance(held, Mapping) and "decided_by" in held:
         return _range_line(held)
     p, ratio, asked = (number(get(held, key)) for key in ("p", "mde_hazard_ratio", "max_mde_hr"))
+    if not _none_or(held, "p", 0, 1):
+        return None
     if phrase == "different":
         direction = string(get(held, "direction")) or ""
         way = "earlier" if "earlier in B" in direction else "later" if "later in B" in direction else None
@@ -158,7 +176,7 @@ def _trace_line(compare: Any) -> str | None:
         return text.TRACE_DIFFERENT.format(direction=way, p=fmt("q", p))
     if phrase == "no significant difference" and p is not None and ratio is not None:
         return text.TRACE_NO_DIFFERENCE.format(p=fmt("q", p), hr=fmt("ratio", ratio))
-    if phrase == "too small to tell" and ratio is not None and asked is not None:
+    if phrase == "too small to tell" and ratio is not None and asked is not None and ratio > asked:
         return text.TRACE_TOO_SMALL.format(hr=fmt("ratio", ratio), asked=fmt("ratio", asked))
     return None
 
