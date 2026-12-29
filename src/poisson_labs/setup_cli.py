@@ -1613,6 +1613,8 @@ def _found(lab: lab_client.Lab, job: dict[str, Any]) -> tuple[list[str], list[st
     kind, name, system = result.get("kind"), result.get("name"), job.get("system")
     if not isinstance(name, str) or not isinstance(system, str):
         return None
+    if kind == "recording":
+        return [], _next(f"/pin {name}")    # one conversation, recorded for a pinned test
     api = client.Through(lab)
     parts: list[tuple[str | None, str | None, list[str]]] = []
     try:

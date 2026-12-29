@@ -113,12 +113,11 @@ LEFT_OUT = "{scenarios} that did not resolve {were} left out, as you asked."
 COMMIT_LINE = "{baseline} ran on {theirs}, not {ours}: what changed between them is counted here too."
 CAP_NO_COMPARISON = "Stopped at the cap before both sides had run. There is no answer."
 NEXT_PIN = "/pin {fix}"
-NEXT_PLAN_PIN = "/plan pin {fix} --scenario {scenario}"
 NEXT_PLAN_FIX = "/plan fix --from {selecting} --detect {points}"
 OLD_SIZE = " --old-size {repeats}"
 NEXT_WHERE_RUN = "/where {scenario} --run {run}"
 # The reference form's next steps name the MCP server's tools, and hold references, never names.
-NEXT_PIN_REF = "pin for {fix}"
+NEXT_PIN_REF = "pin, from {fix}, scenario {scenario}, seed {seed}"
 NEXT_PLAN_PIN_REF = "plan, kind pin, for {fix}"
 NEXT_PLAN_FIX_REF = "plan, kind fix, failing_from {selecting}, max_mde {max_mde}"
 OLD_SIZE_REF = ", old_replicates {repeats}"
@@ -350,7 +349,8 @@ def _second_part(fix: Mapping[str, Any], comparison: Any, write: _Write, names: 
 
 def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, again: Sequence[Again], names: bool, success: str) -> str | None:
     """What comes next: where the conversations of a scenario that is still worse, or is not clearly
-    back, end; a pinned test after a change that resolved more often; the plan revised with
+    back, end; a pinned test after a change that resolved more often, from a conversation the fix
+    recorded resolving on the new side; the plan revised with
     Trace's number after *too small to tell*; else where the new side's runs end."""
     worse = [one.scenario for one in found(get(comparison, "prove")).of("worse")] if readable(comparison) else []
     look = worse or [one.scenario for one in again if one.state == NOT_CLEAR]
@@ -363,12 +363,11 @@ def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, again: Sequenc
     scenarios = [one for one in items(get(fix, "scenarios")) if isinstance(one, str)]
     points = points_asked(get(fix, "max_mde"))
     if word == "different" and direction == "failed less in new" and name is not None:
-        resolved = any(get(one, "side") == "new" and get(one, "outcome") == success for one in mappings(get(fix, "recorded")))
-        if resolved:
-            return NEXT_PIN.format(fix=clean(name)) if names else NEXT_PIN_REF.format(fix=write.fix(name))
-        if not names:
-            return NEXT_PLAN_PIN_REF.format(fix=write.fix(name))
-        return NEXT_PLAN_PIN.format(fix=clean(name), scenario=clean(scenarios[0])) if scenarios else None
+        resolved = next((one for one in mappings(get(fix, "recorded")) if get(one, "side") == "new" and get(one, "outcome") == success), None)
+        if resolved is not None and names:
+            return NEXT_PIN.format(fix=clean(name))
+        if resolved is not None:
+            return NEXT_PIN_REF.format(fix=write.fix(name), scenario=write.scenario(get(resolved, "scenario")), seed=clean(get(resolved, "seed")))
     repeats = count(get(get(get(fix, "trace"), "guidance"), "repeats"))
     if word == "too small to tell" and repeats is not None and selecting is not None and points is not None:
         if names:
