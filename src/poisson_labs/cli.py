@@ -56,7 +56,7 @@ poisson demo [--work FOLDER] [--no-open]
 poisson pin verify NAME [--path DIR]
 poisson results preview NAME
 poisson results format
-poisson results write --hunt NAME --to FOLDER
+poisson results write
 poisson mcp [--dir FOLDER] [--setup FILE]
 poisson mcp install --for claude-code | codex | cursor | generic
                     [--here NAME] [--repo NAME=FOLDER ...] [--accept] [--repair] [--skill] [--dir FOLDER]
@@ -81,7 +81,7 @@ poisson prove | trace | tasks | break | graph ...
   results       preview NAME prints the result record of one comparison, baseline or run: what
                 the lab would send for it if sending were on, built on this machine and sent
                 nowhere. format prints what that record holds. write puts the record of each run
-                of one Break hunt into a folder, each a file.
+                of one Break hunt into a folder, each a file: poisson results --help says how.
   mcp           serves the lab's tools to a coding agent. A coding agent starts it.
   mcp install   adds the lab's tools to a coding agent for this repo: downstream, systems, verdict,
                 where_runs_die, evidence, setup, plan, job, fix_check, pin and pins.
