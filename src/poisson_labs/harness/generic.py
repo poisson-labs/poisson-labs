@@ -361,12 +361,14 @@ class Patch:
 
 
 def _export(variables: Mapping[str, str]) -> Callable[[], None]:
-    """Set the variables and return what restores the environment."""
+    """Set the variables, held as the run's own, and return what restores the environment."""
     previous = {name: os.environ.get(name) for name in variables}
+    give_back = guard.hold(variables)
     for name, value in variables.items():
         os.environ[name] = value
 
     def restore() -> None:
+        give_back()
         for name, value in previous.items():
             if value is None:
                 os.environ.pop(name, None)
@@ -583,6 +585,7 @@ class GenericApp(AppWrapper):
         if framework.prepare is not None:
             framework.prepare(session)
         extend_sys_path(setup, setup.repo)
+        guard.hold_env_files()
         self._import_turn_file()
         self.entry = self._import_entry()
         seen.entry_from(split_symbol(self._entry_ref())[0])

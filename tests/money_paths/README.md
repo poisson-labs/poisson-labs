@@ -31,6 +31,7 @@ Keep the demo, `poisson-labs-demo`, installed for this folder.
 | `test_mp_dashboard_sources.py` | | the plan page lists each side's price basis |
 | `test_mp_dashboard_wording.py` | | the change page asks a paid model only when its button is pressed, once |
 | `test_mp_agent_env.py` | | `[agent] env`: the key-shaped variables an agent needs, and only those, reach it |
+| `test_mp_env_file_load.py` | | an agent that loads a `.env` file of its own, however it imports the loader, at import or in every conversation: the run's own settings stay as the run set them, and the rest of the file is loaded |
 | `test_mp_keychain.py` | | a plan and its job find a key in the macOS keychain alike |
 | `test_mp_cost_line.py` | | the chat's cost line prices each kind of cache token at its own rate |
 | `test_mp_measured_row.py` | | the `measured` row's price date covers all three models of the costliest conversation |
