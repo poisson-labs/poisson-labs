@@ -2,7 +2,8 @@
 
 A plan of two sides carries `estimate_sources`, one basis a side in the order of its `sides`.
 The page lists them under the estimate, each with its side's name. A plan with no such list (a
-plan of one side) shows none.
+plan of one side) shows none. The page also shows the plan's own line where a coding agent asked
+for a cap above the setup file's and the plan is held to the file's.
 """
 
 from __future__ import annotations
@@ -88,3 +89,14 @@ def test_a_plan_with_no_list_shows_none(dash: Dash, standin: Standin) -> None:
     assert page.locator('main [data-piece="basis"]').count() == 0
     page = plan_page(dash, standin, estimate_source=None, estimate_sources=None)
     assert page.locator('main [data-piece="basis"]').count() == 0
+
+
+HELD = "The cap asked for, $50.00, is above the $2.00 in poisson.toml, so this plan is held to $2.00."
+
+
+def test_a_plan_held_to_the_files_cap_says_so_on_its_page(dash: Dash, standin: Standin) -> None:
+    page = plan_page(dash, standin, cap_usd="2.00", says=[HELD, "Another line of the plan's."])
+    shown = d.words(page.locator("main").inner_text())
+    assert shown.count(HELD) == 1 and f"Cap {HELD}" in shown, shown
+    page = plan_page(dash, standin, cap_usd="2.00", says=["Another line of the plan's."])
+    assert "The cap asked for" not in d.words(page.locator("main").inner_text())

@@ -183,6 +183,18 @@ def test_pt_32_the_plan_tool_takes_kind_pin_and_starts_nothing(world: Any, tmp_p
     assert [j for j in world.api.items("/jobs") if j["kind"] == "pin"] == []
 
 
+def test_a_coding_agents_cap_above_the_files_is_brought_down_in_a_pin_plan(world: Any, tmp_path: Path) -> None:
+    """A pin plan too is held to the cap in poisson.toml, and says so in the plan and in the
+    tool's answer. A person's cap is taken as it is."""
+    file = world.planned(cap_usd=None)["cap_usd"]
+    asked = {"kind": "pin", "pin_of": {"comparison": SELECTING, "scenario": SCENARIO, "seed": SEED}, "cap_usd": "5000.00"}
+    [made] = f17.mcp_calls(world, world.tap(tmp_path / "tap-home"), ("plan", asked))
+    plan = world.api.get(f"/plans/{made.structured['lists']['name']}").must_be(200).json
+    [said] = [line for line in plan["says"] if line.startswith("The cap asked for, $5000.00, is above the $")]
+    assert plan["cap_usd"] == file and [line["sentence"] for line in made.structured["answer"]["lines"]].count(said) == 1, made.structured["answer"]
+    assert world.planned(cap_usd="5000.00")["cap_usd"] == "5000.00"
+
+
 # ---------------------------------------------------------------- PT.65
 
 @pytest.mark.waits(READS_ON)

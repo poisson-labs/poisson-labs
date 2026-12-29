@@ -376,6 +376,7 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     from . import _lab as labs
     from . import _production as production
     from . import _pins as pins
+    from . import _caps as caps
     from . import _holds as holds
     from . import _runs as runs
 
@@ -396,11 +397,10 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
     setup = lab.setup_of(folder)
     # The cap as sent, else the setup file's. With neither the plan has no cap: it is still
     # built and priced, and it is not ready.
-    cap: str | None = setup.cap_usd
-    if "cap_usd" in spec:
-        cap = spec["cap_usd"]
-        if not wire.is_money(cap):
-            raise wire.Refuse("bad_request", "cap_usd")
+    # A coding agent's is held to the file's.
+    if "cap_usd" in spec and not wire.is_money(spec["cap_usd"]):
+        raise wire.Refuse("bad_request", "cap_usd")
+    cap, cap_from, held_to = caps.settle(req.client, spec.get("cap_usd"), setup.cap_usd)
     try:
         registration = lab.registration(folder)
     except wire.Refuse:
@@ -558,12 +558,12 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran or None,
         made_by_name=spec.get("made_by_name"), setup_behind=None, same_conversations=None,
         pin_of={key: value for key, value in of.items() if key != "kind"},
-        sides=dry, says=[runs.REPLAY_LINE] if replay else calls.live_lines(lab, folder, setup, keys), recording=recording,
+        sides=dry, says=[*held_to, *([runs.REPLAY_LINE] if replay else calls.live_lines(lab, folder, setup, keys))], recording=recording,
     )
     # Where the cap came from is kept beside the plan: a revise of a plan that took the file's
     # cap takes the file's cap as it stands then.
     lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call,
-                       "cap_from": "request" if "cap_usd" in spec else "file"}
+                       "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock(), "call": req.call}

@@ -41,6 +41,7 @@ from . import _map as maps
 from . import _measured as measured
 from . import _result as results
 from . import _runner as runner
+from . import _caps as caps
 from . import _holds as holds
 from . import _runs as runs
 from . import _setup as setups
@@ -994,12 +995,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     # The cap as sent, else the file's: `[cap] usd` as typed; `[sweep] cap_usd` is no cap.
     # A cap that is sent is an amount, or the request is refused. With none sent and none in the
     # file the plan has no cap: it is still built and priced, and it is not ready, `no_cap`.
-    cap: str | None = setup.cap_usd
-    cap_from = "request" if "cap_usd" in spec else "file"
-    if "cap_usd" in spec:
-        cap = spec["cap_usd"]
-        if not wire.is_money(cap):
-            raise wire.Refuse("bad_request", "cap_usd")
+    # A coding agent's is held to the file's.
+    if "cap_usd" in spec and not wire.is_money(spec["cap_usd"]):
+        raise wire.Refuse("bad_request", "cap_usd")
+    cap, cap_from, held_to = caps.settle(req.client, spec.get("cap_usd"), setup.cap_usd)
     setup_state, setup_sentence = setup_held_back(lab, slug, folder, setup, cap)
     # A scenario the setup does not declare: no plan, of any kind. A
     # file that cannot be read declares none, and says nothing about the scenarios asked for:
@@ -1203,7 +1202,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # listed; a run on recorded replies calls none. A plan that calls a host of the agent's
         # own says the cap does not count it.
         hosts = setup.plan_hosts() if found is not None and not found.replay else []
-        says = list(found.says) if found is not None else []
+        says = [*held_to, *(found.says if found is not None else [])]
         if any(host["for"] == "tool" for host in hosts):
             says.append(runs.CAP_LINE)
         given = setup.agent_env() if found is not None and not found.replay else []
@@ -1664,15 +1663,21 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         # A pin plan is made again from its own `pin_of`, on the recording it named: a plan
         # that replays at $0 stays a replay when it is revised, and never becomes a live run.
         spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of", "recording")}
-    if spec.get("cap_usd") is None or old.get("cap_from") == "file":
-        # The plan had no cap, or its cap was the file's: the new one takes the file's as it
-        # stands now, so a cap lowered in the file is never outlived by the one a plan carried.
+    if caps.outlived(old.get("cap_from"), spec.get("cap_usd"), lab.setup_of(folder).cap_usd):
+        # The plan had no cap, its cap was the file's, or a coding agent asked for more than the
+        # file now says: the new one takes the file's as it stands now, so a cap lowered in the
+        # file is never outlived by the one a plan carried.
         spec.pop("cap_usd", None)
+    agents = old.get("cap_from") == caps.AGENT and "cap_usd" in spec and "cap_usd" not in data
     if old.get("all") is False and "scenarios" not in data:
         # The smaller comparison made again is the smaller one, unless the request says otherwise.
         spec["all"] = False
     spec.update(data)
     new = plan_from_file(lab, req, slug, folder, spec)
+    if agents:
+        # The cap carried over is still the coding agent's, whoever asked for the plan again.
+        lab.plans[new["name"]]["cap_from"] = caps.AGENT
+        lab.save_plan(new["name"])
     old["plan"]["replaced_by"] = new["name"]
     lab.save_plan(old["plan"]["name"])
     return 201, plan_answered(new, folder)

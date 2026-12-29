@@ -1680,6 +1680,8 @@
       && (line.startsWith("It runs your working tree, which has uncommitted changes in ") || line.startsWith("The baseline ran this same code: ")));
     const keyLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
       && (/: agreed \d{4}-\d{2}-\d{2}\.$/.test(line) || / is read from \.env, line \d+\.$/.test(line)));
+    // A coding agent asked for a cap above the setup file's, and the plan is held to the file's.
+    const capLine = (Array.isArray(plan.says) ? plan.says : []).find((line) => typeof line === "string" && line.startsWith("The cap asked for, "));
     const facts = band([
       ["conversations", "Conversations", progress && job.status !== "done" ? doneOf
         : plan.episodes === null || plan.episodes === undefined ? h("span", { class: "mut" }, "not known")
@@ -1691,6 +1693,7 @@
         plan.cap_usd === null || plan.cap_usd === undefined
           ? h("small", {}, " · ", plan.not_ready && plan.not_ready.reason === "no_cap" && plan.not_ready.sentence ? plan.not_ready.sentence : "no cap is set")
           : [h("small", {}, " · cap "), money(plan.cap_usd)])],
+      capLine ? ["cap", "Cap", h("span", { class: "wrap" }, capLine)] : null,
       // Where the estimate came from, for a plan of two sides: every side's basis, in the plan's order.
       Array.isArray(plan.estimate_sources) && plan.estimate_sources.length ? ["priced-from", "Priced from",
         h("ul", { class: "wrap plain", "data-piece": "basis" }, plan.estimate_sources.map((basis, i) => {
