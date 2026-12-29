@@ -792,6 +792,11 @@ def _where(asked: _Asked, given: Mapping[str, Any]) -> Result:
     compared = _get(doc, "compare", "comparison") if on_change and answered else None
     if isinstance(compared, Mapping):
         lists["trace_comparison"] = {key: compared.get(key) for key in ("verdict", "direction", "p", "mde_hazard_ratio", "max_mde_hr")}
+        if "decided_by" in compared:
+            # What decided it, and the range that did, only where Trace says so: an earlier Trace's
+            # range is beside a verdict its limit decided.
+            lists["trace_comparison"].update({key: compared[key] for key in ("decided_by", "hazard_ratio", "hazard_ratio_lo", "hazard_ratio_hi")
+                                              if key in compared})
     left_out = (("before", "where"), ("after", "where"), ("compare",)) if on_change else (("where",),)
     answer = asked.answer(f5)
     if step_items:

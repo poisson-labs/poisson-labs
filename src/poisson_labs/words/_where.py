@@ -10,6 +10,7 @@ with `_` is read.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
@@ -82,11 +83,73 @@ def _leaf(item: Any, step: int | None) -> Mapping[str, Any] | None:
     return next((leaf for leaf in leaves if get(leaf, "step") == step), None)
 
 
+def _past(low: float, high: float | None, asked: float) -> tuple[bool, bool]:
+    """Whether a range's upper end is past a rise of the size asked, and its lower end past a fall
+    of it, by the comparison Trace's verdict makes. An end that is open is past every size."""
+    return high is None or high > asked, low <= 0 or 1 / low > asked
+
+
+def _end(value: float, asked: float | None) -> str:
+    """An end of a range, to two decimals. It has more where two would put it on another side of
+    0, of 1 or of the size asked than Trace's own number is on."""
+    def side(end: float) -> tuple[bool, ...]:
+        return end > 0, end > 1, end < 1, *(() if asked is None else _past(end, end, asked))
+
+    return next((shown for shown in (f"{value:.{places}f}" for places in range(2, 8)) if side(float(shown)) == side(value)), f"{value:.2f}")
+
+
+def _counted_way(held: Any) -> str | None:
+    """Which way the failures went, by Trace's counts: fewer in the baseline than Trace expected of
+    it is more often in the change. Counts that differ by the rounding of a sum are level."""
+    observed, expected = (number(get(held, key)) for key in ("observed_a", "expected_a"))
+    if observed is None or expected is None:
+        return None
+    if math.isclose(observed, expected, rel_tol=1e-12):
+        return text.COUNTS_LEVEL
+    return text.FAILS_MORE if observed < expected else text.FAILS_LESS
+
+
+def _range_line(held: Mapping[str, Any]) -> str | None:
+    """The line of a comparison that says what decided it: the test did, the range did, or too few
+    conversations did, or, where it is null, the test had nothing to go on. `None` where the
+    document's parts do not go together, so that nothing is guessed."""
+    phrase, decided = string(get(held, "verdict")), string(get(held, "decided_by"))
+    if phrase == "too small to tell" and get(held, "decided_by") is None:
+        return text.TRACE_NO_VARIANCE
+    template = text.TRACE_RANGED.get((phrase, decided))
+    low, high, level, p = (number(get(held, key)) for key in ("hazard_ratio_lo", "hazard_ratio_hi", "hazard_ratio_level", "p"))
+    # An upper end of null is Trace's word for none. One that is missing, or no number, is not.
+    if template is None or low is None or (high is None and held.get("hazard_ratio_hi", "") is not None):
+        return None
+    low, high = float(low), None if high is None else float(high)
+    asked = size = None
+    if phrase == "different":
+        way = None if p is None else _counted_way(held)
+    else:
+        given = number(get(held, "max_mde_hr"))
+        if given is None:
+            return None
+        asked, size = float(given), f"{Decimal(str(given)).normalize():f}"       # as it was given: 1.5, and 2 for 2.0
+        way = text.REACHES.get(_past(low, high, asked))
+    if way is None and "{way}" in template:
+        return None
+    if high is None:
+        said = text.RANGE_FROM.format(low=_end(low, asked) if low > 0 else "0")
+    else:
+        said = (text.RANGE if low > 0 else text.RANGE_FROM_0).format(low=_end(low, asked), high=_end(high, asked))
+    return template.format(level="" if level is None else f"{float(level) * 100:.6g}% ", range=said, asked=size, way=way,
+                           p=None if p is None else fmt("q", p))
+
+
 def _trace_line(compare: Any) -> str | None:
     """Trace's comparison, in Trace's phrase and with Trace's own figures. `None` for a
-    phrase that is none of Trace's three, or a document that does not hold the line's figures."""
+    phrase that is none of Trace's three, or a document that does not hold the line's figures.
+
+    A document that does not say what decided it is an earlier Trace's, whose limit did."""
     held = get(compare, "comparison")
     phrase = get(held, "verdict")
+    if isinstance(held, Mapping) and "decided_by" in held:
+        return _range_line(held)
     p, ratio, asked = (number(get(held, key)) for key in ("p", "mde_hazard_ratio", "max_mde_hr"))
     if phrase == "different":
         direction = string(get(held, "direction")) or ""
@@ -169,7 +232,8 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
     row = get(worth, "row")
     seed = count(get(row, "seed"))
     lines: list[Line] = []
-    held_names: list[Any] = [scenario]
+    # The guard reads "1.5-fold" as a name, so the size Trace's line says is one the answer holds.
+    held_names: list[Any] = [scenario, *(word for word in (trace_line or "").split() if word.endswith("-fold"))]
     said_words: list[Any] = []
     rows: tuple[Row, ...] = ()
     next_: str | None = None
