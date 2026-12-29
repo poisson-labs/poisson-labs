@@ -7,6 +7,7 @@ them over one cell, with the words Prove would give it.
 from __future__ import annotations
 
 import copy
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -291,3 +292,15 @@ def test_also_is_not_said_of_a_move_on_another_outcome() -> None:
     lay(held, "unresolved", "refund", 73, 110, "worse", counts=True)
     lay(held, "resolved", "cancel", 109, 95, "worse")
     assert lines(t.lab().verdict(say(held, "worse")), "unclear") == ["resolved fell on cancel, but not clearly enough to count as worse."]
+
+
+# --- a pull request's status ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("limit", ["unknown", "", "0.17", float("nan"), float("inf"), Decimal("NaN"), True, [], {}], ids=repr)
+def test_a_status_leaves_out_a_limit_that_is_no_finite_number(limit: Any) -> None:
+    """As the answer does, which has no line for it."""
+    held = quiet()
+    held["prove"]["by_event"]["resolved"]["max_mde_unchanged"] = limit
+    assert t.lab().status_line(held) == "no significant change: 4 scenarios"
+    assert lines(t.lab().verdict(held), "limit") == []

@@ -20,7 +20,7 @@ from ._found import Mover, found, join
 from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
-from ._refs import figures, success_of, things
+from ._refs import figures, number, success_of, things
 
 #: The lab's bound on a status description.
 LIMIT = 140
@@ -197,7 +197,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     word first, how many scenarios moved and on which outcome where it is not the comparison's own,
     the first of them in a bracket, the conversations lost to errors, and how many scenarios were
     not run. Where nothing moved, or the run was too small to tell, the limit is part of the answer
-    and is said, rounded up as `limit_sentence` gives it; with no limit to state and unchanged
+    and is said, rounded up as `limit_sentence` gives it, where it is a number; with no limit to state and unchanged
     scenarios that have none, their count is.
 
     `None` for a comparison with no verdict, one stopped at the cap, a word that is not one of
@@ -219,9 +219,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
         return f"{word}{NO_SUCCESS}" if get(prove, "by_event") else None  # only `app_error` is held
     if not held.scenarios:
         return None
-    limit = held.panel.get("max_mde_unchanged")
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float, str, Decimal))):
-        return None
+    limit = number(held.panel.get("max_mde_unchanged"))
 
     lost = sum(one.before + one.after for one in held.lost if not one.gone)
     tail = f"; {fmt('count', len(held.gone))} gave no result" if held.gone else ""
