@@ -40,6 +40,9 @@ from . import _wire as wire
 API = "/api/v1"
 FILES = "/_dashboard"
 STOP_PATH = "/_server/stop"
+#: Stop only when no job waits or runs, which the server alone can tell. A server that does not
+#: know this path answers 404 and stops nothing.
+STOP_IF_IDLE_PATH = "/_server/stop-if-idle"
 STOP_SCHEMA = "poisson.lab.stop/1"
 MAX_BODY = 8 * 1024 * 1024
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
@@ -287,8 +290,9 @@ class App:
 
     def stop(self, method: str, path: str, headers: Any) -> Answer:
         """`POST /_server/stop`: the token, the `cli` client word and nothing else. Never a
-        session cookie."""
-        if method != "POST" or path != STOP_PATH:
+        session cookie. `POST /_server/stop-if-idle` asks the same of a server with no job
+        waiting or running; one that has a job answers 409, and goes on."""
+        if method != "POST" or path not in (STOP_PATH, STOP_IF_IDLE_PATH):
             raise wire.Refuse("not_in_this_version")
         given = headers.get("Authorization")
         if given is None:
@@ -298,13 +302,15 @@ class App:
             raise wire.Refuse("bad_token")
         if headers.get("X-Poisson-Client") != "cli":
             raise wire.Refuse("not_allowed")
+        if path == STOP_IF_IDLE_PATH and not self.lab.worker.close_if_idle():
+            return _json(409, {"schema": STOP_SCHEMA, "stopped": False, "jobs_stopped": 0})
         stopped = self.lab.worker.close()
         return _json(200, {"schema": STOP_SCHEMA, "stopped": True, "jobs_stopped": stopped})
 
     def answered(self, status: int, target: str) -> None:
         """An answer has been sent. When it was the stop call's, the server closes now and not
         before: its process ends as soon as it has closed, sent answer or not."""
-        if status == 200 and self.on_stop is not None and urllib.parse.urlsplit(target).path == STOP_PATH:
+        if status == 200 and self.on_stop is not None and urllib.parse.urlsplit(target).path in (STOP_PATH, STOP_IF_IDLE_PATH):
             threading.Thread(target=self.on_stop, name="poisson-lab-stop-server", daemon=True).start()
 
     # ---- the dashboard's addresses

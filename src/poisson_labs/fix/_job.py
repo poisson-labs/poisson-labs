@@ -29,6 +29,7 @@ from poisson_labs.runs import _arms as arms
 from poisson_labs.runs import _core as core
 from poisson_labs.runs import _spec as specs
 from poisson_labs.runs import _store as stores
+from poisson_labs.server import _approved as approved
 from poisson_labs.server import _edits as edits
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
@@ -121,7 +122,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     setup = setups.read(folder) if folder is not None else None
     if folder is None or setup is None:
         return _failed(worker, held, "setup_invalid", "The system's folder holds no poisson.toml.")
-    baseline = lab.baseline_job(slug)
+    baseline = approved.baseline(lab, plan)
     if baseline is None or not baseline.get("runs"):
         return _failed(worker, held, "no_baseline", "This system has no baseline to compare against.")
     base = baseline["runs"][0]
@@ -170,6 +171,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     progress = dict(job["progress"])
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
+    limits: list[str] = []            # what a side's conversations stopped at their limit say
 
     def sweep(side: str, code: Path, exported: str | None, picked: list[str] | None, cap_text: str) -> Ending | None:
         """One side's sweep, from its sweep file to its sealed tapes: on the commit `exported`, or
@@ -231,6 +233,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
                 before = set()
             if name in worker.stopping:
                 return "stopped", {"stop_reason": "person"}, "Stopped before Prove started."
+            if (moved := worker.no_longer_approved(held)) is not None:
+                return moved  # type: ignore[no-any-return]
             try:
                 # The gateway keeps `env`, keys and all; Prove and the agent's processes get none.
                 child = subprocess.Popen([tools.find(tools.PROVE), *args], cwd=str(code), preexec_fn=tools.own_group,  # noqa: S603
@@ -309,6 +313,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
             lab.log(name, line)
         if (limited := jobs.call_limit(rows)) is not None:
             lab.log(name, limited)
+            limits.append(limited)
         # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         if record and run_id is not None:
             seal(worker, name, recorder, tapes, store, str(run_id), rows)
@@ -415,7 +420,8 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
 
     from poisson_labs.server import _fixes
 
-    return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("fix", held), "name": name}}, "The fix check finished."))
+    return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("fix", held), "name": name,
+                                      **jobs.notes(held, limits[0] if limits else None)}}, "The fix check finished."))
 
 
 def session_close(session: Any) -> None:

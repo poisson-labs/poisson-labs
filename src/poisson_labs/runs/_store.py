@@ -121,6 +121,8 @@ def facts(store: Path, runs: Iterable[tuple[str, datetime]], make: Any) -> list[
 PROVIDER_FAULTS = ("ProviderFailed", "CustomerCallError")
 #: The error of a conversation whose agent made more model calls than `[sweep] horizon` allows.
 CALL_LIMIT = "CallCap"
+#: The outcome of the same conversation where the setup file declares it.
+CALL_CAP = "call_cap"
 
 
 def left_out(found: Iterable[dict[str, Any]], side: str | None = None) -> list[str]:
@@ -155,12 +157,16 @@ def left_out(found: Iterable[dict[str, Any]], side: str | None = None) -> list[s
 
 def call_limit(row: dict[str, Any]) -> int | None:
     """The limit on an agent's model calls (`[sweep] horizon`) that this conversation was stopped
-    at, or `None` for one that was not."""
+    at, or `None` for one that was not. Such a conversation ends in the outcome `call_cap` where
+    the setup file declares one, and in the system's own error otherwise. One that a rule of the
+    file gave that outcome was not stopped."""
     meta = row.get("meta")
     lab = meta.get("lab") if isinstance(meta, dict) else None
-    error = lab.get("error") if isinstance(lab, dict) else None
+    held = lab if isinstance(lab, dict) else {}
+    error = held.get("error")
+    stopped = (isinstance(error, dict) and error.get("type") == CALL_LIMIT) or (row.get("outcome") == CALL_CAP and held.get("rule") is None)
     limit = row.get("horizon")
-    if not isinstance(error, dict) or error.get("type") != CALL_LIMIT or not isinstance(limit, (int, float)):
+    if not stopped or isinstance(limit, bool) or not isinstance(limit, (int, float)):
         return None
     return int(limit)
 

@@ -123,8 +123,9 @@ def _core_files(tree: Path, setup: str | bytes, *, store: Path | None, repo: str
     installed = environments.in_checkout(base, tree, names)
     names = [name for name in names if not environments.within(name, installed)]
     if store is not None:
+        # A store that holds the system's own folder is around the code, and no reason to leave it out.
         try:
-            inside = store.resolve().relative_to(base.resolve()).as_posix() + "/"
+            inside = None if tree.resolve().is_relative_to(store.resolve()) else store.resolve().relative_to(base.resolve()).as_posix() + "/"
         except ValueError:
             inside = None
         if inside is not None:

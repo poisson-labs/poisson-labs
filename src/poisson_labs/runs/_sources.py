@@ -342,10 +342,18 @@ class Files:
             here = at
         return End(here, kind, known)
 
+    def holds(self, path: str) -> bool:
+        """Whether a file is at a path: on the disk for a folder or a commit's copy, whatever git's
+        list still names, and in the commit for a commit."""
+        return self._is_file(self.follow(path))
+
+    def _is_file(self, end: End) -> bool:
+        return end.kind == FILE or (end.kind == OUTSIDE and os.path.isfile(os.path.join(self.base, end.at)))
+
     def file(self, path: str) -> str | None:
         """The listed file a path ends at, or `None` where no file is. Raises `Astray`."""
         end = self.follow(path)
-        if end.kind != FILE and not (end.kind == OUTSIDE and os.path.isfile(os.path.join(self.base, end.at))):
+        if not self._is_file(end):
             return None
         if end.kind == OUTSIDE or not end.known or end.at not in self._name_at:
             raise Astray(path)

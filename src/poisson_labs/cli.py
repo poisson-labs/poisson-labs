@@ -686,33 +686,52 @@ def _run_refusal(data: bytes, name: str, folder: str) -> dict[str, Any] | None:
 def _run_lacks(whole: Mapping[str, Any], system: str, folder: str, server: Mapping[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
     """What a run of this folder needs and does not find on this machine: the instrumentors with no
     package, as a plan gives them (`{names, next}`), and the names of the keys. A plan is held back
-    for the same two. A demo folder's recorded replies need no key. Where a key is gets looked at
-    and never its value; one that the running server finds is there, since a run is given its keys.
-    A look that cannot be made finds nothing missing."""
+    for the same two. Each is looked for by itself: a look that cannot be made finds nothing
+    missing, and takes nothing from what the other found."""
     try:
-        from pathlib import Path
-
-        from poisson_labs import demo
-        from poisson_labs.chat import _keys as keys
         from poisson_labs.server import _runs as runs
 
         capture = runs.capture_missing(whole)
-        if demo.of(Path(folder)) is not None:
-            return capture, []
-        harness, _ = runs.load_harness(Path(folder))
-        lacking = [name for name in runs.live_keys(harness) if keys.where(name, folder, os.environ) is None] if harness is not None else []
-        if lacking and server.get("state") == "running":
-            from urllib.parse import quote
-
-            from poisson_labs.server import client
-
-            lab = client.find("cli")
-            told = lab.get(f"/keys?system={quote(system, safe='')}", timeout=5.0) if lab is not None else None
-            found = [one.get("name") for one in told.body.get("keys") or [] if one.get("found") is True] if told is not None and told.ok else []
-            lacking = [name for name in lacking if name not in found]
-        return capture, lacking
     except Exception:  # noqa: BLE001 - doctor still answers without the look
-        return None, []
+        capture = None
+    try:
+        lacking = _keys_lacking(folder)
+    except Exception:  # noqa: BLE001 - doctor still answers without the look
+        return capture, []
+    if lacking and server.get("state") == "running":
+        found = _keys_the_server_finds(system)
+        lacking = [name for name in lacking if name not in found]
+    return capture, lacking
+
+
+def _keys_lacking(folder: str) -> list[str]:
+    """The keys a live run of this folder needs that this shell finds nowhere, by name. A demo
+    folder's recorded replies need none. Where a key is gets looked at and never its value."""
+    from pathlib import Path
+
+    from poisson_labs import demo
+    from poisson_labs.chat import _keys as keys
+    from poisson_labs.server import _runs as runs
+
+    if demo.of(Path(folder)) is not None:
+        return []
+    harness, _ = runs.load_harness(Path(folder))
+    return [name for name in runs.live_keys(harness) if keys.where(name, folder, os.environ) is None] if harness is not None else []
+
+
+def _keys_the_server_finds(system: str) -> set[str]:
+    """The keys a run of this system needs that the running server finds, by name: a run is given
+    the server's. None when it does not answer, so what this shell did not find stays not found."""
+    try:
+        from urllib.parse import quote
+
+        from poisson_labs.server import client
+
+        lab = client.find("cli")
+        told = lab.get(f"/keys?system={quote(system, safe='')}", timeout=5.0) if lab is not None else None
+        return {str(one["name"]) for one in told.body["keys"] if one["found"] is True} if told is not None and told.ok else set()
+    except Exception:  # noqa: BLE001 - whatever stops the answer, the server has said nothing
+        return set()
 
 
 def _elsewhere(name: str, folder: str) -> bool:

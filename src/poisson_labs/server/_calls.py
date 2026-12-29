@@ -30,6 +30,7 @@ from typing import Any
 
 from poisson_labs import __version__
 
+from . import _approved as approved
 from . import _contract as contract
 from . import _edits as edits
 from . import _files as files
@@ -44,6 +45,7 @@ from . import _runs as runs
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
+from ._approved import setup_digest
 
 #: The five kinds of arm, each planned and run.
 ARMS = runs.ARMS
@@ -324,20 +326,32 @@ def key_lines(folder: Path, keys: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def needed_keys(folder: Path, setup: setups.Setup) -> list[str]:
+    """The variables a live run of this system's own tree needs a key in: the model client's own,
+    then the one of its simulated customer's model and of each judge's. The client's alone for a
+    setup file that does not load."""
+    own = [setup.model_key] if setup.model_key is not None else []
+    harness, _ = runs.load_harness(folder)
+    try:
+        return list(dict.fromkeys([*own, *(runs.live_keys(harness) if harness is not None else [])]))
+    except Exception:  # noqa: BLE001 - a setup whose keys cannot be worked out needs the client's
+        return own
+
+
 def o5(lab: labs.Lab, req: Request) -> Any:
-    """The keys list. Asked for a system (`?system=NAME`), it is that system's own report: what a
-    plan made there finds for its run. Asked for none, it is one row for each key any system
+    """The keys list. Asked for a system (`?system=NAME`), it is that system's own report: every key
+    a live run of its own tree needs, and what a plan made there finds for its run. Asked for none, it is one row for each key any system
     needs, and a key is called found only when every system that needs it finds it: a folder's
     `.env` is that folder's alone, so a key held there is not found for the system beside it."""
     asked = req.one("system")
     if asked is not None:
         _, folder = lab.system(asked)
         setup = setups.read(folder)
-        return 200, {"schema": "poisson.api.keys/1", "keys": key_report(folder, setup) if setup is not None else []}
+        return 200, {"schema": "poisson.api.keys/1", "keys": key_report(folder, setup, needed_keys(folder, setup)) if setup is not None else []}
     rows: dict[str, list[dict[str, Any]]] = {}
     for folder in lab.folders().values():
         setup = setups.read(folder)
-        for key in key_report(folder, setup) if setup is not None else []:
+        for key in key_report(folder, setup, needed_keys(folder, setup)) if setup is not None else []:
             rows.setdefault(key["name"], []).append(key)
     keys = []
     for held in rows.values():
@@ -543,6 +557,7 @@ def engine_job(lab: labs.Lab, req: Request, kind: str, slug: str | None, asks: A
     """A job with no plan and no cap: a `propose` or `import` job, which calls an engine that is
     another module's, and the jobs the calls of contract 1.2 start (`_new`), each under
     the name its family gives it. `asks` is what the job was asked, kept for its runner."""
+    lab.worker.takes_jobs()
     name = lab.next_name(slug, kind) if name is None else name
     stamp = lab.stamp()
     record = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))
@@ -775,6 +790,7 @@ def o17(lab: labs.Lab, req: Request, system: str) -> Any:
             return o17(lab, req, system)        # an editor or a checkout wrote the file since it was read
         written = text.encode("utf-8")
         files.write_atomic(folder / files.SETUP_NAME, written)
+        approved.follow_setup(lab, slug, setup.sha256, wire.sha256_hex(written))
         if follows:
             lab.keep_registration(folder, setups.read_registration_or_none(folder), setup_sha256=wire.sha256_hex(written))
             setups.write_accepted(folder, written, only_if_kept=True)
@@ -973,22 +989,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         cap = spec["cap_usd"]
         if not wire.is_money(cap):
             raise wire.Refuse("bad_request", "cap_usd")
-    try:
-        record = lab.registration(folder)
-    except wire.Refuse:
-        record = None
-    # A file that does not validate, and a file no person has
-    # accepted as it stands, give a plan that is built and not ready.
-    # A plan with no cap says so before it says the file was not accepted: a file whose only
-    # fault is a missing cap is told what to do about it.
-    problems = setup.problems(slug)
-    # A conversation scenario with no persona or goal passes the check and accept, but the
-    # harness's loader refuses it at the run: the plan says so before it asks for the cap.
-    gap = None if problems else setup.scenario_gap(folder)
-    setup_state = "setup_invalid" if problems or gap is not None else "no_cap" if cap is None else \
-        "setup_unaccepted" if setups.is_unaccepted(setup, record) else None
-    # A `[[hosts]]` row that would send a key where it must not go is said in the plan itself.
-    host_problem = next((one["sentence"] for one in problems if str(one.get("key") or "").startswith(("hosts.", "agent."))), None)
+    setup_state, setup_sentence = setup_held_back(lab, slug, folder, setup, cap)
     # A scenario the setup does not declare: no plan, of any kind. A
     # file that cannot be read declares none, and says nothing about the scenarios asked for:
     # its plan is not ready for the file itself.
@@ -1041,6 +1042,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     scratch_was_there = scratch is not None and scratch.exists()
     not_ready, sweep, ran, episodes, estimate, source = None, None, None, None, None, None
     made_at: str | None = None
+    replicates: int | None = None
     found: runs.Look | None = None
     told: dict[str, Any] | None = None       # a reason that carries its own sentence and data
     measure: Any = None
@@ -1070,10 +1072,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # what the open harness and the arm refuse, then the baseline, Prove's dry run, the keys.
         if setup_state is not None:
             not_ready = setup_state
-            if host_problem is not None:
-                told = {"reason": "setup_invalid", "sentence": runs.SENTENCES["setup_invalid"].format(why=host_problem), "next": None}
-            elif gap is not None:
-                told = {"reason": "setup_invalid", "sentence": runs.SENTENCES["setup_invalid"].format(why=gap["sentence"]), "next": None}
+            if setup_sentence is not None:
+                told = {"reason": "setup_invalid", "sentence": setup_sentence, "next": None}
         elif found.reason is not None:
             not_ready, told = found.reason, runs.not_ready(found)
         elif not found.replay and (asked := hosts_held_back(lab, folder, setup, name)) is not None:
@@ -1222,6 +1222,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # Kept beside the plan, not in it: the job runs the baseline at this size, and a revised
         # plan asks for it again.
         lab.plans[name]["replicates"] = asked_replicates
+    if replicates is not None:
+        # And the size it was priced at, whichever way that was found: it is the size the job runs.
+        lab.plans[name]["size"] = replicates
     if smaller:
         # So is the choice of the smaller comparison: made again, it is still the smaller one.
         lab.plans[name]["all"] = False
@@ -1413,24 +1416,17 @@ def o20(lab: labs.Lab, req: Request, system: str) -> Any:
 
 
 def plan_from_file(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
-    """Make a plan and keep, beside it, the digest of the setup file it was made from: the
-    start reads the file again and starts nothing on a file that is no longer that one. The
-    file is read before the plan is worked out, so a file changed meanwhile is a changed file."""
-    before = setup_digest(folder)
+    """Make a plan and keep, beside it, the digests of the files it was made from: the start and
+    the plan's job read them again, and nothing runs on a file that is no longer that one. They
+    are read before the plan is worked out, so a file changed meanwhile is a changed file."""
+    before, scenarios = setup_digest(folder), runs.digests(folder)
     record = make_plan(lab, req, slug, folder, spec)
     held = lab.plans.get(record["name"])
     if held is not None and held["plan"] is record:
         held["setup_sha256"] = before
+        held["made_from"] = approved.made_from(folder, record, scenarios)
         lab.save_plan(record["name"])
     return record
-
-
-def setup_digest(folder: Path) -> str | None:
-    """The digest of the setup file's bytes as it stands, `None` for a file that is not there."""
-    try:
-        return wire.sha256_hex((folder / files.SETUP_NAME).read_bytes())
-    except OSError:
-        return None
 
 
 #: The kinds of plan contract 1.2 adds. Their plans are made and stored without the
@@ -1477,47 +1473,134 @@ def plan_answered(plan: dict[str, Any], folder: Path | None) -> dict[str, Any]:
 WAITS_FOR = ("capture_missing", "key_missing")
 
 
+def setup_held_back(lab: labs.Lab, slug: str, folder: Path, setup: setups.Setup, cap: str | None) -> tuple[str | None, str | None]:
+    """What the setup file itself holds a plan back for, and the sentence where it has one of its
+    own: a file that does not validate, no cap, a file no person has accepted as it stands."""
+    try:
+        record = lab.registration(folder)
+    except wire.Refuse:
+        record = None
+    # A file that does not validate, and a file no person has
+    # accepted as it stands, give a plan that is built and not ready.
+    # A plan with no cap says so before it says the file was not accepted: a file whose only
+    # fault is a missing cap is told what to do about it.
+    problems = setup.problems(slug)
+    # A conversation scenario with no persona or goal passes the check and accept, but the
+    # harness's loader refuses it at the run: the plan says so before it asks for the cap.
+    gap = None if problems else setup.scenario_gap(folder)
+    state = "setup_invalid" if problems or gap is not None else "no_cap" if cap is None else \
+        "setup_unaccepted" if setups.is_unaccepted(setup, record) else None
+    # A `[[hosts]]` row that would send a key where it must not go is said in the plan itself.
+    why = next((one["sentence"] for one in problems if str(one.get("key") or "").startswith(("hosts.", "agent."))), None)
+    if why is None and gap is not None:
+        why = gap["sentence"]
+    return state, None if why is None else runs.SENTENCES["setup_invalid"].format(why=why)
+
+
+def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setups.Setup, client: str | None, seen: dict[Any, Any],
+                  keys: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What holds a stored plan back as things stand: `not_ready` as a plan made now would say it,
+    or `None`. Every check of a new plan whose answer can have moved is asked, in a new plan's order.
+    Those that are left out read only what the plan was made from, which is held to be the same
+    first: Prove's dry run, and what the finished conversations measured by the plan's own time."""
+    plan = held["plan"]
+    slug, kind, name, cap, estimate = plan["system"], plan["kind"], plan["name"], plan.get("cap_usd"), plan.get("estimate_usd")
+
+    def once(what: Any, ask: Any) -> Any:
+        if what not in seen:
+            seen[what] = ask()
+        return seen[what]
+
+    def say(reason: str, sentence: str | None = None, next_: str | None = None, **more: Any) -> dict[str, Any]:
+        return {"reason": reason, "sentence": sentence or not_ready_sentence(reason, None), "next": next_, "names": None, **more}
+
+    if kind != DEMO_RECORDING:          # a recording's setup is its commit's, which its own checks look at
+        state, sentence = once(("setup", cap is None), lambda: setup_held_back(lab, slug, folder, setup, cap))
+        if state is not None:
+            return say(state, sentence, None if sentence is not None else not_ready_next(state, name))
+    why = approved.changed(held, folder)
+    if why is not None:
+        return say("setup_changed", why)
+    own = {FIX: "poisson_labs.fix._plan", PIN: "poisson_labs.server._pinjob", DEMO_RECORDING: "poisson_labs.demo_recording._plan"}.get(kind)
+    told = importlib.import_module(own).held_back_now(lab, plan, folder) if own is not None else None
+    if told is not None:
+        return told  # type: ignore[no-any-return]
+
+    baseline = approved.baseline(lab, plan) if kind in ("compare", FIX) else None
+    arms = [plan.get("arm")] if kind in PLAN_KINDS else [{"kind": "working_tree", "ref": None, "model": None}] if kind == FIX else \
+        list(((plan.get("experiment") or {}).get("arms") or {}).values()) if kind == EXPERIMENT else []
+    commits = (plan.get("experiment") or {}).get("commits") or {}
+    size = held.get("size")
+    for side, arm in zip("ab", arms, strict=False):
+        # A side that runs a commit is held to that commit, wherever its name points now.
+        at = commits.get(side) or (arm or {}).get("commit")
+        asked = {**arm, "ref": at or arm.get("ref")} if isinstance(arm, dict) and arm.get("kind") == "ref" else arm
+        picked = jobs.run_scenarios(plan) if kind in PLAN_KINDS else (plan.get("experiment") or {}).get("scenarios")
+        found = once(("look", kind, json.dumps([asked, plan.get("record"), plan.get("recording"), picked, size], default=str)),
+                     lambda asked=asked, picked=picked: runs.look(
+                         lab, slug, folder, kind=kind if kind in PLAN_KINDS else "compare", arm=asked, record=bool(plan.get("record")),
+                         recording=plan.get("recording"), scenarios=picked, environ=os.environ, live=runs.planned_live(plan), baseline=baseline,
+                         replicates=size if size is not None else jobs.replicates_of(lab, folder, baseline, live=runs.planned_live(plan))))
+        if found.reason is not None:
+            return {"names": None, **runs.not_ready(found)}
+    replay = runs.planned_replay(plan)
+    # Two checks a plan that was ready has passed are left to its job: its gateway names a host's row
+    # whose agreement was taken back and sends nothing, and a run is made where Prove cannot be read,
+    # with a line in its log that the runs file was not updated.
+    was_ready = bool(plan.get("ready"))
+    if not replay and not was_ready and (hosts := hosts_held_back(lab, folder, setup, name)) is not None:
+        return hosts
+    if kind in ("compare", FIX) and baseline is None:
+        return say("no_baseline", None, not_ready_next("no_baseline", name))
+    if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
+        return cannot_read
+    if kind not in (PIN, DEMO_RECORDING) and (capture := once("capture", lambda: runs.capture_missing(setup.table))) is not None:
+        return capture  # type: ignore[no-any-return]
+    no_key = next((key["name"] for key in keys if not key["found"]), None)
+    if no_key is not None:
+        return key_missing(no_key, name, client)
+    if over_cap(estimate, cap):
+        return say("over_cap", over_cap_sentence(estimate, cap), f"poisson approve {name} --cap <amount>")
+    if replay:
+        return None
+    agents = [(plan.get("calls") or {}).get("model")] if kind == DEMO_RECORDING else \
+        [runs.side_models(folder, arm)[0] for arm in arms or [None] if not (isinstance(arm, dict) and arm.get("kind") in ("local", "replay"))]
+    return cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, plan["created_at"]), name,
+                          runs.request_sizes(lab, slug, agents, plan["created_at"]))
+
+
 def looked_again(lab: labs.Lab, plan: dict[str, Any], folder: Path | None, client: str | None, seen: dict[Any, Any] | None = None) -> dict[str, Any]:
-    """A stored plan that waits for a package or a key, as it stands now that both are looked for
-    again. Any other plan is given back as it is, and so is one that was started, replaced or has
-    expired. The size, the price, the cap and the file a person was shown are the plan's own, and
-    none is worked out again: what its cap says of them is asked last, as when a plan is made.
-    Nothing is written here. `seen` keeps what was found, for a call that reads several plans."""
-    reason = (plan.get("not_ready") or {}).get("reason")
-    if reason not in WAITS_FOR or plan.get("kind") not in (*PLAN_KINDS, FIX, EXPERIMENT, PIN) or folder is None:
+    """A stored plan that is ready, or that waits for a package or a key, as it stands now that
+    every check of a new plan is asked again (`held_back_now`): it says ready only where a start
+    would start it. Any other plan is given back as it is, and so is one that was started, replaced
+    or has expired. The size, the price, the cap and the file a person was shown are the plan's own,
+    and none is worked out again. Nothing is written here. `seen` keeps what was found, for a call
+    that reads several plans."""
+    if not waits(plan) or plan.get("kind") not in (*PLAN_KINDS, FIX, EXPERIMENT, PIN, DEMO_RECORDING) or folder is None:
         return plan
     expires = wire.parse_utc(plan.get("expires_at"))
     if plan.get("job") is not None or plan.get("replaced_by") is not None or expires is None or lab.clock() > expires:
         return plan
     setup = setups.read(folder)
-    if setup is None or setup.table is None:
+    if setup is None:
         return plan
     seen = {} if seen is None else seen
-    told: dict[str, Any] | None = None
-    if reason == "capture_missing":
-        if "capture" not in seen:
-            seen["capture"] = runs.capture_missing(setup.table)
-        told = seen["capture"]
     keys = []
     for name in [key["name"] for key in plan.get("keys") or [] if isinstance(key, dict) and isinstance(key.get("name"), str)]:
         if name not in seen:
             seen[name] = key_report(folder, setup, [name])[0]
         keys.append(dict(seen[name]))
-    no_key = next((key["name"] for key in keys if not key["found"]), None)
-    estimate, cap, name = plan.get("estimate_usd"), plan.get("cap_usd"), plan["name"]
-    if told is None and no_key is not None:
-        told = key_missing(no_key, name, client)
-    if told is None and over_cap(estimate, cap):
-        told = {"reason": "over_cap", "sentence": over_cap_sentence(estimate, cap), "next": f"poisson approve {name} --cap <amount>", "names": None}
-    if told is None and not runs.planned_replay(plan):
-        arms = [arm for arm in ((plan.get("experiment") or {}).get("arms") or {}).values()] if plan["kind"] == EXPERIMENT else [plan.get("arm")]
-        agents = [runs.side_models(folder, arm)[0] for arm in arms if not (isinstance(arm, dict) and arm.get("kind") in ("local", "replay"))]
-        told = cap_under_hold(cap, estimate, agents, runs.named_limits(lab, plan["system"], agents, plan["created_at"]), name,
-                              runs.request_sizes(lab, plan["system"], agents, plan["created_at"]))
+    told = held_back_now(lab, lab.plans.get(plan["name"], {"plan": plan}), folder, setup, client, seen, keys)
     # The line that says where a key put in the folder's `.env` is read from.
     lines = [line for line in key_lines(folder, keys) if line not in (plan.get("says") or [])]
     return {**plan, "keys": keys, "ready": told is None, "not_ready": None if told is None else {"names": None, **told},
             **({"says": [*(plan.get("says") or []), *lines]} if lines else {})}
+
+
+def waits(plan: dict[str, Any]) -> bool:
+    """Whether a stored plan is one that is looked at again: ready as it was made, or held back only
+    for what is no part of it."""
+    return bool(plan.get("ready")) or (plan.get("not_ready") or {}).get("reason") in WAITS_FOR
 
 
 def o21(lab: labs.Lab, req: Request, system: str) -> Any:
@@ -1551,9 +1634,9 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
     if old["plan"].get("kind") == FIX:
         # A fix plan's own keys are read back from its `fix` block.
         spec.update(wire.plain(importlib.import_module("poisson_labs.fix").revised(old["plan"])))
-    if old["plan"].get("kind") == "baseline" and isinstance(find_plan(lab, plan).get("replicates"), int):
+    if old["plan"].get("kind") == "baseline" and old.get("replicates") is not None:
         # A baseline asked at a size is revised at that size.
-        spec["replicates"] = find_plan(lab, plan)["replicates"]
+        spec["replicates"] = old["replicates"]
     if old["plan"].get("kind") == DEMO_RECORDING:
         # A demo recording plan's own keys are read back from its block, and its patch from the plan.
         spec.update({key: held for key, held in wire.plain(importlib.import_module("poisson_labs.demo_recording").revised(old["plan"])).items()
@@ -1657,9 +1740,9 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
         # A folder another version of the demo laid starts no run that calls a model. A plan that
         # said it replays goes on, and its job ends saying the same, with no model called.
         raise wire.Refuse("refused", "not_ready", sentence=told.get("sentence"))
-    if now.get("ready") and "setup_sha256" in held and held["setup_sha256"] != setup_digest(folder):
-        # The file is read again: a plan made from another file is not the plan a person approved.
-        raise wire.Refuse("refused", "setup_changed")
+    if waits(record) and (why := approved.changed(held, folder)) is not None:
+        # The files are read again: a plan made from another file is not the plan a person approved.
+        raise wire.Refuse("refused", "setup_changed", sentence=why)
     if not now.get("ready"):
         if (now.get("not_ready") or {}).get("reason") == "over_cap":
             # A plan over its cap says so when it is started, as when it was made.
@@ -1684,6 +1767,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
             raise wire.Refuse("refused", "running")
         if month_cap is not None:
             action_month(lab, month_cap, record["cap_usd"])
+    lab.worker.takes_jobs()
 
     name, stamp = record["name"], lab.stamp()
     job = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))
@@ -2138,13 +2222,14 @@ def o38(lab: labs.Lab, req: Request, run: str) -> Any:
         return 200, paged(lab, req, "row", kept, records=False, extra={"ran": None})
     items = []
     for row, served in lab.rows(folder, record):
-        steps = tools.steps_of(tools.spans_of(row))
         if scenario is not None and served["scenario"] != scenario:
             continue
         if outcome is not None and served["outcome"] != outcome:
             continue
-        if step is not None and not (served["ended_at"] == step or (step.isdigit() and steps and len(steps) - 1 == int(step))):
-            continue
+        if step is not None and served["ended_at"] != step:
+            steps = tools.steps_of(tools.spans_of(row)) if step.isdigit() else None
+            if not steps or len(steps) - 1 != int(step):
+                continue
         items.append(served)
     # `ran`: the rows are read through Prove's own Python reader,
     # which is no command, so there is no line to give.

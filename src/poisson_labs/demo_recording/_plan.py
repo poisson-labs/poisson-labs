@@ -333,6 +333,40 @@ def clean(folder: Path) -> bool:
     return status is not None and not status.strip()
 
 
+def held_back_now(lab: labs.Lab, plan: dict[str, Any], folder: Path) -> dict[str, Any] | None:
+    """What holds a stored recording plan back that is this kind's own to look at again, as its job's
+    first gate does: a checkout that is not clean, a commit it no longer holds, the commit's setup no
+    longer the accepted one, a capture package that is not there, a design recorded meanwhile."""
+    asked = plan.get(KIND) or {}
+    commit = asked.get("commit")
+
+    def told(reason: str, **data: Any) -> dict[str, Any]:
+        return {"reason": reason, "sentence": said.REASONS.get(reason) or wire.Refuse("refused", reason).sentence,
+                "next": said.NEXT.get(reason), "names": None, **data}
+
+    # A plan that was ready was made on a clean checkout: its job's first gate says when it no longer is.
+    if not plan.get("ready") and not clean(folder):
+        return told("not_a_clean_checkout")
+    if not isinstance(commit, str) or arms.resolve(folder, commit) != commit:
+        return told("old_commit_unknown")
+    # A recording's checkout is a repository's top, so its setup file is at the commit's.
+    entry = (git.tree(folder, commit) or {}).get(files.SETUP_NAME)
+    data = git.blobs(folder, [entry.id], [files.SETUP_NAME]) if entry is not None else None
+    setup = setups.Setup(data[0]) if data else None
+    try:
+        registration = lab.registration(folder)
+    except wire.Refuse:
+        registration = None
+    if setup is None or setup.table is None or setup.problems(plan["system"]):
+        return told("setup_invalid")
+    if setups.is_unaccepted(setup, registration):
+        return told("setup_unaccepted", next=f"poisson approve {plan['name']}")
+    earlier = recorded_by(lab, plan["system"], str(asked.get("design_sha256"))) if asked.get("pilot") is not True else None
+    if earlier is not None:
+        return told("design_recorded", names=[earlier])
+    return runs.capture_missing(setup.table)
+
+
 def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, Any]) -> dict[str, Any]:
     """A plan request with `kind: "demo_recording"`: the plan, written under `<home>/plans/`, and
     nothing started: no Prove sweep that is not a dry run, no gateway, no job. The exports and

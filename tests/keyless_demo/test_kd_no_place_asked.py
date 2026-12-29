@@ -185,6 +185,18 @@ def test_a_plan_that_says_it_replays_never_runs_live(request: pytest.FixtureRequ
     assert NO_RECORDING in world.log(job["name"])[-1], world.log(job["name"])
 
 
+def test_a_pin_plan_that_waited_is_not_ready_once_its_recording_is_gone(world: Any) -> None:
+    """One that was ready leaves it to its job, above. One that waited is asked for its recording."""
+    plan = pin_plan(world)
+    world.backend._running.lab.plans[plan["name"]]["plan"].update(
+        ready=False, not_ready={"reason": "key_missing", "sentence": "A key was not found.", "next": None, "names": None})
+    assert world.api.get(f"/plans/{plan['name']}").must_be(200).json["ready"] is True, "it waits for nothing now"
+    the_record_goes(world, "deleted")
+    now = world.api.get(f"/plans/{plan['name']}").must_be(200).json
+    assert now["ready"] is False and now["not_ready"]["reason"] == "no_recording", now["not_ready"]
+    world.start(plan["name"]).must_be_error(409, "refused", "not_ready")
+
+
 def keys_read(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every read of a key's value from the keys folder, a `.env` or the keychain, from here on."""
     from poisson_labs.server import _files as files

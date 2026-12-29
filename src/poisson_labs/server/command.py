@@ -3,8 +3,9 @@
 `up` makes the home folder, starts the server in the background on the loopback address, writes
 `service.address`, registers the folder it is run in when that holds a `poisson.toml`, and prints
 three lines: the address, a link for the browser, and how to stop. It opens no browser. `down`
-asks the server to stop through its loopback stop route, with the token, and removes the address
-file. Neither keeps a pid file.
+asks the server to stop through its loopback stop route, with the token. A server takes its address
+file away as it ends; a command removes one only while no server holds the home. Neither keeps a
+pid file.
 
 A server that takes the call and does not answer in time is still running, busy with a job or on
 a loaded machine. Neither command treats it as gone: the address file is kept, so the next `up`
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -190,28 +192,98 @@ def _own_server(home: Path, port: int | None) -> Any:
 
 def run_going(port: int, token: str, install: str) -> bool:
     """Whether a run is queued or going at this server. A server that does not say has one, so it
-    is never stopped on a guess. The newest jobs are enough: they run one after another."""
-    answered = _call(port, "GET", "/api/v1/jobs?limit=200", token, install)
-    listed = answered[1].get("items") if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else None
-    if not isinstance(listed, list):
+    is never stopped on a guess. Every job is looked at: the one that runs may be older than any
+    number of newer ones that waited behind it and were stopped."""
+    cursor: str | None = None
+    asked: set[str] = set()
+    while True:
+        after = f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor is not None else ""
+        answered = _call(port, "GET", f"/api/v1/jobs?limit=200{after}", token, install)
+        page = answered[1] if answered is not None and answered[0] == 200 and isinstance(answered[1], dict) else {}
+        listed = page.get("items")
+        if not isinstance(listed, list) or any(isinstance(one, dict) and one.get("status") in ("queued", "running") for one in listed):
+            return True
+        cursor = page.get("next_cursor")
+        if cursor is None:
+            return False
+        if not isinstance(cursor, str) or cursor in asked:
+            return True
+        asked.add(cursor)
+
+
+def clear_address(home: Path, port: int | None) -> bool:
+    """Remove the address file when it still names this port and no process serves the home:
+    whether it was. The home's lock is held meanwhile, and a server writes its address while it
+    holds that lock, so the address of a server that has started since is never taken away."""
+    lock = files.take_home(home)
+    if lock is files.HELD_ELSEWHERE:
+        return False
+    try:
+        held = probe.read_address(home)
+        if held is None or held[1] != port:
+            return False
+        files.remove_address(home)
         return True
-    return any(isinstance(one, dict) and one.get("status") in ("queued", "running") for one in listed)
+    finally:
+        files.release_home(lock)
+
+
+def _still_ending(home: Path, port: int) -> bool:
+    """Whether the home is held by a server that answers no more, at the address the file names."""
+    held = probe.read_address(home)
+    return serving(home) and held is not None and held[1] == port and probe.reach_health(port, timeout=0.5) is None
+
+
+def _address_written(home: Path) -> tuple[int, int] | None:
+    """Which writing of the home's address file is there, `None` with no file. A server writes the
+    file once, as it starts, so another writing is another server's: the time a server says it
+    started is to the second, and two may start in one."""
+    try:
+        found = os.stat(home / probe.ADDRESS_NAME)
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
+def _started_since(home: Path, before: tuple[int, int] | None) -> bool:
+    """Whether the home is served by another server than the one whose address file was `before`
+    (`_address_written`): a second command's, which stopped the same server and has started its own."""
+    held = probe.read_address(home)
+    if held is None or held[1] is None or _address_written(home) in (None, before):
+        return False
+    found = probe.reach_health(held[1], timeout=0.5)
+    return isinstance(found, dict) and probe.is_this_homes(home, found)
 
 
 def end_server(home: Path, port: int) -> bool:
-    """Ask this home's server to stop and wait until its port and the home are free: whether they are."""
+    """Ask this home's server to stop when no run is queued or going, and wait until it has:
+    whether it has. The server says whether it can, in one step with its queue, and takes no run
+    after that. An earlier lab's server has no such answer: every one of its jobs is looked at,
+    and then it is told to stop, so a run started between the two is stopped with it."""
     token = files.read_token(home)
-    if token is None or probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST") is None:
+    if token is None:
+        return False
+    before = _address_written(home)
+    answered = probe.ask(port, "/_server/stop-if-idle", timeout=STOP_SECONDS, token=token, method="POST")
+    if answered is not None and answered[0] == 404 and not run_going(port, token, files.ensure_install(home)):
+        answered = probe.ask(port, "/_server/stop", timeout=STOP_SECONDS, token=token, method="POST")
+    if answered is None:
+        # A second command may have stopped it between the look and the call.
+        return _started_since(home, before)
+    if answered[0] != 200:
         return False
     deadline = time.monotonic() + END_SECONDS
     while time.monotonic() < deadline:
         lock = files.take_home(home)
         files.release_home(lock)
         if lock is not files.HELD_ELSEWHERE and probe.reach(port, "/api/v1/health", timeout=0.5) is None:
-            files.remove_address(home)
+            clear_address(home, port)
+            return True
+        if _started_since(home, before):
             return True
         time.sleep(0.05)
-    return False
+    # Another command's server may have taken longer to start than the wait.
+    return _started_since(home, before)
 
 
 def older(version: Any) -> bool:
@@ -258,9 +330,19 @@ def _end(child: subprocess.Popen[bytes], home: Path, port: int) -> None:
     except subprocess.TimeoutExpired:
         child.kill()
         child.wait()
-    held = probe.read_address(home)
-    if held is not None and held[1] == port:
-        files.remove_address(home)
+    clear_address(home, port)
+
+
+def _another_ups(home: Path) -> int | None:
+    """The port of the server that serves this home, when it is this version's: a second `up`
+    at the same moment stopped the old server first and started its own."""
+    deadline = time.monotonic() + START_SECONDS
+    while serving(home) and time.monotonic() < deadline:
+        held = probe.read_address(home)
+        if held is not None and held[1] is not None and probe.is_this_homes(home, probe.reach_health(held[1], timeout=0.5)):
+            return held[1] if probe.version(held[1]) == __version__ else None
+        time.sleep(0.05)
+    return None
 
 
 def up(port: int | None, foreground: bool) -> int:
@@ -284,16 +366,19 @@ def up(port: int | None, foreground: bool) -> int:
             if old is None and not keys:
                 return _report(home, held[1], folder, ())       # already running: nothing is started
             said = {"old": old, "new": __version__, "names": " and ".join(keys)}
-            if not free(home, held[1]):
-                return _report(home, held[1], folder, ((STILL_OLD if old is not None else NO_KEYS_YET).format(**said),))
             if not end_server(home, held[1]):
+                if not free(home, held[1]):
+                    return _report(home, held[1], folder, ((STILL_OLD if old is not None else NO_KEYS_YET).format(**said),))
                 return _slow("up", held[1], "and was not stopped")
+            now = _another_ups(home)
+            if now is not None:
+                return _report(home, now, folder, ())
             # The page a person has open stays at its address.
             wanted = held[1] if port is None else port
             notes = ((RENEWED if old is not None else WITH_KEYS).format(**said),)
         else:
-            files.remove_address(home)
-            notes = (f"poisson up: {NOT_CLEAN} starting again.",)
+            if clear_address(home, held[1]):
+                notes = (f"poisson up: {NOT_CLEAN} starting again.",)
     try:
         files.public_address()
     except ValueError:
@@ -314,7 +399,7 @@ def up(port: int | None, foreground: bool) -> int:
         return _fail(ALREADY_SERVED)
     # One server for a home: asked here, before anything is started, and taken for good by the
     # process that serves.
-    lock = files.take_home(home)
+    lock = files.take_home_to_serve(home)
     if lock is files.HELD_ELSEWHERE:
         return _fail(ALREADY_SERVED)
     files.release_home(lock)
@@ -373,7 +458,7 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
             signal.signal(getattr(signal, name), lambda *_: asked.set())
     bind_engines()
     background = os.environ.get("POISSON_LAB_BACKGROUND") == "1"
-    held = files.take_home(home)
+    held = files.take_home_to_serve(home)
     if held is files.HELD_ELSEWHERE:
         return ALREADY_SERVED_CODE
     try:
@@ -382,17 +467,17 @@ def _serve_here(home: Path, port: int, folder: str, notes: tuple[str, ...]) -> i
         files.release_home(held)
         return _taken(port)
     files.write_address(home, port)
-    by_down = False
     try:
         if not background and not asked.is_set():
             _report(home, port, folder, notes)
         while not asked.is_set():
             if running.stopped.wait(0.2):
-                by_down = True      # `poisson down` stopped it, and removes the address file itself
-                break
+                break               # asked to stop, by `poisson down` or by a command that starts it again
     finally:
         running.close()
-        if not by_down:
+        # Its own address goes with it, while it still holds the home: no other server's is there.
+        now = probe.read_address(home)
+        if now is not None and now[1] == port:
             files.remove_address(home)
         files.release_home(held)
     return 0
@@ -405,6 +490,7 @@ def down() -> int:
         _say("poisson: the local server is not running.")
         return 0
     _, port = held
+    written = _address_written(home)
     token = files.read_token(home)
     answered: Any = None
     found = _own_server(home, port)
@@ -421,14 +507,20 @@ def down() -> int:
             if again is not None:
                 return _fail("poisson down: something answers at the server's address, and it did not stop. "
                              "run poisson doctor to see what it is.")
-        files.remove_address(home)
-        _say("poisson: the local server is not running. its address file was left from a server that did not stop cleanly, and is removed.")
+        left = clear_address(home, port)
+        _say("poisson: the local server is not running." + (" its address file was left from a server that did not stop cleanly, and is removed."
+                                                            if left else ""))
         return 0
     assert port is not None
     deadline = time.monotonic() + 15
-    while probe.reach(port, "/api/v1/health", timeout=0.5) is not None and time.monotonic() < deadline:
+    before = found.get("started_at")
+    while (now := probe.reach_health(port, timeout=0.5)) is not None and time.monotonic() < deadline:
+        if isinstance(now, dict) and (now.get("started_at") != before or _address_written(home) not in (None, written)):
+            break               # another server has the port already
         time.sleep(0.05)        # a server still stopping may be slow to answer: it is waited for, as one that answers
-    files.remove_address(home)
+    # An earlier version's server leaves its address to this command, and holds the home until its process ends.
+    while not clear_address(home, port) and _still_ending(home, port) and time.monotonic() < deadline:
+        time.sleep(0.05)
     stopped = answered[1].get("jobs_stopped")
     if isinstance(stopped, int) and stopped > 0:
         _say(f"poisson: the local server is stopped. it stopped {stopped} job{'' if stopped == 1 else 's'}, and what had finished is kept.")

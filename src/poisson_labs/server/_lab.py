@@ -64,6 +64,12 @@ LOCAL_BY_ID = "local"
 ACTION = "action"
 
 
+#: What is kept beside a plan, in its file and through a restart: the call that made it, the files it
+#: was made from by their digests, whether its cap is the setup file's, the size it was asked at, the
+#: size it was priced at, and the choice of the smaller comparison.
+KEPT_BESIDE = ("call", "setup_sha256", "made_from", "cap_from", "replicates", "size", "all")
+
+
 class Lab:
     """One home folder, served."""
 
@@ -83,11 +89,14 @@ class Lab:
         self.keys: dict[str, dict[str, Any]] = {}
         self.answers: dict[str, dict[str, Any]] = {}
         self._created: dict[str, str | None] = {}
-        self._captured: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+        self._captured: dict[tuple[str, str], tuple[Any, dict[str, Any]]] = {}
         self._rows_kept: dict[tuple[str, str], tuple[str, list[dict[str, Any]]]] = {}
         #: Held only while the kept rows are looked in or changed, never while a store is read:
         #: requests are answered side by side.
         self._rows_lock = threading.Lock()
+        self._growing: dict[tuple[str, str], tuple[dict[str, Any], list[dict[str, Any]]]] = {}
+        self._growing_lock = threading.Lock()
+        self._served: dict[tuple[str, str], tuple[list[dict[str, Any]], list[tuple[dict[str, Any], dict[str, Any]]]]] = {}
         #: The pairs of a comparison that `GET /comparisons/{comparison}/rows` pages through, by
         #: (comparison, scenario), with the state of its two runs' folders they were read from:
         #: kept between pages while neither folder changes.
@@ -153,7 +162,9 @@ class Lab:
             except (OSError, ValueError):
                 continue
             if isinstance(held, dict) and isinstance(held.get("plan"), dict) and isinstance(held["plan"].get("name"), str):
-                self.plans[held["plan"]["name"]] = held
+                # The plan is served as it was written. What is kept beside it is the lab's own to
+                # read: a number comes back as a number.
+                self.plans[held["plan"]["name"]] = {key: value if key == "plan" else wire.plain(value) for key, value in held.items()}
         for file in sorted((self.home / "jobs").glob("*/job.json")):
             try:
                 held = files.read_json(file)
@@ -254,7 +265,7 @@ class Lab:
         files.write_json(folder / f"{name}.json", {"schema": files.PLAN_FILE_SCHEMA, "plan": held["plan"],
                                                    "idempotency_key": held.get("idempotency_key"),
                                                    "body_sha256": held.get("body_sha256"),
-                                                   **{key: held[key] for key in ("call", "setup_sha256", "cap_from", "replicates") if key in held}})
+                                                   **{key: held[key] for key in KEPT_BESIDE if key in held}})
 
     def drop_plan(self, name: str) -> None:
         """Forget a plan nobody started: the plan, its file, and the key that made it, so the
@@ -554,8 +565,12 @@ class Lab:
                     applied.append({**held, "text": setups.hunk_text(after, held["hunk"])})
                     after = moved
             if after != text:
+                from . import _approved as approved
+
                 data = after.encode("utf-8")
-                files.write_atomic(folder / files.SETUP_NAME, data)
+                with self.lock:         # a job that starts now sees both or neither
+                    files.write_atomic(folder / files.SETUP_NAME, data)
+                    approved.follow_setup(self, slug, setup.sha256, wire.sha256_hex(data))
                 # The digest follows this write only for a file that was as accepted before it,
                 # as `PUT /systems/{system}/send`'s does: an edit nobody accepted is never taken in.
                 # The accepted text and the basis of the keys written move with it, after the
@@ -797,9 +812,10 @@ class Lab:
         or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
         finished run's rows do not change, so its answer is kept for as long as Prove lists the
         run the same way and the run's folder in the store holds the same files, unchanged
-        (`run_state`); a run still being written is read again each time."""
+        (`run_state`). One that is not finished is read again when there is more of it."""
         key = (tools.store_of(folder), entry["run_id"])
-        listed_as = (wire.dumps(entry), run_state(folder, entry["run_id"]))
+        whole = entry.get("status") == "complete"
+        listed_as = (wire.dumps(entry), run_state(folder, entry["run_id"]) if whole else tools.run_files(folder, entry["run_id"]))
         kept = self._captured.get(key)
         if kept is not None and listed_as[1] is not None and kept[0] == listed_as:
             return dict(kept[1])
@@ -819,7 +835,7 @@ class Lab:
             if steps and text:
                 break
         found = {"steps": steps, "text": text, "rows": len(rows)}
-        if entry.get("status") == "complete" and listed_as[1] is not None and run_state(folder, entry["run_id"]) == listed_as[1]:
+        if listed_as[1] is not None and (not whole or run_state(folder, entry["run_id"]) == listed_as[1]):
             self._captured[key] = (listed_as, found)
         else:
             self._captured.pop(key, None)
@@ -925,9 +941,23 @@ class Lab:
         self._pairs[key] = (state, items)
 
     def rows(self, folder: Path, run: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-        """Every conversation of a run: the stored record, and what a call may say of it."""
+        """Every conversation of a run: the stored record, and what a call may say of it. What was
+        said of a record that is still kept is not worked out again."""
         run_id = run["prove"]["run_id"]
-        return [(row, self.row_record(run_id, row)) for row in self.stored_rows(folder, run["prove"])]
+        stored = self.stored_rows(folder, run["prove"])
+        key = (tools.store_of(folder), run_id)
+        with self._rows_lock:
+            held = self._served.get(key)
+        if held is not None and held[0] is stored:
+            return held[1]
+        said = {id(row): served for row, served in held[1]} if held is not None else {}
+        pairs = [(row, said.get(id(row)) or self.row_record(run_id, row)) for row in stored]
+        with self._rows_lock:
+            self._served.pop(key, None)
+            self._served[key] = (stored, pairs)
+            while len(self._served) > self.ROWS_KEPT:
+                del self._served[next(iter(self._served))]
+        return pairs
 
     #: How many finished runs' rows are kept at once: a change's page reads two, its before and after.
     ROWS_KEPT = 4
@@ -936,11 +966,12 @@ class Lab:
         """A run's stored conversations. A finished run's rows do not change, so the last few
         read are kept for as long as Prove lists the run the same way and the run's folder in
         the store holds the same files, unchanged: reading one conversation and then another of
-        the same run reads the store once. A run still being written is read again each time,
-        and so is one whose folder was changed by anything, in place or not."""
+        the same run reads the store once. One whose folder was changed by anything, in place or
+        not, is read again, and a run still being written is read on from where it was
+        (`growing_rows`)."""
         run_id = entry["run_id"]
         if entry.get("status") != "complete":
-            return tools.rows(folder, run_id)
+            return self.growing_rows(folder, run_id)
         key = (tools.store_of(folder), run_id)
         listed_as = (wire.dumps(entry), run_state(folder, run_id))
         with self._rows_lock:
@@ -955,6 +986,33 @@ class Lab:
             self._rows_kept[key] = (listed_as, rows)
             while len(self._rows_kept) > self.ROWS_KEPT:
                 del self._rows_kept[next(iter(self._rows_kept))]
+        return rows
+
+    def growing_rows(self, folder: Path, run_id: str) -> list[dict[str, Any]]:
+        """The stored conversations of a run that is not finished. A look at one that is going on
+        reads the conversations finished since the last look, and none when there are none: the
+        files its conversations are in are only ever added to. When one of them is no longer as it
+        was, the run is read whole again."""
+        files_now = tools.run_files(folder, run_id)
+        if files_now is None:
+            return tools.rows(folder, run_id)
+        key = (tools.store_of(folder), run_id)
+        with self._growing_lock:            # looks at one moment read it once
+            held = self._growing.pop(key, None)
+            if held is not None and held[0] == files_now:
+                rows = held[1]
+            else:
+                rows = None
+                if held is not None and all(files_now.get(place) == state for place, state in held[0].items()):
+                    try:
+                        rows = tools.rows_since(folder, run_id, held[1])
+                    except (KeyError, TypeError, ValueError):
+                        rows = None         # a record that does not say which conversation it is
+                if rows is None:
+                    rows = tools.rows(folder, run_id)
+            self._growing[key] = (files_now, rows)
+            while len(self._growing) > self.ROWS_KEPT:
+                del self._growing[next(iter(self._growing))]
         return rows
 
 

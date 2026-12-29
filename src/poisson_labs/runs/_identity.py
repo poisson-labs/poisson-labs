@@ -155,7 +155,8 @@ def _own_folders(checkout: Checkout, store: Path, files: Files) -> tuple[str, ..
     inside = [one for one in out if one not in ("", ".", "..") and not one.startswith(("../", "/"))]
     places = dict.fromkeys(at for one in inside for at in (files.at(one), files.follow(one).at))
     kept = [one for one in places if one and not _within(files.follow(checkout.place).at, [one])]
-    return (*kept, *environments.in_checkout(checkout.top, checkout.folder, [file.at for file in files.listed.values()], listed=True))
+    listed = [file.at for file in files.listed.values()]
+    return (*kept, *environments.in_checkout(checkout.top, checkout.folder, listed, marked=lambda at: files.holds(_join(at, environments.MARK))))
 
 
 def _is_own(at: str, own: Iterable[str]) -> bool:
