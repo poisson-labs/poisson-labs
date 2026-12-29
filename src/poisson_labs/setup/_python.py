@@ -5,8 +5,10 @@ the OpenAI Agents SDK's runner and `function_tool`, and the Anthropic Python cli
 calls. Each row names the import it matches and the argument that carries the model, the tools
 and the address. A shape outside the table is never guessed.
 
-Six things are told from the code and never from a name:
+Seven things are told from the code and never from a name:
 
+- A client is made at a module's top, or by the function that calls it, whose own imports are read
+  with the module's. One made any other way is not followed.
 - A function carrying the Agents SDK's guardrail decorator is called by the SDK, not by the
   person's code. Its runner call belongs to the agents that list it.
 - An absolute import no module at the folder's top answers is looked for under each folder of
@@ -31,7 +33,7 @@ import ast
 import re
 import sys
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
@@ -89,7 +91,7 @@ SDK = BY_SHAPE["openai_agents"]
 
 @dataclass
 class Client:
-    """A model client the module builds at its top level. `why` is `None` when the client takes
+    """A model client a module builds at its top, or a function for its own calls. `why` is `None` when the client takes
     its address from the variable a run sets to the gateway, else the word that says why not
     (`address_word`); `address_line` is the line its address is read at, and `variable` the
     variable it should read."""
@@ -238,8 +240,8 @@ class Local:
         args = self.node.args
         for arg in [*args.posonlyargs, *args.args, *args.kwonlyargs, *[a for a in (args.vararg, args.kwarg) if a is not None]]:
             values[arg.arg] = [None]
-        stack: list[ast.AST] = list(self.node.body)
-        while stack:
+        stack: list[ast.AST] = self.node.body[::-1]
+        while stack:                               # in the order written
             sub = stack.pop()
             if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 values.setdefault(sub.name, []).append(None)
@@ -267,7 +269,7 @@ class Local:
                 values.setdefault(sub.rest, []).append(None)
             elif isinstance(sub, ast.Name) and not isinstance(sub.ctx, ast.Load) and id(sub) not in known:
                 values.setdefault(sub.id, []).append(None)
-            stack.extend(ast.iter_child_nodes(sub))
+            stack.extend(reversed(list(ast.iter_child_nodes(sub))))
         for name in outer:                         # the file's own name, given a value here
             values.pop(name, None)
         return values, imports
@@ -276,6 +278,22 @@ class Local:
 def _import_names(node: ast.Import) -> dict[str, tuple[str, str | None]]:
     """The names an `import` line binds, each with the module it is."""
     return {alias.asname or alias.name.split(".")[0]: (alias.name if alias.asname else alias.name.split(".")[0], None) for alias in node.names}
+
+
+def _chain(node: ast.AST) -> tuple[ast.AST, str]:
+    """What stands before a dotted path, and the path: `client` and `chat.completions.create`."""
+    path: list[str] = []
+    while isinstance(node, ast.Attribute):
+        path.insert(0, node.attr)
+        node = node.value
+    return node, ".".join(path)
+
+
+#: Every call on a client that starts one conversation, with the client's row.
+CLIENT_CALLS = {path: row for row in SHAPES if "client" in row for path in row["calls"]}
+#: Why a model call's client is not followed, in the order one is named before another: where the
+#: client is made, a call that makes or wraps it, or where the call itself is.
+UNFOLLOWED = ("place", "wrapped", "elsewhere")
 
 
 #: The folder a `src` layout keeps its packages under: its files are imported from it.
@@ -719,19 +737,25 @@ class _Reader:
             return _string(call.args[0])
         return None
 
-    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int) -> Client:
+    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int, local: Local | None = None) -> Client:
         """A client built by `call`, with whether its address is the one a run gives it
         (`address_word`, on the variable of its row of the table of shapes)."""
         variable = BY_SHAPE[shape]["address_env"]
-        why, at = client_address(call, variable, *self._names(module), address=BY_SHAPE[shape]["address"])
+        why, at = client_address(call, variable, *self._names(module, local), address=BY_SHAPE[shape]["address"])
         return Client(var, shape, line, why, module.rel, at if at is not None else line, variable)
 
-    def _names(self, module: Module) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
+    def _names(self, module: Module, local: Local | None = None) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
         """A module's dotted names through its imports, and the value a name is bound to at its
-        top, or at the top of the repo's module it is imported from."""
+        top, or at the top of the repo's module it is imported from. In a function, what the
+        function imports is imported, and a name it binds itself is bound to nothing."""
         dotted, own = file_names(module.tree)
+        if local is not None and local.imports:
+            def dotted(node: ast.AST) -> str | None:
+                return self._full(module, node)
 
         def bound(name: str) -> ast.AST | None:
+            if local is not None and name in local.values:
+                return None
             value = own(name)
             held = module.imports.get(name)
             if value is None and held is not None and held[1] is not None:
@@ -830,11 +854,10 @@ class _Reader:
             if len(parts) == 1 and local is not None and parts[0] in local.values:
                 values = local.values[parts[0]]
                 return module, values[0] if len(values) == 1 else None, local, _grows(ast.walk(local.node), parts[0])
-            imports = {**module.imports, **local.imports} if local is not None else module.imports
             if len(parts) == 1 and parts[0] in module.values and (local is None or parts[0] not in local.imports):
                 values = module.values[parts[0]]
                 return module, values[0] if len(values) == 1 else None, None, _grows(ast.walk(module.tree), parts[0])
-            source, attr = imports.get(parts[0], ("", None)) if parts else ("", None)
+            source, attr = module.imports.get(parts[0], ("", None)) if parts else ("", None)
             if len(parts) == 2:
                 source, attr = f"{source}.{attr}" if attr is not None else source, parts[1]
             other = self.module(source) if source and attr is not None and len(parts) <= 2 else None
@@ -855,6 +878,18 @@ class _Reader:
         if held is not None and other is not None:
             return other.clients.get(held[1])
         return None
+
+    def _client_of(self, module: Module, root: ast.AST, local: Local) -> Client | None:
+        """The client a function's call is made on, by what stands before the call's own path: one
+        the function makes, there or bound to a name, else the one that name is at a module's top.
+        Of two it makes for one name, the one that calls another address than a run gives it."""
+        name = root.id if isinstance(root, ast.Name) else ""
+        made = [root] if isinstance(root, ast.Call) else local.values.get(name, [])
+        shapes = [self.client_shape(module, one) if isinstance(one, ast.Call) else None for one in made]
+        if shapes and shapes[0] is not None and len(set(shapes)) == 1:
+            clients = [self._client(module, name, one, shapes[0], one.lineno, local) for one in made if isinstance(one, ast.Call)]
+            return min(clients, key=lambda one: ADDRESS_WORDS.index(one.why) if one.why is not None else len(ADDRESS_WORDS))
+        return self.client_named(module, name) if name else None
 
     def agent_named(self, module: Module, name: str) -> tuple[Module, AgentObject] | None:
         if name in module.agents:
@@ -928,19 +963,26 @@ class _Reader:
             stack.extend(ast.iter_child_nodes(sub))
         return sorted(out, key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
 
+    @staticmethod
+    def _inside(module: Module, local: Local) -> Module:
+        """A module as one of its functions sees it: what the function imports is imported."""
+        return replace(module, imports={**module.imports, **local.imports}) if local.imports else module
+
     def _call(self, module: Module, function: Function, call: ast.Call, local: Local) -> None:
+        root, path = _chain(call.func)
+        row = CLIENT_CALLS.get(path)
+        if row is not None:
+            here = self._inside(module, local)
+            client = self._client_of(here, root, local)
+            if client is not None and client.shape == row["shape"]:
+                tools_kw = _keyword(call, row["tools"])
+                function.calls.append(Call(client.shape, call.lineno, client, self._model_read(here, _keyword(call, row["model"])),
+                                           self._tools(here, tools_kw.value if tools_kw else None, local)))
+                return
         dotted = _dotted(call.func)
         if not dotted:
             return
         if len(dotted) >= 2:
-            client = self.client_named(module, dotted[0])
-            path = ".".join(dotted[1:])
-            if client is not None and path in BY_SHAPE[client.shape]["calls"]:
-                row = BY_SHAPE[client.shape]
-                tools_kw = _keyword(call, row["tools"])
-                function.calls.append(Call(client.shape, call.lineno, client, self._model_read(module, _keyword(call, row["model"])),
-                                           self._tools(module, tools_kw.value if tools_kw else None, local)))
-                return
             row = BY_SHAPE["openai_agents"]
             if len(dotted) == 2 and self._is(module, ast.Name(id=dotted[0]), "agents", (row["runner"],)) and dotted[1] in row["runs"]:
                 found = self.agent_named(module, call.args[0].id) if call.args and isinstance(call.args[0], ast.Name) else None
@@ -957,6 +999,76 @@ class _Reader:
                     host = _host(url)
                     if host is not None:
                         function.http.append((host, call.lineno))
+
+    # ---- a model call that is not followed
+
+    def unfollowed(self) -> list[tuple[str, str, int, str]]:
+        """The model calls whose client, or whose place, this read does not follow, where the client
+        is plainly one of the table's: `(one of UNFOLLOWED, file, line, the client's class)`."""
+        out: list[tuple[str, str, int, str]] = []
+        for module in self.modules.values():
+            seen: dict[int, tuple[Function, Local]] = {}
+            for node in module.tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    held = module.functions[node.name], Local(node, lambda one, base=module: self.import_target(base, one))
+                    seen.update({id(sub): held for sub in self._own(node) if isinstance(sub, ast.Call)})
+            for call in ast.walk(module.tree):
+                if not isinstance(call, ast.Call):
+                    continue
+                root, path = _chain(call.func)
+                row = next((row for one, row in CLIENT_CALLS.items() if path == one or path.endswith("." + one)), None)
+                if row is None or _keyword(call, row["model"]) is None and _unpacks(call) is None:
+                    continue
+                function, local = seen.get(id(call), (None, None))
+                here = self._inside(module, local) if local is not None else module
+                why = self._why_not(here, root, path in CLIENT_CALLS, local, row)
+                if function is None and why is not None:
+                    why = "elsewhere"
+                if why is not None and (function is None or not function.is_tool and not function.is_guardrail):
+                    out.append((why, module.rel, call.lineno, row["client"][0]))
+        return out
+
+    def _why_not(self, module: Module, root: ast.AST, whole: bool, local: Local | None, row: dict[str, Any]) -> str | None:
+        """Why the client of a call is not followed, `root` what stands before the call's path, or
+        before an attribute that holds the client when it is not the `whole` of it. `None` for a call
+        that is followed, and for one whose client may be another library's."""
+        if whole and local is not None and self._client_of(module, root, local) is not None:
+            return None
+        made: ast.AST | None = root
+        at_top = False
+        where = module
+        for _ in range(DEPTH):
+            if not whole or not isinstance(made, ast.Name) or self._full(where, made) == row["module"]:
+                break
+            if self.client_named(where, made.id) is not None:
+                return "place"
+            source, _ = where.imports.get(made.id, (None, None))
+            where, made, local, _ = self._held(where, made, local)
+            if made is None and source is not None and self.module(source) is None:
+                return None                            # what another library holds
+            at_top = local is None
+        if isinstance(made, ast.Call):
+            if self.client_shape(where, made) is not None:
+                return "place"
+            if any(isinstance(sub, ast.Call) and self.client_shape(where, sub) is not None or
+                   isinstance(sub, ast.Name) and self.client_named(where, sub.id) is not None for sub in ast.walk(made)):
+                return "wrapped"
+            full = self._full(where, made.func)
+            source = where.imports.get((_dotted(made.func) or [""])[0], (None, None))[0]
+            if full is None or source is not None and self.module(source) is None and self.module(full.rpartition(".")[0]) is None:
+                return None                            # what another library makes
+        known = self._knows(module, row) or where is not module and self._knows(where, row)
+        return ("wrapped" if at_top and isinstance(made, ast.Call) else "place") if known else None
+
+    def _knows(self, module: Module, row: dict[str, Any]) -> bool:
+        """Whether a file, or one of the repo it imports, imports this client from its package."""
+        def named(one: Module) -> bool:
+            return any(isinstance(node, ast.Import) and any(alias.name == row["module"] for alias in node.names) or
+                       isinstance(node, ast.ImportFrom) and not node.level and node.module == row["module"]
+                       and any(alias.name in row["client"] for alias in node.names) for node in ast.walk(one.tree))
+
+        near = [self.module(source) for source, _ in module.imports.values()]
+        return named(module) or any(named(one) for one in near if one is not None)
 
     # ---- a conversation's agent
 

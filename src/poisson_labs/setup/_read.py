@@ -38,6 +38,13 @@ LOOKED_FOR = {
     "turn_outcomes": "a guardrail tripwire the entry catches and answers with text",
     "tools": "the names of all the tools given at {lines}, each a function's name or text in the tool's JSON",
 }
+#: What is said of a model call this read saw and could not follow, where no entry is found.
+UNFOLLOWED = {
+    "place": "{where} calls the model, and makes its client in a way this read does not follow. Make the client at the top of the file.",
+    "wrapped": ("{where} calls the model on a client that another call makes or wraps, which this read does not follow. "
+                "Make the client at the top of the file with {client}(...) alone."),
+    "elsewhere": "{where} calls the model from a place this read does not look. Make the call in a function at the top of the file.",
+}
 #: What a conversation's simulated customer can end with, and the outcome each gives: the open
 #: harness's own endings, not read from the repo.
 ENDINGS = (("goal_met", "resolved"), ("gave_up", "unresolved"), ("unknown", "unresolved"))
@@ -124,6 +131,8 @@ class Read:
     tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
     #: The lines that give tools the read could not name all of.
     tools_unread: list[str] = field(default_factory=list)
+    #: Where no entry is found: the model call seen that was not followed, and what to change there.
+    unfollowed: str | None = None
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
     services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
     paths: list[str] = field(default_factory=list)
@@ -267,6 +276,10 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
         found.client = shape
         found.provider = python.BY_SHAPE[shape]["provider"]
     entry = found.entry
+    if not found.entries:
+        calls = [(used.a_test(rel), python.UNFOLLOWED.index(why), rel, line, client) for why, rel, line, client in reader.unfollowed()]
+        for _, why, rel, line, client in sorted(calls)[:1]:
+            found.unfollowed = UNFOLLOWED[python.UNFOLLOWED[why]].format(where=cite(rel, line), client=client)
     if entry is None:
         return
     found.agent_cite = cite(entry.module.rel, entry.line)
@@ -614,7 +627,8 @@ def _blocks(found: Read) -> None:
     for function in found.entries:
         system.append(finding("entry", function.symbol, [cite(function.module.rel, function.line)]))
     if not found.entries:
-        missing.append(_not_found("entry"))
+        said = _not_found("entry")
+        missing.append({**said, "looked_for": f"{said['looked_for']}. {found.unfollowed}"} if found.unfollowed else said)
     if found.entry is not None and found.entry_kind is None:
         missing.append(_not_found("entry_kind"))
     elif found.conversation and found.agent_cite:
