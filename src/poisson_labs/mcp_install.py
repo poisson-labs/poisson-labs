@@ -114,6 +114,11 @@ WOULD_REPLACE = (
 
 #: Said when the skill or the record of the checkout would not be inside the project.
 LEADS_OUT = "{path} leads out of this project, so nothing was written."
+#: Said when the only repo above the folder is the home folder, kept in git.
+HOME_ABOVE = (
+    "this folder is in no repo of its own, and the repo above it is your home folder, so nothing was written. "
+    "run git init here, then run this again."
+)
 
 USAGE = (
     "poisson mcp install --for claude-code | codex | cursor | generic "
@@ -225,6 +230,15 @@ def project_top(start: str) -> str:
         if above == at:
             return start
         at = above
+
+
+def _is_home(folder: str) -> bool:
+    """Whether a folder is the home folder of whoever runs this."""
+    home = os.path.expanduser("~")
+    try:
+        return os.path.isabs(home) and os.path.samefile(folder, home)
+    except OSError:
+        return False
 
 
 def _inside(top: str, path: str) -> bool:
@@ -627,6 +641,9 @@ def _run(asked: _Asked) -> int:
     if not os.path.isdir(start):
         raise _WrongLine("the folder given by --dir is not a folder that exists")
     top = project_top(start)
+    if _is_home(top) and not _is_home(start):
+        # A home folder kept in git is the project only of a command run in it.
+        raise _Refusal(HOME_ABOVE)
     found = f7.find_setup(project=start, setup=None)
     setup = None if found is None else os.fspath(found)
     records = asked.here is not None or bool(asked.repos) or asked.accept
