@@ -6,8 +6,9 @@ A result file is a zip whose root, or each of whose top-level folders, holds `ma
 a zip whose only entry is one such zip is read too, one level and no deeper. The reader runs
 nothing and trusts nothing in the file: every path is checked before anything is read, every
 file but the manifest must be listed in it with its true SHA-256 and size, and nothing outside
-the file is written. A file it refuses raises `Refused`, whose `line` is one of the module's
-fixed lines.
+the file is written. A file that holds two entries under one path is refused, since a program
+that unpacks it may keep the other one. A file it refuses raises `Refused`, whose `line` is one of
+the module's fixed lines.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ NEWER = "This result file is from a newer version of the lab."
 OUTSIDE = "This result file names a path outside itself, so it was not opened."
 MISMATCH = "This result file does not match its own list of files, so it was not opened."
 TOO_LARGE = "This result file is too large to open."
+TWICE = "This file holds one path twice, so it was not read."
 
 
 class Refused(Exception):
@@ -107,6 +109,8 @@ def _entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
         name = info.filename
         if _is_link(info) or not _safe(name.rstrip("/") if info.is_dir() else name):
             raise Refused(OUTSIDE)
+    if len({info.filename.rstrip("/") for info in infos}) != len(infos):
+        raise Refused(TWICE)
     return [info for info in infos if not info.is_dir()]
 
 
