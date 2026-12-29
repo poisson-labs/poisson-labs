@@ -207,6 +207,33 @@ def test_a_scenario_that_got_worse_on_any_outcome_has_no_badge_safer(dash: Dash,
     assert strip.get_attribute("title") == f"{ONE}: worse" and strip.get_attribute("data-tone") == "worse"
 
 
+# ---------------------------------------------------------------- the quoted conversation, and the button
+
+def test_the_quote_and_the_button_are_of_the_first_scenario_counted(dash: Dash, standin: Standin) -> None:
+    """Prove marks two scenarios worse and counts the second."""
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, [(R, E), (R, R), (R, R)], {R: "worse"}, uncounted=True)
+    plant(standin, WORSE, TWO, [(R, R), (R, E), (R, E)], {R: "worse"})
+    page = dash.open(d.change_route(WORSE), ready="P2")
+    quoted = d.part(page, "pair")
+    assert (quoted.get_attribute("data-scenario"), quoted.get_attribute("data-seed")) == (TWO, "102")
+    button = page.locator("main a", has_text="Read a failing conversation").first.get_attribute("href") or ""
+    assert button == d.part(page, "open-conversation").get_attribute("href") and TWO in button
+
+
+def test_a_scenario_worse_on_another_outcome_is_quoted_by_a_conversation_that_ended_in_it(dash: Dash, standin: Standin) -> None:
+    """`resolved` held. `wrong_refund` rose: the pair quoted is one that ended in it, and neither one
+    that stopped resolving nor one that ended in an error."""
+    quiet(standin, WORSE)
+    plant(standin, WORSE, TWO, [(R, E), (R, None), (E, R), (E, W), (E, W)], {W: "worse"})
+    page = dash.open(d.change_route(WORSE), ready="P2")
+    quoted = d.part(page, "pair")
+    assert quoted.count() == 1, "nothing is quoted"
+    assert (quoted.get_attribute("data-scenario"), quoted.get_attribute("data-seed")) == (TWO, "104")
+    button = page.locator("main a", has_text="Read a failing conversation").first.get_attribute("href")
+    assert button == d.part(page, "open-conversation").get_attribute("href")
+
+
 # ---------------------------------------------------------------- an experiment's page
 
 def word_in_an_experiment(dash: Dash, standin: Standin, marks: dict[str, tuple[str, bool]]) -> str:

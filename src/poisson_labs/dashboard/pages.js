@@ -593,12 +593,15 @@
         unknown: "Unknown: the map names no part this change touched or reached." }));
 
     // the scenario that moved: the one the primary action opens
-    const moved = scenarios.find((id) => cellWord(c, id) === "worse") || scenarios.find((id) => cellWord(c, id))
-      || (pairs.find((p) => p.after && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
+    const worst = pageState === "read" ? firstWorse(c) : null;
+    const moved = (worst && worst.scenario) || scenarios.find((id) => cellWord(c, id))
+      || (pairs.find((p) => p.after && gaveOutcome(p.after) && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
 
-    // The conversation "What it did" quotes: of the scenario that moved, the first pair that
-    // ended in the success outcome before the change and not after it.
-    const featured = pairs.find((p) => p.scenario === moved && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+    // The conversation "What it did" quotes: of the scenario that got worse, the first pair that
+    // went the way it did. Where none got worse, one of the scenario that moved that ended in the
+    // success outcome before the change and not after it.
+    const featured = worst ? pairOf(pairs, worst)
+      : pairs.find((p) => p.scenario === moved && p.before && p.after && p.before.outcome === success && gaveOutcome(p.after) && p.after.outcome !== success) || null;
 
     // the actions for the state: one primary, the rest quiet
     let primary = null;
@@ -659,7 +662,7 @@
     let did;
     if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
     else {
-      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings);
+      const story = storyOf(ctx, s, c, pairs, setup, toRow, demo, findings);
       const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
       const fold = h("div", {});
       const drawFold = (on) => {
@@ -1102,11 +1105,9 @@
    * that ended in the success outcome before the change and not after it: each side with the
    * customer's message, the tools called, the agent's reply and how it ended, read from the
    * rows' own text as the conversation's page reads it. */
-  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings) {
+  function storyOf(ctx, s, c, pairs, setup, toRow, demo, findings) {
     const prove = c.prove || {};
-    const event = prove.by_event ? eventOf(prove) : null;
-    const cells = event ? prove.by_event[event].cells || [] : [];
-    const worse = cells.filter((cell) => countedCell(cell) && cell.verdict === "worse");
+    const worst = firstWorse(c);
     const ids = eventsOf(prove).flatMap((name) => (prove.by_event[name].cells || []).map((cell) => (cell.config || {}).scenario)).filter(Boolean);
     /** A line that starts with a scenario's name, with the name as its chip and a change it names as a link. */
     const about = (line, piece, id) => h("p", { class: "paircount", "data-piece": piece, "data-scenario": id },
@@ -1129,16 +1130,16 @@
     const head = [again,
       h("div", { class: "verd" }, badge(c.verdict, toneOf(c.verdict)), h("p", { class: "sentence", "data-piece": "headline" }, first === null ? c.sentence || "" : first)),
       told];
-    if (!worse.length) {
+    if (!worst) {
       // Prove's own sentence is one click away on a demo, under "How sure", and is quoted here on a
       // system whose owner reads Prove's words.
       return { rest: after, block: [head,
         first !== null && !demo && c.sentence ? h("p", { class: "restline", "data-piece": "proves-words" }, "In Prove’s words: ", c.sentence) : null] };
     }
 
-    const id = (worse[0].config || {}).scenario;
+    const id = worst.scenario;
     const rest = after;
-    const pair = pairs.find((p) => p.scenario === id && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+    const pair = pairOf(pairs, worst);
     if (!pair) return { block: head, rest };
 
     const sides = {};
