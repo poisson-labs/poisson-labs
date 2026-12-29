@@ -85,12 +85,14 @@ def _table(held: dict[str, Any], name: str) -> dict[str, Any]:
     return table if isinstance(table, dict) else {}
 
 
-def entry_written(root: Path) -> str | None:
-    """The function the folder's own `poisson.toml` names as its entry: the one a conversation's
-    turns are given to, else the one a call is made of."""
+def entry_written(root: Path) -> tuple[str | None, list[str]]:
+    """The function the folder's own `poisson.toml` names as its entry, the one a conversation's
+    turns are given to, else the one a call is made of; and the folders it says imports start from."""
     held = _written(root)
     name = _table(held, "conversation").get("turn_target", _table(held, "entry").get("target"))
-    return name if isinstance(name, str) else None
+    roots = _table(held, "entry").get("pythonpath")
+    return name if isinstance(name, str) else None, \
+        [one.rstrip("/") for one in roots if isinstance(one, str)] if isinstance(roots, list) else []
 
 
 def cite(rel: str, line: int) -> str:
@@ -204,9 +206,9 @@ def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
             text = listing.read_text(root, rel)
             if text is not None:
                 scenario_files.append((rel, text))
-    reader = python.read(texts)
     _scenarios(found, scenario_files)
-    _entry(found, reader, entry if entry is not None else entry_written(root))
+    reader = _fitting(found, python.read(texts), entry, *entry_written(root))
+    _entry(found, reader)
     _brought(found, reader, files)
     _outcomes(found)
     _recordable(found, reader)
@@ -232,7 +234,34 @@ def _scenarios(found: Read, files: list[tuple[str, str]]) -> None:
 # ---- how the system is called, and its parts
 
 
-def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
+def _fitting(found: Read, reader: Any, chosen: str | None, written: str | None, roots: list[str]) -> Any:
+    """Sets the functions that fit as the entry, and gives the reader they are read with. The first
+    read follows every folder an import of the repo's is held under. One that no file the entry
+    reaches needs may hold a file named like a library, so the files are read again without it.
+    `written` and `roots` are the setup file's own entry and the folders it names: the one its entry
+    is named from is kept."""
+    found.entries = _candidates(found, reader, chosen if chosen is not None else written)
+    if not found.entries:
+        return reader
+
+    def named_from(function: python.Function, folder: str) -> bool:
+        rel = function.module.rel
+        return rel.startswith(folder + "/") and written == f"{python.path_name(rel[len(folder) + 1:])}:{function.name}"
+
+    kept = [folder for folder in roots if any(named_from(function, folder) for function in found.entries)]
+    needed = reader.needed({function.module.rel for function in found.entries}, kept)
+    if needed == reader.roots:
+        return reader
+    again = reader.again(needed)
+    one = found.entries[0] if len(found.entries) == 1 else None
+    entries = _candidates(found, again, f"{python.path_name(one.module.rel)}:{one.name}" if one is not None else chosen)
+    if not entries:
+        return reader
+    found.entries = entries
+    return again
+
+
+def _candidates(found: Read, reader: Any, chosen: str | None) -> list[python.Function]:
     customers = {s.customer for rows in found.groups.values() for s in rows if s.customer}
     tools_named: set[tuple[str, str]] = set()
     candidates = []
@@ -251,11 +280,20 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     fits = [function for function in candidates if function.required in (1, 2)]
     if fits:
         candidates = fits
-    # Several fit: the one a person chose is the entry, and the read is of it alone.
-    picked = reader.function(chosen) if chosen is not None and len(candidates) > 1 else None
-    if any(function is picked for function in candidates):
-        candidates = [picked]
-    found.entries = candidates
+    # Several fit: the one a person chose is the entry, and the read is of it alone. Its module may
+    # be named from any folder above it.
+    module, _, name = (chosen or "").partition(":")
+    picked = [one for one in candidates if one.name == name and f".{python.path_name(one.module.rel)}".endswith(f".{module}")] if module else []
+    exact = [one for one in picked if one.symbol == chosen]
+    return exact or (picked if len(picked) == 1 else candidates)
+
+
+def _entry(found: Read, reader: Any) -> None:
+    """How the system is called and its parts, for the functions `_fitting` set; asked for by itself,
+    for every function that fits."""
+    if not found.entries:
+        found.entries = _candidates(found, reader, None)
+    candidates = found.entries
     if len(candidates) == 1:
         found.entry = candidates[0]
         found.entry_kind = {1: "call", 2: "conversation"}.get(candidates[0].required)

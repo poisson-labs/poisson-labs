@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import _python as python
+from ._python import a_test
 
 #: The calls that open the file their first argument names, for the mode their second gives.
 OPENS = frozenset({"open", "io.open", "codecs.open", "aiofiles.open"})
@@ -83,12 +84,6 @@ class _Scope:
                 return (held[0] if len(held) == 1 else None), at
             at = at.parent
         return None
-
-
-def a_test(rel: str) -> bool:
-    """Whether a file is a test, or stands with the tests, by its name."""
-    *folders, base = rel.split("/")
-    return base == "conftest.py" or base.startswith("test_") or base.endswith("_test.py") or bool({"test", "tests"} & set(folders))
 
 
 def by_hand_only(node: ast.If) -> bool:

@@ -32,6 +32,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -303,13 +304,13 @@ SRC = "src"
 def module_name(rel: str) -> str:
     """A file's module name as it is imported: from `src/` for a file under it, else from the
     folder's top."""
-    parts = _path_name(rel).split(".")
+    parts = path_name(rel).split(".")
     if parts[0] == SRC and len(parts) > 1:
         parts = parts[1:]
     return ".".join(parts)
 
 
-def _path_name(rel: str) -> str:
+def path_name(rel: str) -> str:
     """A file's module name from the folder's top, whatever folder it is under."""
     stem = rel[:-3] if rel.endswith(".py") else rel
     parts = stem.split("/")
@@ -446,15 +447,67 @@ def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AS
     return dotted, values.get
 
 
-def _imported(tree: ast.Module) -> list[tuple[str, int]]:
-    """Every absolute import of a file, anywhere in it: the dotted name and its line."""
-    out: list[tuple[str, int]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            out += [(alias.name, node.lineno) for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            out.append((node.module, node.lineno))
-    return out
+class _File:
+    """One file as it is parsed, with what is read of it alone, whatever its name: every import in
+    it, the environment variables it reads and the lines that bind a name or an attribute. Its tree
+    is walked once for all of them."""
+
+    def __init__(self, rel: str, text: str) -> None:
+        self.lines = len(text.splitlines())
+        self.tree = ast.parse(text, filename=rel)
+        #: `(module, name or None, line, whether it is relative)`; a relative import's module is
+        #: named from the folder's top.
+        self.imports: list[tuple[str, str | None, int, bool]] = []
+        self.env_names: list[str] = []
+        self.binds: list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.NamedExpr] = []
+        self._owned: dict[int, list[ast.AST]] = {}
+        for node in ast.walk(self.tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                self.binds.append(node)
+            elif isinstance(node, ast.Import):
+                self.imports += [(alias.name, None, node.lineno, False) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                above = rel.split("/")[:-node.level] if node.level else []
+                source = ".".join([*above, *([node.module] if node.module else [])])
+                self.imports += [(source, alias.name, node.lineno, node.level > 0) for alias in node.names]
+            elif isinstance(node, ast.Call):
+                name = _env_read(node)
+                self.env_names += [name] if name is not None else []
+            elif isinstance(node, ast.Subscript) and _dotted(node.value) == ["os", "environ"]:
+                name = _string(node.slice)
+                self.env_names += [name] if name is not None else []
+
+    def own(self, node: ast.AST) -> list[ast.AST]:
+        """The nodes of a function's body, without those of the functions and classes inside it."""
+        held = self._owned.get(id(node))
+        if held is None:
+            held = self._owned[id(node)] = _own(node)
+        return held
+
+
+def _own(node: ast.AST) -> list[ast.AST]:
+    out: list[ast.AST] = []
+    stack = deque(ast.iter_child_nodes(node))
+    while stack:
+        sub = stack.popleft()
+        if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        out.append(sub)
+        stack.extend(ast.iter_child_nodes(sub))
+    return sorted(out, key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
+
+
+def _env_read(call: ast.Call) -> str | None:
+    dotted = _dotted(call.func)
+    if dotted is None or not call.args or (".".join(dotted[:-1]), dotted[-1]) not in ENV_READERS:
+        return None
+    return _string(call.args[0])
+
+
+def a_test(rel: str) -> bool:
+    """Whether a file is a test, or stands with the tests, by its name."""
+    *folders, base = rel.split("/")
+    return base == "conftest.py" or base.startswith("test_") or base.endswith("_test.py") or bool({"test", "tests"} & set(folders))
 
 
 @dataclass(frozen=True)
@@ -467,67 +520,65 @@ class RootImport:
     name: str
     held: tuple[tuple[str, str], ...]          # (folder, the module's file)
 
+    @property
+    def folder(self) -> str | None:
+        """The one folder that holds the import; none of two is taken."""
+        folders = {folder for folder, _ in self.held}
+        return self.held[0][0] if len(folders) == 1 else None
 
-def _roots(trees: dict[str, ast.Module]) -> list[RootImport]:
+
+def _roots(files: dict[str, _File]) -> list[RootImport]:
     """The absolute imports that name no module from the folder's top and are held under a
-    folder of the repo, as a module or as a package with its `__init__.py`."""
+    folder of the repo, as a module or as a package with its `__init__.py`. A file never answers
+    its own import, nor a test the import of a file that is none: each names a library's."""
     # Every name the folder's top answers, a package's own name among them, and every file by
     # each tail of its path, so one import is one lookup however large the repo is.
     top: set[str] = set()
     # A file under `src/` is named from the top as it lies, `src.` first: an import of it by its
     # package's name is answered by `src`, a package root like any other folder.
-    for rel in trees:
-        parts = _path_name(rel).split(".")
+    for rel in files:
+        parts = path_name(rel).split(".")
         top |= {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
     tails: dict[str, list[tuple[str, str]]] = {}
-    for rel in sorted(trees):
+    for rel in sorted(files):
         parts = rel.split("/")
         for cut in range(1, len(parts)):
             tails.setdefault("/".join(parts[cut:]), []).append(("/".join(parts[:cut]), rel))
     out: list[RootImport] = []
-    for rel in sorted(trees):
-        for name, line in _imported(trees[rel]):
+    for rel in sorted(files):
+        for name, line in dict.fromkeys((name, line) for name, _, line, relative in files[rel].imports if name and not relative):
             first = name.split(".")[0]
             if first in SHAPE_MODULES or first in sys.stdlib_module_names or name in top:
                 continue
             path = name.replace(".", "/")
-            held = sorted(tails.get(f"{path}.py", []) + tails.get(f"{path}/__init__.py", []), key=lambda one: one[1])
+            held = sorted((one for one in tails.get(f"{path}.py", []) + tails.get(f"{path}/__init__.py", [])
+                           if one[1] != rel and (a_test(rel) or not a_test(one[1]))), key=lambda one: one[1])
             if held:
                 out.append(RootImport(rel, line, name, tuple(held)))
     return out
 
 
 class _Reader:
-    """Reads every module once, then resolves names across them."""
+    """Reads every module once, then resolves names across them. A module's name depends on the
+    folders imports start from, `roots`: every folder some import of the repo's is held under, or
+    those given (`needed`), when the files are read again under them (`again`)."""
 
-    def __init__(self, texts: dict[str, str]) -> None:
+    def __init__(self, files: dict[str, _File], root_imports: list[RootImport], roots: set[str]) -> None:
+        self.files = files
+        self.lines = {rel: file.lines for rel, file in files.items()}
         self.modules: dict[str, Module] = {}
+        #: The names a module binds to what a runner call gives back, once asked for.
+        self._results: dict[str, set[str]] = {}
         #: Runner calls on something that is no agent's own name, looked at once every module is read.
         self._waiting: list[tuple[Module, Function, ast.Call]] = []
         #: A file's other names: the one from the folder's top, when it is named from a root.
         self.aliases: dict[str, str] = {}
-        self.lines = {rel: len(text.splitlines()) for rel, text in texts.items()}
-        trees: dict[str, ast.Module] = {}
-        for rel in sorted(texts):
-            try:
-                trees[rel] = ast.parse(texts[rel], filename=rel)
-            except (SyntaxError, ValueError, RecursionError):
-                continue
         #: The imports package roots answer; a root is taken when exactly one folder holds the import.
-        self.root_imports = _roots(trees)
-        self.roots = sorted({one.held[0][0] for one in self.root_imports if len({folder for folder, _ in one.held}) == 1})
-        # A file under `src/` is imported from `src` also where no import of the repo's says so
-        # (one module, or relative imports only): its name already leaves `src` out.
-        # A `src` that is itself a package (`src/__init__.py`) is imported by its own name.
-        if SRC not in self.roots and f"{SRC}/__init__.py" not in trees and any(rel.startswith(SRC + "/") for rel in trees):
-            self.roots = sorted([*self.roots, SRC])
-        for rel in sorted(trees):
-            top = _path_name(rel)
-            root = next((r for r in self.roots if rel.startswith(r + "/")), None)
-            name = module_name(rel[len(root) + 1:]) if root is not None else top
-            if not name or name in self.modules:
-                continue
-            self.modules[name] = Module(rel, name, trees[rel], root=root)
+        self.root_imports = root_imports
+        self.roots = self._with_src(roots)
+        for name, (rel, root) in self._named(self.roots).items():
+            self.modules[name] = Module(rel, name, files[rel].tree, root=root)
+            top = path_name(rel)
             if top and top != name:
                 self.aliases.setdefault(top, name)
         self.by_rel = {module.rel: module for module in self.modules.values()}
@@ -541,6 +592,49 @@ class _Reader:
             self._functions(module)
         for module in self.modules.values():
             self._conversations(module)
+
+    # ---- the folders imports start from
+
+    def _with_src(self, roots: set[str]) -> list[str]:
+        """These roots, with `src`: a file under it is imported from it also where no import of the
+        repo's says so (one module, or relative imports only), and its name already leaves `src` out.
+        A `src` that is itself a package (`src/__init__.py`) is imported by its own name."""
+        src = f"{SRC}/__init__.py" not in self.files and any(rel.startswith(SRC + "/") for rel in self.files)
+        return sorted({*roots, *([SRC] if src else [])})
+
+    def _named(self, roots: list[str]) -> dict[str, tuple[str, str | None]]:
+        """Each module's name under these roots, with its file and the root it is named from."""
+        out: dict[str, tuple[str, str | None]] = {}
+        for rel in sorted(self.files):
+            root = next((r for r in roots if rel.startswith(r + "/")), None)
+            name = module_name(rel[len(root) + 1:]) if root is not None else path_name(rel)
+            if name:
+                out.setdefault(name, (rel, root))
+        return out
+
+    def needed(self, starts: Iterable[str], kept: Iterable[str] = ()) -> list[str]:
+        """The roots the imports of these files need, and those of every file of the repo they
+        reach, with the roots `kept`. A root found can bring a file that needs another."""
+        roots, met = self._with_src(set(kept)), set(starts)
+        while True:
+            names = {path_name(rel): rel for rel in self.files} | {name: rel for name, (rel, _) in self._named(roots).items()}
+            left = sorted(met)
+            while left:
+                for source, name, _, _ in self.files[left.pop()].imports:
+                    parts = source.split(".")
+                    for one in [*[".".join(parts[:end]) for end in range(1, len(parts) + 1)], *([f"{source}.{name}"] if name else [])]:
+                        held = names.get(one)
+                        if held is not None and held not in met:
+                            met.add(held)
+                            left.append(held)
+            more = self._with_src({*roots, *[one.folder for one in self.root_imports if one.rel in met and one.folder is not None]})
+            if more == roots:
+                return roots
+            roots = more
+
+    def again(self, roots: list[str]) -> _Reader:
+        """The same files read under these roots."""
+        return _Reader(self.files, self.root_imports, set(roots))
 
     # ---- what a name refers to
 
@@ -633,15 +727,7 @@ class _Reader:
                                                      model_node=getattr(_keyword(value, "model"), "value", None))
                 else:
                     module.objects[var] = (value, node.lineno)
-        for node in ast.walk(module.tree):
-            if isinstance(node, ast.Call):
-                name = self._env_read(node)
-                if name is not None:
-                    module.env_names.append(name)
-            elif isinstance(node, ast.Subscript):
-                dotted = _dotted(node.value)
-                if dotted == ["os", "environ"] and _string(node.slice) is not None:
-                    module.env_names.append(_string(node.slice) or "")
+        module.env_names = self.files[module.rel].env_names
 
     def _builds_agent(self, module: Module, call: ast.Call) -> bool:
         """`Agent(...)`, or `Agent[<type>](...)`: the SDK's class, plain or given its context's type."""
@@ -727,15 +813,6 @@ class _Reader:
             return None
         source, attr = module.imports.get(parts[0], (parts[0], None))
         return ".".join([source, *([attr] if attr is not None else []), *parts[1:]])
-
-    def _env_read(self, call: ast.Call) -> str | None:
-        dotted = _dotted(call.func)
-        if dotted is None or not call.args:
-            return None
-        owner, attr = ".".join(dotted[:-1]), dotted[-1]
-        if (owner, attr) in ENV_READERS:
-            return _string(call.args[0])
-        return None
 
     def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int, local: Local | None = None) -> Client:
         """A client built by `call`, with whether its address is the one a run gives it
@@ -918,7 +995,7 @@ class _Reader:
             function.is_guardrail = any(self._is(module, d, SDK["module"], SDK["guardrail_decorators"]) for d in decorators)
             function.required = len(node.args.posonlyargs) + len(node.args.args) - len(node.args.defaults)
             local = Local(node, lambda one: self.import_target(module, one))
-            for sub in self._own(node):
+            for sub in self.files[module.rel].own(node):
                 if isinstance(sub, ast.Try) or (hasattr(ast, "TryStar") and isinstance(sub, ast.TryStar)):
                     self._tripwires(module, function, sub)
                 if isinstance(sub, ast.Call):
@@ -939,7 +1016,7 @@ class _Reader:
             caught = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type] if handler.type is not None else []
             if not any(self._is(module, one, SDK["module"], SDK["tripwires"]) for one in caught):
                 continue
-            for sub in self._own(handler):
+            for sub in self.files[module.rel].own(handler):
                 if not isinstance(sub, ast.Return) or sub.value is None:
                     continue
                 text = _string(sub.value)
@@ -949,19 +1026,6 @@ class _Reader:
                     held, line = module.constants[sub.value.id]
                     function.tripwires.append((handler.lineno, sub.lineno, held, (module.rel, line)))
                 break
-
-    @staticmethod
-    def _own(node: ast.AST) -> list[ast.AST]:
-        """The nodes of a function's body, without those of the functions and classes inside it."""
-        out: list[ast.AST] = []
-        stack = list(ast.iter_child_nodes(node))
-        while stack:
-            sub = stack.pop(0)
-            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-                continue
-            out.append(sub)
-            stack.extend(ast.iter_child_nodes(sub))
-        return sorted(out, key=lambda n: (getattr(n, "lineno", 0), getattr(n, "col_offset", 0)))
 
     @staticmethod
     def _inside(module: Module, local: Local) -> Module:
@@ -1011,7 +1075,7 @@ class _Reader:
             for node in module.tree.body:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     held = module.functions[node.name], Local(node, lambda one, base=module: self.import_target(base, one))
-                    seen.update({id(sub): held for sub in self._own(node) if isinstance(sub, ast.Call)})
+                    seen.update({id(sub): held for sub in self.files[module.rel].own(node) if isinstance(sub, ast.Call)})
             for call in ast.walk(module.tree):
                 if not isinstance(call, ast.Call):
                     continue
@@ -1082,8 +1146,11 @@ class _Reader:
 
     def _runner_results(self, module: Module) -> set[str]:
         """The names a module binds to what a runner call gives back."""
-        out: set[str] = set()
-        for node in ast.walk(module.tree):
+        held = self._results.get(module.rel)
+        if held is not None:
+            return held
+        out = self._results[module.rel] = set()
+        for node in self.files[module.rel].binds:
             if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
                 continue
             value = node.value.value if isinstance(node.value, ast.Await) else node.value
@@ -1108,7 +1175,7 @@ class _Reader:
             return []
         results = self._runner_results(module)
         starts: list[tuple[Module, AgentObject]] = []
-        for held in ast.walk(module.tree):
+        for held in self.files[module.rel].binds:
             if isinstance(held, ast.Assign):
                 targets, value = held.targets, held.value
             elif isinstance(held, ast.AnnAssign) and held.value is not None:
@@ -1188,7 +1255,7 @@ class _Reader:
                 return []
             where, node, line = bound
             cited.append((where.rel, line))
-        if not isinstance(node, ast.Call) or self._env_read(node) is not None or self._default(where, node) is not None:
+        if not isinstance(node, ast.Call) or _env_read(node) is not None or self._default(where, node) is not None:
             return []
         if isinstance(node.func, ast.Name):
             own = self.function_named(where, node.func.id)
@@ -1270,4 +1337,11 @@ def _host(url: str | None) -> str | None:
 
 
 def read(texts: dict[str, str]) -> _Reader:
-    return _Reader(texts)
+    files: dict[str, _File] = {}
+    for rel in sorted(texts):
+        try:
+            files[rel] = _File(rel, texts[rel])
+        except (SyntaxError, ValueError, RecursionError):
+            continue
+    root_imports = _roots(files)
+    return _Reader(files, root_imports, {one.folder for one in root_imports if one.folder is not None})
