@@ -2106,8 +2106,9 @@
     const nodes = new Map((((map || {}).map || {}).nodes || []).map((n) => [n.id, n]));
     const reachOf = new Map((((map || {}).map || {}).scenarios || []).map((x) => [x.scenario, [...new Set((x.reaches || []).flatMap((y) => y.nodes || []))]]));
     const cite = ((setup.parsed || {}).scenarios || {}).cite;
+    const readsEnding = (((setup.parsed || {}).outcomes || {}).rules || []).some((rule) => rule.when === "ended");
     return show(ctx, "P6", "scenarios", head([], "Scenarios", [h("span", { class: "sp" }), h("a", { class: "btn2", href: routes.setup(s) }, "Edit in poisson.toml")]),
-      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request. Each run simulates it several times with a simulated customer. A conversation counts as ", success, " by the rules in ", h("code", {}, "poisson.toml"), ", which read what the agent did; they do not judge whether its answer was right."),
+      h("p", { class: "lead", "data-lead": true }, "A scenario is one kind of customer request. Each run simulates it several times with a simulated customer. A conversation counts as ", success, " by the rules in ", h("code", {}, "poisson.toml"), ", which read what the agent did", readsEnding ? " and how the customer ended the conversation" : null, "; they do not judge whether its answer was right."),
       h("div", { class: "sheet" }, h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Scenario", "The baseline", "The latest change", "Resolved", "Across changes", "Parts its recorded conversations used", "Steps"].map((t) => h("th", {}, t)))),
         h("tbody", {}, ids.map((id) => {

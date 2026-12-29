@@ -1025,6 +1025,13 @@ def load_document(doc: Mapping[str, Any], path: Path, *, repo: Path | None = Non
     for index, table in enumerate(_rows(doc, "rule")):
         with _at_row(index):
             held.append(_rule(table, outcomes.vocabulary, ids))
+            if held[-1].when == "ended" and conversation is not None and conversation.customer_version == 1:
+                raise refusal(
+                    "rule",
+                    "when",
+                    "a rule on ended needs customer_version = 2 under [conversation]: a customer of version 1 "
+                    "does not say why it ended.",
+                )
     rules = tuple(held)
     env = _env(doc)
     pin = _pin(doc)

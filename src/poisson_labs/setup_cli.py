@@ -244,6 +244,27 @@ def _first_rule_line() -> str:
     return answer
 
 
+def _must_be_refused(asked: Sequence[tuple[str, str]]) -> list[str]:
+    """The customers the person says must be refused, of a numbered list with what each one wants.
+    An answer is needed: their numbers, or the word none."""
+    from poisson_labs.setup import _must_refuse as must_refuse
+
+    _say(f"  {must_refuse.COUNTED}")
+    _say()
+    for one in must_refuse.numbered(asked):
+        _say(f"  {_printable(one)}")
+    _say()
+    while True:
+        typed = line(f"  {must_refuse.ASK}")
+        if typed is None:
+            raise Ended
+        named = must_refuse.answered(typed, asked)
+        if named is not None:
+            for one in must_refuse.said(named):
+                _say(f"  {_printable(one)}")
+            return named
+
+
 # --- the file's text, by block --------------------------------------------------------------------
 
 
@@ -568,6 +589,7 @@ def init(folder: str) -> int:
     if not at_terminal():
         # With input not a terminal it prints the proposal and writes nothing.
         from poisson_labs import setup as f9
+        from poisson_labs.setup import _must_refuse as must_refuse
 
         proposal = f9.propose(folder)
         sys.stdout.write(proposal["text"])
@@ -575,6 +597,8 @@ def init(folder: str) -> int:
             _say()
             _say(f" {index} of 4  {TITLES[block['block']]}")
             _evidence(block)
+            if block["block"] == "outcomes" and must_refuse.to_ask(proposal["text"]):
+                _say(f"    {must_refuse.AT_A_TERMINAL}")
         entries = _entries(proposal)
         if entries:
             _say()
@@ -607,6 +631,8 @@ def init(folder: str) -> int:
         _say()
         _say("nothing was written. poisson.toml is written once its entry is chosen and all four blocks are accepted.")
         return 0
+    from poisson_labs.setup import _must_refuse as must_refuse
+
     blocks = {b["block"]: b for b in proposal["blocks"]}
     text = proposal["text"]
     parts = split_blocks(text)
@@ -649,6 +675,12 @@ def init(folder: str) -> int:
                     _say()
                     for one in copied:
                         _say(f"    {one}" if one else "")
+            elif name_ == "outcomes" and (asked := must_refuse.to_ask(text)):
+                _title(index, name_)
+                text = must_refuse.begun(text, _must_be_refused(asked)) or text
+                parts = split_blocks(text)
+                _say()
+                _say_block(name_, [one for one in parts[name_] if one], blocks[name_])
             else:
                 _show_block(index, name_, blocks[name_]["key_lines"], blocks[name_])
             while True:
@@ -821,10 +853,13 @@ def setup(folder: str) -> int:
         _say()
         _say("nothing was written: changes are accepted at a terminal. run poisson setup there.")
         return 0
+    from poisson_labs.setup import _must_refuse as must_refuse
+
     all_rest = False
     # The file these changes were read against, by its digest: an accept names it, so a file
     # that has changed since is refused and nothing is written.
     shown = file_shown(lab, name)
+    listed = file_text(lab, name)
     for index, change in enumerate(items, start=1):
         _change(index, len(items), change)
         while True:
@@ -858,7 +893,14 @@ def setup(folder: str) -> int:
                 _say("  this change cannot be accepted as the file is now: skip it, or edit poisson.toml.")
                 all_rest = False
                 continue
-            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", {**lab.decided_by(), **file_named(shown)})
+            asked = must_refuse.to_ask_of(change, listed, lambda: file_text(lab, name))
+            try:
+                refused = {"must_be_refused": _must_be_refused(asked)} if asked else {}
+            except Ended:
+                _say()
+                _say("nothing more was written.")
+                return 0
+            done = lab.post(f"/systems/{name}/setup/changes/{change['id']}/accept", {**lab.decided_by(), **file_named(shown), **refused})
             if not done.ok:
                 for line in accept_refused(done):
                     _say(f"  {line}" if not line.startswith("next  ") else line)
@@ -879,6 +921,13 @@ def file_shown(lab: lab_client.Lab, system: Any) -> str | None:
     if not held.ok or not isinstance(held.body, dict) or not isinstance(held.body.get("text"), str):
         return None
     return _document_digest(held.body)
+
+
+def file_text(lab: lab_client.Lab, system: Any) -> str | None:
+    """A system's setup file as the server reads it now, or `None` when it could not be read."""
+    held = lab.get(f"/systems/{system}/setup")
+    text = held.body.get("text") if held.ok and isinstance(held.body, dict) else None
+    return text if isinstance(text, str) else None
 
 
 def file_named(shown: str | None) -> dict[str, Any]:

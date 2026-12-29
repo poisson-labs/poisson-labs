@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _listing as listing
+from . import _must_refuse as must_refuse
 from . import _read as reads
 from . import _render as render
 from . import _toml_text as toml_text
@@ -275,24 +276,33 @@ class _Look:
         else:
             changed = [(k, v) for k, v in axes.items() if have_axes.get(k) != v]
             parts.append(toml_text.set_keys(self.lines, axes_table, changed))
+        # The rules that say a customer must be refused go with the customer.
+        gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
+        theirs = [one for one in must_refuse.own_rules(self.lines, self.tables, gone) if one.start >= run[-1].own_end]
+        last = max([run[-1].own_end, *(one.own_end for one in theirs)])
+        after = toml_text.text_of(self.lines, run[-1].own_end, last), must_refuse.without(self.lines, self.tables, run[-1].own_end, last, gone)
         if between is not None:
             rows_text = "\n".join(parts[:-1])
             rows_text += "" if rows_text.endswith("\n") else "\n"
-            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]), rows_text + between + parts[-1], equal
-        return self.span(run[0], run[-1]), "\n".join(parts), equal
+            kept = must_refuse.without(self.lines, self.tables, run[-2].own_end, run[-1].start, gone)
+            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]) + after[0], rows_text + kept + parts[-1] + after[1], equal
+        return self.span(run[0], run[-1]) + after[0], "\n".join(parts) + after[1], equal
 
     def outcomes(self) -> tuple[str | None, str, bool]:
         want = self.want.get("outcomes") or {}
         have = self.current.get("outcomes") if isinstance(self.current.get("outcomes"), dict) else {}
         rules = self.want.get("rule") or []
         have_rules = self.current.get("rule") if isinstance(self.current.get("rule"), list) else []
+        # The customers a person said must be refused keep the rules of their own, above these.
+        refused = must_refuse.refused(have, have_rules) or [] if any(one["when"] == "ended" for one in rules) else []
+        replies = must_refuse.replies_in(rules)
         if "success" not in want and isinstance(have.get("success"), str):
             # The repo does not say what success is and the file does, so what each reply counts as
             # is the person's: the file is behind only on a reply or an exception it has no rule for.
             told = [_told(one) for one in have_rules]
             equal = all(_told(one) in told for one in rules)
         else:
-            equal = all(have.get(k) == v for k, v in want.items()) and have_rules == rules
+            equal = all(have.get(k) == v for k, v in want.items()) and have_rules == [*must_refuse.rules(refused, replies), *rules]
         run = self.group("outcomes", "rule")
         if run is None or run[0].path != "outcomes" or len([t for t in run if t.path == "outcomes"]) != 1:
             return None, "", equal
@@ -302,7 +312,7 @@ class _Look:
         if "success" in want and self._as_poisson_wrote(have, have_rules) and not persons_comments(old):
             changed = [(k, v) for k, v in want.items() if have.get(k) != v]
             parts = [toml_text.set_keys(self.lines, run[0], changed)]
-            parts += [one.text() for one in render.rule_sections(self.found)]
+            parts += [one.text() for one in [*must_refuse.sections(refused, replies), *render.rule_sections(self.found)]]
             self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
             return old, "\n".join(parts), equal
         new = self._merged_outcomes(run, want, have, rules, have_rules)
@@ -318,14 +328,9 @@ class _Look:
     def _as_poisson_wrote(self, have: dict[str, Any], have_rules: list[Any]) -> bool:
         """Whether the block holds only what Poisson writes for some set of replies, so that the
         whole of it can be written again."""
-        endings = [{"outcome": outcome, "when": "ended", "value": ended} for ended, outcome in reads.ENDINGS]
         wanted = [_told(one) for one in self.want.get("rule") or []]
-        if have_rules[-len(endings):] == endings:
-            first = have_rules[:-len(endings)]
-            table = {"success": "resolved", "default": "max_turns",
-                     "failure": [*([reads.GUARDRAIL_BLOCKED] if first else []), "unresolved", "max_turns", "app_error"]}
-            return have == table and all(isinstance(one, dict) and one.get("outcome") == reads.GUARDRAIL_BLOCKED and _reply(one) is not None
-                                         for one in first)
+        if have_rules[-len(must_refuse.ENDINGS):] == must_refuse.ENDINGS:
+            return must_refuse.refused(have, have_rules) is not None
         words = [_reply(one) for one in have_rules]
         success, failure, default = reads.counted([one for one in words if one is not None])
         if have != {k: v for k, v in (("success", success), ("failure", failure), ("default", default)) if v is not None}:
@@ -358,7 +363,8 @@ class _Look:
             if word is not None and _told(rule) not in wanted and not self._still_written(word):
                 gone.append(rule["outcome"])
             else:
-                rows.append((_told(rule), rule, table, before))
+                # A rule for some customers alone is no mark of where a rule for every one goes.
+                rows.append((None if "scenarios" in rule else _told(rule), rule, table, before))
         # A name another rule still tells is kept. An exception's rule follows the reply it was
         # counted with.
         gone = [one for one in dict.fromkeys(gone) if not any(rule.get("outcome") == one and rule.get("when") != "exception"

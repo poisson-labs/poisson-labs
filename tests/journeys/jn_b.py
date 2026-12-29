@@ -31,6 +31,7 @@ WROTE = "wrote poisson.toml"
 CLIENT = "claude-code"
 #: How the setup asks for the cap: a line typed after it.
 CAP_PROMPT = "cap, in dollars:"
+REFUSED = "type their numbers, or none:"
 #: Laid in the copies: a module the demo's own code imports, which writes a file when it is run.
 #: The setup's read of the repo must never run it (B.1).
 RAN_MARKER = "jn-repo-code-ran"
@@ -281,7 +282,7 @@ class JourneyB(Run):
         self.one.unplant()
 
     def _step_B_2(self) -> None:
-        """`a` on blocks 1 to 3, the demo's cap typed at block 4."""
+        """`a` on blocks 1 to 3, with nobody to refuse at block 3, and the demo's cap typed at block 4."""
         t = self.term
         assert t is not None
         shown: list[dict[str, Any]] = []
@@ -289,6 +290,10 @@ class JourneyB(Run):
             t.until(f" {index} of 4", 120)
             t.quiet(1.0, 10.0)
             shown.append({"block": index, "file_before": self.one.text(), "screen_at": len(t.flat)})
+            if index == 3:                  # which customers must be refused is asked, and an answer needed
+                t.until(REFUSED, 30)
+                t.type("none")
+                t.quiet(1.0, 10.0)
             t.key(b"a")
             if index == 4:
                 t.until(CAP_PROMPT, 30)
