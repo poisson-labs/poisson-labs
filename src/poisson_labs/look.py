@@ -3,7 +3,9 @@
 `poisson look [--work FOLDER] [DIR]` copies the folder into a work folder, starts the lab's local
 server on a home folder inside that work folder, and prints three parts: the system map, what is
 downstream of the last change, and a baseline's dry-run plan. It writes nothing in the folder it
-looks at, imports none of its code, asks no question, reads no input and starts no run.
+looks at, imports none of its code, asks no question, reads no input and starts no run. Of a
+folder inside a larger repo it reads that folder, as `poisson init --dir` does: its files, its
+edits and what the last commit changed in it, and nothing of the rest.
 
 `poisson demo`, also `poisson look --demo`, lays the installed demo down in a folder of its own
 inside the folder it is run in, and tells it in six steps (`demo_story`): the folder, the read of
@@ -96,6 +98,7 @@ ONE_EDIT = "Your last change: 1 file edited since the last commit."
 OF_THE_COPY = ("These lines are about the look's copy and its proposed poisson.toml. Runs recorded in your folder, and a setup file "
                "accepted there, are not counted here.")
 LAST_COMMIT = "Your last change: the last commit, {n} files."
+NOT_IN_LAST_COMMIT = "The last commit changed nothing in this folder and nothing in it is edited since, so there is no last change to follow."
 NOT_FOUND = "The read did not find how your agent is called, so there is no map to follow and no plan to price."
 NO_COPY = "The look could not make its copy of this folder, so it read nothing."
 READ_STOPPED = "The read stopped at its limit of {limit} files (too_many_files). What follows is built from what was read."
@@ -605,24 +608,27 @@ class _Look:
             raise _Refused(NO_FOLDER)
         code, out = self._source(folder, "rev-parse", "--show-toplevel")
         top = Path(os.path.realpath(out.strip())) if code == 0 and out.strip() else None
-        source = top or folder
-        work = self._take_work(work_given, source)
+        # Where the folder is in its repo: "" for the top itself, and for a folder in no repo.
+        place = self._source(folder, "rev-parse", "--show-prefix")[1].removesuffix("\n").rstrip("/") if top is not None else ""
+        work = self._take_work(work_given, top or folder)
         copy = work / "copy"
         stopped_at = None
         if top is not None:
-            head, edits, last = self._clone(top, work, copy)
+            head, edits, last = self._clone(top, work, copy, place)
         else:
             head, edits, last = None, None, None
-            stopped_at = self._walk(source, copy)
+            stopped_at = self._walk(folder, copy)
+        root = copy / place                     # the folder's own place in the copy
+        root.mkdir(parents=True, exist_ok=True)
 
         lab = self._serve()
-        made = lab.post("/systems", {"dir": str(copy)})
+        made = lab.post("/systems", {"dir": str(root)})
         if not made.ok or not isinstance(made.body, dict):
             raise _Refused(made.sentence())
         name = quote(str(made.body["name"]), safe="")
         proposal = self._proposal(lab, name)
 
-        _data("folder", source)
+        _data("folder", folder if place else top or folder)
         _data("commit", head or "none")
         entry = [m for b in proposal.get("blocks") or [] if isinstance(b, dict) and b.get("block") == "system"
                  for m in b.get("not_found") or [] if isinstance(m, dict) and m.get("what") == "entry"]
@@ -631,7 +637,7 @@ class _Look:
                 _not_found(missing)
             _say(NOT_FOUND)
             return 0
-        (copy / "poisson.toml").write_text(str(proposal["text"]), encoding="utf-8")
+        (root / "poisson.toml").write_text(str(proposal["text"]), encoding="utf-8")
         if (copy / ".git").is_dir():
             exclude = copy / ".git" / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
@@ -649,17 +655,20 @@ class _Look:
         self._map(lab, name, proposal)
         _say()
         _say(PARTS[1])
-        self._downstream(copy, top is not None, head, edits, last)
+        self._downstream(root, top is not None, head, edits, last, part=bool(place))
         _say()
         _say(PARTS[2])
         self._plan(lab, name)
         _say()
         return 0
 
-    def _clone(self, top: Path, work: Path, copy: Path) -> tuple[str | None, int, bool]:
+    def _clone(self, top: Path, work: Path, copy: Path, place: str = "") -> tuple[str | None, int, bool]:
         """The copy of a checkout: a shared clone at the folder's commit, with the working tree's
         edits copied in. Returns the commit, how many files are edited since it, and whether
-        there is a commit before it."""
+        there is a commit before it. With `place`, a folder's path from the checkout's top, the
+        copy holds that folder alone, at that path, and the edits are the ones in it."""
+        source = top / place
+        only = ["--", "."] if place else []
         code, out = self._source(top, "rev-parse", "--verify", "HEAD")
         head = out.strip() if code == 0 and out.strip() else None
         last = head is not None and self._source(top, "rev-parse", "--verify", "HEAD~1")[0] == 0
@@ -668,32 +677,36 @@ class _Look:
                           if line.startswith("filter.") and line.split()[0].count(".") == 2}) if code == 0 else []
         listed: list[tuple[str, str]] = []
         if head is not None:
-            code, out = self._source(top, "diff-index", "--name-status", "-z", "--no-renames", "HEAD", filters=filters)
+            code, out = self._source(source, "diff-index", "--name-status", "-z", "--no-renames", "HEAD", *only, filters=filters)
             fields = out.split("\x00") if code == 0 else []
             listed += [(fields[i], fields[i + 1]) for i in range(0, len(fields) - 1, 2) if fields[i] and fields[i + 1]]
-            code, out = self._source(top, "ls-files", "--others", "--exclude-standard", "-z", filters=filters)
+            code, out = self._source(source, "ls-files", "--full-name", "--others", "--exclude-standard", "-z", *only, filters=filters)
         else:
-            code, out = self._source(top, "ls-files", "--cached", "--others", "--exclude-standard", "-z", filters=filters)
+            code, out = self._source(source, "ls-files", "--full-name", "--cached", "--others", "--exclude-standard", "-z", *only,
+                                     filters=filters)
         listed += [("?", path) for path in out.split("\x00") if path] if code == 0 else []
         # What is installed in an environment, and what earlier runs left, is nobody's edit.
         installed = environments.in_checkout(top, top, [path for _, path in listed])
-        listed = [(status, path) for status, path in listed if not environments.within(path, installed) and not path.startswith(EXCLUDED[1:])]
+        kept = tuple(f"{place}/{one}" if place else one for one in EXCLUDED[1:])
+        listed = [(status, path) for status, path in listed if not environments.within(path, installed) and not path.startswith(kept)]
 
         empty = work / "empty"
         empty.mkdir()
         env = self._copy_env()
-        code, _, err = self._git(["clone", "--shared", "--no-tags", "--quiet", f"--template={empty}", "-c", f"core.hooksPath={empty}",
-                                  str(top), str(copy)], cwd=work, env=env)
+        code, _, err = self._git(["clone", "--shared", "--no-tags", "--quiet", *(["--no-checkout"] if place else []), f"--template={empty}",
+                                  "-c", f"core.hooksPath={empty}", str(top), str(copy)], cwd=work, env=env)
         if code != 0 or not copy.is_dir():
             raise _Refused(NO_COPY, *_last_line(err))
-        if head is not None:
+        if head is not None and place:
+            self._only(copy, place, head, last)
+        elif head is not None:
             code, out, _ = self._git(["rev-parse", "--verify", "HEAD"], cwd=copy, env=env)
             if code != 0 or out.strip() != head:
                 code, _, err = self._git(["checkout", "--quiet", "--detach", head], cwd=copy, env=env)
                 if code != 0:
                     raise _Refused(NO_COPY, *_last_line(err))
         edits = 0
-        real, held = os.path.realpath(top), os.path.realpath(copy)
+        real, held = os.path.realpath(source), os.path.realpath(copy)
         for status, rel in listed:
             mine, theirs = copy / rel, top / rel
             if not (os.path.realpath(mine.parent) + os.sep).startswith(held + os.sep):
@@ -730,6 +743,30 @@ class _Look:
             os.chmod(mine, mode)
             edits += 1
         return head, edits, last
+
+    def _only(self, copy: Path, place: str, head: str, last: bool) -> None:
+        """The clone made a repo of one folder: that folder as it was at the commit before the last,
+        where there is one, and at the last, at the path it has in the whole repo. Nothing else
+        the repo holds is in a commit of it, or is written out."""
+        env = {**self._copy_env(), **{f"GIT_{who}_{what}": said for who in ("AUTHOR", "COMMITTER")
+                                      for what, said in (("NAME", "poisson look"), ("EMAIL", "look@localhost"))}}
+
+        def git(*args: str) -> str:
+            code, out, err = self._git(args, cwd=copy, env=env)
+            if code != 0:
+                raise _Refused(NO_COPY, *_last_line(err))
+            return out.strip()
+
+        parent: list[str] = []
+        for commit in (f"{head}~1", head) if last else (head,):
+            git("read-tree", "--empty")
+            # A commit from before there was such a folder, or with a file of its name, holds none of it.
+            code, found, _ = self._git(["rev-parse", "--verify", "--quiet", f"{commit}:{place}"], cwd=copy, env=env)
+            if code == 0 and git("cat-file", "-t", found.strip()) == "tree":
+                git("read-tree", f"--prefix={place}/", found.strip())
+            parent = ["-p", git("commit-tree", git("write-tree"), *parent, "-m", "One folder of the repo.")]
+        git("update-ref", "--no-deref", "HEAD", parent[1])
+        git("checkout-index", "--all", "--index")     # the index knows each file as it is written: none reads as edited
 
     def _walk(self, source: Path, copy: Path) -> int | None:
         """The copy of a folder that is no checkout: the files the reader's own walk takes, read
@@ -789,8 +826,9 @@ class _Look:
 
     # ---- part 2
 
-    def _downstream(self, copy: Path, checkout: bool, head: str | None, edits: int | None, last: bool | None) -> None:
-        """What is downstream of the last change, as the lab's own downstream answer words it."""
+    def _downstream(self, copy: Path, checkout: bool, head: str | None, edits: int | None, last: bool | None, *, part: bool) -> None:
+        """What is downstream of the last change, as the lab's own downstream answer words it.
+        `part` is whether the copy is of one folder of its repo."""
         from poisson_labs import downstream, words
 
         if not checkout:
@@ -804,7 +842,11 @@ class _Look:
             since = "HEAD"
         elif last:
             code, out, _ = self._git(["diff", "--name-only", "-z", "HEAD~1", "HEAD"], cwd=copy, env=self._copy_env())
-            _say(LAST_COMMIT.format(n=len([one for one in out.split("\x00") if one]) if code == 0 else 0))
+            files = len([one for one in out.split("\x00") if one]) if code == 0 else 0
+            if part and code == 0 and not files:
+                _say(NOT_IN_LAST_COMMIT)
+                return
+            _say(LAST_COMMIT.format(n=files))
             since = "HEAD~1"
         else:
             _say(ONE_COMMIT)

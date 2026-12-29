@@ -188,10 +188,10 @@ def test_kd_32_holds_whatever_state_the_repo_is_in(samples: Any, lookers: Any, h
 
 
 @pytest.mark.git
-def test_kd_32_dir_names_the_repo_from_anywhere_and_a_subfolder_looks_at_its_checkout(samples: Any, lookers: Any) -> None:
+def test_kd_32_dir_names_the_folder_from_anywhere_and_a_subfolder_is_looked_at_itself(samples: Any, lookers: Any) -> None:
     """`DIR` defaults to the folder the command runs in, and the look tells which folder
-    it used. Run from another folder with `DIR` given, and run inside a subfolder of the repo,
-    the same repo is looked at and left as it was."""
+    it used. Run from another folder with `DIR` given it looks at that one, and run inside a
+    subfolder of the repo it looks at the subfolder. The repo is left as it was."""
     sample = samples()
     looker = lookers(home=sample.home)
     before = before_and_after(sample)
@@ -199,10 +199,10 @@ def test_kd_32_dir_names_the_repo_from_anywhere_and_a_subfolder_looks_at_its_che
     elsewhere.mkdir()
     named = looker.run(str(sample.folder), cwd=elsewhere)
     inside = looker.run(cwd=sample.folder / "agent")
-    for done in (named, inside):
+    for done, folder in ((named, sample.folder), (inside, sample.folder / "agent")):
         assert done.code == 0, done.text[-1500:]
         looked(done.out)
-        assert os.path.realpath(sample.folder) in done.out, "the look does not say which folder it used"
+        assert f"  folder    {os.path.realpath(folder)}" in done.out.splitlines(), "the look does not say which folder it used"
     same_repo(sample, before)
     assert os.listdir(elsewhere) == []
 
