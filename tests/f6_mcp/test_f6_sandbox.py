@@ -34,7 +34,7 @@ SCREEN = [
     INSTALL_LINE_2,
     INSTALL_LINE_3,
     "    this checkout is cs-agents. other repos here: booking-service, pricing-service.",
-    "    took poisson.toml as accepted as it stands.",
+    "    recorded poisson.toml as it stands, for the change map and poisson doctor. a run is accepted at poisson approve.",
     "    .mcp.json is new and uncommitted. commit it, or it counts as a change to this repo.",
     "    claude code will ask you to approve the server the first time.",
     '    try  ask Claude Code: "what\'s downstream of the file I just changed?"',

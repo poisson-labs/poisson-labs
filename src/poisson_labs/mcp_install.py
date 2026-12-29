@@ -90,8 +90,12 @@ NO_NAME = (
     "    this checkout has no repo name yet. "
     "add --here NAME to ask about files and uncommitted changes."
 )
-TOOK = "    took poisson.toml as accepted as it stands."
-CHANGED = "    poisson.toml has changed since you accepted it. run poisson mcp install --accept."
+#: Recording the file accepts no run: a run waits for a person at `poisson approve`.
+TOOK = (
+    "    recorded poisson.toml as it stands, for the change map and poisson doctor. "
+    "a run is accepted at poisson approve."
+)
+CHANGED = "    poisson.toml has changed since it was recorded. run poisson mcp install --accept."
 UNCOMMITTED = "    {file} is new and uncommitted. commit it, or it counts as a change to this repo."
 APPROVE = "    claude code will ask you to approve the server the first time."
 TRUST = "    codex reads {file} only once you trust this project in codex."
@@ -137,7 +141,8 @@ evidence, setup, plan, job, fix_check, pin and pins. None of them can start a ru
                       May be left out when --here, --repo or --accept is given.
   --here NAME         the repo this checkout is, by the name poisson.toml gives it.
   --repo NAME=FOLDER  where another repo poisson.toml names is on this machine. May be repeated.
-  --accept            take poisson.toml as accepted as it stands now.
+  --accept            record poisson.toml as it stands now, for the change map and poisson
+                      doctor. a run is accepted at poisson approve.
   --repair            replace a "poisson" entry that differs from the one install writes,
                       or a setup skill that differs from the one install writes.
   --skill             also write the setup skill, which teaches your coding agent to write and
@@ -694,7 +699,7 @@ def _run(asked: _Asked) -> int:
                     sys.stderr.write(WOULD_REPLACE + "\n")
                 return code
             replaced, record = True, None
-        # The first install in a checkout takes the setup file as accepted as it stands.
+        # The first install in a checkout records the setup file as it stands.
         accept = accept or record is None or record.accepted_at is None
         if accept or records:
             _stays_inside(top, RECORD_FOLDER, below=os.path.dirname(setup))

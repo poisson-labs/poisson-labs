@@ -749,8 +749,8 @@ def _accepted(box: Box) -> tuple[str | None, str | None]:
     return held["accepted_at"], held["setup_sha256"]
 
 
-TOOK = "took poisson.toml as accepted as it stands."
-CHANGED = "poisson.toml has changed since you accepted it. run poisson mcp install --accept."
+TOOK = "recorded poisson.toml as it stands, for the change map and poisson doctor. a run is accepted at poisson approve."
+CHANGED = "poisson.toml has changed since it was recorded. run poisson mcp install --accept."
 
 
 def test_f6_31_the_first_install_records_the_accept_and_says_so(box: Box) -> None:
