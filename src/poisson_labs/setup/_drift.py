@@ -610,6 +610,7 @@ def pending(folder: str | os.PathLike[str], accepted: str | None) -> list[dict[s
             continue                                   # the file holds what the evidence proposes
         if not citation_only and key in basis and basis[key] == digests.get(key) and not (key == "agent.paths" and look.misplaced()):
             continue                                   # the person's own value, the repo unchanged
+        new = toml_text.ended_as(text, new)
         if old is not None and old == new:
             continue
         placed = old is not None and old != "" and text.count(old) == 1

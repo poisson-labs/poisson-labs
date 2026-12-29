@@ -208,4 +208,4 @@ def begun(text: str, ids: Sequence[str]) -> str | None:
     while at > 0 and lines[at - 1].lstrip().startswith("#"):
         at -= 1                                        # a comment over that rule stays over it
     rows = "\n".join(one.text() for one in sections(new, replies_in(held["rule"]))) + "\n"
-    return toml_text.text_of(lines, 0, at) + rows + toml_text.text_of(lines, at, len(lines))
+    return toml_text.text_of(lines, 0, at) + toml_text.ended_as(text, rows) + toml_text.text_of(lines, at, len(lines))

@@ -193,7 +193,7 @@ class Review:
                 if choice == "e":
                     changed = self._edit_block("\n".join(parts[name]) + "\n")
                     if changed is not None:
-                        body = body.replace("\n".join(parts[name]), changed.rstrip("\n"), 1)
+                        body = cli.put_back(body, name, changed)
                         parts = cli.split_blocks(body)
                         self._block(cli, name, parts[name], None, None)
                     continue
@@ -278,7 +278,7 @@ class Review:
                 if choice == "e":
                     changed = self._edit_block("\n".join(now[name]) + "\n")
                     if changed is not None:
-                        body = body.replace("\n".join(now[name]), changed.rstrip("\n"), 1)
+                        body = cli.put_back(body, name, changed)
                         now = cli.split_blocks(body)
                         self._block(cli, name, now[name], None, None)
                     continue

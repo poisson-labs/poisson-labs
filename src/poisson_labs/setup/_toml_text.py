@@ -141,6 +141,13 @@ def line_end(text: str) -> str:
     return "\r\n" if re.match(r"[^\n]*\r\n", text) else "\n"
 
 
+def ended_as(text: str, new: str) -> str:
+    """New lines for a text, ended as its own lines are where those all end one way."""
+    if "\r\n" not in text or re.search(r"(?<!\r)\n", text):
+        return new
+    return re.sub(r"(?<!\r)\n", "\r\n", new)
+
+
 def text_of(lines: list[str], start: int, end: int) -> str:
     return "".join(lines[start:end])
 

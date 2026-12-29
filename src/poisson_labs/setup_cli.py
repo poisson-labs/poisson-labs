@@ -91,7 +91,7 @@ NOT_HERE = "no poisson.toml here"
 NO_SERVER = "poisson: the lab's local server could not be reached. run poisson up, then try again."
 TABLE_BLOCK = {"scenarios": "scenarios", "axes": "scenarios", "outcomes": "outcomes", "rule": "outcomes", "cap": "cap"}
 _HEADER = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
-_MARKER = re.compile(r"[ \t]*# confirm[ \t]*$", re.M)
+_MARKER = re.compile(r"[ \t]*# confirm[ \t]*(?=\r?$)", re.M)
 #: The amount on the line of `[cap] usd`.
 _AMOUNT = re.compile(r"^([^=]*=[ \t]*)[^\s#]+")
 #: The older cap line inside `[sweep]`, which is no cap.
@@ -310,13 +310,59 @@ def split_blocks(text: str) -> dict[str, list[str]]:
     """The lines of a setup file, each under the block its table belongs to. Lines
     before the first table are block 1's."""
     out: dict[str, list[str]] = {name: [] for name in BLOCKS}
-    current = "system"
-    for one in text.splitlines():
+    for name, one in _by_block(text.splitlines()):
+        out[name].append(one)
+    return out
+
+
+def _by_block(lines: Sequence[str]) -> list[tuple[str, str]]:
+    """Each line with the block it is under."""
+    out, current = [], "system"
+    for one in lines:
         header = _HEADER.match(one)
         if header:
             current = TABLE_BLOCK.get(header.group(1).strip().split(".")[0].strip('"'), "system")
-        out[current].append(one)
+        out.append((current, one))
     return out
+
+
+def put_back(text: str, name: str, edited_block: str) -> str:
+    """The file with one of its blocks as the person left it in the editor. A line they did not
+    change keeps its place and its line end, and every line of another block is as it was. A block
+    that stands in several places of the file is put together at the first where its lines would
+    else come under another block's table; one the file does not have goes at its end."""
+    from poisson_labs.setup import _toml_text as toml_text
+
+    end = toml_text.line_end(text)
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += end
+    mine = [n for n, (block, _) in enumerate(_by_block(lines)) if block == name]
+    old, new = [lines[n].rstrip("\r\n") for n in mine], edited_block.splitlines()
+    if old == new or not (mine or any(one.strip() for one in new)):
+        return text
+    if not mine:
+        return "".join([*lines, *(one + end for one in new)])
+    others = {block: held for block, held in split_blocks(text).items() if block != name}
+    put: dict[int, list[str]] = {n: [lines[n]] for n in range(len(lines))}
+    for kind, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if kind == "equal":
+            continue
+        fresh = [one + end for one in new[j1:j2]]
+        for n in mine[i1:i2]:
+            put[n] = []
+        if i1 < i2:
+            put[mine[i1]] = fresh
+        elif i1:
+            put[mine[i1 - 1]] = [*put[mine[i1 - 1]], *fresh]
+        else:
+            put[mine[0]] = [*fresh, *put[mine[0]]]
+    placed = "".join(one for n in range(len(lines)) for one in put[n])
+    if split_blocks(placed) == {**others, name: new} or mine == list(range(mine[0], mine[-1] + 1)):
+        return placed
+    held = set(mine)
+    return "".join([*(one for n, one in enumerate(lines[:mine[0]]) if n not in held), *(one + end for one in new),
+                    *(one for n, one in enumerate(lines) if n > mine[0] and n not in held)])
 
 
 def _read_as_the_server_does(text: str) -> Setup:
@@ -710,7 +756,7 @@ def init(folder: str) -> int:
                 if choice == "e":
                     new = edited("\n".join(parts[name_]) + "\n")
                     if new is not None:
-                        text = text.replace("\n".join(parts[name_]), new.rstrip("\n"), 1)
+                        text = put_back(text, name_, new)
                         parts = split_blocks(text)
                         _show_block(index, name_, parts[name_], None)
                     continue
