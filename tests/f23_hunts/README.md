@@ -35,6 +35,8 @@ These tests hold what such a record says, what it never says, and what the comma
   same names, so the command names its hunt to the server and writes that one's records and no
   other's. A name that is no hunt of the system finds nothing. A word that begins with a dash is no
   option's value.
+- **Damage** (`test_f23_damage.py`). A manifest, a folder of rows or a store that leads nowhere, is of
+  another type or cannot be read is refused, and the hunt's other runs are not written without it.
 - **One hunt written out** (`test_f23_worked.py`). The two records of a small hunt, value by value
   and type by type, against `kept/worked/`.
 

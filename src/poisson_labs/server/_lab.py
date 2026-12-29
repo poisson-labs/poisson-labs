@@ -932,6 +932,7 @@ class Lab:
     def hunt_rows(found: hunts.Found) -> list[dict[str, Any]]:
         """The rows of a hunt's run. Raises `hunts.NoRecord` for a run Prove's reader cannot read and
         for one that holds a cell twice."""
+        hunts.check_rows(found.store / found.prove_id)
         try:
             rows = tools.rows(found.hunt, found.prove_id, str(found.store))
         except wire.Refuse as refused:

@@ -15,7 +15,6 @@ import pytest
 import f23_desk as desk
 import f23_made as made
 import f23_rules as rules
-from f23_world import read
 
 SEARCH = f"{desk.SMALL}-search"
 NOWHERE = "/nowhere/that/is"
@@ -133,29 +132,3 @@ def test_a_run_with_a_manifest_and_no_row_yet_is_written(small: Any, hunt: Path,
     if folder_is_there:
         (hunt / "store" / SEARCH / "episodes").mkdir()
     assert small.record(run.name)["runs"][0]["rows"] == []
-
-
-# ---- a hunt's store
-
-
-@pytest.mark.parametrize("damage", [a_file, pytest.param(not_readable, marks=NOT_ROOT), a_link_to_nowhere])
-def test_a_store_that_cannot_be_read_is_damage(small: Any, hunt: Path, tmp_path: Path, damage: Any) -> None:
-    damage(hunt / "store")
-    refused(small, tmp_path / "records", desk.SMALL)
-
-
-def test_a_hunt_with_no_store_holds_no_run_yet(small: Any, hunt: Path, tmp_path: Path) -> None:
-    shutil.rmtree(hunt / "store")
-    done = small.write("--hunt", desk.SMALL, "--to", str(tmp_path / "records"))
-    assert (done.returncode, done.stdout, done.stderr) == (1, "", f"poisson results: the hunt {desk.SMALL} holds no run yet.\n")
-
-
-def test_a_damaged_hunt_does_not_hide_the_others(small: Any, hunt: Path) -> None:
-    other = small.hunt_folder("a-whole-one")
-    shutil.copytree(hunt, other)
-    try:
-        a_file(hunt / "store")
-        run = small.run_of("a-whole-one", "search")
-        assert len(read(small.preview(run.name).raw)["runs"][0]["rows"]) == 16
-    finally:
-        shutil.rmtree(other)

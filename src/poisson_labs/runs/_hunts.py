@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tomllib
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -128,20 +129,42 @@ def in_store(store: Path, prove_id: str) -> Found | None:
     return Found(store.parent, prove_id, manifest) if manifest is not None and _marked(manifest) else None
 
 
+def _inside(folder: Path) -> list[str]:
+    """The names in a folder, and none where nothing is. Raises `OSError` for what is there and is no
+    folder that can be read: a file, a folder closed to us, a link that leads nowhere."""
+    try:
+        return sorted(os.listdir(folder))
+    except FileNotFoundError:
+        if folder.is_symlink():
+            raise
+        return []
+
+
+def _is_a_run(folder: Path) -> bool:
+    """Whether a folder of a store with no manifest to read is a run. One that can be read, with no
+    manifest and no row, is none: it is what is left where a command was ended as it made one, and
+    Break clears it away."""
+    try:
+        return "manifest.json" in _inside(folder) or bool(_inside(folder / "episodes"))
+    except NotADirectoryError:
+        return folder.is_dir()         # a file that lies in the store is no run's folder
+    except OSError:
+        return True
+
+
 def runs_of(hunt: Path) -> tuple[list[Found], list[str]]:
     """The runs of a hunt's store that have Break's mark, and Prove's ids of those whose manifest
-    cannot be read. A folder with no manifest and no row is no run: it is what is left where a
-    command was ended as it made one, and Break clears it away."""
+    cannot be read."""
     found, unread = [], []
     try:
-        folders = sorted(path for path in (hunt / "store").iterdir() if path.is_dir() and not path.name.startswith("."))
+        folders = [hunt / "store" / name for name in sorted(os.listdir(hunt / "store")) if not name.startswith(".")]
     except OSError:
         return [], []
     for folder in folders:
         manifest = _document(folder / "manifest.json")
         if manifest is not None:
             found += [Found(hunt, folder.name, manifest)] if _marked(manifest) else []
-        elif (folder / "manifest.json").exists() or any((folder / "episodes").glob("*")):
+        elif _is_a_run(folder):
             unread.append(folder.name)
     return found, unread
 
@@ -174,6 +197,15 @@ def check(hunt: Path) -> None:
 
 
 # --- a run's rows ---------------------------------------------------------------------------------
+
+
+def check_rows(run: Path) -> None:
+    """Refuses, with `NoRecord`, a run whose rows cannot be looked for: Prove's reader gives such a
+    run as one with no row. A run with no folder for them has none yet."""
+    try:
+        _inside(run / "episodes")
+    except OSError:
+        raise NoRecord("hunt_damaged") from None
 
 
 def one_each(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
