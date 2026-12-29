@@ -72,13 +72,14 @@ def main(rest: Sequence[str]) -> int:
 
 
 def _hunt_and_folder(args: list[str]) -> tuple[str, str]:
-    """The values of `--hunt` and `--to`: each there once, in either order, and nothing beside them."""
+    """The values of `--hunt` and `--to`: each there once, in either order, and nothing beside them. A
+    word that begins with a dash is an option and no value; after an equals sign it is as written."""
     held: dict[str, str] = {}
     words = iter(args)
     for word in words:
         option, given, value = word.partition("=")
         value = value if given else next(words, "")
-        if option not in ("--hunt", "--to") or option in held or not value:
+        if option not in ("--hunt", "--to") or option in held or not value or (not given and value.startswith("-")):
             raise WrongLine(WRONG)
         held[option] = value
     if len(held) != 2:

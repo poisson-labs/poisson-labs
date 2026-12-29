@@ -5,12 +5,14 @@ preview call takes that hunt's name. And what the command takes for a value.
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import f23_desk as desk
 import f23_made as made
 import f23_rules as rules
 from f23_world import World, lay_ordinary_run, read
@@ -112,3 +114,31 @@ def test_a_hunts_name_finds_that_hunts_runs_and_nothing_else(worlds: Any) -> Non
     for key, name in ((one.name, "two"), (two.id, "one"), (ordinary["name"], "one"), (ordinary["id"], "one"), (one.name, "theirs"), (theirs.name, "theirs")):
         assert asked(world, key, system=world.sys, hunt=name).status == 404, f"{key} of the hunt {name}"
     assert asked(world, theirs.name, system=other.sys, hunt="theirs").status == 200
+
+
+# ---- what the command takes for a value
+
+
+@pytest.mark.parametrize("words", [
+    ["--hunt", desk.SMALL, "--to", "--json"], ["--hunt", desk.SMALL, "--to", "-"], ["--hunt", desk.SMALL, "--to", "-x"],
+    ["--to", "records", "--hunt", "--json"], ["--hunt", "--to", "--to", "records"], ["--hunt", "-h1", "--to", "records"],
+], ids=" ".join)
+def test_a_word_that_begins_with_a_dash_is_no_value(small: Any, words: list[str]) -> None:
+    before = sorted(path.name for path in small.folder.iterdir())
+    done = small.write(*words)
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert done.stderr.startswith(WRONG_LINE)
+    assert sorted(path.name for path in small.folder.iterdir()) == before
+
+
+def test_a_value_after_an_equals_sign_is_taken_as_written(small: Any) -> None:
+    there = small.folder / "-x"
+    try:
+        done = small.write(f"--hunt={desk.SMALL}", "--to=-x")
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.startswith("wrote 2 records to -x\n") and len(written(there)) == 2
+    finally:
+        shutil.rmtree(there, ignore_errors=True)
+    done = small.write("--hunt=-h1", "--to=records")
+    assert (done.returncode, done.stderr) == (1, "poisson results: there is no hunt named -h1 in break-runs.\n")
+    assert json.loads((small.hunt_folder(desk.SMALL) / "hunt.json").read_text(encoding="utf-8")), "the small hunt is as it was"

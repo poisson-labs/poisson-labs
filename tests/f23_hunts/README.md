@@ -33,7 +33,8 @@ These tests hold what such a record says, what it never says, and what the comma
   when a hunt is not there, a folder cannot be written to, or the lab has no version to hand over.
 - **Which hunt's records** (`test_f23_which_hunt.py`). A hunt's folder that was copied holds runs of the
   same names, so the command names its hunt to the server and writes that one's records and no
-  other's. A name that is no hunt of the system finds nothing.
+  other's. A name that is no hunt of the system finds nothing. A word that begins with a dash is no
+  option's value.
 - **One hunt written out** (`test_f23_worked.py`). The two records of a small hunt, value by value
   and type by type, against `kept/worked/`.
 
