@@ -1202,14 +1202,13 @@ class _Reader:
         return starts
 
     def reached(self, call: Call) -> list[tuple[Module, AgentObject]]:
-        """Every agent a conversation's runner call can run: the agents it starts with, then
-        each agent their handoffs reach, in the order met."""
-        return self._reach(list(call.starts))
+        """Every agent a runner call hands the conversation to: the one it is given, or those a
+        conversation can start with, then each agent their handoffs reach, in the order met."""
+        return self._reach(list(call.starts) or ([call.agent] if call.agent is not None else []))
 
     def runs(self, call: Call) -> list[tuple[Module, AgentObject]]:
-        """Every agent a runner call can run: the one it is given or the conversation's it can
-        start with, each agent their handoffs reach, and the agents their guardrails run."""
-        agents = self._reach(list(call.starts) or ([call.agent] if call.agent is not None else []))
+        """Every agent a runner call can run: those it reaches, and the agents their guardrails run."""
+        agents = self.reached(call)
         return agents + [one for one in self.guards(agents) if all(one[1] is not seen for _, seen in agents)]
 
     def _reach(self, stack: list[tuple[Module, AgentObject]]) -> list[tuple[Module, AgentObject]]:

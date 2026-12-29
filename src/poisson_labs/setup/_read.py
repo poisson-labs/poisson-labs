@@ -361,16 +361,15 @@ def _entry(found: Read, reader: Any) -> None:
             found.tools_unread.append(cite(*given.line))
 
     for call in entry.calls:
-        if call.starts:
-            agents = reader.reached(call)
-            for home, agent in agents:
-                modules.add(home.rel)
-                take(agent.tools)
-            modules |= {home.rel for home, _ in reader.guards(agents)}
+        if call.agent is None:
+            take(call.tools)
             continue
-        take(call.tools)
-        if call.agent is not None:
-            modules.add(call.agent[0].rel)
+        agents = reader.reached(call)
+        for home, agent in agents:
+            modules.add(home.rel)
+            take(agent.tools)
+        if call.starts:
+            modules |= {home.rel for home, _ in reader.guards(agents)}
     for function in entry.module.functions.values():
         if function.is_tool and function.name not in tools:
             tools[function.name] = cite(entry.module.rel, function.line)
