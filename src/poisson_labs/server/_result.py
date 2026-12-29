@@ -17,6 +17,7 @@ from typing import Any
 from poisson_labs import __version__
 from poisson_labs.runs import _hunts as hunts
 
+from . import _hunt_rows as of_break
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
@@ -320,7 +321,7 @@ HUNT_OUTCOMES = {"success": "ok", "failure": ["failed"], "default": None}
 
 
 def hunt_row(row_id: str, row: dict[str, Any], facts: dict[str, Any] | None, names: Names) -> dict[str, Any]:
-    """One row of a hunt's run. `facts` is what Break says of it (`hunts.reader`), or `None`, and then
+    """One row of a hunt's run. `facts` is what Break says of it (`of_break.facts_of`), or `None`, and then
     each field that Break fills is null."""
     keyed = names.keyed
     said: dict[str, Any] = {
@@ -347,11 +348,10 @@ def hunt_row(row_id: str, row: dict[str, Any], facts: dict[str, Any] | None, nam
 
 
 def hunt_part(lab: Any, setup: setups.Setup, run: dict[str, Any], found: hunts.Found, stored: list[dict[str, Any]],
-              mix: dict[str, Any] | None, names: Names) -> dict[str, Any]:
-    """One run of a Break hunt, as its record holds it. Trace is not asked: a hunt captures no steps."""
-    records = [hunts.record_of(row) for row in stored]
-    facts = hunts.reader(found.hunt)
-    rows = [hunt_row(lab.row_id(found.own, row), row, facts(record), names) for row, record in zip(stored, records, strict=True)]
+              records: list[dict[str, Any] | None], mix: dict[str, Any] | None, names: Names) -> dict[str, Any]:
+    """One run of a Break hunt, as its record holds it. `records` is Break's record of each row of
+    `stored`. Trace is not asked: a hunt captures no steps."""
+    rows = [hunt_row(lab.row_id(found.own, row), row, of_break.facts_of(record), names) for row, record in zip(stored, records, strict=True)]
     if names.keyed:
         rows.sort(key=lambda row: row["row"])
         mix = None if mix is None else {**mix, "id": names.cell(mix["id"])}
@@ -369,11 +369,12 @@ def hunt_part(lab: Any, setup: setups.Setup, run: dict[str, Any], found: hunts.F
     }
 
 
-def hunt_read(lab: Any, found: hunts.Found) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """The rows and the mix of a hunt's run, or the refusal of its record."""
+def hunt_read(lab: Any, found: hunts.Found) -> tuple[list[dict[str, Any]], list[dict[str, Any] | None], dict[str, Any] | None]:
+    """The rows of a hunt's run, Break's record of each and the hunt's mix, or the refusal of its record."""
     try:
-        mix = hunts.mix_of(found.hunt)
-        return lab.hunt_rows(found), mix
+        hunts.check(found.hunt)
+        stored = lab.hunt_rows(found)
+        return stored, *of_break.asked(found.hunt, stored, mix=True)
     except hunts.NoRecord as no:
         raise (wire.Refuse("not_found") if no.reason is None else wire.Refuse("refused", no.reason)) from None
 
@@ -443,7 +444,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
         kind = "baseline" if baseline is not None and baseline["runs"][0]["name"] == run["name"] else "run"
         known = lab.run_names(slug).get(run["prove"]["run_id"]) if hunt is None else None
         job = known["held"]["job"] if known else None
-    stored_hunt, mix = ([], None) if hunt is None else hunt_read(lab, hunt)
+    stored_hunt, said_hunt, mix = ([], [], None) if hunt is None else hunt_read(lab, hunt)
     setup = lab.setup_of(folder)
     names = Names(setup, lab.home, folder)
     present = [run for run in wanted if run is not None]
@@ -468,7 +469,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
         "job": job_part(job, names),
         "pr": pr_part(job, names),
         "runs": [run_part(lab, folder, setup, run, names, stored, versions.digest_of_run(lab, slug, run)) for run, stored in zip(present, rows, strict=True)]
-        if hunt is None else [hunt_part(lab, setup, run, hunt, stored_hunt, mix, names)],
+        if hunt is None else [hunt_part(lab, setup, run, hunt, stored_hunt, said_hunt, mix, names)],
         "comparison": None,
         "setup": setup_part(setup, names) if hunt is None else {**setup_part(setup, names), "outcomes": dict(HUNT_OUTCOMES)},
         "receipt": None,

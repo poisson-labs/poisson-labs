@@ -27,6 +27,7 @@ from typing import Any
 from poisson_labs.runs import _hunts as hunts
 
 from . import _files as files
+from . import _hunt_rows as of_break
 from . import _map as maps
 from . import _setup as setups
 from . import _tools as tools
@@ -970,7 +971,7 @@ class Lab:
             rows = self.hunt_rows(found)
         except hunts.NoRecord:
             return {"steps": False, "text": False, "rows": None, "version": (None, "not_recorded"), "target": None}
-        records = [hunts.record_of(row) for row in rows]
+        records, _ = of_break.asked(found.hunt, rows, mix=False)
         read = {**captured_by(rows), "rows": len(rows), "version": hunts.version_of(records), "target": hunts.target_of(records)}
         if state is not None and tools.settled_state(place) == state:
             self._captured[key] = (state, read)
