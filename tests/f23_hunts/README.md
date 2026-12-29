@@ -31,6 +31,9 @@ These tests hold what such a record says, what it never says, and what the comma
 - **The edges** (`test_f23_edges.py`). A row Break has no answer for, a tool with no name, the
   runs `recheck --fixed` throws away, the folder a killed command leaves, and what a person is told
   when a hunt is not there, a folder cannot be written to, or the lab has no version to hand over.
+- **Which hunt's records** (`test_f23_which_hunt.py`). A hunt's folder that was copied holds runs of the
+  same names, so the command names its hunt to the server and writes that one's records and no
+  other's. A name that is no hunt of the system finds nothing.
 - **One hunt written out** (`test_f23_worked.py`). The two records of a small hunt, value by value
   and type by type, against `kept/worked/`.
 

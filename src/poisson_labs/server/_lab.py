@@ -894,13 +894,16 @@ class Lab:
 
     # ---- a Break hunt's runs, which are found by name or by id and join no list
 
-    def run_or_hunts(self, key: str, system: str | None = None) -> tuple[str, Path, dict[str, Any], hunts.Found | None]:
+    def run_or_hunts(self, key: str, system: str | None = None, hunt: str | None = None) -> tuple[str, Path, dict[str, Any], hunts.Found | None]:
         """A run by its name or its id (`run`), and the hunt's run it is, when it is one. A hunt's run
-        that is in no list is given by its id, its name and when it was made."""
+        that is in no list is given by its id, its name and when it was made. With `hunt`, a hunt's
+        name, only the runs of that hunt are looked through."""
         try:
+            if hunt is not None:
+                raise wire.Refuse("not_found")
             slug, folder, run = self.run(key, system)
         except wire.Refuse as refused:
-            hunted = self.hunt_run(key, system) if refused.error == "not_found" else None
+            hunted = self.hunt_run(key, system, hunt) if refused.error == "not_found" else None
             if hunted is None:
                 raise
             slug, folder, found = hunted
@@ -908,14 +911,15 @@ class Lab:
                                   "created_at": wire.utc_text(found.manifest.get("created_at"))}, found
         return slug, folder, run, hunts.in_store(Path(tools.store_of(folder)), run["prove"]["run_id"])
 
-    def hunt_run(self, key: str, system: str | None = None) -> tuple[str, Path, hunts.Found] | None:
+    def hunt_run(self, key: str, system: str | None = None, hunt: str | None = None) -> tuple[str, Path, hunts.Found] | None:
         """A hunt's run by its name or its id, with its system, looked for in Break's output folder of
         each system, or `None`. With `system`, a system's name, only that system's are looked
-        through, and one is also found by the id of its result record."""
+        through, and one is also found by the id of its result record. With `hunt`, a hunt's name,
+        only that hunt's: a copy of a hunt's folder holds runs of the same names and ids."""
         for slug, folder in self.folders().items():
             if system not in (None, slug) or setups.read(folder) is None:
                 continue
-            for found in hunts.of_system(folder):
+            for found in hunts.of_system(folder, hunt):
                 id = self.hunt_id(found)
                 if key in (found.name(slug), id) or (system is not None and key == self.result_id(id)):
                     return slug, folder, found

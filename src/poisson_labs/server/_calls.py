@@ -2618,7 +2618,7 @@ def o42(lab: labs.Lab, req: Request) -> Any:
 
 
 def o43(lab: labs.Lab, req: Request, record: str) -> Any:
-    return 200, results.preview(lab, record, req.one("system"))
+    return 200, results.preview(lab, record, req.one("system"), req.one("hunt"))
 
 
 def o45(lab: labs.Lab, req: Request) -> Any:
@@ -2704,7 +2704,7 @@ ROUTES: dict[tuple[str, str], tuple[Any, str | None, bool, tuple[str, ...]]] = {
     ("O40", "/runs/{run}/rows/{row}/content"): (o40, "content", False, ("max_bytes",)),
     ("O41", "/wording"): (o41, "read", False, ()),
     ("O42", "/imports"): (o42, "write", True, ()),
-    ("O43", "/results/{record}/preview"): (o43, "read", False, ("system",)),
+    ("O43", "/results/{record}/preview"): (o43, "read", False, ("system", "hunt")),
     ("O44", "/comparisons/{comparison}/rows"): (o44, "read", False, (*LIST_QUERY, "scenario")),
     ("O45", "/session/code"): (o45, "session", True, ()),
     ("O46", "/results/format"): (o46, None, False, ()),

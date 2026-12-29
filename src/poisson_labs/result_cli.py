@@ -125,7 +125,8 @@ def write(hunt_name: str, to: str) -> int:
     for run in sorted(found, key=lambda one: (hunts.STAGES.index(one.stage) if one.stage else len(hunts.STAGES), one.prove_id)):
         name = run.name(system)
         try:
-            reply = lab.get(f"/results/{quote(name, safe='')}/preview?system={quote(system, safe='')}")
+            # The hunt is named: a copy of its folder holds runs of the same names.
+            reply = lab.get(f"/results/{quote(name, safe='')}/preview?system={quote(system, safe='')}&hunt={quote(hunt.name, safe='')}")
         except OSError:
             return _no(NOT_REACHED)
         if not reply.ok:

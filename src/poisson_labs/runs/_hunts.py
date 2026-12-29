@@ -146,9 +146,9 @@ def runs_of(hunt: Path) -> tuple[list[Found], list[str]]:
     return found, unread
 
 
-def of_system(folder: Path) -> Iterable[Found]:
-    """Every run of every hunt in a system's output folder."""
-    return (found for hunt in hunts(folder) for found in runs_of(hunt)[0])
+def of_system(folder: Path, name: str | None = None) -> Iterable[Found]:
+    """Every run of every hunt in a system's output folder, or of the hunt of this name alone."""
+    return (found for hunt in hunts(folder) if name in (None, hunt.name) for found in runs_of(hunt)[0])
 
 
 # --- the hunt's own file --------------------------------------------------------------------------

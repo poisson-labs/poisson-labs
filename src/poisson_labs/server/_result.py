@@ -413,21 +413,24 @@ def pr_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
     return {key: (names.name if key in ("branch", "base_branch") else names.text)(started["pr"].get(key)) for key in PR_KEYS}
 
 
-def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
+def preview(lab: Any, key: str, system: str | None = None, of_hunt: str | None = None) -> dict[str, Any]:
     """The exact result record that would be sent for one record, and nothing is sent (the
     preview call). The record is a comparison, a run, the baseline's run, or a downstream answer
     by its id. With `system`, a system's name or id, it is one of that system's comparisons or
     runs, built from that system's folder, or it is not found: two systems whose folders hold the
     same runs hold records of one id. A run of a Break hunt is found the same way, in Break's own
-    output folder, and its record reads no consent and nothing of whether results are sent."""
+    output folder, and its record reads no consent and nothing of whether results are sent. With
+    `of_hunt`, a hunt's name, it is a run of that hunt, or it is not found."""
     from . import _versions as versions
 
     only = lab.system(system)[0] if system is not None else None
-    held = lab.answers.get(key) if only is None else None
+    held = lab.answers.get(key) if only is None and of_hunt is None else None
     if held is not None:
         return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
                 "install": lab.install, "created_at": held["created_at"], "receipt": receipt(held["receipt"])}
     try:
+        if of_hunt is not None:
+            raise wire.Refuse("not_found")       # no comparison is a hunt's
         slug, made = lab.comparison(key, only, every=True)
         folder = lab.folders()[slug]
         runs = {r["name"]: r for r in lab.runs(slug, folder)}
@@ -437,7 +440,7 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
     except wire.Refuse as refused:
         if refused.error != "not_found":
             raise
-        slug, folder, run, hunt = lab.run_or_hunts(key, only)
+        slug, folder, run, hunt = lab.run_or_hunts(key, only, of_hunt)
         wanted, made = [run], None
         described = {"id": run["id"], "name": run["name"], "created_at": run["created_at"]}
         baseline = lab.baseline_job(slug) if hunt is None else None
