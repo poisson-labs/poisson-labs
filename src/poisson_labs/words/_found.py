@@ -98,7 +98,8 @@ OF_A_CHANGE = Sides("before the change", "after the change", "before", "after", 
 class Found:
     """`event` is the outcome the comparison is about and `compared` how many scenarios have a
     figure for it. `apart` are the scenarios with nothing to compare, because no conversation of
-    theirs gave an outcome on both sides. `moves` holds each scenario's moves that count, the comparison's own outcome
+    theirs gave an outcome on both sides. `events` are the outcomes read, in the order they are
+    said. `moves` holds each scenario's moves that count, the comparison's own outcome
     first and then the others in Prove's order. `unclear` are the scenarios with a move on that
     outcome that does not count, and no other. `lost` are the scenarios with conversations that
     gave no outcome."""
@@ -110,6 +111,7 @@ class Found:
     unclear: tuple[Mover, ...]
     lost: tuple[Lost, ...]
     apart: tuple[str, ...] = ()
+    events: tuple[str, ...] = ()
 
     @property
     def gone(self) -> tuple[Lost, ...]:
@@ -126,6 +128,26 @@ class Found:
         """One move for each scenario that moved: the one that made it worse, where one did, and
         else its first."""
         return tuple(next((one for one in held if one.way == "worse"), held[0]) for held in self.moves.values())
+
+    @property
+    def told(self) -> tuple[Mover, ...]:
+        """The moves that have a line or a row of their own: one for each scenario or, where no
+        outcome is declared, every one, since none of them says that the scenario got worse."""
+        return tuple(one for first in self.movers for one in ((first,) if first.way in _KINDED else self.moves[first.scenario]))
+
+    def rates(self, word: str) -> dict[str, dict[str, tuple[Mover, ...]]]:
+        """The moves of outcomes that are neither a success nor a failure, as the word `higher`,
+        `lower` or `mixed` counts them: for each outcome, the scenarios by the way it went. Empty
+        where the document does not hold what the word says."""
+        ways = ("higher", "lower") if word == "mixed" else (word,)
+        out: dict[str, dict[str, tuple[Mover, ...]]] = {}
+        moves = [one for held in self.moves.values() for one in held if one.way in ways]
+        for event in self.events:
+            for way in ways:
+                mine = tuple(one for one in moves if one.event == event and one.way == way)
+                if mine:
+                    out.setdefault(event, {})[way] = mine
+        return out if all(any(way in held for held in out.values()) for way in ways) else {}
 
     @property
     def others(self) -> int:
@@ -146,6 +168,8 @@ def found(prove: Any) -> Found:
     event, panel = event_of(prove)
     panels = panels_of(prove)
     ordered = ([(event, panel)] if event is not None else []) + [(name, one) for name, one in panels.items() if event is not None and name != event]
+    # Runs that declare no outcome a success or a failure are compared on each, and none leads.
+    declared = any(get(one, "kind") in ("success", "failure") for _, one in ordered)
     held: dict[str, list[Mover]] = {}
     unclear: list[Mover] = []
     for name, one in ordered:
@@ -156,7 +180,7 @@ def found(prove: Any) -> Found:
             mover = Mover(scenario, name, str(get(cell, "verdict")), cell)
             if counted(cell):
                 # An outcome that is neither a success nor a failure tells nothing got worse.
-                if name == event or mover.way in _KINDED:
+                if name == event or mover.way in _KINDED or not declared:
                     held.setdefault(scenario, []).append(mover)
             elif name == event and went(cell) is not None:
                 unclear.append(mover)
@@ -164,7 +188,8 @@ def found(prove: Any) -> Found:
     moves = {scenario: tuple(held[scenario]) for scenario in order if scenario in held}
     none_shared = tuple(scenario_of(cell) or "" for cell in cells_of(panel) if apart(cell))
     return Found(event=event, panel=panel, compared=len(cells_of(panel)) - len(none_shared), moves=moves,
-                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared)
+                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared,
+                 events=tuple(name for name, _ in ordered))
 
 
 def _lost(prove: Any) -> list[Lost]:
@@ -225,22 +250,23 @@ def headline(word: str, held: Found, write: Names, *, than: str = "", between: s
         if [one.scenario for one in worse] == [one.scenario for one in safer]:
             return first + _named(worse, write)
         return first + f"{_named(worse, write)} worse, {_named(safer, write)} safer"
-    if word in ("higher", "lower") and held.event is not None:
-        movers = held.of(word)
-        if not movers:
-            return None
-        return f"{fmt('count', len(movers))} of {of} had a {word} {write.outcome(held.event)} rate{than}: {_named(movers, write)}"
-    if word == "mixed" and held.event is not None:
-        higher, lower = held.of("higher"), held.of("lower")
-        if not higher or not lower:
-            return None
-        return (f"{fmt('count', len(higher))} of {of} had a higher {write.outcome(held.event)} rate and {fmt('count', len(lower))} a lower one{than}: "
-                f"{_named(higher, write)} higher, {_named(lower, write)} lower")
+    if word in text.NAMES_ITS_EVENT:
+        return next((_rate(event, ways, of, write, than) for event, ways in held.rates(word).items()), None)
     if word == "no significant change" and held.compared:
         return f"{things(held.compared, 'scenario', 'scenarios')} showed no significant change{between or than}"
     if word == "too small to tell":
         return text.TOO_SMALL.format(what=what) + (between or than)
     return None
+
+
+def _rate(event: str, ways: Mapping[str, tuple[Mover, ...]], of: str, write: Names, than: str) -> str:
+    """How many scenarios had a higher or a lower rate of one outcome, and their names."""
+    if len(ways) == 1:
+        [(way, movers)] = ways.items()
+        return f"{fmt('count', len(movers))} of {of} had a {way} {write.outcome(event)} rate{than}: {_named(movers, write)}"
+    higher, lower = ways["higher"], ways["lower"]
+    return (f"{fmt('count', len(higher))} of {of} had a higher {write.outcome(event)} rate and {fmt('count', len(lower))} a lower one{than}: "
+            f"{_named(higher, write)} higher, {_named(lower, write)} lower")
 
 
 def gone_line(held: Found, write: Names, sides: Sides) -> str | None:
@@ -318,13 +344,19 @@ def lines_of(word: str, prove: Any, held: Found, write: Names, sides: Sides, *, 
         add(gone_line(held, write, sides), "gone")
     first = headline(word, held, write, than=than, between=between, what=what)
     add(first, "verdict")
+    if word in text.NAMES_ITS_EVENT:
+        # Each further outcome that moved, in the same words.
+        for event, ways in list(held.rates(word).items())[1:]:
+            add(_rate(event, ways, things(held.scenarios, "scenario", "scenarios"), write, than), "verdict")
     if worse:
         add(gone_line(held, write, sides), "gone")
     if first is None or word not in text.NAMES_ITS_EVENT:
         add(undeclared_line(prove, write), "no_success")
     movers = held.movers
-    for one in movers[:cap]:
-        add(mover_line(one, write), "moved")
+    shown = {one.scenario for one in movers[:cap]}
+    for one in held.told:
+        if one.scenario in shown:
+            add(mover_line(one, write), "moved")
     if len(movers) > cap:
         add((text.MORE_MOVED if names else text.MORE_MOVED_REF).format(n=fmt("count", len(movers) - cap)), "more_moved")
     for said in lost_lines(held, write, sides, cap=cap):

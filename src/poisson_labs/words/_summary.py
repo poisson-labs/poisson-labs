@@ -324,8 +324,8 @@ def summary(report: Mapping[str, Any]) -> str:
     out.line(PARTS[2])
     if held is not None and held.movers:
         # The outcome is named where a scenario moved on another than the comparison's own.
-        if any(one.event != event for one in held.movers):
-            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.movers)]
+        if any(one.event != event for one in held.told):
+            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.told)]
             out.table(("scenario", "outcome", "before", "after", "how sure"), rows)
         else:
             out.table(("scenario", "before", "after", "how sure"), [_cell_row(one.cell) for one in held.movers])

@@ -6,6 +6,7 @@ them over one cell, with the words Prove would give it.
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import pytest
@@ -120,3 +121,90 @@ def summary(comparison: dict[str, Any]) -> str:
     from poisson_labs.words import _summary
 
     return _summary.summary({"system": "desk", "ending": {}, "posted": True, "kind": "check", "comparison": comparison, "started": {}})
+
+
+# --- runs that declare no outcomes ------------------------------------------------------------------
+
+
+def undeclared(*events: str) -> dict[str, Any]:
+    """`quiet`, of runs whose setup says of no outcome that it is a success or a failure. Prove
+    compares each outcome but the most frequent, and says of each only whether it rose or fell."""
+    held = quiet()
+    panel = held["prove"]["by_event"]["resolved"]
+    held["prove"]["by_event"] = {event: {**copy.deepcopy(panel), "event": event, "kind": None} for event in events}
+    held["prove"]["events"] = list(events)
+    for event in events:
+        for scenario in SCENARIOS:
+            lay(held, event, scenario, 20, 20)
+    return held
+
+
+def rose(comparison: dict[str, Any], event: str, scenario: str) -> None:
+    lay(comparison, event, scenario, 20, 70, "higher", counts=True)
+
+
+def fell(comparison: dict[str, Any], event: str, scenario: str) -> None:
+    lay(comparison, event, scenario, 70, 20, "lower", counts=True)
+
+
+OTHERS = "The other {n} showed no significant change. A run this size can miss a small one."
+
+
+def test_with_no_outcome_declared_a_move_on_the_second_outcome_is_said() -> None:
+    held = undeclared("escalated", "handed_over")
+    rose(held, "handed_over", "cancel")
+    say(held, "higher")
+    answer = t.lab().verdict(held)
+    assert lines(answer, "verdict", "no_success", "moved", "others") == [
+        "1 of 4 scenarios had a higher handed_over rate: cancel",
+        "cancel: handed_over rose from 20 of 182 to 70 of 182. How sure: fairly sure.", OTHERS.format(n=3)]
+    assert answer.next == "/where cancel"
+    assert t.lab().status_line(held) == "higher: handed_over rate in 1 of 4 scenarios (cancel 20 → 70 of 182)"
+    said = summary(held)
+    assert "| `cancel` | `handed_over` | 20 of 182 | 70 of 182 | fairly sure |" in said and "No scenario moved significantly." not in said
+
+
+def test_with_no_outcome_declared_each_outcome_that_moved_is_named_with_its_own_scenarios() -> None:
+    held = undeclared("escalated", "handed_over")
+    rose(held, "escalated", "refund")
+    rose(held, "handed_over", "cancel")
+    say(held, "higher")
+    answer = t.lab().verdict(held)
+    assert lines(answer, "verdict", "others") == [
+        "1 of 4 scenarios had a higher escalated rate: refund", "1 of 4 scenarios had a higher handed_over rate: cancel", OTHERS.format(n=2)]
+    assert sorted(lines(answer, "moved")) == [
+        "cancel: handed_over rose from 20 of 182 to 70 of 182. How sure: fairly sure.",
+        "refund: escalated rose from 20 of 182 to 70 of 182. How sure: fairly sure."]
+    assert t.lab().status_line(held) == "higher: escalated rate in 1 and handed_over rate in 1 of 4 scenarios"
+    said = summary(held)
+    assert "| `cancel` | `handed_over` | 20 of 182 |" in said and "| `refund` | `escalated` | 20 of 182 |" in said
+
+
+def test_one_scenario_that_moved_on_two_outcomes_has_a_line_for_each() -> None:
+    held = undeclared("escalated", "handed_over")
+    rose(held, "escalated", "cancel")
+    fell(held, "handed_over", "cancel")
+    say(held, "mixed")
+    answer = t.lab().verdict(held)
+    assert lines(answer, "verdict", "moved", "others") == [
+        "1 of 4 scenarios had a higher escalated rate: cancel", "1 of 4 scenarios had a lower handed_over rate: cancel",
+        "cancel: escalated rose from 20 of 182 to 70 of 182. How sure: fairly sure.",
+        "cancel: handed_over fell from 70 of 182 to 20 of 182. How sure: fairly sure.", OTHERS.format(n=3)]
+    assert t.lab().status_line(held) == "mixed: escalated rate higher in 1 and handed_over rate lower in 1 of 4 scenarios"
+
+
+def test_a_status_of_many_outcomes_with_long_names_fits() -> None:
+    events = [f"outcome_{'x' * 40}_{n}" for n in range(6)]
+    held = undeclared(*events)
+    for event in events:
+        rose(held, event, "cancel")
+    status = t.lab().status_line(say(held, "higher"))
+    assert status is not None and len(status) <= 140 and status.startswith("higher: outcome_") and "of 4 scenarios" in status
+
+
+def test_the_names_are_references_for_a_coding_agent_there_too() -> None:
+    held = undeclared("escalated", "handed_over")
+    rose(held, "handed_over", "cancel")
+    answer = t.lab().verdict(say(held, "higher"), names=False)
+    assert lines(answer, "verdict") == ["1 of 4 scenarios had a higher outcome 1 rate: scenario 1"]
+    assert [(one.ref, one.name) for one in answer.refs] == [("outcome 1", "handed_over"), ("scenario 1", "cancel")]

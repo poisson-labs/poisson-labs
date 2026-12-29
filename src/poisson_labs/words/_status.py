@@ -16,7 +16,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean
-from ._found import Mover, found
+from ._found import Mover, found, join
 from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
@@ -252,7 +252,9 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
         a, _, b, n = counts
         return f" ({' '.join(clean(first.scenario).split())} {fmt('count', a)} → {fmt('count', b)} of {fmt('count', n)})"
 
-    def line(shown: bool, cap: int | None) -> str:
+    rates = held.rates(word) if word in text.NAMES_ITS_EVENT else {}
+
+    def line(shown: bool, cap: int | None, outcomes: int | None = None) -> str:
         if word in ("worse", "safer"):
             movers = held.of(word)
             if not movers:
@@ -268,12 +270,15 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
         if word in text.SAYS_ITS_LIMIT:
             some = f"{fmt('count', held.compared)} of " if held.compared < held.scenarios else ""
             return f"{word}: {some}{all_}{tail}"
-        event = named(str(held.event), cap)
-        if word == "mixed":
-            return (f"mixed: {event} rate higher in {fmt('count', len(held.of('higher')))} and lower in {fmt('count', len(held.of('lower')))} "
-                    f"of {all_}{tail}")
-        movers = held.of(word)
-        return f"{word}: {event} rate in {fmt('count', len(movers))} of {all_}{bracket(movers) if shown and movers else ''}{tail}"
+        if not rates:
+            return f"{word}{tail}"
+        said = []
+        for event, ways in list(rates.items())[:outcomes]:
+            for n, (way, movers) in enumerate(ways.items()):
+                rate = "" if n else f"{named(event, cap)} rate "
+                said.append(f"{rate}{f'{way} ' if word == 'mixed' else ''}in {fmt('count', len(movers))}")
+        first = rates[next(iter(rates))]
+        return f"{word}: {join(said)} of {all_}{bracket(first[word]) if shown and word != 'mixed' and len(rates) == 1 else ''}{tail}"
 
     for shown in (True, False):
         said = line(shown, None)
@@ -281,6 +286,12 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
             return said
     # Over 140 with the bracket dropped: only an outcome's name can make it so. It is cut to what
     # room is left, and the word, the counts, the limit and `not run` stay whole.
-    longest = max(len(" ".join(clean(one).split())) for one in (held.event, *(one.event for one in held.movers)))
-    return next((said for said in (line(False, cap) for cap in range(longest, 1, -1)) if len(said) <= LIMIT), line(False, 2))
+    # Where many outcomes moved, the first of them are said.
+    longest = max(len(" ".join(clean(one).split())) for one in (held.event, *(one.event for one in held.told)))
+    for outcomes in range(max(len(rates), 1), 0, -1):
+        for cap in range(longest, 1 if outcomes == 1 else 11, -1):
+            said = line(False, cap, outcomes)
+            if len(said) <= LIMIT:
+                return said
+    return line(False, 2, 1)
 
