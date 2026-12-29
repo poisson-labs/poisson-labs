@@ -536,8 +536,9 @@ TARGET_NOT_NAMED = "This hunt's runs will have no agent version: poisson.toml do
 def for_hunt(folder: Path, words: Sequence[str]) -> tuple[str | None, str | None]:
     """The digest of the folder's agent version, for Break to write on the runs of the command these
     words are, with its identity document kept once under the lab's home; or `None` and the line that
-    says why there is none. The version is of the folder's files, so it is handed over only when
-    every function the command calls is in one of them. Raises whatever stops the lab's own part."""
+    says why there is none. The version is of the folder's files, so it is handed over only when it
+    covers every file that Python runs on the way to a function the command calls. Raises whatever
+    stops the lab's own part."""
     from poisson_labs.runs import _hunts as hunts
     from poisson_labs.runs import _identity as identities
     from poisson_labs.runs import _sources as sources
@@ -551,8 +552,8 @@ def for_hunt(folder: Path, words: Sequence[str]) -> tuple[str | None, str | None
     called = [target.get("entry") if isinstance(target, dict) else None]
     called += [word.partition("=")[2] if "=" in word else following for word, following in zip(words, [*words[1:], None], strict=True)
                if word == "--old" or word.startswith("--old=")]
-    for file in (reading.file_of(symbol) for symbol in called if isinstance(symbol, str)):
-        if not reading.covers(file):
+    for file in (reading.not_covered(symbol) for symbol in called if isinstance(symbol, str)):
+        if file is not None:
             return None, TARGET_NOT_NAMED.format(file=file)
     data = canonical(reading.document)
     digest, home = hashlib.sha256(data).hexdigest(), files.home_folder()

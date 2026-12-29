@@ -266,16 +266,22 @@ class Reading:
         """Whether an edit to this file is another version."""
         return path in self._contents
 
-    def file_of(self, symbol: str) -> str:
-        """The file a function, `module:name`, is read from when its module is looked for in the
-        system's folder, counted from the top. The place it would be at, where it is in no file
-        that git lists."""
-        module = symbol.partition(":")[0]
-        try:
-            way = self._files.module(module, [self._place])
-        except Astray:
-            way = []
-        return way[-1] if way else _join(self._place, module.replace(".", "/") + ".py")
+    def not_covered(self, symbol: str) -> str | None:
+        """The first file Python runs to import a function, `module:name`, that this version does not
+        cover: the `__init__.py` of a package above the module, or the module's own file, looked for
+        in the system's folder and counted from the top. The place it would be at, where it is in no
+        file that git lists. `None` where the version covers every one."""
+        parts = symbol.partition(":")[0].split(".")
+        way: list[str] = []
+        for deep in range(1, len(parts) + 1):
+            try:
+                way = self._files.module(".".join(parts[:deep]), [self._place])
+            except Astray as astray:
+                return str(astray)
+            for path in way:
+                if not self.covers(path):
+                    return path
+        return None if way else _join(self._place, "/".join(parts) + ".py")
 
     def accounted(self, path: str) -> bool:
         """Whether a run may open this file and keep its version: the version covers it, the run

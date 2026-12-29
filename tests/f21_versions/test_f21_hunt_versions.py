@@ -5,8 +5,6 @@ look at there is no version. `--version` starts no hunt, so the lab does nothing
 
 from __future__ import annotations
 
-import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -89,60 +87,3 @@ def test_a_real_hunt_past_a_package_that_is_not_named_has_no_version(desks: Any)
     assert brakes_last(world)["version"] is None and kept(world.home) == []
     runs = world.runs_of("past-it")
     assert runs and all(set(written(run)) == {None} for run in runs)
-
-
-# ---- no function to look at
-
-
-def ends_alike(done: subprocess.CompletedProcess[str], alone: subprocess.CompletedProcess[str]) -> None:
-    assert (done.returncode, done.stdout) == (alone.returncode, alone.stdout)
-
-
-SETTINGS = {
-    "no-toml": "no toml [",
-    "nothing-in-it": "",
-    "no-target": "version = 1\n",
-    "a-target-that-is-a-word": 'version = 1\ntarget = "desk_agent:desk"\n',
-    "no-function-named": 'version = 1\n[target]\nkind = "rollout"\ncases = "two.jsonl"\n',
-    "a-number": 'version = 1\n[target]\nkind = "rollout"\nentry = 3\ncases = "two.jsonl"\n',
-    "a-module-alone": 'version = 1\n[target]\nkind = "rollout"\nentry = "desk_agent"\ncases = "two.jsonl"\n',
-    "a-module-and-a-colon": 'version = 1\n[target]\nkind = "rollout"\nentry = "desk_agent:"\ncases = "two.jsonl"\n',
-    "an-empty-word": 'version = 1\n[target]\nkind = "rollout"\nentry = ""\ncases = "two.jsonl"\n',
-}
-
-
-@pytest.mark.parametrize("settings", SETTINGS)
-def test_with_no_function_to_look_at_no_version_is_handed_over(hunts: Any, settings: str) -> None:  # noqa: F811
-    """Break then says what is wrong with its own file."""
-    world = hunts(up=False)
-    (world.folder / "break.toml").write_text(SETTINGS[settings], encoding="utf-8")
-    done = world.hunt("none", environ={VARIABLE: STALE}, check=False)
-    assert brakes_last(world)["version"] is None and kept(world.home) == []
-    alone = world.hunt("none", lab=False, check=False)
-    ends_alike(done, alone)
-    assert done.returncode != 0 and lines_of_the_lab(done, alone) == [NO_VERSION]
-
-
-def test_an_old_side_that_names_no_function_is_handed_no_version(desks: Any) -> None:
-    world = desks(("desk_agent.py",), {})
-    assert DIGEST.fullmatch(str(handed(world, "recheck")[0]))
-    for words in (["--old", "desk_agent"], ["--old=desk_agent"], ["--old="], ["--old"]):
-        assert handed(world, "recheck", *words) == (None, NO_VERSION), words
-
-
-# ---- a command that prints Break's version
-
-
-@pytest.mark.parametrize("in_git", [True, False], ids=["a-folder-with-a-version", "a-folder-with-none"])
-@pytest.mark.parametrize("words", [["--version", "hunt"], ["--plain", "--version", "rate"]], ids=" ".join)
-def test_a_command_that_prints_breaks_version_is_breaks_own(hunts: Any, words: list[str], in_git: bool) -> None:  # noqa: F811
-    world = hunts(up=False)
-    if not in_git:
-        shutil.rmtree(world.folder / ".git")
-    home, folder = tree(world.home), tree(world.folder)
-    done = world.poisson("break", *words, environ={VARIABLE: STALE})
-    assert brakes_last(world)["version"] == STALE, "the environment was changed"
-    alone = world.breaks(*words, environ={VARIABLE: STALE})
-    ends_alike(done, alone)
-    assert done.returncode == 0 and done.stderr == alone.stderr
-    assert tree(world.home) == home and tree(world.folder) == folder

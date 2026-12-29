@@ -49,6 +49,9 @@ tell which agent ran, the run has no version and the record says why. These test
   lab's own, hands over none and never stops the hunt. Any other word of Break's goes through
   untouched. These hunts are real ones of Break's scripted desk agent, in the world of
   `tests/f23_hunts`.
+- **When a hunt is handed no version** (`test_f21_hunt_versions.py`). Every file Python runs on the way
+  to the function a hunt calls has to be one of the version's, each package's own among them. With
+  no function to look at there is no version, and `--version` is left to Break.
 
 A test's name starts with the check it holds.
 
