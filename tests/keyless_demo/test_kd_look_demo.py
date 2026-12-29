@@ -279,7 +279,7 @@ def test_kd_48_with_no_y_what_is_printed_is_proves_own(lookers: Any, fixture_dem
         scenario = cell["config"]["scenario"]
         assert any(scenario in line for line in shown.steps[6]), f"the scenario that got worse, {scenario}, is not given"
     whole = " ".join(demo.text.split())
-    assert words.limit_sentence(panel["max_mde_unchanged"]) not in whole and "could not have seen a change" not in whole, \
+    assert words.limit_sentence(panel["max_mde_unchanged"]) not in whole and "catches a change of" not in whole and "could not have seen a change" not in whole, \
         "the command printed the limit sentence: it is the page's and the chat's to show"
     assert not re.search(r"\d(\.\d+)? points\b", whole), "the command printed a figure in points"
     assert kd.SMALL_ONE in answer, shown.step(6)

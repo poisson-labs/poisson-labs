@@ -160,7 +160,9 @@ def test_jn_39_c6_verdict_in_the_chat_gives_the_same_word_counts_and_limit_with_
     counts = re.findall(r"from \d+ of \d+ to \d+ of \d+", finding)
     assert counts and all(x in chat for x in counts), f"the chat's counts are not the tool's: {counts}"
     limit = c.LIMIT.search(finding)
-    assert limit and limit.group(0) in chat.replace("\n           ", " ").replace("\n", " "), "the chat's limit is not the tool's"
+    behind = seen["stats"].replace("\n           ", " ").replace("\n", " ")
+    assert diff["verdict"] in c.MOVED and c.WHERE_ITS_LIMIT_IS.search(chat), "the chat does not say where the limit is"
+    assert limit and limit.group(0) in behind, "the limit in the chat's /stats is not the tool's"
     assert re.search(r"(?m)^\s+ran\s+\S", chat) and seen["open"], "no ran line or open link"
 
 

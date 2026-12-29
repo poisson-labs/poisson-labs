@@ -148,7 +148,7 @@ def how_sure_label(q: Any) -> str | None:
     return how_sure(q) or f"no label (q = {fmt('q', q)})"
 
 
-def _panels(prove: Any) -> dict[str, Mapping[str, Any]]:
+def panels_of(prove: Any) -> dict[str, Mapping[str, Any]]:
     """Prove's figures for each event of a `diff/1`, in the order of its `events`."""
     by_event = get(prove, "by_event")
     if not isinstance(by_event, Mapping):
@@ -163,7 +163,7 @@ def success_of(prove: Any) -> str | None:
     whose panel Prove gives the `kind` `success`. A document that gives no event that kind and
     holds one named `resolved`, not declared a failure, is read by that name. `None` when no
     success is declared."""
-    panels = _panels(prove)
+    panels = panels_of(prove)
     declared = next((name for name, panel in panels.items() if get(panel, "kind") == "success"), None)
     if declared is not None:
         return declared
@@ -174,7 +174,7 @@ def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
     """The event a comparison is about, and Prove's figures for it: the declared success. With
     none declared, the first event Prove lists that is not `app_error`, and the answer says so
     (`undeclared_line`); `app_error`, a crash of the system's own, never stands in for it."""
-    panels = _panels(prove)
+    panels = panels_of(prove)
     event = success_of(prove) or next((name for name in panels if name != text.APP_ERROR), None)
     return (None, {}) if event is None else (event, panels[event])
 
@@ -182,7 +182,7 @@ def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
 def undeclared_line(prove: Any, write: Names) -> str | None:
     """The line that says no success outcome is declared, and which outcome is counted in its
     place. `None` when one is declared, and for a document that holds no event's figures."""
-    if success_of(prove) is not None or not _panels(prove):
+    if success_of(prove) is not None or not panels_of(prove):
         return None
     event, _ = event_of(prove)
     return text.NO_SUCCESS_NONE if event is None else text.NO_SUCCESS.format(event=write.outcome(event))
@@ -191,7 +191,7 @@ def undeclared_line(prove: Any, write: Names) -> str | None:
 def moved_elsewhere(prove: Any) -> bool:
     """Whether a scenario moved in an event other than the one the comparison is about."""
     event, _ = event_of(prove)
-    return any(moved(cell) for name, panel in _panels(prove).items() if name != event for cell in cells_of(panel))
+    return any(moved(cell) for name, panel in panels_of(prove).items() if name != event for cell in cells_of(panel))
 
 
 def cells_of(panel: Any) -> list[Mapping[str, Any]]:
@@ -214,18 +214,44 @@ def moved(cell: Any) -> bool:
     return isinstance(word, str) and word != "unchanged"
 
 
-def moved_line(cell: Any, *, scenario: str, event: str) -> str | None:
-    """The moved line, for one cell that moved: Prove's counts before and after, and how sure
-    Prove is. `scenario` and `event` are already written for the form. `None` where the cell
-    does not hold the four counts."""
-    figures = [count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")]
-    if any(one is None for one in figures) or not figures[1] or not figures[3]:
+def counted(cell: Any) -> bool:
+    """Whether Prove counts a cell that moved toward the comparison's verdict: `holm_one_sided`,
+    or `holm` in a document from before 0.7.1. A cell with neither is counted by its word."""
+    if not moved(cell):
+        return False
+    held = next((get(cell, key) for key in ("holm_one_sided", "holm") if isinstance(get(cell, key), bool)), True)
+    return held is True
+
+
+def figures(cell: Any) -> tuple[int, int, int, int] | None:
+    """How many of how many conversations ended in the cell's outcome, before and after: of the
+    pairs, the conversations that gave an outcome on both sides, which are what Prove tested; of
+    every conversation where the cell holds no pairs. `None` where it does not hold the counts."""
+    held = [count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")]
+    if any(one is None for one in held) or not held[1] or not held[3]:
         return None
-    events_a, n_a, events_b, n_b = figures  # type: ignore[misc]
-    fell = events_b * n_a < events_a * n_b  # type: ignore[operator]
+    pairs = count(get(cell, "pairs"))
+    shares = [number(get(get(cell, side), "value")) for side in ("share_a", "share_b")]
+    if pairs and not pairs == held[1] == held[3] and all(one is not None for one in shares):
+        a, b = (Decimal(str(one)) * pairs for one in shares)
+        whole_a, whole_b = int(a.to_integral_value()), int(b.to_integral_value())
+        # A share of other conversations than the pairs is no whole number of them.
+        if abs(a - whole_a) < Decimal("0.01") and abs(b - whole_b) < Decimal("0.01"):
+            return whole_a, pairs, whole_b, pairs
+    return held[0], held[1], held[2], held[3]  # type: ignore[return-value]
+
+
+def moved_line(cell: Any, *, scenario: str, event: str, gloss: str = "") -> str | None:
+    """The moved line, for one cell that moved: how many before and after (`figures`), and how
+    sure Prove is. `scenario` and `event` are already written for the form, and `gloss` is a
+    sentence on the event, where it needs one. `None` where the cell does not hold the counts."""
+    held = figures(cell)
+    if held is None:
+        return None
+    a, n_a, b, n_b = held
     line = (
-        f"{scenario}: {event} {'fell' if fell else 'rose'} from {fmt('count', events_a)} of {fmt('count', n_a)} "
-        f"to {fmt('count', events_b)} of {fmt('count', n_b)}."
+        f"{scenario}: {event} {'fell' if b * n_a < a * n_b else 'rose'} from {fmt('count', a)} of {fmt('count', n_a)} "
+        f"to {fmt('count', b)} of {fmt('count', n_b)}.{gloss}"
     )
     sure = how_sure_label(get(cell, "q"))
     return line if sure is None else f"{line} How sure: {sure}."

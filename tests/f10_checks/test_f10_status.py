@@ -82,7 +82,8 @@ def test_pr_37_every_count_is_one_of_proves_documents(word: str) -> None:
     doc = comparison(word, scenarios=b.SCENARIOS[:5], not_run=0)
     line = line_of(doc)
     limit = t.points_up(next(iter(doc["prove"]["by_event"].values()))["max_mde_unchanged"])
-    counts = re.findall(r"\d+(?:\.\d+)?", line.replace(limit, ""))
+    # The limit is Prove's, and the 4 in 5 is what it means: the share Prove's design plans for.
+    counts = re.findall(r"\d+(?:\.\d+)?", line.replace(f"catches {limit} pts 4 times in 5", ""))
     panel = next(iter(doc["prove"]["by_event"].values()))
     # The scenarios, counted once: a panel of Prove's carries all five counts, `n_safer` and
     # `n_worse` null when the event has no kind.
@@ -93,11 +94,14 @@ def test_pr_37_every_count_is_one_of_proves_documents(word: str) -> None:
 @pytest.mark.parametrize(("fraction", "printed"), [("0.1684", "16.9"), ("0.168", "16.8"), ("0.16801", "16.9"), ("0.07", "7.0"),
                                                    ("0.3001", "30.1"), ("0.0999", "10.0")])
 def test_pr_37_the_limit_is_limit_sentences_rounded_up(fraction: str, printed: str) -> None:
-    doc = comparison("worse", limit=fraction)
-    held = next(iter(doc["prove"]["by_event"].values()))["max_mde_unchanged"]
-    sentence = words().limit_sentence(held)
-    assert f"smaller than {printed} points" in sentence
-    assert f"could not have seen under {printed} pts" in line_of(doc)
+    for word in t.SAYS_ITS_LIMIT:
+        doc = comparison(word, limit=fraction)
+        held = next(iter(doc["prove"]["by_event"].values()))["max_mde_unchanged"]
+        sentence = words().limit_sentence(held)
+        assert f"catches a change of {printed} points or more" in sentence
+        assert f"catches {printed} pts 4 times in 5" in line_of(doc)
+    # Where something moved the line has no limit: the summary has it.
+    assert "pts" not in line_of(comparison("worse", limit=fraction))
 
 
 @pytest.mark.parametrize("word", ("worse", "safer", "higher", "lower"))
@@ -109,10 +113,11 @@ def test_pr_37_the_bracket_is_the_first_scenario_that_moved(word: str) -> None:
 
 @pytest.mark.parametrize("k", (1, 5, 12))
 def test_pr_37_scenarios_not_run_come_after_the_limit(k: int) -> None:
-    doc = comparison("worse", not_run=k)
-    line = line_of(doc)
-    assert line.endswith(f"pts; {k} not run"), line
-    assert line == t.status_line(doc, not_run=k)
+    for word, before in (("no significant change", "4 times in 5"), ("worse", " of 24)")):
+        doc = comparison(word, not_run=k)
+        line = line_of(doc)
+        assert line.endswith(f"{before}; {k} not run"), line
+        assert line == t.status_line(doc, not_run=k)
 
 
 def test_pr_37_none_not_run_adds_nothing() -> None:
@@ -162,8 +167,8 @@ def test_pr_38_the_frozen_lines_themselves_fit_with_the_largest_figures() -> Non
 
 @pytest.mark.parametrize("word", ("higher", "lower"))
 def test_pr_39_shortening_drops_the_bracket_and_nothing_else(word: str) -> None:
-    doc = comparison(word, scenarios=(NAME_40, "refund-partial", "order-status"), event=LONG_EVENT, not_run=5)
-    long, short = t.status_lines(doc, not_run=5)
+    doc = comparison(word, scenarios=(NAME_40, "refund-partial", "order-status"), event=LONG_EVENT, not_run=12)
+    long, short = t.status_lines(doc, not_run=12)
     assert len(long) > t.LIMIT >= len(short), "the case no longer makes the bracketed line too long"
     line = line_of(doc)
     assert line == short
@@ -171,11 +176,9 @@ def test_pr_39_shortening_drops_the_bracket_and_nothing_else(word: str) -> None:
 
 
 @pytest.mark.parametrize("word", ("higher", "lower"))
-def test_pr_39_the_word_the_counts_the_limit_and_not_run_are_in_a_shortened_line(word: str) -> None:
-    doc = comparison(word, scenarios=(NAME_40, "refund-partial", "order-status"), event=LONG_EVENT, not_run=5)
-    line = line_of(doc)
-    assert line.startswith(f"{word}: {LONG_EVENT} rate in 1 of 3 scenarios")
-    assert "; could not have seen under 16.9 pts" in line and line.endswith("; 5 not run")
+def test_pr_39_the_word_the_counts_and_not_run_are_in_a_shortened_line(word: str) -> None:
+    doc = comparison(word, scenarios=(NAME_40, "refund-partial", "order-status"), event=LONG_EVENT, not_run=12)
+    assert line_of(doc) == f"{word}: {LONG_EVENT} rate in 1 of 3 scenarios; 12 not run"
 
 
 @pytest.mark.parametrize("word", ("worse", "safer", "higher", "lower"))
@@ -191,14 +194,15 @@ def test_pr_39_a_name_over_40_characters_never_enters_the_bracket(word: str) -> 
     line = line_of(doc)
     assert NAME_41 not in line and "(" not in line, line
     assert line == t.status_lines(doc)[1]
-    assert "could not have seen under 16.9 pts" in line
+    assert "1 of 3 scenarios" in line
 
 
 def test_pr_39_the_limit_is_never_dropped_to_fit() -> None:
     for word in t.VERDICT_WORDS:
         for name in (NAME_40, NAME_41, "y" * 120):
             line = line_of(comparison(word, scenarios=(name, "refund-partial", "order-status"), not_run=88))
-            assert "could not have seen under 16.9 pts" in line and line.endswith("; 88 not run"), line
+            assert ("; catches 16.9 pts 4 times in 5; " in line) is (word in t.SAYS_ITS_LIMIT), line
+            assert line.endswith("; 88 not run"), line
 
 
 # ---------------------------------------------------------------- PR.40
@@ -277,26 +281,26 @@ def test_pr_41_no_line_of_4_3_holds_a_verdict_word() -> None:
 
 # ---------------------------------------------------------------- PR.42
 
-def test_pr_42_too_small_to_tell_leads_with_the_limit() -> None:
+def test_pr_42_too_small_to_tell_gives_the_count_and_then_the_limit() -> None:
     doc = comparison("too small to tell", scenarios=b.SCENARIOS[:4], limit="0.2812")
-    assert line_of(doc) == "too small to tell: could not have seen under 28.2 pts; 4 scenarios"
+    assert line_of(doc) == "too small to tell: 4 scenarios; catches 28.2 pts 4 times in 5"
 
 
 def test_pr_42_too_small_to_tell_with_scenarios_not_run() -> None:
     doc = comparison("too small to tell", not_run=5)
-    assert line_of(doc) == "too small to tell: could not have seen under 16.9 pts; 3 scenarios; 5 not run"
+    assert line_of(doc) == "too small to tell: 3 scenarios; catches 16.9 pts 4 times in 5; 5 not run"
 
 
 @pytest.mark.parametrize("word", ("worse", "safer", "higher", "lower"))
-def test_pr_42_with_no_limit_to_state_the_line_says_every_scenario_moved(word: str) -> None:
+def test_pr_42_with_every_scenario_moved_the_line_says_no_limit_at_all(word: str) -> None:
     doc = comparison(word, all_moved=True)
     assert next(iter(doc["prove"]["by_event"].values()))["max_mde_unchanged"] is None
     line = line_of(doc)
-    assert line.endswith("; every scenario moved, so no limit"), line
-    assert "pts" not in line and "could not have seen" not in line
+    assert "3 of 3 scenarios" in line, line
+    assert "pts" not in line and "catches" not in line and "could not have seen" not in line and "limit" not in line, line
     assert line == t.status_line(doc)
 
 
 def test_pr_42_no_limit_and_scenarios_not_run() -> None:
     line = line_of(comparison("worse", all_moved=True, not_run=2))
-    assert line.endswith("; every scenario moved, so no limit; 2 not run"), line
+    assert line == "worse: 3 of 3 scenarios (refund-simple 23 → 13 of 24); 2 not run", line

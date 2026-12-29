@@ -258,8 +258,15 @@ def test_fp_9_base_when_given(world: Any, base: str) -> None:
 @pytest.mark.git
 @pytest.mark.parametrize("selecting", [{"commit": None}, {"dirty": True}], ids=["no commit", "dirty"])
 def test_fp_9_a_selecting_run_that_ran_on_no_clean_commit(worlds: Any, selecting: dict) -> None:
+    """Of a run that read an edit which was never committed the plan says that, and what to do."""
     world = worlds(selecting=selecting)
-    held_back(world.planned(), "old_commit_unknown")
+    if "dirty" in selecting:
+        held = world.planned()["not_ready"]
+        assert held["reason"] == "old_commit_unknown" and held["next"] == "/plan compare"
+        assert held["sentence"].startswith("That edit was never committed, so the lab has no copy of the old code to run beside your fix.")
+        assert held["sentence"].endswith("name that commit with --base.")
+    else:
+        held_back(world.planned(), "old_commit_unknown")
     with_base = world.planned(base=world.head)
     assert with_base["ready"] is True, with_base["not_ready"]
     assert with_base["fix"]["old_commit"] == {"sha": world.head, "from": "base"}

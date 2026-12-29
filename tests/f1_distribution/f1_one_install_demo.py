@@ -608,7 +608,8 @@ class Demo:
         self.seen["19"] = seen
 
     def _step_20(self) -> None:
-        """Back to changes, Run simulation, then Start; then the verdict asked for in the chat."""
+        """Back to changes, Run simulation, then Start; then the verdict asked for in the chat, and
+        its figures."""
         server = self._server()
         system = q(self.system)
         seen: dict[str, Any] = {"system": server.page("GET", f"/systems/{system}").must_be(200).json, "record": self._record(),
@@ -623,9 +624,13 @@ class Demo:
             seen["pairs"] = server.listed(f"/comparisons/{q(result['name'])}/rows", page=True)
         term = self.term
         at = term.type("/verdict")
-        term.until("could not have seen a change smaller than", 120, after=at)
+        term.until("next ", 120, after=at)
         term.quiet(2.0, 10.0)
         seen["chat"] = term.flat[at:]
+        at = term.type("/stats")
+        term.until("catches a change of", 120, after=at)
+        term.quiet(2.0, 10.0)
+        seen["stats"] = term.flat[at:]
         self.seen["20"] = seen
 
     def _step_21(self) -> None:

@@ -31,6 +31,8 @@ from d_support import Dash, Standin
 from test_d_demo_story import Ran
 from test_d_proves_documents import alter_prove
 
+from poisson_labs import words
+
 DIFF = r"/comparisons/[^/]+/diff"
 NOT_KEPT = "This edit was not kept with its comparison, so its lines cannot be shown. The folder may hold another edit now."
 
@@ -113,11 +115,23 @@ def test_the_second_change_says_the_request_is_back(checked: tuple[Ran, str], br
     assert f"is back: {success} {now['events_b']} of {now['n_b']}" in said and f"It was {then['events_b']} of {then['n_b']} in change #1" in said, said
 
 
+def test_the_demos_own_fix_is_said_to_be_back_and_nothing_less(checked: tuple[Ran, str], browser: Any) -> None:
+    """The demo's run is not too small by the setting it keeps, and Prove marks nothing in it: the
+    request its edit broke is back, on the page and in the lines the chat and the terminal print."""
+    ran, _ = checked
+    system = ran.shown.address()[2]
+    first, second = (ran.stage.get(f"/comparisons/{system}-compare-{n}") for n in (1, 2))
+    back = "on_time_complaint is back: resolved 31 of 31, as many as the baseline. It was 0 of 31 in change #1."
+    assert second["verdict"] == "no significant change"
+    assert words.change(second, earlier=[first]).lines[0].text == back
+    assert d.words(d.part(change(checked, browser, 2), "back").inner_text()) == back
+
+
 def test_the_second_changes_headline_is_the_labs_sentence(checked: tuple[Ran, str], browser: Any) -> None:
     ran, _ = checked
     page = change(checked, browser, 2)
     raw = d.words(ran.stage.get(f"/comparisons/{ran.shown.address()[2]}-compare-2")["sentence"])
-    assert d.text_of(d.part(page, "headline")) == "4 scenarios showed no significant change."
+    assert d.text_of(d.part(page, "headline")) == "4 scenarios showed no significant change"
     assert raw not in d.text_of(d.part(page, "what-it-did"))
     d.part(page, "how-sure").click()                        # Prove's own words are one click away
     assert raw in d.text_of(d.part(page, "what-it-did"))
@@ -200,8 +214,8 @@ def test_the_headline_is_the_labs_and_proves_sentence_is_quoted_as_proves(dash: 
 
 def fixed(standin: Standin, name: str, count: int) -> tuple[str, dict]:
     """Have a later change than `d.WORSE`, measured against the same baseline, hold no worse
-    request, and its count of the one that change broke be `count`. Gives the request, and the
-    cell of the earlier change."""
+    request, and its count of the one that change broke be `count`, and have the server answer its
+    lines as it words these two changes. Gives the request, and the cell of the earlier change."""
     earlier = d.comparison(standin, d.WORSE)
     cell = next(c for c in earlier["prove"]["by_event"]["resolved"]["cells"] if c["verdict"] == "worse")
     base = earlier["runs"]["before"]
@@ -211,13 +225,15 @@ def fixed(standin: Standin, name: str, count: int) -> tuple[str, dict]:
             record["runs"]["before"] = d.clone(base)
             for held in record["prove"]["by_event"].values():
                 for one in held["cells"]:
-                    one["verdict"] = "no significant change"
+                    one.update(verdict="unchanged", holm=False)
             record["prove"]["by_event"]["resolved"]["cells"] = [
-                {**d.clone(cell), "verdict": "no significant change", "events_b": count, "events_a": cell["events_a"]}]
+                {**d.clone(cell), "verdict": "unchanged", "holm": False, "events_b": count, "events_a": cell["events_a"]}]
         if "verdict" in record:
             record["verdict"] = "no significant change"
 
     d.everywhere(standin, name, change_it)
+    told = words.change(d.comparison(standin, name), earlier=[earlier], whole=True)
+    d.set_wording(standin, name, lines=[line.text for line in told.lines])
     return cell["config"]["scenario"], cell
 
 
@@ -232,7 +248,7 @@ def test_a_request_an_earlier_change_broke_is_said_to_be_back_only_when_it_is(da
     said = d.text_of(back)
     assert ("is back" in said) == (short == 0) and f"It was {cell['events_b']} of {cell['n_b']} in change #9" in said, said
     if short:
-        assert f"is not worse here: resolved {baseline - 1} of {cell['n_b']}, against the baseline’s {baseline} of {cell['n_a']}" in said, said
+        assert f"is not worse here: resolved {baseline - 1} of {cell['n_b']}, against the baseline's {baseline}." in said, said
 
 
 def test_a_change_with_no_worse_one_before_it_says_nothing_is_back(dash: Dash, standin: Standin) -> None:

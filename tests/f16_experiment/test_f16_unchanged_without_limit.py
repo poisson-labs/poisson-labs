@@ -58,6 +58,7 @@ def test_too_small_to_tell_leads_with_it() -> None:
 
 @pytest.mark.parametrize("k", (0, None, "absent"))
 def test_the_experiment_keeps_every_scenario_moved_with_a_count_of_0_or_no_count(k: Any) -> None:
+    """There is then no scenario left to state a limit from, and no line about one."""
     lines = lines_of(words().experiment(record(k)))
-    assert NO_LIMIT in lines
+    assert not any("moved significantly" in line or "catches a change of" in line for line in lines), lines
     assert not any("no detection limit" in line for line in lines)

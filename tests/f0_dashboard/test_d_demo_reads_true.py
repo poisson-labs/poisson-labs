@@ -115,7 +115,7 @@ def test_the_demos_change_page_says_of_no_request_that_it_was_not_run(real: Ran,
     assert comparison["tested"]["not_run"] == [], "the real demo's comparison left a request out"
     page = change_page(real, browser)
     ran = d.words(d.part(page, "what-ran").inner_text())
-    assert f"{len(comparison['prove']['by_event'][real.told().success]['cells'])} requests" in ran and "not run" not in ran, ran
+    assert f"{len(comparison['prove']['by_event'][real.told().success]['cells'])} scenarios" in ran and "not run" not in ran, ran
     assert d.part(page, "why-these").count() == 0
     whole = d.main_text(page)
     assert "cannot reach" not in whole and "used what the edit touches" not in whole

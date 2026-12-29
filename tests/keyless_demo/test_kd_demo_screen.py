@@ -23,7 +23,7 @@ FORBIDDEN = {
     "the word points": re.compile(r"\bpoints\b", re.I),
     "a q or p value": re.compile(r"(?<![\w/])[qp]\s*(=|<|>|of)\s*0?\.\d|\b[qp]-value\b", re.I),
     "a How sure verdict": re.compile(r"How sure:\s*\w+", re.I),
-    "the limit sentence": re.compile(r"could not have seen a change smaller than", re.I),
+    "the limit sentence": re.compile(r"catches a change of|could not have seen a change smaller than", re.I),
     "what the design was let through at": re.compile(r"let through at", re.I),
     "a plan's catch line": re.compile(r"could catch a change of", re.I),
     "money that is not $0": re.compile(r"\$0\.\d|\$[1-9]"),

@@ -603,7 +603,7 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     o33, o35 = made.comparison, made.check
     assert o35 is not None and made.pairs is not None
     comparison, check = o33.doc, o35.doc
-    f5 = words.verdict(comparison, names=False, check=check, flips={**made.pairs.doc, "items": made.pair_items})
+    f5 = made.answer(names=False)
     # A verdict word is read out only of a comparison the words layer read one from.
     read_out = f5.word in _VERDICTS
     scenario_refs, outcome_refs = _refs(f5, "scenario"), _refs(f5, "outcome")
@@ -642,8 +642,9 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
         "outcomes": _capped([{"ref": ref, "name": outcome} for outcome, ref in outcome_refs.items()]),
         "runs": {side: _run_item(_get(comparison, "runs", side)) for side in ("before", "after")},
         "change": {"name": name, "number": words.change_number(name), "label": comparison.get("label"), "files": comparison.get("files")},
-        # `fail_on` is the repo's list, or the one word Prove's `check/1` holds.
-        "check": {"fail_on": fail_on, "fails": (not passed) if isinstance(passed, bool) else None} if isinstance(fail_on, (list, str)) and fail_on else None,
+        # `fail_on` is the repo's list. With none, Prove's `check/1` holds a word of its own there,
+        # and no rule of anybody's is given.
+        "check": {"fail_on": fail_on, "fails": (not passed) if isinstance(passed, bool) else None} if isinstance(fail_on, list) and fail_on else None,
         "recent": _capped(recent),
     }
     # The document: the comparison as received, then its check as `check` beside it.

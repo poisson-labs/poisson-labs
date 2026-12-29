@@ -15,7 +15,7 @@ from __future__ import annotations
 import types
 from typing import Any
 
-LINES = ("1 of 3 scenarios got worse", "This run could not have seen a change smaller than 47.2 points.")
+LINES = ("1 of 3 scenarios got worse", "This run catches a change of 47.2 points or more at least 4 times in 5, and can miss a smaller one.")
 
 
 def comparison() -> dict[str, Any]:

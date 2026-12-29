@@ -56,16 +56,26 @@
   PL.eventOf = eventOf;
   PL.successEvent = successEvent;
 
-  /** Where a scenario of a comparison moved: Prove's word for it and the outcome it is about. The
-   * outcome the comparison is about is read first, then the others in Prove's order. */
+  /** Whether Prove gives a cell a word: `unchanged` is its word for one it flagged no change in. */
+  function movedCell(cell) { return !!cell && typeof cell.verdict === "string" && !!cell.verdict && cell.verdict !== "unchanged"; }
+
+  /** Whether Prove counts a cell that moved toward the comparison's verdict: `holm_one_sided`, or
+   * `holm` in a document from before Prove had it. A cell with neither is counted by its word. The
+   * words layer's `counted` is the same rule. */
+  function countedCell(cell) {
+    return movedCell(cell) && [cell.holm_one_sided, cell.holm].find((held) => typeof held === "boolean") !== false;
+  }
+
+  /** Where a scenario of a comparison moved, by a move Prove counts: Prove's word for it and the
+   * outcome it is about. The outcome the comparison is about is read first, then the others in
+   * Prove's order. */
   function cellMove(comparison, scenario) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
     const main = eventOf(prove);
     for (const event of new Set([...(main ? [main] : []), ...eventsOf(prove)])) {
       for (const cell of prove.by_event[event].cells || []) {
-        // Prove gives every cell a word; `unchanged` is its word for a cell it flagged no change in.
-        if (cell && cell.config && cell.config.scenario === scenario && typeof cell.verdict === "string" && cell.verdict && cell.verdict !== "unchanged") {
+        if (countedCell(cell) && cell.config && cell.config.scenario === scenario) {
           return { word: cell.verdict, event, other: event !== successEvent(prove) };
         }
       }
@@ -73,7 +83,7 @@
     return null;
   }
 
-  /** Prove's own word for one scenario of a comparison. */
+  /** Prove's own word for one scenario of a comparison, where Prove counts it. */
   function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
 
   /** What stands beside a scenario's word: the outcome it is about, where that is not the success
@@ -84,7 +94,7 @@
     if (!move) return null;
     const { prove } = comparison;
     const worse = move.word === "worse" ? [] : eventsOf(prove).filter((event) => event !== move.event
-      && (prove.by_event[event].cells || []).some((cell) => cell && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
+      && (prove.by_event[event].cells || []).some((cell) => countedCell(cell) && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
     return [
       move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
       worse.map((event) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, event))),
@@ -99,17 +109,50 @@
 
   function readable(comparison) { return comparison && !comparison.not_read && comparison.prove && comparison.verdict !== null; }
 
+  /** A limit in points: to one decimal, rounded up, as every sentence that states one has it. */
   function points(rate) {
     if (typeof rate !== "number") return null;
-    return `${+(rate * 100).toFixed(4)} points`;
+    const tenths = rate * 1000;
+    const near = Math.round(tenths);
+    return `${(Math.abs(tenths - near) < 1e-6 ? near : Math.ceil(tenths)) / 10} points`;
   }
 
-  /** The smallest change Prove could catch, from a `diff/1` document: the `max_mde` of the outcome it is about. */
+  /** The limit of a run, from a `diff/1` document: the figure the server's sentence states, over the
+   * scenarios that showed no change (`max_mde_unchanged`). A document from before Prove had that
+   * field holds only the widest of all, `max_mde`, and is read by it. */
   function maxMde(comparison) {
     const prove = comparison && comparison.prove;
     if (!prove || !prove.by_event) return null;
-    const event = prove.by_event[eventOf(prove)];
-    return event && typeof event.max_mde === "number" ? event.max_mde : null;
+    const event = prove.by_event[eventOf(prove)] || {};
+    const held = "max_mde_unchanged" in event ? event.max_mde_unchanged : event.max_mde;
+    return typeof held === "number" ? held : null;
+  }
+
+  // ------------------------------------------------------------------ the server's lines for a change
+
+  /* The page words no answer of its own. `POST /wording` gives the lines the chat, the terminal, the
+   * coding agent's tool and a pull request say of a comparison, first what it found, then what was
+   * not run and when, how much and by whom it was measured. These tell them apart. */
+  const LIMIT_LINE = /^This run catches a change of [\d.]+ points or more at least 4 times in 5, and can miss a smaller one\.$/;
+  const LET_THROUGH_LINE = /^Prove's default asks a design to catch a change of /;
+  const AFTER_THE_FINDINGS = /^(?:[\d,]+ scenarios? (?:was|were) not run\.$|Not compared: |Setup was [\d,]+ changes? behind |This is change #|This change was measured )/;
+  const AGAIN = ["is back: ", "is not worse here: ", "is not clearly back: ", "is still worse: "];
+  const OTHERS_LINE = /^The other [\d,]+ showed no significant change\./;
+
+  function linesOf(wording) { return (Array.isArray(wording && wording.lines) ? wording.lines : []).filter((line) => typeof line === "string" && line.trim()); }
+
+  /** The lines without the limit, where something moved: it then stands with the statistics, under
+   * "How sure". Where nothing moved, and where the run was too small to tell, it is the answer's. */
+  function withoutLimit(comparison, lines) {
+    return ["no significant change", "too small to tell"].includes(comparison.verdict) ? lines
+      : lines.filter((line) => !LIMIT_LINE.test(line) && !LET_THROUGH_LINE.test(line));
+  }
+
+  /** What a change found, as the server words it: the first line is the answer. */
+  function findingsOf(comparison, wording) {
+    const lines = linesOf(wording);
+    const end = lines.findIndex((line) => AFTER_THE_FINDINGS.test(line));
+    return withoutLimit(comparison, end < 0 ? lines : lines.slice(0, end));
   }
 
   function nameMap(map) {
@@ -155,6 +198,7 @@
     const smallest = !baselineName ? "known after a baseline"
       : !items.length ? "known after the first comparison"
       : newest && maxMde(newest) !== null ? h("span", {}, points(maxMde(newest)), h("small", {}, ` from ${newest.label || "#" + numberOf(newest.name)}`))
+      : newest ? "not known"
       : "known after a comparison Prove can read";
     const facts = band([
       ["baseline", "Baseline", baselineName ? runChip(s, baselineName, true) : h("span", { class: "mut" }, "none yet")],
@@ -193,6 +237,15 @@
     // them was measured against another baseline, or its runs are no longer on this machine.
     const others = details.some((c) => c && !c.not_read && c.runs && (!c.runs.before || c.runs.before.name !== baselineName));
     if (baseline && baseline.run) rows.push(baseRow(s, baseline, 7, others));
+    // Beside the newest change, the answer as the server words it now: it says when a file was
+    // edited after the change was measured. The page is shown first and the line put in it.
+    if (newest) {
+      ctx.post("/wording", { record: newest.id, part: "verdict" }).then((wording) => {
+        const [first] = findingsOf(newest, wording);
+        const cell = rows[items.findIndex((one) => one.name === newest.name)].children[1];
+        if (ctx.alive && first) cell.append(h("p", { class: "small answerline", "data-piece": "answer" }, first));
+      }).catch(() => null);
+    }
     return show(ctx, "P1", "measured", head([], "Changes", [h("span", { class: "sp" }), newBaseline, planButton(ctx, "Run simulation", `/systems/${enc(s)}/plans`, { kind: "compare" }, { primary: true })]),
       h("p", { class: "lead", "data-lead": true }, "A change is one edit and its verdict. These are the last 10 changes measured on this machine, newest first", others ? "." : ", each against the baseline under them."),
       h("div", { class: "sheet" }, facts),
@@ -405,8 +458,6 @@
     ]);
     if (!ctx.alive) return;
     const success = successOf(setup);
-    const back = await backAgain(ctx, c, (list && list.items) || []);
-    if (!ctx.alive) return;
     const n = numberOf(c.name);
     const tab = ["scenarios", "code", "run"].includes(r.q.get("tab")) ? r.q.get("tab") : "scenarios";
     const pageState = c.not_read ? "not-read" : c.stopped === "cap" ? "capped" : "read";
@@ -451,17 +502,17 @@
       verdictSheet = h("div", { class: "sheet" }, h("div", { class: "verd" }, badge("stopped by the cap", "outline"),
         h("p", { class: "sentence" }, "This run stopped when it reached its cost cap, so Prove gave no verdict for it.")));
     } else {
-      const lines = Array.isArray(wording && wording.lines) ? wording.lines : [];
+      const lines = linesOf(wording);
       verdictSheet = h("div", {},
         h("div", { class: "verd big", "data-piece": "verdict-line" },
           badge(c.verdict, toneOf(c.verdict)),
           h("p", { class: "sentence", "data-piece": "sentence" }, c.sentence || ""),
           h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict", h("small", {}, " · Prove is the lab’s statistics tool")),
           h("div", { class: "lines", "data-piece": "lines", style: null }, lines.map((line) => h("p", { "data-piece": "line" }, line))),
-          // The one limit is the widest of the requests that ran: each request's own is in the table.
-          lines.some((line) => /could not have seen a change smaller than/.test(String(line))) && c.prove && c.prove.by_event && eventOf(c.prove)
+          // The one limit is the widest of the scenarios it is over: each one's own is in the table.
+          lines.some((line) => LIMIT_LINE.test(line)) && c.prove && c.prove.by_event && eventOf(c.prove)
             && ((c.prove.by_event[eventOf(c.prove)] || {}).cells || []).length > 1
-            ? h("p", { class: "small soft", "data-piece": "limit-scope" }, "The limit above is for the request this run reads least well; each request’s own figure is in the table below.") : null),
+            ? h("p", { class: "small soft", "data-piece": "limit-scope" }, "The limit above is for the scenario this run reads least well; each scenario’s own figure is in the table below.") : null),
         wordedOf(ctx, c, wording),
         c.prove && Array.isArray(c.prove.left_out) && c.prove.left_out.length
           ? h("p", { class: "leftout", "data-piece": "left-out" }, "Prove left these out of the comparison: ", c.prove.left_out.join(", ")) : null);
@@ -523,7 +574,7 @@
       }));
     const panel = h("div", { role: "tabpanel" });
     const panelSheet = h("div", { class: "sheet", "data-piece": "every-conversation" },
-      h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by request"),
+      h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by scenario"),
         h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
       tablist, panel);
 
@@ -538,7 +589,7 @@
     drawPanel(tab);
     arriving = false;
 
-    /** Bring a request's row of "Every conversation" into view, on the tab that holds it. */
+    /** Bring a scenario's row of "Every conversation" into view, on the tab that holds it. */
     function toRow(id) {
       const first = tablist.querySelector('[data-tabpanel="scenarios"]');
       if (first.getAttribute("aria-selected") !== "true") first.click();
@@ -546,14 +597,15 @@
       if (row) row.scrollIntoView({ block: "center" });
     }
 
-    // What it did: Prove's word and what it is about, the one conversation before and after, the
-    // requests with no verdict, and "How sure", which holds Prove's sentences, the one limit and
-    // the statistics table.
+    // What it did: Prove's word and the server's lines of what the change found, the one
+    // conversation before and after, and "How sure", which holds Prove's sentences, every line of
+    // the server's with the limit among them, and the statistics table.
     const demo = system && system.demo ? system.demo : null;
+    const findings = pageState === "read" ? findingsOf(c, wording) : [];
     let did;
     if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
     else {
-      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo, wording, back);
+      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings);
       const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
       const fold = h("div", {});
       const drawFold = (on) => {
@@ -573,7 +625,7 @@
       drawFold(stats);
       did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")),
         story.block,
-        story.rest ? h("p", { class: "restline", "data-piece": "rest-line" }, story.rest) : null,
+        story.rest,
         anyAnswer((c.runs || {}).after),
         callLimit(job),
         h("div", { class: "statsrow" }, toggle), fold);
@@ -584,6 +636,7 @@
       head(crumbs(s, h("a", { href: routes.changes(s) }, "Changes")), `Change #${n}`,
         [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
           c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, whereItFails, primary]),
+      findings.length ? h("p", { class: "answer", "data-piece": "answer" }, findings[0]) : null,
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
@@ -621,17 +674,17 @@
   }
 
   /** What to do after the demo: the question a coding agent can answer about this result, a fix
-   * to check where the change made a request worse, and the two commands for a repo of one's own,
+   * to check where the change made a scenario worse, and the two commands for a repo of one's own,
    * with the ask a coding agent takes in plain words. */
   function nextBlock(s, c) {
     const folder = `./${s}`;
     const change = `change ${numberOf(c.name)}`;
-    const ask = c.verdict === "worse" ? `Why did ${change} get worse, and which tool call did it?` : `Is any request still worse than the baseline in ${change}?`;
+    const ask = c.verdict === "worse" ? `Why did ${change} get worse, and which tool call did it?` : `Is any scenario still worse than the baseline in ${change}?`;
     return h("div", { class: "sheet demo", "data-piece": "next" }, h("div", { class: "sh" }, "Next"),
       h("ul", { class: "pad nextlist" },
         h("li", { "data-next": "agent" }, h("b", {}, "Ask your coding agent about this result. "), "Run ", h("code", {}, "poisson mcp install --for claude-code"), " in ", h("code", {}, folder), ", then ask it there: “", h("span", { "data-piece": "ask" }, ask), "” The lab’s tools for an agent read results and make plans; none can start a run. What your agent’s own model costs is yours."),
         c.verdict === "worse" ? h("li", { "data-next": "fix" }, h("b", {}, "Check a fix. "), "In ", h("code", {}, folder), ", undo the edit with ", h("code", {}, "git checkout ."), " and run ", h("code", {}, "poisson"), " there. Then type ", h("code", {}, "/plan compare"),
-          " and answer ", h("code", {}, "y"), ". The baseline’s conversations run again at $0, and a new change here says whether the request is back. This change keeps its edit.") : null),
+          " and answer ", h("code", {}, "y"), ". The baseline’s conversations run again at $0, and a new change here says whether the scenario is back. This change keeps its edit.") : null),
       h("p", { class: "pad" }, "This was a demo. On your own agent, from its repo: ", h("code", {}, "poisson look"),
         " reads it and runs nothing, then ", h("code", {}, "poisson init"), " sets it up. In a coding agent, ask it: “set this repo up”"));
   }
@@ -660,11 +713,25 @@
     return "No file is recorded for this change.";
   }
 
+  const SAME_BOTH_SIDES = ", the same before and after this edit";
+
+  /** The setup file among a change's files, where both runs read the same one. Git lists it when it
+   * was committed, or edited, after the baseline's commit: it differs from that commit and is no
+   * part of what this change changed. */
+  function sameSetup(c, files) {
+    const of = (side) => ((c.runs && c.runs[side]) || {}).setup_sha256;
+    const held = files.filter((f) => /(?:^|\/)poisson\.toml$/.test(String(f.path)));
+    return held.length === 1 && typeof of("before") === "string" && of("before") && of("before") === of("after") ? held[0] : null;
+  }
+
   /** "The edit": the change's diff as the server gives it, added and removed lines only, under
-   * each file's name. Past 40 lines, 40 are shown and "Show all" shows the rest. The demo made
+   * each file's name. Past 40 lines, 40 are shown and "Show all" shows the rest. A setup file that
+   * both runs read the same stands under the edited ones as one closed line. The demo made
    * the edit of the one comparison that ran the demo's edited version, and of no other. */
   function editSheet(c, diff, commit) {
-    const files = diff && Array.isArray(diff.files) ? diff.files : (c.files || []).map((path) => ({ path, text: null }));
+    const every = diff && Array.isArray(diff.files) ? diff.files : (c.files || []).map((path) => ({ path, text: null }));
+    const same = sameSetup(c, every);
+    const files = every.filter((f) => f !== same);
     const total = files.reduce((n, f) => n + changedLines(f.text).length, 0);
     const body = h("div", {});
     const draw = (most) => {
@@ -681,7 +748,7 @@
             h("span", { class: line[0] === "+" ? "add" : "rm", "data-diff": line[0] === "+" ? "add" : "del" }, `${line[0]} ${line.slice(1)}`))));
         }
       }
-      if (!files.length) body.append(h("p", { class: "pad soft", "data-piece": "no-file" }, noFile(c)));
+      if (!every.length) body.append(h("p", { class: "pad soft", "data-piece": "no-file" }, noFile(c)));
       if (total > most) {
         const more = h("button", { type: "button", class: "btn2", "data-piece": "edit-more" }, "Show all");
         more.addEventListener("click", () => draw(Infinity));
@@ -689,22 +756,30 @@
       }
     };
     draw(40);
+    const unmoved = same ? h("details", { class: "samefile", "data-piece": "same-file" },
+      h("summary", {}, h("code", {}, String(same.path)), SAME_BOTH_SIDES),
+      changedLines(same.text).length
+        ? h("pre", { class: "diff wrapped" }, changedLines(same.text).map((line) => h("span", { class: line[0] === "+" ? "add" : "rm" }, `${line[0]} ${line.slice(1)}`)))
+        : h("p", { class: "pad soft" }, typeof same.text === "string" ? "No changed line is recorded for this file." : EDIT_NOT_KEPT)) : null;
     return h("div", { class: "sheet", "data-piece": "edit" },
       h("div", { class: "sh" }, h("span", {}, num(1), "The edit"),
         h("small", {}, c.demo && c.demo.side === "change" ? "made by the demo · " : "", armShort(c),
           commit && commit.sha ? [" against ", String(commit.sha).slice(0, 7)] : null)),
-      body);
+      body, unmoved);
   }
 
-  /** "What ran": the conversations and the requests of the comparison, and what was not run. A
-   * request left out because recorded runs did not show it reaching the change says so, with how
+  /** "What ran": the conversations and the scenarios of the comparison, and what was not run. A
+   * scenario left out because recorded runs did not show it reaching the change says so, with how
    * many conversations those were and when. */
   function whatRan(c, tested, notRun, plan, why) {
     const prove = c && !c.not_read ? c.prove : null;
     const event = prove && prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
-    const each = cells.length && cells.every((cell) => typeof cell.n_a === "number" && cell.n_a === cells[0].n_a && cell.n_b === cells[0].n_a)
-      ? cells[0].n_a : null;
+    // A scenario that ran and gave no result has no cell, so what ran is read from the rows of each
+    // side, and from the cells where the document has none.
+    const rows = (Array.isArray(prove && prove.coverage) ? prove.coverage : []).filter((x) => x && x.rows_a > 0 && x.rows_b > 0);
+    const sizes = rows.length >= cells.length ? rows.map((x) => [x.rows_a, x.rows_b]) : cells.map((cell) => [cell.n_a, cell.n_b]);
+    const each = sizes.length && sizes.every((x) => typeof x[0] === "number" && x[0] === sizes[0][0] && x[1] === sizes[0][0]) ? sizes[0][0] : null;
     const known = tested.conversations !== undefined && tested.conversations !== null;
     // The smaller comparison: it named no scenario, and left these out as not seen.
     const unseen = new Set(((plan && plan.leaves_out) || []).filter((x) => x && x.outcome === "not_seen").map((x) => x.scenario));
@@ -712,15 +787,15 @@
     const dated = byReach && plan.not_seen ? plan.not_seen : null;
     return h("div", { class: "sheet", "data-piece": "what-ran" }, h("div", { class: "sh" }, h("span", {}, num(2), "What ran")),
       h("p", { class: "pad" }, known ? `The same ${tested.conversations} conversations before and after` : "The same conversations before and after",
-        cells.length ? `: ${plural(cells.length, "request")}` : "", each !== null ? `, ${each} each` : "", ".",
+        sizes.length ? `: ${plural(sizes.length, "scenario")}` : "", each !== null ? `, ${each} each` : "", ".",
         notRun.length ? [" ", notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)]), notRun.length === 1 ? " was not run" : " were not run",
           dated ? ", as asked. " : byReach ? ". " : ".", byReach ? PL.whyLeftOut(notRun.length, dated, "this change") : null] : null),
       why || null);
   }
 
-  /** "Why these requests?": the evidence the smaller comparison chose its requests on, one click
+  /** "Why these scenarios?": the evidence the smaller comparison chose its scenarios on, one click
    * from the count. The parts the change touched or reached, as the map names them, and for
-   * each request how many of its recorded conversations used one of them. The counts are the
+   * each scenario how many of its recorded conversations used one of them. The counts are the
    * map's own groups of conversations, added up. `null` where the map holds no such record. */
   function whyThese(s, map, ids, cells, notRun) {
     const parts = ids.filter((id) => !id.startsWith("scenario:"));
@@ -730,17 +805,17 @@
     if (!parts.length || !asked.length || !asked.every((id) => held.has(id) && typeof held.get(id).runs === "number")) return null;
     const used = (id) => (held.get(id).reaches || []).filter((x) => typeof x.runs === "number" && (x.nodes || []).some((n) => parts.includes(n)))
       .reduce((n, x) => n + x.runs, 0);
-    const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "why-these", "aria-expanded": "false" }, "Why these requests?");
+    const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "why-these", "aria-expanded": "false" }, "Why these scenarios?");
     const body = h("div", { "data-piece": "why-these-body", hidden: true },
-      h("p", { class: "pad" }, "The lab ran the requests whose recorded conversations used a part the edit touches, or whose reach is not known. Those parts, on the system map: ",
+      h("p", { class: "pad" }, "The lab ran the scenarios whose recorded conversations used a part the edit touches, or whose reach is not known. Those parts, on the system map: ",
         h("span", { class: "chips" }, parts.map((id) => (nodes.has(id) ? partChip(s, id, nodes.get(id).name) : h("code", {}, id)))), "."),
       h("div", { class: "scroll" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Request", "Recorded conversations that used one of those parts", ""].map((t) => h("th", {}, t)))),
+        h("thead", {}, h("tr", {}, ["Scenario", "Recorded conversations that used one of those parts", ""].map((t) => h("th", {}, t)))),
         h("tbody", {}, asked.map((id) => h("tr", { "data-why": id },
           h("td", {}, scenarioChip(s, id)),
           h("td", {}, `${used(id)} of ${held.get(id).runs}`),
           h("td", {}, notRun.includes(id) ? "not run" : "ran")))))),
-      h("p", { class: "pad soft" }, "The counts are of every conversation recorded here so far. They say what those conversations did. A request left out this way was not measured after the edit."));
+      h("p", { class: "pad soft" }, "The counts are of every conversation recorded here so far. They say what those conversations did. A scenario left out this way was not measured after the edit."));
     toggle.addEventListener("click", () => {
       const on = toggle.getAttribute("aria-expanded") !== "true";
       toggle.setAttribute("aria-expanded", on ? "true" : "false");
@@ -768,6 +843,46 @@
     text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
     return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text) ? null : text;
   }
+
+  /** Whether an item is what the agent's own code answered: an output of no span. */
+  function ownWords(item) { return !!item && item.role === "output" && item.span_id === null; }
+
+  /** The items that say what the customer was told: what the agent's own code answered, and a call's
+   * second output, which is what was sent of its text. */
+  function toldIn(content) {
+    const calls = new Set();
+    return new Set(((content && content.items) || []).filter((item) => {
+      if (!item || item.role !== "output" || item.span_id === undefined) return false;
+      const told = ownWords(item) || calls.has(item.span_id);
+      calls.add(item.span_id);
+      return told;
+    }));
+  }
+
+  /** A conversation's items by their step, `none` for those of no step. What was told in the same
+   * words as its call's own output is left out: a transcript says it once. */
+  function itemsByStep(content) {
+    const told = toldIn(content);
+    const byStep = new Map();
+    for (const item of (content && content.items) || []) {
+      const step = item.step === null || item.step === undefined ? "none" : item.step;
+      if (!byStep.has(step)) byStep.set(step, []);
+      const held = byStep.get(step);
+      if (!(told.has(item) && held.some((one) => one.role === "output" && one.span_id === item.span_id && sayTheSame(one, item)))) held.push(item);
+    }
+    return byStep;
+  }
+
+  function sayTheSame(output, told) {
+    return (textOfItem(output) || "").trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim() === (textOfItem(told) || "").trim();
+  }
+
+  /** Beside a reply no model wrote. */
+  function ownCode() { return h("span", { class: "mut", "data-piece": "own-code" }, " (written by the agent's own code)"); }
+
+  /** Where neither a model's reply nor an answer of the agent's own code is on record: a run of an
+   * earlier version kept none. */
+  const NOT_KEPT = "The agent's own code may have answered; this run did not keep it.";
 
   function cutShort(item) { return !!(item && item.content && typeof item.content === "object" && item.content.truncated); }
 
@@ -816,27 +931,34 @@
 
   /** One side of a pair in one customer turn: the customer's message, the agent's reply in
    * words (its last of that turn) with the step it was written at, and each tool it called in
-   * that turn before the reply, with what the tool gave back. */
+   * that turn before the reply, with what the tool gave back. `own` is whether the agent's own
+   * code wrote the reply and no model: the server gives it as an output of no span, after the
+   * turn's last step. `silent` is whether the customer was told nothing. */
   function sideOf(doc, content, turns, turn) {
     const mine = new Set(turns.map((held, n) => (held === turn ? n : -1)).filter((n) => n >= 0));
     let customer = null;
     let reply = null;
+    let silent = false;
+    const said = toldIn(content);
     for (const item of (content && content.items) || []) {
-      if (!item || !mine.has(item.step)) continue;
+      // A conversation of no step has one turn, and its one answer is at no step.
+      if (!item || !(mine.has(item.step) || (!turns.length && ownWords(item)))) continue;
       if (item.role === "prompt" && customer === null && !cutShort(item)) {
-        const said = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
-        if (said.length && said[said.length - 1][1].trim()) customer = said[said.length - 1][1].trim();
+        const asked = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
+        if (asked.length && asked[asked.length - 1][1].trim()) customer = asked[asked.length - 1][1].trim();
       } else if (item.role === "output") {
-        const words = wordsOf(item);
-        if (words !== null) reply = { step: item.step, text: words };
+        const told = said.has(item);
+        const words = told ? (textOfItem(item) || "").trim() : wordsOf(item);
+        if (words) reply = { step: item.step, text: words, own: ownWords(item), told };
+        else if (told) { reply = null; silent = true; }
       }
     }
     const steps = (doc && doc.steps) || [];
     const called = new Set(((doc && doc.tools_called) || []).map(String));
     const tools = [...mine].sort((x, y) => x - y)
-      .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || n < reply.step))
+      .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || reply.told || n < reply.step))
       .map((n) => ({ name: String(steps[n].name), step: n, result: resultOf(content, n) }));
-    return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, tools,
+    return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, own: !!reply && reply.own, silent, tools,
              turns: turns.length ? turns[turns.length - 1] + 1 : 0 };
   }
 
@@ -868,7 +990,7 @@
       && !(one.when === "tool_called" && tools.length && !tools.includes(String(one.value)))) || null;
   }
 
-  /** The one rule that gives a request this outcome, when it is a rule on a call of a tool and
+  /** The one rule that gives a scenario this outcome, when it is a rule on a call of a tool and
    * there is no other: its tool and its line. Else `null`. */
   function callRule(setup, scenario, outcome) {
     const rules = ((((setup || {}).parsed || {}).outcomes || {}).rules || []).filter((one) => one.outcome === outcome
@@ -920,67 +1042,48 @@
     return /^\d+$/.test(query.get("step") || "") ? { step: Number(query.get("step")) - 1, why: "asked" } : null;
   }
 
-  /** The requests of a change that got worse in the change that last ran them before it, against
-   * the same baseline, and are not worse in this one: each with both counts. Looked for only
-   * where nothing got worse here and an earlier change on this machine did. */
-  async function backAgain(ctx, c, listed) {
-    const cellsOfChange = (one) => (one && !one.not_read && one.prove && one.prove.by_event && eventOf(one.prove) ? one.prove.by_event[eventOf(one.prove)].cells || [] : []);
-    const base = c.runs && c.runs.before ? c.runs.before.name : null;
-    const mine = cellsOfChange(c);
-    if (!base || !mine.length || mine.some((cell) => cell.verdict === "worse")) return [];
-    const earlier = listed.slice(listed.findIndex((one) => one.name === c.name) + 1);
-    const open = new Map(mine.map((cell) => [(cell.config || {}).scenario, cell]));
-    const found = [];
-    while (listed.some((one) => one.name === c.name) && open.size && earlier.some((one) => one.verdict === "worse")) {
-      const then = await ctx.maybe(`/comparisons/${enc(earlier.shift().name)}`);
-      if (!ctx.alive) return [];
-      if (!then || !then.runs || !then.runs.before || then.runs.before.name !== base) continue;
-      for (const cell of cellsOfChange(then)) {
-        const id = (cell.config || {}).scenario;
-        const now = open.get(id);
-        if (!now) continue;
-        open.delete(id);
-        if (cell.verdict === "worse") found.push({ scenario: id, change: then.name, now: now.events_b, of: now.n_b, baseline: now.events_a, baselineOf: now.n_a, then: cell.events_b, thenOf: cell.n_b });
-      }
-    }
-    return found;
-  }
-
-  /** "What it did". Prove's word, and how many requests it is about. Then, of the first scenario
-   * Prove called worse, in the comparison's own order, the first pair in the rows' order that
-   * ended in the success outcome before the change and not after it: each side with the
+  /** "What it did". Prove's word and what the change found, in the server's own lines: a scenario
+   * that is back first, then the answer, each scenario that moved, and the rest. Then, of the first
+   * scenario Prove called worse, in the comparison's own order, the first pair in the rows' order
+   * that ended in the success outcome before the change and not after it: each side with the
    * customer's message, the tools called, the agent's reply and how it ended, read from the
-   * rows' own text as the conversation's page reads it. With no scenario worse: the lab's own
-   * sentence of the verdict, what is back since an earlier change, and no conversation. */
-  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo, wording, back) {
+   * rows' own text as the conversation's page reads it. */
+  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings) {
     const prove = c.prove || {};
     const event = prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
-    const worse = cells.filter((cell) => cell.verdict === "worse");
-    const safer = cells.filter((cell) => cell.verdict === "safer");
-    const quiet = cells.filter((cell) => cell.verdict !== "worse" && cell.verdict !== "safer");
-    const rest = quiet.length && quiet.length < cells.length
-      ? `The other ${plural(quiet.length, "request")} showed no significant change. A run this size can miss a small one.` : null;
-    const word = badge(c.verdict, toneOf(c.verdict));
+    const worse = cells.filter((cell) => countedCell(cell) && cell.verdict === "worse");
+    const ids = eventsOf(prove).flatMap((name) => (prove.by_event[name].cells || []).map((cell) => (cell.config || {}).scenario)).filter(Boolean);
+    /** A line that starts with a scenario's name, with the name as its chip and a change it names as a link. */
+    const about = (line, piece, id) => h("p", { class: "paircount", "data-piece": piece, "data-scenario": id },
+      h("span", {}, scenarioChip(s, id), line.slice(id.length).split(/(change #\d+)/).map((part) => (/^change #\d+$/.test(part)
+        ? h("a", { class: "lnk", href: routes.change(s, changeName(s, part.slice("change #".length))) }, part) : part))));
+    const again = [];
+    const told = [];
+    const after = [];
+    let first = null;
+    for (const line of findings) {
+      const id = ids.find((one) => line.startsWith(`${one}: `) || AGAIN.some((words) => line.startsWith(`${one} ${words}`)));
+      if (id && !line.startsWith(`${id}: `)) again.push(about(line, "back", id));
+      else if (id) told.push(about(line, "moved-line", id));
+      else if (first === null) first = line;
+      else if (OTHERS_LINE.test(line)) after.push(h("p", { class: "restline", "data-piece": "rest-line" }, line));
+      else if (LIMIT_LINE.test(line) || LET_THROUGH_LINE.test(line)) after.push(h("p", { class: "restline", "data-piece": "limit-line" }, line));
+      else told.push(h("p", { class: "paircount", "data-piece": "finding" }, line));
+    }
+    // With no line of the server's, Prove's own sentence stands in for the first.
+    const head = [again,
+      h("div", { class: "verd" }, badge(c.verdict, toneOf(c.verdict)), h("p", { class: "sentence", "data-piece": "headline" }, first === null ? c.sentence || "" : first)),
+      told];
     if (!worse.length) {
-      const plain = (Array.isArray(wording && wording.lines) ? wording.lines : []).find((line) => typeof line === "string" && line.trim());
-      return { rest, block: [
-        h("div", { class: "verd" }, word, h("p", { class: "sentence", "data-piece": "headline" }, plain ? plain.replace(/([^.])$/, "$1.") : c.sentence || "")),
-        (back || []).map((one) => h("p", { class: "paircount", "data-piece": "back", "data-scenario": one.scenario }, scenarioChip(s, one.scenario),
-          h("span", {}, one.now >= one.baseline ? `is back: ${event} ${one.now} of ${one.of}, as many as the baseline. It was ${one.then} of ${one.thenOf} in `
-            : `is not worse here: ${event} ${one.now} of ${one.of}, against the baseline’s ${one.baseline} of ${one.baselineOf}. It was ${one.then} of ${one.thenOf} in `,
-          h("a", { class: "lnk", href: routes.change(s, one.change) }, `change #${numberOf(one.change)}`), "."))),
-        // Prove's own sentence is one click away on a demo, under "How sure", and is quoted here
-        // on a system whose owner reads Prove's words.
-        plain && !demo && c.sentence ? h("p", { class: "restline", "data-piece": "proves-words" }, "In Prove’s words: ", c.sentence) : null] };
+      // Prove's own sentence is one click away on a demo, under "How sure", and is quoted here on a
+      // system whose owner reads Prove's words.
+      return { rest: after, block: [head,
+        first !== null && !demo && c.sentence ? h("p", { class: "restline", "data-piece": "proves-words" }, "In Prove’s words: ", c.sentence) : null] };
     }
 
-    const cell = worse[0];
-    const id = (cell.config || {}).scenario;
-    const of = `${worse.length} of ${plural(cells.length, "request")} got worse`;
-    const head = [
-      h("div", { class: "verd" }, word, h("p", { class: "sentence" }, safer.length ? `${of}, and ${safer.length} got better.` : `${of}.`)),
-      h("p", { class: "paircount" }, scenarioChip(s, id), h("span", {}, `${event} ${cell.events_a} of ${cell.n_a} before · ${cell.events_b} of ${cell.n_b} after`))];
+    const id = (worse[0].config || {}).scenario;
+    const rest = after;
     const pair = pairs.find((p) => p.scenario === id && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
     if (!pair) return { block: head, rest };
 
@@ -990,11 +1093,11 @@
         h("div", { "data-wait": true }, h("p", { class: "mut" }, "Reading the conversation from this machine…")),
         h("p", { class: "ended", "data-piece": "ended" }, "The whole conversation", h("span", { "data-piece": "turns" }), " ended: ", h("code", {}, String(pair[side].outcome))));
     }
-    const after = c.runs && c.runs.after ? c.runs.after.name : null;
+    const run = c.runs && c.runs.after ? c.runs.after.name : null;
     const others = pairs.filter((p) => p.scenario === id).length - 1;
     const more = others > 0 ? h("button", { type: "button", class: "lnk linkbtn", "data-piece": "other-pairs" }, `See the other ${plural(others, "pair")} ↓`) : null;
     if (more) more.addEventListener("click", () => toRow(id));
-    const open = after ? h("a", { class: "lnk", "data-piece": "open-conversation", href: decidedAt(routes.conversation(s, after, id, pair.seed, pair.after.row)) }, "Read both conversations, step by step →") : null;
+    const open = run ? h("a", { class: "lnk", "data-piece": "open-conversation", href: decidedAt(routes.conversation(s, run, id, pair.seed, pair.after.row)) }, "Read both conversations, step by step →") : null;
     const box = h("div", { class: "pair", "data-piece": "pair", "data-scenario": id, "data-seed": String(pair.seed) },
       h("div", { class: "pairsides" }, sides.before, sides.after),
       h("p", { class: "pairlinks" }, open, more));
@@ -1039,8 +1142,11 @@
           }
         }
         parts.push(mine.reply
-          ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply", "data-step": String(mine.step) }, mine.reply.replace(/\*\*/g, "")))
-          : h("p", { class: "mut", "data-piece": "no-reply" }, read[side].content ? "The agent wrote no reply in words at this point." : "The text of this conversation was not kept."));
+          ? h("p", { class: "turnline" }, h("b", {}, "Agent: "), h("span", { class: "replytext", "data-piece": "reply", "data-step": String(mine.step) }, mine.reply.replace(/\*\*/g, "")),
+            mine.own ? ownCode() : null)
+          : h("p", { class: "mut", "data-piece": "no-reply" }, !read[side].content ? "The text of this conversation was not kept."
+            : mine.silent ? "The agent wrote no reply in words at this point."
+            : `The model wrote no reply here. ${NOT_KEPT}`));
         sides[side].querySelector("[data-wait]").replaceWith(...parts);
         const turns = sides[side].querySelector('[data-piece="turns"]');
         if (mine.turns > 1) turns.textContent = ` (${mine.turns} customer messages)`;
@@ -1049,7 +1155,7 @@
         const failures = failuresOf(setup);
         const as = Array.isArray(failures) && failures.includes(rule.outcome) ? "a failure" : String(rule.outcome);
         sides.after.append(h("p", { class: "ruleline", "data-piece": "rule-line" }, rule.when === "tool_called"
-          ? ["The agent called ", h("code", {}, String(rule.value)), ", and ", h("code", {}, `poisson.toml:${rule.line}`), ` counts that call as ${as} for this request.`]
+          ? ["The agent called ", h("code", {}, String(rule.value)), ", and ", h("code", {}, `poisson.toml:${rule.line}`), ` counts that call as ${as} for this scenario.`]
           : ["Decided by the rule at ", h("code", {}, `poisson.toml:${rule.line}`), rule.value !== null && rule.value !== undefined ? [" (", h("code", {}, `${rule.when} ${rule.value}`), ")."] : "."]));
       }
       PL.applyStopped();
@@ -1215,11 +1321,16 @@
     return (prove.by_event[event].cells || []).find((cell) => cell && cell.config && cell.config.scenario === id) || null;
   }
 
-  /** Beside a scenario Prove gave no verdict: "no significant change", and, where its two counts
-   * differ, the fixed sentence that says why, with the row's own count a side and no other figure. */
+  /** Beside a scenario Prove counts no move of: "no significant change", and why. Where Prove marks
+   * a move and does not count it, that; where its two counts differ and Prove marks none, the fixed
+   * sentence with the row's own count a side and no other figure. */
   function noWord(c, id) {
     const cell = mainCell(c, id);
     if (!cell) return "no word for this scenario";
+    if (movedCell(cell)) {
+      const verb = cell.events_b * cell.n_a < cell.events_a * cell.n_b ? "fell" : "rose";
+      return ["no significant change: ", h("span", { "data-piece": "unclear" }, `${eventOf(c.prove)} ${verb}, but not clearly enough to count as ${cell.verdict}.`)];
+    }
     const differ = typeof cell.events_a === "number" && typeof cell.events_b === "number" && cell.events_a !== cell.events_b
       && typeof cell.n_a === "number" && cell.n_a === cell.n_b;
     return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${cell.n_a} a side, chance alone moves a count this far`),
@@ -1678,6 +1789,8 @@
     // so does a comparison whose baseline already ran those edits.
     const editLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
       && (line.startsWith("It runs your working tree, which has uncommitted changes in ") || line.startsWith("The baseline ran this same code: ")));
+    // The size of a baseline nobody chose one for is Prove's, and the plan says what it is for.
+    const sized = (Array.isArray(plan.says) ? plan.says : []).map((line) => /, (the number Prove asks for to see a change of [\d.]+ points)$/.exec(String(line))).find(Boolean);
     const keyLines = (Array.isArray(plan.says) ? plan.says : []).filter((line) => typeof line === "string"
       && (/: agreed \d{4}-\d{2}-\d{2}\.$/.test(line) || / is read from \.env, line \d+\.$/.test(line)));
     const facts = band([
@@ -1685,6 +1798,7 @@
         : plan.episodes === null || plan.episodes === undefined ? h("span", { class: "mut" }, "not known")
         : h("span", {}, plural(plan.episodes, "conversation"), plan.kind === "compare" ? " per side" : "",
           covers.length ? h("small", {}, each !== null ? ` · ${each} for each of ${plural(covers.length, "scenario")}` : ` over ${plural(covers.length, "scenario")}`) : null,
+          sized ? h("small", {}, `, ${sized[1]}`) : null,
           plan.kind === "compare" && plan.same_conversations === true ? h("small", {}, " · the baseline's same conversations") : null)],
       ["estimate", "Estimate", h("span", {}, money(plan.estimate_usd),
         // A plan with no cap is not ready, `no_cap`: its own sentence, and no figure for the cap.
@@ -2179,10 +2293,11 @@
     const scenarioBadge = cited ? badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord))
       : newestRead ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("not compared yet", "outline");
     // The badge names a change's verdict word, so that change's own fixed lines are shown with
-    // it, as the server words them, its limit among them. The page words none of its own.
+    // it, as the server words them. The page words none of its own. Beside "no significant
+    // change" the limit is part of the answer, whatever else that change moved.
     const moverWording = cited ? await ctx.post("/wording", { record: cited.id, part: "verdict" }).catch(() => null) : null;
     if (!ctx.alive) return;
-    const moverLines = Array.isArray(moverWording && moverWording.lines) ? moverWording.lines : [];
+    const moverLines = mover ? withoutLimit(mover, linesOf(moverWording)) : cited ? linesOf(moverWording) : [];
     const moverSheet = cited && moverLines.length ? h("div", { class: "sheet" }, h("div", { class: "verd", "data-piece": "verdict-line" },
       badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord)),
       h("div", { class: "lines", "data-piece": "lines" }, moverLines.map((line) => h("p", { "data-piece": "line" }, line))),
@@ -2435,12 +2550,7 @@
     const copyAsText = h("button", { type: "button", class: "btn2", "data-copy": "conversation" }, "Copy as text");
     copyAsText.addEventListener("click", () => {
       const lines = [title, toolLine ? toolLine.querySelector(".sentence").textContent : `${doc.outcome}`];
-      const byStep = new Map();
-      for (const item of (view.content && view.content.items) || []) {
-        const k = item.step === null || item.step === undefined ? "none" : item.step;
-        if (!byStep.has(k)) byStep.set(k, []);
-        byStep.get(k).push(item);
-      }
+      const byStep = itemsByStep(view.content);
       steps.forEach((step, i) => {
         lines.push(`Step ${i + 1}: ${step.name} (${step.kind})`);
         for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
@@ -2533,7 +2643,8 @@
     const steps = doc.steps || [];
     let from = step - 1;
     while (from >= 0 && steps[from].kind === "tool") from -= 1;
-    const said = ((content && content.items) || []).filter((item) => item && item.step === from && item.role === "output").map(textOfItem).filter((text) => text !== null);
+    const told = toldIn(content);
+    const said = ((content && content.items) || []).filter((item) => item && item.step === from && item.role === "output" && !told.has(item)).map(textOfItem).filter((text) => text !== null);
     if (!said.length) return null;
     const name = String(steps[step].name);
     const lines = said.join("\n").replace(/^\s*(assistant|agent)\s*:\s*/i, "").split("\n");
@@ -2585,7 +2696,8 @@
       h("p", { class: "k" }, `${label}, at the same point: ${at}`),
       told.customer !== null ? h("p", { class: "turnline", "data-piece": "same-customer" }, h("span", { class: "strong" }, "Customer: "), told.customer) : null,
       told.tools.map((tool) => h("p", { class: "toolline" }, "→ ", h("code", {}, tool.name))),
-      told.reply !== null ? h("p", { class: "turnline", "data-piece": "same-reply" }, h("span", { class: "strong" }, "Agent: "), h("span", { class: "replytext" }, told.reply.replace(/\*\*/g, ""))) : h("p", { class: "mut" }, "The agent wrote no reply in words to it.")) };
+      told.reply !== null ? h("p", { class: "turnline", "data-piece": "same-reply" }, h("span", { class: "strong" }, "Agent: "), h("span", { class: "replytext" }, told.reply.replace(/\*\*/g, "")), told.own ? ownCode() : null)
+        : h("p", { class: "mut" }, told.silent ? "The agent wrote no reply in words to it." : `The model wrote no reply to it. ${NOT_KEPT}`)) };
   }
 
   function errorMessages(content) {
@@ -2611,21 +2723,12 @@
     const steps = doc.steps || [];
     const other = (pairDoc && pairDoc.steps) || [];
     const first = doc.pair ? doc.pair.first_difference : null;
-    const byStepOf = (held) => {
-      const byStep = new Map();
-      for (const item of (held && held.items) || []) {
-        const k = item.step === null || item.step === undefined ? "none" : item.step;
-        if (!byStep.has(k)) byStep.set(k, []);
-        byStep.get(k).push(item);
-      }
-      return byStep;
-    };
-    const byStep = byStepOf(content);
-    const theirByStep = byStepOf(pairContent);
+    const byStep = itemsByStep(content);
+    const theirByStep = itemsByStep(pairContent);
     const turn = (item) => {
       const text = textOf(item);
       const c = item.content !== undefined ? item.content : item;
-      return h("div", { class: "turn" }, h("span", { class: "who" }, item.role),
+      return h("div", { class: "turn" }, h("span", { class: "who" }, ownWords(item) ? "written by the agent's own code" : item.role),
         h("div", { class: "content", "data-piece": "content" }, text === null ? "" : text),
         c && c.truncated ? h("div", { class: "cut", "data-piece": "truncated" }, typeof c.truncated === "string" ? `cut: ${c.truncated}` : "cut: the local server sends at most a set size of each text, and this one was longer") : null);
     };

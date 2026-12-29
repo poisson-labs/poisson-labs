@@ -118,7 +118,8 @@ def expected(world: Any, name: str) -> list[str]:
     words = importlib.import_module("poisson_labs.words")
     fix = world.fix(name).must_be(200).json
     comparison = world.api.get(f"/comparisons/{fix['comparison']}").must_be(200).json if fix["comparison"] else None
-    return [line.text for line in words.fix_check(fix, comparison).lines]
+    broke = world.api.get(f"/comparisons/{fix['failing_from']['name']}").must_be(200).json if comparison else None
+    return [line.text for line in words.fix_check(fix, comparison, broke=broke).lines]
 
 
 def opening_calls(world: Any, tap: Any, tmp_path: Path) -> set[tuple[str, str]]:
@@ -150,7 +151,9 @@ def test_fp_44_fixcheck_prints_the_answer_and_asks_only_for_it(worlds: Any, tmp_
     for s in asked:
         assert s.method == "GET" and s.client == "chat", f"{s.method} {s.path} as {s.client}"
         assert s.call in ("O47", "O48", "O33"), f"/fixcheck asked {s.method} {s.path}"
-    assert [s.path for s in asked if s.call == "O33"] in ([], [f"/comparisons/{fix['comparison']}"]), "another comparison was read"
+    # The fix's own comparison, and the one of the change the fix is for: whether what it made worse is back.
+    theirs = [f"/comparisons/{fix['comparison']}", f"/comparisons/{fix['failing_from']['name']}"]
+    assert [s.path for s in asked if s.call == "O33"] in ([], theirs), "another comparison was read"
     assert any(s.call == "O48" for s in asked)
     if named:
         assert [s.path for s in asked if s.call == "O48"] == [f"/fixes/{name}"]

@@ -18,10 +18,11 @@ from typing import Any
 from . import _plan as plan_words
 from . import _text as text
 from ._clean import clean, slot
+from ._found import found, names_in
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
-from ._refs import cells_of, event_of, moved_elsewhere
+from ._refs import cells_of, figures, scenario_of
 from ._status import BASELINE_COMMAND
 from ._verdict import verdict
 
@@ -169,23 +170,10 @@ def _names_of(comparison: Mapping[str, Any]) -> list[str]:
     if isinstance(label, str):
         names.append(label)
     prove = get(comparison, "prove")
-    by_event = get(prove, "by_event")
-    if isinstance(by_event, Mapping):
-        for event, panel in by_event.items():
-            if isinstance(event, str):
-                names.append(event)
-            for cell in get(panel, "cells") or []:
-                scenario = get(get(cell, "config"), "scenario")
-                if isinstance(scenario, str):
-                    names.append(scenario)
+    names += names_in(prove)
     left_out = get(prove, "left_out")
     names += [one for one in left_out if isinstance(one, str)] if isinstance(left_out, list) else []
     return names
-
-
-def _cells(comparison: Mapping[str, Any]) -> tuple[list[Mapping[str, Any]], str | None]:
-    event, panel = event_of(get(comparison, "prove"))
-    return cells_of(panel), event
 
 
 def summary(report: Mapping[str, Any]) -> str:
@@ -330,27 +318,29 @@ def summary(report: Mapping[str, Any]) -> str:
         out.line(f"{money(month['spent'])} of {money(month['cap'])} spent by this workflow this month on this runner.")
         out.gap()
 
-    # --- 3. What it found, and 4. what held the same: Prove's cells, as Prove counted them
-    cells, event = _cells(comparison) if told is not None and told.word in text.PROVE_VERDICTS else ([], None)
+    # --- 3. What it found, and 4. what held the same: the scenarios as the first lines count them
+    held = found(get(comparison, "prove")) if told is not None and told.word in text.PROVE_VERDICTS else None
+    event = None if held is None else held.event
     out.line(PARTS[2])
-    moved = [cell for cell in cells if get(cell, "verdict") not in (None, "unchanged")]
-    held = [cell for cell in cells if get(cell, "verdict") == "unchanged"]
-    if moved:
-        out.table(("scenario", "before", "after", "how sure"), [_cell_row(cell) for cell in moved])
-    elif told is not None and told.word in text.PROVE_VERDICTS:
-        on = f" on {code(event)}" if event is not None and moved_elsewhere(get(comparison, "prove")) else ""
-        out.line(f"No scenario moved significantly{on}.")
+    if held is not None and held.movers:
+        # The outcome is named where a scenario moved on another than the comparison's own.
+        if any(one.event != event for one in held.movers):
+            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.movers)]
+            out.table(("scenario", "outcome", "before", "after", "how sure"), rows)
+        else:
+            out.table(("scenario", "before", "after", "how sure"), [_cell_row(one.cell) for one in held.movers])
+    elif held is not None:
+        out.line("No scenario moved significantly.")
         out.gap()
     else:
         out.line("A baseline has no verdict: it is what a change is measured against." if report.get("kind") == "baseline"
                  else "There is no verdict.")
         out.gap()
     out.line(PARTS[3])
-    if held:
-        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in held])
-    if told is not None and told.word in text.PROVE_VERDICTS and event is not None:
-        panel = get(get(get(comparison, "prove"), "by_event"), event)
-        said_limit = panel_limit(panel)
+    if held is not None:
+        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel) if scenario_of(cell) not in held.moves])
+    if held is not None and event is not None:
+        said_limit = panel_limit(held.panel)
         if said_limit is not None:
             out.line(spanned(said_limit, names))
             out.gap()
@@ -376,8 +366,8 @@ _NOT_WHOLE = frozenset({"repo_not_described", "unplaced", "not_looked_at_not_kno
 
 
 def _cell_row(cell: Mapping[str, Any]) -> tuple[str, str, str, str]:
-    figures = [count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")]
-    side = ["not known" if a is None or n is None else f"{fmt('count', a)} of {fmt('count', n)}" for a, n in (figures[:2], figures[2:])]
+    held = figures(cell)
+    side = ["not known", "not known"] if held is None else [f"{fmt('count', a)} of {fmt('count', n)}" for a, n in (held[:2], held[2:])]
     q = get(cell, "q")
     sure = "no label"
     try:

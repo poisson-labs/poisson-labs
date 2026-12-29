@@ -35,6 +35,13 @@ def verdict(lab: Lab, name: str, *, names: bool = False) -> Any:
     return lab_words().verdict(o33, names=names, check=o35, flips=o44)
 
 
+def change(lab: Lab, name: str, *, earlier: list[Any], names: bool = False) -> Any:
+    """`verdict` with what the changes before this one say beside it, newest first."""
+    _, o33 = comparison(lab, name)
+    _, o35 = lab.direct(f"/comparisons/{q(name)}/check")
+    return lab_words().change(o33, names=names, check=o35, earlier=earlier)
+
+
 def the_step(side: dict[str, Any]) -> tuple[int | None, int, int]:
     """The step with the most conversations that ended there without resolving, the earliest on
     a tie; how many; and how many did not resolve in all."""

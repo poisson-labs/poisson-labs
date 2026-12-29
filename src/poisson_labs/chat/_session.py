@@ -680,13 +680,17 @@ class Session:
         demo = held.body.get("demo") if held.ok and isinstance(held.body, dict) else None
         return demo if isinstance(demo, dict) else None
 
-    def ended(self, lab: Any, before: Any, kind: Any = None) -> None:
-        """A followed job that ended done: the verdict's answer, what there is to say of a full run
-        where that answer is an older change's, and on a demo system, after the
+    def ended(self, lab: Any, before: Any, kind: Any = None, found: Any = None) -> None:
+        """A followed job that ended done: the verdict's answer, or the fix check's or the
+        experiment's where the job was one (`found` is the name of what it made), what there is to
+        say of a full run where that answer is an older change's, and on a demo system, after the
         baseline, the one line that says the demo made its edit, with the edit's label and file
         from the demo's record. When the edit was not made, the patch's path and the one command
         that applies it are printed in its place."""
-        self.results.run("/verdict", [], None)
+        if kind == "experiment" and isinstance(found, str):
+            self.results.run("/verdict", [found], None)
+        else:
+            self.results.run("/fixcheck" if kind == "fix" else "/verdict", [], None)
         if kind == "baseline" and self.results.last_verdict is not None:
             self.results.of_the_run()
         if not isinstance(before, dict):
@@ -790,6 +794,26 @@ class Session:
         again as it would start, never as the line that was refused."""
         return self._baseline if step == "/plan baseline" and self._baseline is not None else step
 
+    def _held_back(self, lab: Any) -> dict[str, Any] | None:
+        """The smoke that the system's newest plan waits for, where that plan was made in an
+        earlier chat, on the page or by a command: `poisson approve` of a plan held back for
+        scenarios not measured ends on `poisson, then /plan smoke`. A plan that was started, or
+        waits for something else, names none; a smoke that was never started is passed over."""
+        from urllib.parse import quote
+
+        try:
+            kept = lab.get(f"/systems/{quote(str(self.system), safe='')}/plans?limit=20")
+        except OSError:
+            return None                 # the plan's own call says what is wrong with the server
+        plans = kept.body.get("items") if kept.ok and isinstance(kept.body, dict) else None
+        for one in plans if isinstance(plans, list) else ():
+            if not isinstance(one, dict) or (one.get("kind") == "smoke" and one.get("job") is None):
+                continue
+            waits = one.get("not_ready") if one.get("job") is None and one.get("replaced_by") is None else None
+            step = waits.get("next") if isinstance(waits, dict) and waits.get("reason") == "not_measured" else None
+            return step if isinstance(step, dict) else None
+        return None
+
     def _plan(self, args: list[str], question: str | None = None, *, first: bool = False) -> None:
         """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario; with `--reached`, those
         the change reaches or whose reach is not known) makes one plan and shows it, every figure the plan's own. Only `y` typed at a terminal at that
@@ -871,6 +895,8 @@ class Session:
             if fix.old_size is not None:
                 body["old_replicates"] = int(fix.old_size)
         else:
+            if measures is None and kind == "smoke" and not rest and not first:
+                measures = self._held_back(lab)
             body = plain if measures is None else measures
         made = lab.post(f"/systems/{quote(str(self.system), safe='')}/plans", body)
         if experiment is not None and experiment.detect is None and made.status == 400:
@@ -1220,7 +1246,7 @@ class Session:
             self._worded(question, answer)
 
         tail: list[Item] = []
-        for label_, value in (("next", answer.next), ("open", answer.open), ("more", answer.more), ("ran", answer.ran)):
+        for label_, value in (("open", answer.open), ("more", answer.more), ("ran", answer.ran), ("next", answer.next)):
             if value:
                 tail += rows(label_, [value])
         tail += [under(tool, style="dim") for tool in unplaced]

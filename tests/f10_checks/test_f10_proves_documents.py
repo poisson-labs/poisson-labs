@@ -65,17 +65,17 @@ def test_an_event_with_no_kind_gets_its_line_from_n_higher_and_n_lower() -> None
     held = panel(None, [cell("irregular_ops", "higher", 4, 14), cell("seat_change", "unchanged", 9, 9), cell("refund", "unchanged", 7, 8)])
     assert held["n_worse"] is None and held["n_safer"] is None and "kinded" not in held
     line = words().status_line(comparison("higher", held))
-    assert line == "higher: handoff rate in 1 of 3 scenarios (irregular_ops 4 → 14 of 24); could not have seen under 16.9 pts"
+    assert line == "higher: handoff rate in 1 of 3 scenarios (irregular_ops 4 → 14 of 24)"
 
 
 @pytest.mark.unit
 def test_lower_and_mixed_on_an_event_with_no_kind() -> None:
     lower = panel(None, [cell("irregular_ops", "lower", 14, 4), cell("seat_change", "unchanged", 9, 9)])
     assert words().status_line(comparison("lower", lower)) == (
-        "lower: handoff rate in 1 of 2 scenarios (irregular_ops 14 → 4 of 24); could not have seen under 16.9 pts")
+        "lower: handoff rate in 1 of 2 scenarios (irregular_ops 14 → 4 of 24)")
     mixed = panel(None, [cell("irregular_ops", "higher", 4, 14), cell("seat_change", "lower", 15, 5), cell("refund", "unchanged", 7, 7)])
     assert words().status_line(comparison("mixed", mixed)) == (
-        "mixed: handoff rate higher in 1 and lower in 1 of 3 scenarios; could not have seen under 16.9 pts")
+        "mixed: handoff rate higher in 1 and lower in 1 of 3 scenarios")
 
 
 @pytest.mark.unit
@@ -97,7 +97,7 @@ def test_an_event_with_a_kind_is_counted_by_n_safer_and_n_worse(kind: str) -> No
     held["n_higher" if kind == "failure" else "n_lower"] = 1  # the same scenario, by direction
     line = words().status_line(comparison("worse", held))
     undeclared = "; no success outcome declared" if kind == "failure" else ""
-    assert line == "worse: 1 of 3 scenarios (irregular_ops 23 → 13 of 24); could not have seen under 16.9 pts" + undeclared
+    assert line == "worse: 1 of 3 scenarios (irregular_ops 23 → 13 of 24)" + undeclared
 
 
 @pytest.mark.unit

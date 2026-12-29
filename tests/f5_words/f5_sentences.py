@@ -59,10 +59,10 @@ def worse() -> Any:
         "verdict",
         "worse",
         [
-            '1 of 8 scenarios got worse after "tighten refunds"',
+            '1 of 8 scenarios got worse after "tighten refunds": irregular_ops',
             "irregular_ops: resolved fell from 21 of 24 to 13 of 24. How sure: sure.",
-            "The other 7 showed no significant change.",
-            "This run could not have seen a change smaller than 16.9 points.",
+            "The other 7 showed no significant change. A run this size can miss a small one.",
+            "This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one.",
         ],
         tool="Prove",
         label="#3 tighten refunds",
@@ -81,11 +81,11 @@ def safer() -> Any:
         "verdict",
         "safer",
         [
-            '2 of 8 scenarios got safer after "loosen checks"',
+            '2 of 8 scenarios got safer after "loosen checks": lost_bag and seat_change',
             "lost_bag: resolved rose from 13 of 24 to 21 of 24. How sure: very sure.",
             "seat_change: resolved rose from 15 of 24 to 22 of 24. How sure: fairly sure.",
-            "The other 6 showed no significant change.",
-            "This run could not have seen a change smaller than 18.3 points.",
+            "The other 6 showed no significant change. A run this size can miss a small one.",
+            "This run catches a change of 18.3 points or more at least 4 times in 5, and can miss a smaller one.",
         ],
         tool="Prove",
         numbers=[("2", "count"), ("8", "count"), ("13", "count"), ("24", "count"), ("21", "count"), ("15", "count"), ("22", "count"), ("6", "count"), ("18.3", "points")],
@@ -100,7 +100,8 @@ def no_change() -> Any:
     return s.made(
         "verdict",
         "no significant change",
-        ['8 scenarios showed no significant change after "reword greeting"', "This run could not have seen a change smaller than 12.4 points."],
+        ['8 scenarios showed no significant change after "reword greeting"',
+         "This run catches a change of 12.4 points or more at least 4 times in 5, and can miss a smaller one."],
         tool="Prove",
         numbers=[("8", "count"), ("12.4", "points")],
         verdict_words=["no significant change", "unchanged"],
@@ -110,13 +111,13 @@ def no_change() -> Any:
 
 
 def too_small() -> Any:
-    """A verdict, `too small to tell`: the limit comes first."""
+    """A verdict, `too small to tell`: that comes first, and the limit after it."""
     return s.made(
         "verdict",
         "too small to tell",
         [
-            "This run could not have seen a change smaller than 52.4 points.",
-            '8 scenarios showed no significant change after "reword greeting", and this run was too small to tell',
+            'This run was too small to tell whether anything changed after "reword greeting"',
+            "This run catches a change of 52.4 points or more at least 4 times in 5, and can miss a smaller one.",
         ],
         tool="Prove",
         numbers=[("8", "count"), ("52.4", "points")],
@@ -213,7 +214,7 @@ PASS: list[tuple[str, tuple[str, ...]]] = [
     ("off_the_map", ("`billng` matches 1 name near it, `billing`.",)),
     ("worse", ("irregular_ops got worse.",)),
     ("worse", ("In irregular_ops, resolved went from 21 of 24 to 13 of 24.",)),
-    ("worse", ("This run could not have seen a change smaller than 16.9 points.",)),
+    ("worse", ("This run catches a change of 16.9 points or more at least 4 times in 5, and can miss a smaller one.",)),
     ("worse", ("1 of 8 scenarios got worse, and Prove is sure.", "A change under 16.9 pts would not show.")),
     ("worse", ("The other 7 showed no significant change.",)),
     ("worse", ('"tighten refunds" made 1 scenario worse.',)),

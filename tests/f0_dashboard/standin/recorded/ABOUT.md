@@ -12,6 +12,9 @@ called and no key read. The tools named in O4 and in `tool_too_new`'s sentence a
 installed where the recording was made (Prove 0.7.0, Trace 0.5.0, Graph 0.1.2, git 2.48.1); a
 recording made where other versions are installed differs in those answers only.
 
+**O41's `lines` were recorded again 2026-12-28**, the same way, on the words layer as it then was.
+Nothing else was taken from that recording.
+
 | File | The fixture's scene | The loader's switches | Holds |
 |---|---|---|---|
 | `base` | `base` | no drift check, no wording model | 273 exchanges |
@@ -21,8 +24,8 @@ recording made where other versions are installed differs in those answers only.
 What the server answers there, as recorded:
 
 - **O41** gives the tool's own lines for every comparison it can read, the one limit sentence
-  among them ("This run could not have seen a change smaller than N points."), `offer` and
-  `kept`. For `cs-agents-compare-10`, whose `diff` is Prove's `diff/2`, it gives `lines: null`.
+  among them ("This run catches a change of N points or more at least 4 times in 5, and can miss a
+  smaller one."), a scenario that is back first where one is, `offer` and `kept`. For `cs-agents-compare-10`, whose `diff` is Prove's `diff/2`, it gives `lines: null`.
 - **O33's `not_read`** for `cs-agents-compare-10` is `reason: tool_too_new`, with the server's
   `sentence` naming the Prove installed where it ran and the version to pin back to.
 - **O37** without `max_mde_hr`, as the pages ask it, runs no Trace compare: `compare` is `null`

@@ -404,7 +404,7 @@ def test_jn_21_a12_the_change_says_how_many_scenarios_ran_and_who_started_it(a):
     plan, tested = a.at("A.11")["plan"], seen["comparison"]["tested"]
     assert tested["not_run"] == [] and tested["conversations"] == plan["episodes"], tested
     each, text = plan["episodes"] // len(plan["covers"]), " ".join(final["text"].split())
-    assert f"The same {plan['episodes']} conversations before and after: {len(plan['covers'])} requests, {each} each." in text, text[:3000]
+    assert f"The same {plan['episodes']} conversations before and after: {len(plan['covers'])} scenarios, {each} each." in text, text[:3000]
     assert "were not run" not in text and not [one for one in plan["covers"] if f"{one} was not run" in text], "the page says a scenario was not run"
     assert final["facts"].get("started-by", "").endswith("You · Start"), final["facts"].get("started-by")
     assert "Where it lands in the system" in final["text"]

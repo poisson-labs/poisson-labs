@@ -87,3 +87,41 @@ def test_approve_prints_what_more_a_run_says_of_its_results(about: str) -> None:
     job = {"name": "desk-base-1", "status": "done", "progress": {}, "result": {"kind": "baseline", "id": "run_y", "name": "desk-base-1", about: said}}
     assert [line.strip() for line in followed(job)].count(said) == 1
     assert said not in " ".join(followed({**job, "result": {**job["result"], about: None}}))
+
+
+class _Asked(_Lab):
+    """The same, of a lab whose system has a baseline or none, and whose next plan waits for `waits`."""
+
+    client, port = "cli", 7878
+
+    def __init__(self, job: dict, *, baseline: bool, waits: dict | None) -> None:
+        super().__init__(job)
+        self.baseline, self.waits, self.asked = baseline, waits, []
+
+    def get(self, path: str, **_: Any) -> _Reply:
+        reply = _Reply(self.job)
+        reply.ok = self.baseline or not path.endswith("/baseline")
+        return reply
+
+    def post(self, path: str, body: dict, **_: Any) -> _Reply:
+        self.asked.append((path, body))
+        return _Reply({"kind": body["kind"], "not_ready": self.waits})
+
+
+@pytest.mark.parametrize(("baseline", "waits", "step"), [
+    (False, None, "/plan baseline"),
+    (False, {"reason": "not_measured", "next": {"kind": "smoke", "scenarios": ["a"]}}, "/plan smoke"),
+    (True, None, "/plan compare"),
+    (True, {"reason": "not_measured", "next": {"kind": "smoke", "scenarios": ["a"]}}, "/plan smoke")])
+def test_approve_ends_a_smoke_on_the_plan_that_comes_after_it(baseline: bool, waits: dict | None, step: str) -> None:
+    """The step is the chat's own command, and the terminal says where it is typed. What the plan
+    would wait for is asked of the server, which keeps no plan for the question."""
+    from poisson_labs import setup_cli
+
+    job = {"name": "desk-smoke-1", "status": "done", "system": "desk", "progress": {},
+           "result": {"kind": "run", "id": "run_x", "name": "desk-smoke-1", "sentence": "1 of 1 conversation ended resolved."}}
+    lab, out = _Asked(job, baseline=baseline, waits=waits), io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert setup_cli._follow(lab, job["name"]) == 0  # type: ignore[arg-type]
+    assert out.getvalue().splitlines()[-1].split(maxsplit=1) == ["next", f"poisson, then {step}"], out.getvalue()
+    assert [body for _, body in lab.asked] == [{"kind": "compare" if baseline else "baseline", "preview": True}]

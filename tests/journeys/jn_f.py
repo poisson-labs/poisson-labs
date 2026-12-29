@@ -180,6 +180,10 @@ class JourneyF(Run):
         assert t is not None
         done = lab.wait(self.job_name, while_reading=[t])
         t.quiet(5.0, 60.0)
+        said = t.flat
+        at = t.type("/stats")
+        t.until(re.compile(r"\bruns\b"), 60, after=at)
+        t.quiet(2.0, 20.0)
         address = self.browser.page.url
         self.browser.go(address)
         time.sleep(1.0)
@@ -189,7 +193,7 @@ class JourneyF(Run):
         name = (done.get("result") or {}).get("name")
         if isinstance(name, str):
             comparison = lab.get(f"/comparisons/{m.q(name)}")
-        self.keep("F.6", job=done, chat=t.flat, view=view, address=address, comparison=comparison,
+        self.keep("F.6", job=done, chat=said, stats=t.flat[at:], view=view, address=address, comparison=comparison,
                   diff=self.job_doc(self.job_name, "diff.json"))
 
     def _step_F_8(self) -> None:

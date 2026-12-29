@@ -127,7 +127,7 @@ class JourneyC(Run):
                   approve_screen=self.term.flat if self.term else None)
 
     def _step_C_6(self) -> None:
-        """`/verdict` in the chat."""
+        """`/verdict` in the chat, and `/stats` after it."""
         t = self.m.terminal(cwd=self.folder)
         t.until(re.compile(r"\S"), 60)
         t.quiet(2.0, 30.0)
@@ -135,8 +135,12 @@ class JourneyC(Run):
         t.until(re.compile(r"\bopen\b"), 60, after=at)
         t.quiet(2.0, 20.0)
         said = t.flat[at:]
+        lines = t.seen()
         found = OPEN_ROW.search(said)
-        self.keep("C.6", chat=said, lines=t.seen(), open=found.group(1) if found else None)
+        at = t.type("/stats")
+        t.until(re.compile(r"\bruns\b"), 60, after=at)
+        t.quiet(2.0, 20.0)
+        self.keep("C.6", chat=said, lines=lines, open=found.group(1) if found else None, stats=t.flat[at:])
         t.type("/exit")
         t.end(30)
 
