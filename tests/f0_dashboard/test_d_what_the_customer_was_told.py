@@ -19,7 +19,7 @@ import pytest
 import d_support as d
 from d_support import Dash, Standin
 from test_d_land_at_the_call import AT, BY_THE_REFUND, got_worse, read
-from test_d_landing_says_why import FIRST, llm, talk
+from test_d_landing_says_why import CUSTOMER, FIRST, SECOND, llm, talk
 
 TESTS = Path(__file__).resolve().parents[1]
 if str(TESTS / "keyless_demo") not in sys.path:
@@ -124,6 +124,15 @@ def test_a_check_written_after_the_reply_is_not_the_reply(dash: Dash, standin: S
     assert [one for one in shown if FIXED in one] == [f"assistant: {FIXED}"]
 
 
+def test_a_check_in_a_code_fence_is_no_reply_in_words(dash: Dash, standin: Standin) -> None:
+    """The model's reply before it is the turn's last, as the terminal reads it."""
+    before, after = got_worse(standin, BY_THE_REFUND)
+    before["_run"], after["_run"] = after["pair"]["run"], d.SWAP_RUN
+    talk(standin, before, [llm(FIRST, "assistant: Which order was it?")])
+    talk(standin, after, [llm(FIRST, f"assistant: {FIXED}"), llm(FIRST, '```json\n{"safe": true}\n```')])
+    same_reply(dash, (before, after), FIXED)
+
+
 READ_BOTH = """async ([before, after]) => {
   const one = async ([run, row]) => ({ doc: await window.PL.call(null, "GET", `/runs/${run}/rows/${row}`),
     content: await window.PL.call(null, "GET", `/runs/${run}/rows/${row}/content`, { content: true }) });
@@ -138,8 +147,9 @@ def test_the_page_and_the_terminal_quote_the_same_reply(dash: Dash, standin: Sta
 
 
 @pytest.mark.parametrize(("models", "answer"), [((DOCUMENT,), FIXED), (("assistant: safe", "assistant: checked"), "safe"), ((CALL, "assistant: refund"), ""),
-                                                (('{"status": "refunded"}', "assistant: safe"), '{"status": "refunded"}')],
-                         ids=["a field", "an earlier call", "nothing said", "a document"])
+                                                (('{"status": "refunded"}', "assistant: safe"), '{"status": "refunded"}'),
+                                                ((f"```json\n{DOCUMENT}\n```",), FIXED)],
+                         ids=["a field", "an earlier call", "nothing said", "a document", "a field in a code fence"])
 def test_they_quote_the_same_reply_of_a_models(dash: Dash, standin: Standin, models: tuple[str, ...], answer: str) -> None:
     same_reply(dash, written(standin, *models, answer=answer, at=0), answer)
 
@@ -152,3 +162,98 @@ def same_reply(dash: Dash, docs: tuple[dict, dict], answer: str | None) -> None:
     got = page.evaluate(READ_BOTH, [[one["_run"], one["id"]] for one in docs])
     mine = kd_support.lab("poisson_labs.demo_story").same_turn((got["b"]["doc"], got["b"]["content"]), (got["a"]["doc"], got["a"]["content"]))
     assert got["told"] == mine and mine["after"]["reply"] == (answer or None), (got["told"], mine)
+
+
+# --- a later message that the agent's own code answered ----------------------------------------------
+
+ASKED, REFUSED = "Which order was it?", "Please do not paste card numbers."
+SAID = {"tool": (1, "It cannot be refunded."), "no step": (None, REFUSED)}
+
+
+def later(standin: Standin, kind: str) -> tuple[dict, dict]:
+    """After the edit a model answers the customer's first message and the agent's own code the
+    second: after a tool call, or with no step at all. Before it a model answered both."""
+    before, after = got_worse(standin, BY_THE_REFUND)
+    before["_run"], after["_run"] = after["pair"]["run"], d.SWAP_RUN
+    talk(standin, before, [llm(FIRST, f"assistant: {ASKED}"), llm(SECOND, "assistant: It is refunded.")], customers=(1,))
+    step, text = SAID[kind]
+    talk(standin, after, [llm(FIRST, f"assistant: {ASKED}"), *([{"name": "refund", "kind": "tool"}] if step else [])], customers=(1,))
+    if step is None:
+        after["spans"].append({"id": "customer-1", "parent": None, "name": CUSTOMER})
+    after["pair"]["first_difference"] = before["pair"]["first_difference"] = 1
+    said = {"step": step, "span_id": None, "role": "output", "content": {"untrusted": True, "text": text, "truncated": False}}
+    standin.alter("GET", rf"/runs/{d.SWAP_RUN}/rows/{after['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    return before, after
+
+
+@pytest.mark.parametrize("kind", SAID)
+def test_the_reply_to_a_later_message_is_quoted_at_that_message(dash: Dash, standin: Standin, kind: str) -> None:
+    """And the page and the terminal say the same of it."""
+    docs = later(standin, kind)
+    page, side = after_side(dash)
+    assert d.part(page, "pair").get_attribute("data-turn") == "1"
+    assert d.text_of(d.part(page, "reply", side)) == SAID[kind][1] and d.part(page, "own-code", side).count() == 1
+    assert d.text_of(d.part(page, "reply", d.part(page, "pair").locator('[data-side="before"]'))) == "It is refunded."
+    same_reply(dash, docs, SAID[kind][1])
+
+
+def test_the_transcript_has_a_reply_of_no_step_where_its_message_is(dash: Dash, standin: Standin) -> None:
+    """After the steps of the message before it, under a mark that says which message it answers,
+    and not above the conversation's first step."""
+    later(standin, "no step")
+    page = dash.open(d.conversation_route() + "?step=1", ready="P8")
+    transcript = read(page)
+    after = transcript.locator('[data-step="1"]')
+    assert d.text_of(d.part(page, "next-message", after)) == "Customer message 2 is answered from here"
+    assert after.locator(".who").all_inner_texts() == ["written by the agent's own code"]
+    assert d.text_of(d.part(page, "content", after)) == REFUSED
+    assert transcript.locator(".whole").count() == 0
+    assert d.part(page, "next-message", transcript.locator('[data-pair-step="1"]')).count() == 1
+
+
+def test_a_side_whose_own_code_answered_that_message_had_not_ended_by_it(dash: Dash, standin: Standin) -> None:
+    """Beside a call at the customer's second message stands what the other side's own code said
+    to the same message."""
+    before, after = later(standin, "no step")
+    call = llm(SECOND, CALL)
+    talk(standin, before, [llm(FIRST, f"assistant: {ASKED}")])
+    before["spans"].append({"id": "customer-1", "parent": None, "name": CUSTOMER})
+    said = {"step": None, "span_id": None, "role": "output", "content": {"untrusted": True, "text": REFUSED, "truncated": False}}
+    standin.alter("GET", rf"/runs/{before['_run']}/rows/{before['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    talk(standin, after, [llm(FIRST, f"assistant: {ASKED}"), call, {"name": "refund", "kind": "tool"}], customers=(1,))
+    page = dash.open(d.conversation_route() + AT, ready="P8")
+    beside = d.part(page, "same-message", read(page))
+    assert beside.get_attribute("data-turn") == "1" and "had ended" not in d.text_of(beside)
+    assert d.text_of(d.part(page, "same-reply", beside)) == f"Agent: {REFUSED}{BY}"
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["a model's", "its own code's"])
+def test_where_a_side_ends_on_its_own_codes_reply_the_other_is_shown_at_that_message(dash: Dash, standin: Standin, own: bool) -> None:
+    """The two sides part where the opened one takes no further step: its own code answered the
+    customer's second message. Beside that reply stands the other side's to the second message,
+    a model's or its own code's before the step of a third."""
+    before, _ = later(standin, "no step")
+    if own:
+        talk(standin, before, [llm(FIRST, f"assistant: {ASKED}"), llm("user: Thanks.", "assistant: You are welcome.")], customers=(1,))
+        before["spans"].insert(1, {"id": "customer-0", "parent": None, "name": CUSTOMER})
+        said = {"step": None, "span_id": None, "role": "output", "content": {"untrusted": True, "text": FIXED, "truncated": False}}
+        standin.alter("GET", rf"/runs/{before['_run']}/rows/{before['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    transcript = read(dash.open(d.conversation_route() + AT, ready="P8"))
+    cell = d.text_of(transcript.locator('[data-pair-step="1"]'))
+    assert (FIXED if own else "It is refunded.") in cell and ASKED not in cell and "customer message 1" not in cell, cell
+    beside = d.part(transcript, "same-message")
+    assert beside.count() == (1 if own else 0)
+    if own:
+        assert beside.get_attribute("data-turn") == "1" and d.text_of(d.part(transcript, "same-reply", beside)) == f"Agent: {FIXED}{BY}"
+
+
+def test_the_copied_text_has_the_reply_of_a_conversation_of_no_step(dash: Dash, standin: Standin) -> None:
+    _, after = later(standin, "no step")
+    talk(standin, after, [])
+    said = {"step": None, "span_id": None, "role": "output", "content": {"untrusted": True, "text": FIXED, "truncated": False}}
+    standin.alter("GET", rf"/runs/{d.SWAP_RUN}/rows/{after['id']}/content", lambda body, seen: body["items"].append(d.clone(said)))
+    page = dash.open(d.conversation_route(), ready="P8")
+    page.wait_for_selector('[data-piece="transcript"][data-state="text"]')
+    page.get_by_role("button", name="Copy as text", exact=True).click()
+    page.wait_for_function("() => window.__copied.length > 0")
+    assert f"written by the agent's own code:\n  output: {FIXED}\nTools called: none" in dash.copied(page)[-1], dash.copied(page)[-1]

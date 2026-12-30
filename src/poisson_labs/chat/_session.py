@@ -682,11 +682,16 @@ class Session:
 
     def ended(self, lab: Any, before: Any, kind: Any = None, found: Any = None) -> None:
         """A followed job that ended done: the verdict's answer, or the fix check's or the
-        experiment's where the job was one (`found` is the name of what it made), what there is to
-        say of a full run where that answer is an older change's, and on a demo system, after the
+        experiment's where the job was one (`found` is the name of what it made), or for a recording
+        made for a pinned test the step that makes the test, what there is to say of a full run where that answer is an older change's, and on a demo system, after the
         baseline, the one line that says the demo made its edit, with the edit's label and file
         from the demo's record. When the edit was not made, the patch's path and the one command
         that applies it are printed in its place."""
+        if kind == "pin" and isinstance(found, str):
+            step = clean(f"/pin {found}")
+            self.emit(rows("next", [step]))
+            self.next = step
+            return
         if kind == "experiment" and isinstance(found, str):
             self.results.run("/verdict", [found], None)
         else:
@@ -1175,7 +1180,9 @@ class Session:
             return
         if plan.get("ready") is not True:
             return
-        self._start_on_y(lab, plan)
+        began = self._start_on_y(lab, plan)
+        if began is not None:
+            self.runs.follow(began[0])
 
     def _help(self) -> None:
         """The listed commands with their one lines, then the keys in one block."""

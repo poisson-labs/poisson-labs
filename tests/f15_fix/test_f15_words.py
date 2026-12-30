@@ -415,14 +415,33 @@ def test_fp_37_next_after_each_answer() -> None:
     w = words()
     more = w.fix_check(docs.fix_record(recorded=RESOLVED_ON_NEW), comparison())
     assert more.next == f"/pin {FIX}"
-    assert w.fix_check(docs.fix_record(), comparison()).next.startswith("/plan pin"), "with no recording next is a pin's plan"
+    where = f"/where {SCENARIO_NAMES[0]} --run {FIX}-new"
+    assert w.fix_check(docs.fix_record(), comparison()).next == where, "with no recording next is where the new side's runs end"
     old_only = [r for r in RESOLVED_ON_NEW if r["side"] == "old"]
-    assert w.fix_check(docs.fix_record(recorded=old_only), comparison()).next.startswith("/plan pin")
+    assert w.fix_check(docs.fix_record(recorded=old_only), comparison()).next == where
+    unresolved = [{**r, "outcome": "escalated"} for r in RESOLVED_ON_NEW]
+    assert w.fix_check(docs.fix_record(recorded=unresolved), comparison()).next == where
     for document in ("different_more.json", "no_difference.json"):
         answer = w.fix_check(docs.fix_record(document, recorded=RESOLVED_ON_NEW), comparison())
         assert answer.next.startswith("/where ") and answer.next.split()[1] in SCENARIO_NAMES[:2], answer.next
         assert "/pin" not in answer.next
     assert more.more == "/stats"
+
+
+def test_fp_37_the_coding_agents_next_names_what_its_tool_takes() -> None:
+    """The step holds the `pin` tool's own arguments, a scenario and seed the fix recorded among
+    them; with nothing recorded it is the read tool's step, as after any other answer."""
+    from poisson_labs import mcp_pin
+
+    w = words()
+    more = w.fix_check(docs.fix_record(recorded=RESOLVED_ON_NEW[::-1]), comparison(), names=False)
+    tool, *given = more.next.split(", ")
+    said, held = dict(one.split(" ", 1) for one in given), {one.ref: one.name for one in more.refs}
+    assert tool == "pin" and set(said) == {"from", "scenario", "seed"} <= set(mcp_pin.INPUTS["pin"]), more.next
+    assert said["seed"] == "3" and held[said["from"]] == FIX and held[said["scenario"]] == "irregular_ops"
+    none = w.fix_check(docs.fix_record(), comparison(), names=False)
+    other = w.fix_check(docs.fix_record("no_difference.json"), comparison(), names=False)
+    assert none.next.split(" ")[0] == other.next.split(" ")[0] and "pin" not in none.next, none.next
 
 
 def test_fp_37_left_out_by_choice() -> None:

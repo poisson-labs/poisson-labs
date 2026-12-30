@@ -124,6 +124,51 @@ def test_a_handoff_and_a_check_are_neither_a_tool_called_nor_a_reply() -> None:
     assert told["after"]["reply"] == "Hello." and told["after"]["tools"] == []
 
 
+def own_code(one: tuple[dict, dict], *said: tuple[int | None, str]) -> tuple[dict, dict]:
+    """The conversation with replies of the agent's own code: each at its turn's last step, or at
+    none where the turn has no step, as the server gives them."""
+    one[1]["items"] += [{"step": step, "span_id": None, "role": "output", "content": {"untrusted": True, "text": text, "truncated": False}} for step, text in said]
+    return one
+
+
+ASKED, FIXED, REFUSED = "What is your booking?", "That booking is already cancelled.", "Please do not paste card numbers."
+
+
+def test_a_reply_after_a_tool_and_no_model_stands_at_its_own_turn() -> None:
+    """The second turn holds a tool call alone, which holds no text, and the agent's own code
+    answers it. The first turn's reply is the model's."""
+    one = own_code(conversation([("llm", "agent", ASKED)], [("tool", "look", "cancelled")], called=("look",)), (1, FIXED))
+    assert story().turns_of(*one) == [0, 1]
+    first, second = (story()._side_of(*one, [0, 1], turn) for turn in (0, 1))
+    assert (first["reply"], first["own"], first["tools"]) == (ASKED, False, [])
+    assert (second["reply"], second["own"], [tool["name"] for tool in second["tools"]]) == (FIXED, True, ["look"])
+    other = conversation([("llm", "agent", ASKED)], [("llm", "agent", "It is cancelled.")])
+    told = story().same_turn(one, other)
+    assert (told["turn"], told["before"]["reply"], told["after"]["reply"]) == (1, FIXED, "It is cancelled.")
+
+
+def replies(one: tuple[dict, dict]) -> list[tuple[str | None, bool]]:
+    turns = story().turns_of(*one)
+    sides = [story()._side_of(*one, turns, turn) for turn in range(4)]
+    return [(side["reply"], side["own"]) for side in sides]
+
+
+@pytest.mark.parametrize(("turns", "said", "told"), [
+    (([("llm", "agent", ASKED)], []), [(None, REFUSED)], [(ASKED, False), (REFUSED, True)]),
+    (([], [("llm", "agent", ASKED)]), [(None, REFUSED)], [(REFUSED, True), (ASKED, False)]),
+    (([("llm", "agent", ASKED)], [], [("tool", "look", "x")], []), [(None, REFUSED), (1, FIXED), (None, "Goodbye.")],
+     [(ASKED, False), (REFUSED, True), (FIXED, True), ("Goodbye.", True)]),
+    (([], [], []), [(None, "One."), (None, "Two."), (None, "Three.")], [("One.", True), ("Two.", True), ("Three.", True)]),
+    (([],), [(None, FIXED)], [(FIXED, True)])],
+    ids=["the last turn", "the first turn", "between and at the end", "no turn has a step", "one message and no step"])
+def test_a_reply_in_a_turn_of_no_step_stands_at_that_turn(turns: tuple[Any, ...], said: list[tuple[int | None, str]], told: list[tuple[str, bool]]) -> None:
+    one = own_code(conversation(*turns), *said)
+    assert replies(one) == told + [(None, False)] * (4 - len(told))
+    quoted = story().same_turn(one, one)
+    assert quoted["turn"] == len(told) - 1 and quoted["before"] == quoted["after"]
+    assert (quoted["after"]["reply"], quoted["after"]["turns"]) == (told[-1][0], len(told))
+
+
 # ---------------------------------------------------------------- the real recording
 
 class Real:

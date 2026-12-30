@@ -836,12 +836,13 @@
   }
 
   /** An output's text when it is the agent's reply in words. A tool call and a check's own JSON
-   * document are no reply in words. */
+   * document, in a code fence or not, are no reply in words. */
   function wordsOf(item) {
     let text = textOfItem(item);
     if (text === null) return null;
     text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
-    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text) ? null : text;
+    const fence = /^```[\w+-]*(?![\w+-])([\s\S]*?)```$/.exec(text);
+    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(fence ? fence[1].trim() : text) ? null : text;
   }
 
   /** Whether an item is what the agent's own code answered: an output of no span. */
@@ -896,12 +897,15 @@
   /** The customer turn each step of a conversation is in, counted from 0. A turn is everything
    * the agent does between two messages of the customer: the first runs from the opening
    * message, and each turn of the simulated customer among the conversation's spans starts the
-   * next. A step is placed by its own span; a step whose span is not known (a tool call holds
-   * no text) is in the turn of the step before it. */
+   * next. A step is placed by its own span: the steps are the agent's spans that hold no other
+   * of its spans, in order. Where that is not as many as the steps, a step is placed by the span
+   * its text is kept under, and one that holds no text is in the turn of the step before it. */
   function turnsOf(doc, content) {
     const spans = ((doc && doc.spans) || []).filter((one) => one && typeof one === "object");
     const place = new Map(spans.map((one, n) => [one.id, n]));
     const customers = spans.map((one, n) => (one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined) ? n : -1)).filter((n) => n >= 0);
+    const own = stepSpans(spans, customers.map((n) => spans[n].id));
+    if (own.length === ((doc && doc.steps) || []).length) return own.map((n) => customers.filter((c) => c < n).length);
     const at = new Map();
     for (const item of (content && content.items) || []) {
       if (item && Number.isInteger(item.step) && place.has(item.span_id) && !at.has(item.step)) at.set(item.step, place.get(item.span_id));
@@ -914,6 +918,53 @@
     }
     return turns;
   }
+
+  /** Where the spans that are steps stand among a conversation's: the ones that are not the
+   * customer's (the given ones, and every span below one) and hold no other such span. */
+  function stepSpans(spans, customers) {
+    const up = (one) => (one.parent === undefined ? null : one.parent);
+    const below = new Map();
+    for (const one of spans) { if (!below.has(up(one))) below.set(up(one), []); below.get(up(one)).push(one.id); }
+    const theirs = new Set(customers);
+    const reach = [...theirs];
+    while (reach.length) for (const child of below.get(reach.pop()) || []) if (!theirs.has(child)) { theirs.add(child); reach.push(child); }
+    const parents = new Set(spans.filter((one) => !theirs.has(one.id)).map(up));
+    return spans.map((one, n) => (!theirs.has(one.id) && !parents.has(one.id) ? n : -1)).filter((n) => n >= 0);
+  }
+
+  /** What the agent's own code answered in each turn in which it took no step, by its turn. The
+   * server gives one such output for each of these turns, in order: they are the turns that no
+   * step is in. */
+  function ofNoStep(content, turns) {
+    const out = new Map();
+    let turn = 0;
+    for (const item of (content && content.items) || []) {
+      if (!ownWords(item) || Number.isInteger(item.step)) continue;
+      while (turns.includes(turn)) turn += 1;
+      out.set(turn, item);
+      turn += 1;
+    }
+    return out;
+  }
+
+  /** The last customer turn that was answered, by a step or with none. */
+  function lastTurn(content, turns) { return Math.max(0, ...turns, ...ofNoStep(content, turns).keys()); }
+
+  /** The replies of `ofNoStep`, each before the step it stands above: `[[turn, item], ...]` by that
+   * step's number, one more than the last where no step comes after. A conversation of one message
+   * has none: its text stands above its steps. */
+  function betweenSteps(content, turns) {
+    const out = new Map();
+    if (!lastTurn(content, turns)) return out;
+    for (const [turn, item] of ofNoStep(content, turns)) {
+      const after = turns.findIndex((held) => held > turn);
+      const at = after < 0 ? turns.length : after;
+      out.set(at, [...(out.get(at) || []), [turn, item]]);
+    }
+    return out;
+  }
+
+  function answeredFrom(turn) { return `Customer message ${turn + 1} is answered from here`; }
 
   /** What a tool gave back for the call at `step`: the last `tool:` message the next step's
    * model call was sent. `null` when that step holds no prompt, or its text was cut. */
@@ -940,9 +991,9 @@
     let reply = null;
     let silent = false;
     const said = toldIn(content);
+    const bare = ofNoStep(content, turns);
     for (const item of (content && content.items) || []) {
-      // A conversation of no step has one turn, and its one answer is at no step.
-      if (!item || !(mine.has(item.step) || (!turns.length && ownWords(item)))) continue;
+      if (!item || !(mine.has(item.step) || item === bare.get(turn))) continue;
       if (item.role === "prompt" && customer === null && !cutShort(item)) {
         const asked = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
         if (asked.length && asked[asked.length - 1][1].trim()) customer = asked[asked.length - 1][1].trim();
@@ -959,7 +1010,7 @@
       .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || reply.told || n < reply.step))
       .map((n) => ({ name: String(steps[n].name), step: n, result: resultOf(content, n) }));
     return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, own: !!reply && reply.own, silent, tools,
-             turns: turns.length ? turns[turns.length - 1] + 1 : 0 };
+             turns: turns.length || bare.size ? lastTurn(content, turns) + 1 : 0 };
   }
 
   /** What a pair of conversations is quoted by: both sides in the same customer turn. Each side
@@ -971,8 +1022,7 @@
     const sides = { before, after };
     const turns = { before: turnsOf(before.doc, before.content), after: turnsOf(after.doc, after.content) };
     const names = (side, turn) => ((sides[side].doc && sides[side].doc.steps) || []).filter((_, n) => turns[side][n] === turn).map((one) => String(one.name));
-    const last = (side) => (turns[side].length ? turns[side][turns[side].length - 1] : 0);
-    const both = Math.min(last("before"), last("after"));
+    const both = Math.min(lastTurn(before.content, turns.before), lastTurn(after.content, turns.after));
     let turn = both;
     for (let k = 0; k <= both; k += 1) {
       if (JSON.stringify(names("before", k)) !== JSON.stringify(names("after", k))) { turn = k; break; }
@@ -2551,10 +2601,15 @@
     copyAsText.addEventListener("click", () => {
       const lines = [title, toolLine ? toolLine.querySelector(".sentence").textContent : `${doc.outcome}`];
       const byStep = itemsByStep(view.content);
+      const between = view.content ? betweenSteps(view.content, turnsOf(doc, view.content)) : new Map();
+      const own = (i) => { for (const [at, item] of between.get(i) || []) lines.push(`${answeredFrom(at)}:`, `  ${item.role}: ${textOf(item) || ""}`); };
       steps.forEach((step, i) => {
+        own(i);
         lines.push(`Step ${i + 1}: ${step.name} (${step.kind})`);
         for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
       });
+      own(steps.length);
+      if (!steps.length && !between.size) for (const item of ofNoStep(view.content, []).values()) lines.push("written by the agent's own code:", `  ${item.role}: ${textOf(item) || ""}`);
       lines.push(`Tools called: ${(doc.tools_called || []).join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
       if (!view.content) lines.push("Text was not captured or not read, so this copies steps, tool names and the outcome.");
       PL.copyText(lines.join("\n"));
@@ -2682,12 +2737,14 @@
     if (!side || !pairDoc || !whole || !whole.mine || !whole.theirs) return null;
     const mine = turnsOf(doc, whole.mine);
     const theirs = turnsOf(pairDoc, whole.theirs);
-    const turn = mine[Math.min(landing.step, mine.length - 1)] || 0;
+    const bare = betweenSteps(whole.mine, mine).get(mine.length);
+    const turn = landing.step < mine.length ? mine[landing.step] : bare ? bare[0][0] : mine[mine.length - 1] || 0;
     const other = theirs[landing.step];
     if (landing.why !== "call" && (other === undefined || other === turn)) return null;
     const label = side === "after" ? "Before" : "After";
     const at = `customer message ${turn + 1}`;
-    if (!theirs.length || turn > theirs[theirs.length - 1]) {
+    const answered = theirs.length || ofNoStep(whole.theirs, theirs).size;
+    if (!answered || turn > lastTurn(whole.theirs, theirs)) {
       return { turn: other, block: h("p", { class: "aboutcall", "data-piece": "same-message" }, `${label} had ended by ${at}: its outcome was `, h("code", {}, pairDoc.outcome || "not recorded"), ".") };
     }
     const told = sideOf(pairDoc, whole.theirs, theirs, turn);
@@ -2738,14 +2795,20 @@
     else box.append(h("p", { class: "pad soft" }, "Text was not captured for this run, so only its steps, tools and outcome are shown. ",
       `${view.setting || "[capture] content"} = true in poisson.toml turns text on.`));
     // Where each side's answer to the customer's next message starts. The two sides reach it at
-    // steps of their own, so a row holds the same step number and not always the same message.
-    const starts = (held, text) => {
-      const turns = side && text ? turnsOf(held, text) : [];
-      return (i) => (i > 0 && i < turns.length && turns[i] !== turns[i - 1]
-        ? h("p", { class: "turnmark", "data-piece": "next-message" }, `Customer message ${turns[i] + 1} is answered from here`) : null);
+    // steps of their own, so a row holds the same step number and not always the same message. A
+    // message that the agent's own code answered in no step stands between the steps around it.
+    const between = (held, text) => (text ? betweenSteps(text, turnsOf(held, text)) : new Map());
+    const mineBetween = between(doc, content);
+    const theirBetween = between(pairDoc, pairContent);
+    const mark = (at) => h("p", { class: "turnmark", "data-piece": "next-message" }, answeredFrom(at));
+    const bareCell = (held) => held.map(([at, item]) => [at > 0 ? mark(at) : null, turn(item)]);
+    const starts = (held, text, bare) => {
+      const turns = (side || bare.size) && text ? turnsOf(held, text) : [];
+      return (i) => [bareCell(bare.get(i) || []),
+        i < turns.length && turns[i] !== (i > 0 ? turns[i - 1] : 0) ? mark(turns[i]) : null];
     };
-    const mineStarts = starts(doc, content);
-    const theirStarts = starts(pairDoc, pairContent);
+    const mineStarts = starts(doc, content, mineBetween);
+    const theirStarts = starts(pairDoc, pairContent, theirBetween);
     const beside = view.landing ? sameMessage(view) : null;
     // One cell of a side: the opened conversation's with its text; the other side's with its
     // text where it was read, else its step alone.
@@ -2762,6 +2825,7 @@
       const theirs = other[i];
       if (beside && i === view.landing.step) {
         return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null }, beside.block,
+          bareCell((theirBetween.get(i) || []).filter(([at]) => String(at) !== beside.block.dataset.turn)),
           theirs ? h("details", { "data-piece": "own-step" }, h("summary", {}, `Its own step ${i + 1}, `, h("code", {}, theirs.name),
             Number.isInteger(beside.turn) ? `, at customer message ${beside.turn + 1}` : ""), (theirByStep.get(i) || []).map(turn)) : null);
       }
@@ -2774,11 +2838,14 @@
       : [["Before · the baseline", side === "before" ? opened : null], ["After · the change", side === "after" ? opened : null]];
     const grid = h("div", { class: "three" },
       h("div", { class: "hd" }, "Step"), h("div", { class: "hd", "data-column": side ? "before" : "this" }, heads[0]), h("div", { class: "hd", "data-column": side ? "after" : "pair" }, heads[1]));
-    if (byStep.has("none")) grid.append(h("div", { class: "whole" }, byStep.get("none").map(turn)));
-    const n = Math.max(steps.length, other.length);
+    const placed = new Set([...mineBetween.values()].flat().map(([, item]) => item));
+    const above = (byStep.get("none") || []).filter((item) => !placed.has(item));
+    if (above.length) grid.append(h("div", { class: "whole" }, above.map(turn)));
+    const most = Math.max(steps.length, other.length);
+    const n = Math.max(most, ...[...mineBetween.keys(), ...theirBetween.keys()].map((at) => at + 1));
     for (let i = 0; i < n; i += 1) {
       const cells = side === "before" ? [mineCell(i), theirCell(i)] : side === "after" ? [theirCell(i), mineCell(i)] : [mineCell(i), theirCell(i)];
-      grid.append(h("div", { class: "st" }, `Step ${i + 1}`), ...cells);
+      grid.append(h("div", { class: "st" }, i < most ? `Step ${i + 1}` : ""), ...cells);
     }
     const called = (held) => ((held.tools_called || []).length ? held.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
     const sideWords = (label, held) => [h("span", { class: "k" }, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];

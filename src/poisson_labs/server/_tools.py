@@ -774,21 +774,26 @@ def texts_of(spans: list[dict[str, Any]]) -> dict[int, tuple[Any, Any]]:
     return out
 
 
+def answers_kept(row: dict[str, Any]) -> list[str]:
+    """What a conversation's record says the customer was told, turn by turn. It is written only
+    where text is kept (`[capture] content`), and an earlier version wrote none."""
+    meta = row.get("meta")
+    lab = meta.get("lab") if isinstance(meta, dict) else None
+    told = lab.get("answers") if isinstance(lab, dict) else None
+    return told if isinstance(told, list) and all(isinstance(one, str) for one in told) else []
+
+
 def answers_told(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[dict[str, Any]]) -> list[tuple[int | None, dict[str, Any] | None, str]]:
     """What the customer was told in each turn whose last text is something else, as `(step, span,
     answer)`. A turn is what runs between two messages of the customer. The run's record holds
-    what each turn answered (`meta.lab.answers`) where text is kept; an earlier version kept none.
+    what each turn answered (`answers_kept`).
 
     A turn whose last text is the answer, to a few words, is left out: that call's output says it.
     `span` is the model call that wrote the answer among other text, or before another call wrote
     something else, and `step` that call's, counted from 0. `span` is `None` where no model wrote
     the answer: the agent's own code did, and `step` is the last of the turn, or `None` for a turn
     of no step. `_wrote` is the rule between the two."""
-    meta = row.get("meta")
-    lab = meta.get("lab") if isinstance(meta, dict) else None
-    told = lab.get("answers") if isinstance(lab, dict) else None
-    if not isinstance(told, list) or not all(isinstance(one, str) for one in told):
-        return []
+    told = answers_kept(row)
     place = {id(span): n for n, span in enumerate(spans)}
     customers = [n for n, span in enumerate(spans) if is_customer_turn(span)]
     turn_of = [sum(1 for at in customers if at < place[id(step)]) for step in steps]
@@ -800,7 +805,7 @@ def answers_told(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[d
         models = [n for n in mine if steps[n].get("kind") == "llm"]
         said = _worded(answer)
         last = next((n for n in reversed(mine) if written[n] and not _is_document(written[n])), None)
-        if last in models and _same_reply(_worded(written[last]), said):
+        if last in models and not _fenced(written[last]) and _same_reply(_worded(written[last]), said):
             continue
         by = next((n for n in reversed(models) if any(_wrote(_worded(text), said) for text in _texts_in(written[n]))), None)
         out.append((mine[-1] if mine else None, None, answer) if by is None else (by, steps[by], answer))
@@ -811,6 +816,8 @@ def answers_told(row: dict[str, Any], spans: list[dict[str, Any]], steps: list[d
 _ROLE = re.compile(r"^\s*(?:assistant|agent)\s*:\s*", re.I)
 #: A tool call, as a message that makes one is written.
 _CALL = re.compile(r"[A-Za-z_][\w.]*\((.*)\)", re.S)
+#: A Markdown code fence, and what stands in it.
+_FENCE = re.compile(r"```[\w+-]*(?![\w+-])(.*?)```", re.S)
 #: A word: letters and digits. Chinese and Japanese set none apart, so there each letter is one.
 _WORD = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]|[^\W\u3040-\u30ff\u3400-\u9fff]+")
 #: The agent's code may add this many words to a model's reply, or cut as many, and the reply is
@@ -824,8 +831,15 @@ def _worded(text: str) -> list[str]:
 
 
 def _is_document(text: str) -> bool:
-    """Whether a text is a tool call or a document, which is no reply in words."""
-    return _CALL.fullmatch(text) is not None or _parsed(text) is not None
+    """Whether a text is a tool call or a document, which is no reply in words. A document may
+    stand in a Markdown code fence."""
+    fence = _FENCE.fullmatch(text)
+    return _CALL.fullmatch(text) is not None or _parsed(fence.group(1).strip() if fence else text) is not None
+
+
+def _fenced(text: str) -> list[str]:
+    """The documents that stand in a code fence of a text, without it."""
+    return [held.strip() for held in _FENCE.findall(text) if _parsed(held.strip()) is not None]
 
 
 def _parsed(text: str) -> Any:
@@ -839,9 +853,9 @@ def _parsed(text: str) -> Any:
 
 def _texts_in(text: str) -> list[str]:
     """A model's text and each text it holds: the fields of a document, the arguments of a call,
-    and the lines of a message that has one of these beside its words."""
+    and the lines and code fences of a message that has one of these beside its words."""
     out = [text]
-    for part in dict.fromkeys([text, *text.splitlines()]):
+    for part in dict.fromkeys([text, *text.splitlines(), *_fenced(text)]):
         call = _CALL.fullmatch(part.strip())
         waiting = [_parsed((call.group(1) if call else part).strip())]
         while waiting:

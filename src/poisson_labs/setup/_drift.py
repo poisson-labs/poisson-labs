@@ -245,14 +245,13 @@ class _Look:
         # The rows in one run and `[axes.scenario]` further down, other tables between them (a
         # file a person laid out: its outcomes and rules under the rows, say). The hunk runs from
         # the first row to the axis, and every line between the two is kept as it is.
-        between: str | None = None
+        between = False
         if run is None and has_rows:
             at = [i for i, t in enumerate(self.tables) if t.path == "scenarios"]
             axis = toml_text.find(self.tables, axes_path, array=False)
             together = at == list(range(at[0], at[-1] + 1))
             if together and len(axis) == 1 and self.tables.index(axis[0]) > at[-1]:
-                run = [*self.tables[at[0]:at[-1] + 1], axis[0]]
-                between = toml_text.text_of(self.lines, run[-2].own_end, axis[0].start)
+                run, between = [*self.tables[at[0]:at[-1] + 1], axis[0]], True
         if run is None:
             return None, "", equal
         rows = {}
@@ -276,17 +275,24 @@ class _Look:
         else:
             changed = [(k, v) for k, v in axes.items() if have_axes.get(k) != v]
             parts.append(toml_text.set_keys(self.lines, axes_table, changed))
-        # The rules that say a customer must be refused go with the customer.
+        # A rule for a customer that is gone goes with it, and one for several loses its name. The
+        # hunk reaches as far as they stand, and every line between is kept as it is.
         gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
-        theirs = [one for one in must_refuse.own_rules(self.lines, self.tables, gone) if one.start >= run[-1].own_end]
-        last = max([run[-1].own_end, *(one.own_end for one in theirs)])
-        after = toml_text.text_of(self.lines, run[-1].own_end, last), must_refuse.without(self.lines, self.tables, run[-1].own_end, last, gone)
-        if between is not None:
+        theirs = must_refuse.naming(self.lines, self.tables, gone)
+        start = min([run[0].start, *(one.start for one, _ in theirs)])
+        end = max([run[-1].own_end, *(one.own_end for one, _ in theirs)])
+        if between:
             rows_text = "\n".join(parts[:-1])
-            rows_text += "" if rows_text.endswith("\n") else "\n"
-            kept = must_refuse.without(self.lines, self.tables, run[-2].own_end, run[-1].start, gone)
-            return self.span(run[0], run[-2]) + between + self.span(run[-1], run[-1]) + after[0], rows_text + kept + parts[-1] + after[1], equal
-        return self.span(run[0], run[-1]) + after[0], "\n".join(parts) + after[1], equal
+            edits = [(run[0].start, run[-2].own_end, rows_text + ("" if rows_text.endswith("\n") else "\n")), (run[-1].start, run[-1].own_end, parts[-1])]
+        else:
+            edits = [(run[0].start, run[-1].own_end, "\n".join(parts))]
+        for one, alone in theirs:
+            until, text = must_refuse.without(self.lines, one, alone, gone, end)
+            edits.append((one.start, until, text))
+        new, at = "", start
+        for first, last, text in sorted(edits):
+            new, at = new + toml_text.text_of(self.lines, at, first) + text, last
+        return toml_text.text_of(self.lines, start, end), new + toml_text.text_of(self.lines, at, end), equal
 
     def outcomes(self) -> tuple[str | None, str, bool]:
         want = self.want.get("outcomes") or {}
@@ -315,7 +321,7 @@ class _Look:
             parts += [one.text() for one in [*must_refuse.sections(refused, replies), *render.rule_sections(self.found)]]
             self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
             return old, "\n".join(parts), equal
-        new = self._merged_outcomes(run, want, have, rules, have_rules)
+        new = self._merged_outcomes(run, want, have, rules, have_rules, refused)
         return (old, new, equal) if new is not None else (None, "", equal)
 
     def _still_written(self, word: str) -> bool:
@@ -344,10 +350,12 @@ class _Look:
         return True
 
     def _merged_outcomes(self, run: list[toml_text.Table], want: dict[str, Any], have: dict[str, Any], rules: list[Any],
-                         have_rules: list[Any]) -> str | None:
+                         have_rules: list[Any], refused: list[str]) -> str | None:
         """The block with the rule of each reply that is gone taken out, one for each new reply put
         in, and the names changed that no rule tells any more; every other line as it is. `None`
-        where what a reply counts as would have to be guessed."""
+        where what a reply counts as would have to be guessed. `refused` are the customers that
+        must be refused of a block that is Poisson's but for a person's comments: each has a
+        rule of its own for a guardrail's reply, a success, as Poisson writes them."""
         failure = have.get("failure") or []
         if not isinstance(failure, list) or not all(isinstance(one, str) for one in failure):
             return None
@@ -365,8 +373,10 @@ class _Look:
             else:
                 # A rule for some customers alone is no mark of where a rule for every one goes.
                 rows.append((None if "scenarios" in rule else _told(rule), rule, table, before))
-        # A name another rule still tells is kept. An exception's rule follows the reply it was
-        # counted with.
+        # A name another rule still tells is kept, and a guardrail's where its reply is another
+        # now. An exception's rule follows the reply it was counted with.
+        if must_refuse.replies_in(rules):
+            gone = [one for one in gone if one != reads.GUARDRAIL_BLOCKED]
         gone = [one for one in dict.fromkeys(gone) if not any(rule.get("outcome") == one and rule.get("when") != "exception"
                                                               for _, rule, _, _ in rows)]
         fresh = [one for one in rules if _told(one) not in held and one["when"] != "ended"]
@@ -393,13 +403,24 @@ class _Look:
         table = {"success": success, "failure": failure, "default": default}
         out = [toml_text.set_keys(self.lines, run[0], [(k, v) for k, v in table.items() if v is not None and have.get(k) != v])]
         texts: list[tuple[Any, str]] = []
+        replies = must_refuse.replies_in(rules)
+        said: dict[tuple[str, str], str] = {}
         for told, rule, where, before in rows:
             changed = []
             if rule.get("outcome") in gone:
                 changed = [("outcome", instead())]
                 if changed[0][1] is None:
                     return None
-            texts.append((told, before + toml_text.set_keys(self.lines, where, changed)))
+            text = before + toml_text.set_keys(self.lines, where, changed)
+            if refused and "scenarios" in rule:
+                one = rule["scenarios"][0]
+                if rule["when"] == "result_contains":
+                    said[one, rule["value"]] = text    # put back above "it gave up", those the code still gives
+                    continue
+                if rule["value"] == "gave_up":
+                    for reply, section in zip(replies, must_refuse.sections([one], replies)[1:]):
+                        texts.append((None, said.get((one, reply), "\n" + section.text())))
+            texts.append((told, text))
         for rule in fresh:
             named = rule if rule["outcome"] in names else {**rule, "outcome": default if default in names else "app_error"}
             text = "\n" + render.Section("rule", "outcomes", array=True, lines=[(k, v, None) for k, v in named.items()]).text()
@@ -589,6 +610,7 @@ def pending(folder: str | os.PathLike[str], accepted: str | None) -> list[dict[s
             continue                                   # the file holds what the evidence proposes
         if not citation_only and key in basis and basis[key] == digests.get(key) and not (key == "agent.paths" and look.misplaced()):
             continue                                   # the person's own value, the repo unchanged
+        new = toml_text.ended_as(text, new)
         if old is not None and old == new:
             continue
         placed = old is not None and old != "" and text.count(old) == 1
