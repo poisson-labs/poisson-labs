@@ -245,6 +245,13 @@ Reading an answer:
 - **A reply that the agent's own code wrote stands at the customer message it answers**, on a change's
   page, in the demo, in the transcript and in "Copy as text". A reply that a model wrote as JSON in a
   code fence is quoted without the fence.
+- **A conversation's page names the tools the model asked for** where an agent runs its own tools, in
+  place of "Tools called: none", and says "none recorded" where the run kept no text. "Copy as text"
+  says the same.
+- **The step marked as the one where the two sides of a pair part** is the first where their steps
+  differ, where a step ended in an error on one side only, or, for an agent that runs its own tools,
+  where the two models asked for different tools. The page opens there where no one call decided the
+  outcome.
 - Every conversation a page links to opens, and every scenario has its count, in a run of more than 200
   conversations. The end of a long log, the list of runs and the page of systems are whole too.
 - **The pages of a long run ask for what they show.** One conversation of a run of 5,000 is there before
@@ -261,6 +268,13 @@ Runs and next steps:
   printed. `/plan fix` says what to do when the edit it would check was never committed. After a fix
   with no recorded conversation the next step is `/where`, and a recording for a pinned test ends on
   `/pin`.
+- After a change that made one scenario worse and another better, the next step names the one that got
+  worse.
+- `poisson init` and `poisson approve` name `poisson approve NAME` only where it can start the plan. For
+  a plan held back by something in the code or in `poisson.toml`, they say to put that right and plan
+  again.
+- Runs, and a smoke's own page, call a smoke by its size, "a smoke of 3 conversations". A smoke of one is
+  "one conversation".
 - A run you just started stands in Runs under its own name from its first moment, and a run started by
   hand while a job runs is listed too.
 - A question in the chat that names both a change and a size, such as "plan a fix from this run, enough
