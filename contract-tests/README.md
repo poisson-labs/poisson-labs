@@ -590,3 +590,25 @@ things read the list:
 documents are made again by `tools/build_trace.py` with poisson-trace 0.7.0 and poisson-prove 0.7.6,
 the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.6) and
 `trace.version` (0.7.0). No other key or value moved.
+
+**Version 1.3.11 (2026-12-30) is contract 1.3 still, with two more calls in the table.** No test is
+added, removed or renamed.
+
+- **New calls, 2:** `DELETE /systems/{system}/task-sets/{set}` (C39) deletes a task set, and
+  `DELETE /systems/{system}/task-runs/{run}` (C40) deletes one run. A signed-in person's session alone
+  makes them, at a cloud address. They take no body, no query field and no `Idempotency-Key`.
+- **`served` is said of each call, never of an id.** A backend may serve the other calls of C39 and C40
+  and not these two. OT3 holds each call of 1.3's ids by its method and path, where it held the id.
+  FT124 makes the calls the backend says it serves, where it made every call of an id with one served.
+  LT17 and FT128 were by call already, and hold the longer list.
+- **OT5** no longer asks `DELETE /systems/{system}`, which is a call of C36, or
+  `DELETE /systems/{system}/task-runs/no-such-run`, which is now one of C40: a backend that serves a
+  session's call answers a token on it 403 `not_allowed`, not 404. It asks `DELETE /no-such-call` and
+  `DELETE /systems/{system}/no-such-part` in their place. The harness holds that no path OT5 asks is a
+  call of the table.
+- **FT6b** asks for a record's preview (O43) only where the backend says it serves O43. A backend that
+  serves it and gives one tenant's record to another still fails.
+- **A backend that takes this version** lists the two calls in its `GET /contract`, each `served` true or
+  false.
+- **The harness:** a stand-in cloud that reads back what it holds, so FT6b runs there, and nineteen rows
+  of planted mistakes and of backends that must pass (`harness/proofs_cloud.py`).
