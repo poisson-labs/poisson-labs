@@ -252,6 +252,8 @@ Reading an answer:
   differ, where a step ended in an error on one side only, or, for an agent that runs its own tools,
   where the two models asked for different tools. The page opens there where no one call decided the
   outcome.
+- A baseline's conversation opened from a change stands beside that change's, also when a newer change was
+  measured against the same baseline.
 - Every conversation a page links to opens, and every scenario has its count, in a run of more than 200
   conversations. The end of a long log, the list of runs and the page of systems are whole too.
 - **The pages of a long run ask for what they show.** One conversation of a run of 5,000 is there before
