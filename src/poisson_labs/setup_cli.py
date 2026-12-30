@@ -807,6 +807,12 @@ SAYS_ITS_NEXT = ("over_cap", "cap_under_hold", "capture_missing", "key_missing",
 #: What a plan waits for whose next step is another program's command: the plan made is the one to
 #: approve after it.
 AFTER_IT = ("capture_missing",)
+#: The reasons `poisson approve` can still start the plan made after: it asks for the file, the cap
+#: and the servers itself, and looks at the plan again once a key or a package is there.
+STILL_APPROVED = ("setup_unaccepted", "no_cap", "hosts_unagreed", "key_missing", "capture_missing")
+#: The next step where the plan names none and is held back for anything else: that plan stays held
+#: back whatever is put right, so another one is made.
+PUT_RIGHT = "put that right, then poisson, then /plan smoke"
 
 
 #: The end of `poisson init` where the file it wrote is not committed: a change is measured from a
@@ -826,15 +832,18 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any], folder: str) 
     """After `poisson init` writes the file: the plan for one conversation is asked about here,
     at the terminal the four blocks were accepted at. Only `y` starts it; its line is followed
     to its end, and the dashboard is then opened once on the system's changes, through a
-    one-time code that goes to the browser alone. A plan that is not ready says why and asks
-    nothing; one not started stays, to be approved later."""
+    one-time code that goes to the browser alone. A plan that is not ready says why and what to
+    do next, and asks nothing; one not started stays, to be approved later."""
     later = f"next  poisson approve {plan['name']}"
     if not plan.get("ready"):
         held = plan.get("not_ready") or {}
         _say(f"not ready  {held.get('sentence') or ''}")
         step = held.get("next") if isinstance(held.get("next"), str) and held["next"] else None
-        _say(f"next       {in_chat(step)}" if step is not None else later)
-        if held.get("reason") in AFTER_IT:
+        if step is None and held.get("reason") in STILL_APPROVED:
+            _say(later)
+        else:
+            _say(f"next       {in_chat(step or PUT_RIGHT)}")
+        if step is not None and held.get("reason") in AFTER_IT:
             _say(f"then       poisson approve {plan['name']}")
         return 0
     sys.stdout.write(RUN_IT)
@@ -1519,6 +1528,8 @@ def approve(name: str, cap: str | None = None) -> int:
                 _say(f"next       {in_chat(step)}")
                 if held_back.get("reason") in AFTER_IT:
                     _say(f"then       poisson approve {plan['name']}")
+            elif not held_back.get("next") and held_back.get("reason") not in STILL_APPROVED:
+                _say(f"next       {PUT_RIGHT}")
             return 1
         if not terminal:
             _say(SCRIPT_MODE)
