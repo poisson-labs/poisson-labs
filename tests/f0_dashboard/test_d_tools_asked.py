@@ -252,6 +252,22 @@ def test_the_sides_part_where_one_sides_call_failed(dash: Dash, standin: Standin
     assert "no step" not in d.words(read(page).locator('[data-step][data-marked="true"]').inner_text())
 
 
+@pytest.mark.parametrize("text", [True, False], ids=["with text", "without text"])
+def test_a_failed_call_parts_the_sides_where_neither_asked_for_a_tool(dash: Dash, standin: Standin, text: bool) -> None:
+    """The same names, and no tool on either side: the failure alone is the difference, and the
+    run's record of its steps says it, with text kept or not."""
+    old, new = pair(standin, [step(ASKS, "assistant: Which order?"), step("user: B44", "assistant: No.")],
+                    [step(ASKS, "assistant: Which order?"), step("user: B44", None)])
+    failed(new, 1)
+    if not text:
+        for doc in (old, new):
+            standin.alter("GET", content_of(doc), lambda body, seen: body.update(captured=False, items=[]))
+    assert new["pair"]["first_difference"] is None
+    line = d.part(dash.open(d.conversation_route() + AT, ready="P8"), "landed")
+    line.wait_for()
+    assert (line.get_attribute("data-step"), line.get_attribute("data-why")) == ("1", "part")
+
+
 def test_the_same_failure_on_both_sides_is_no_parting(dash: Dash, standin: Standin) -> None:
     for doc in pair(standin, [step(ASKS, None)], [step(ASKS, None)]):
         failed(doc, 0)
