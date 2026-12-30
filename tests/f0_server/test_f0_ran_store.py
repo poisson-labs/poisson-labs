@@ -51,7 +51,7 @@ def test_a_runs_where_names_the_store_it_read(lab: Lab) -> None:
 
 
 def test_a_comparisons_where_and_compare_name_the_store_they_read(lab: Lab) -> None:
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
     (compare,) = [c for c in lab.ran("poisson-trace") if c[0] == "compare"]
     assert both["ran"] == _as_printed(compare, "poisson-trace", lab.folder)
     assert _resolves_to(both["ran"], lab.folder, lab.tools.store)

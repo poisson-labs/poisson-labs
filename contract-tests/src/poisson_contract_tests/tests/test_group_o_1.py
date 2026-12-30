@@ -935,7 +935,7 @@ def test_OT46_where_carries_trace_document_unchanged(api, fx):
         assert any(same_document(d, fx.where(run)) for d in found), f"O36 does not hold {run}'s where document unchanged"
         assert any(d["cannot_say"] == fx.where(run)["cannot_say"] and [k for k in d if str(k).startswith("_")] for d in found)
     # O37 carries Trace's compare only when asked with `max_mde_hr`.
-    both = api.get(f"/comparisons/{q(cmp_['name'])}/where", query={"max_mde_hr": "0.8"}).must_be(200).exact
+    both = api.get(f"/comparisons/{q(cmp_['name'])}/where", query={"max_mde_hr": "1.5"}).must_be(200).exact
     assert _carries(both["before"], fx.where(cmp_["before"])), "O37's `before` does not hold the where document unchanged"
     assert _carries(both["after"], fx.where(cmp_["after"])), "O37's `after` does not hold the where document unchanged"
     assert _carries(both, fx.trace_compare(cmp_["name"])), "O37 does not hold the compare document unchanged"

@@ -167,7 +167,8 @@ what poisson-trace 0.7.0 prints, with poisson-prove 0.7.6, for the same rows. Tw
 1.3.11 is the same contract with two more calls in the table, and with none of its tests added, removed
 or renamed: the `DELETE` of a task set (C39) and of one run (C40). A backend may serve an id's other
 calls and not these, so OT3 and FT124 go by the call and not by its id. OT5 asks for no path that is a
-call of the table, and FT6b asks for a record's preview only where O43 is served.
+call of the table, and FT6b asks for a record's preview only where O43 is served. OT46 and OT105 ask
+with a hazard ratio of 1.5 and of 1.7, since a ratio is above 1.
 """
 
 __version__ = "1.3.11"

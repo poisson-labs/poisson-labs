@@ -1607,7 +1607,7 @@ class ProofBackend(NewCalls, FakeBackend):
         compare, ratio = fx.manifest["trace"]["compare"].get(c["name"]), s.query.get("max_mde_hr")
         doc = None
         if ratio is not None and compare and not planted("no_trace_tools"):  # Trace's compare only when asked
-            self._commands.append(["poisson-trace", "compare", c["before"], c["after"], "--json", "--max-mde-hr", ratio])
+            self._commands.append(["poisson-trace", "compare", c["before"], c["after"], "--json", "--max-mde-hr", "1.5" if planted("ratio_always_1_5") else ratio])
             doc = json.loads(fx.bytes(compare))
         # 1.2.14: why `compare` is null, beside it; null beside Trace's document.
         not_read = None if doc is not None else {"reason": "not_asked" if ratio is None else "trace_refused", "found": None}

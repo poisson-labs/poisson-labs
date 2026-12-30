@@ -171,4 +171,6 @@ PROOFS += [
     Proof(F, "FT6b", "serves_the_preview,preview_shows_every_tenants", "the preview gives one tenant's record to another", "check", **READS),
     Proof(F, "FT6b", "comparison_shows_every_tenants", "O33 gives one tenant's comparison to another, no preview served", "check", **READS),
     Proof(F, "FT6b", "held_shows_every_tenants", "C35 gives one tenant's record to another's admin", "check", **READS),
+    # ---- Trace is given the ratio that was asked for, at home
+    Proof(F, "OT105", "ratio_always_1_5", "O37 gives Trace a ratio of 1.5 whatever it is asked", "check"),
 ]

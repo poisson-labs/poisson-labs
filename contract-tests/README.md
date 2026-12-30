@@ -608,7 +608,11 @@ added, removed or renamed.
   call of the table.
 - **FT6b** asks for a record's preview (O43) only where the backend says it serves O43. A backend that
   serves it and gives one tenant's record to another still fails.
+- **OT46 and OT105** ask O37 with a `max_mde_hr` of `1.5` and of `1.7`, where they asked with `0.8`. The
+  ratio is a decimal above 1: a ratio of 1 is no change, and the lab's local server refuses one at or under
+  it. OT105 holds that Trace is given the ratio asked for, so it does not ask with `1.5`, the example in
+  Trace's own help.
 - **A backend that takes this version** lists the two calls in its `GET /contract`, each `served` true or
-  false.
-- **The harness:** a stand-in cloud that reads back what it holds, so FT6b runs there, and nineteen rows
+  false. A backend with no checkout runs no Trace and changes nothing for the ratio: no test asks it with one.
+- **The harness:** a stand-in cloud that reads back what it holds, so FT6b runs there, and twenty rows
   of planted mistakes and of backends that must pass (`harness/proofs_cloud.py`).
