@@ -1144,8 +1144,8 @@
   }
 
   /** The first step at which the two sides of a change part, or `null`: where the names of their
-   * steps differ or one side has no step (the server's own answer), where one side's model call
-   * ended in an error and the other's did not, or where the two models asked for different tools.
+   * steps differ or one side has no step (the server's own answer), where one side's step ended in
+   * an error and the other's did not, or where the two models asked for different tools.
    * The last is known only where both texts were read, and is read only where no tool left a step:
    * one that did is named by its own step, where the server's answer has the two sides part. */
   function partingStep(doc, pairDoc, content, pairContent) {
@@ -1154,7 +1154,7 @@
     const failed = (held) => {
       const spans = (held.spans || []).filter((one) => one && typeof one === "object");
       const own = stepSpans(spans, spans.filter((one) => one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined)).map((one) => one.id));
-      return own.length === (held.steps || []).length ? own.map((n, at) => held.steps[at].kind === "llm" && spans[n].status === "error") : [];
+      return own.length === (held.steps || []).length ? own.map((n) => spans[n].status === "error") : [];
     };
     const ownSteps = [doc, pairDoc].some((held) => (held.tools_called || []).length);
     const sides = [[doc, content], [pairDoc, pairContent]].map(([held, text]) => ({ failed: failed(held), asked: (!ownSteps && askedAtEachStep(held, text)) || [] }));

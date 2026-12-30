@@ -268,6 +268,19 @@ def test_a_failed_call_parts_the_sides_where_neither_asked_for_a_tool(dash: Dash
     assert (line.get_attribute("data-step"), line.get_attribute("data-why")) == ("1", "part")
 
 
+@pytest.mark.parametrize("side", ["before", "after"])
+def test_the_sides_part_where_one_sides_tool_failed(dash: Dash, standin: Standin, side: str) -> None:
+    """A tool that leaves a step of its own, called on both sides under the same names: it ended in
+    an error on one of them, and the agent went on."""
+    steps = [step(ASKS, f"assistant: {LOOKUP}"), {"name": "lookup_order", "kind": "tool"}, step(after_call(LOOKUP), "assistant: No.")]
+    old, new = pair(standin, steps, steps)
+    failed(old if side == "before" else new, 1, "TimeoutError")
+    old.update(outcome="resolved", error_type=None)
+    new.update(outcome="unresolved", error_type=None)
+    assert new["pair"]["first_difference"] is None
+    marks(shown(dash), 1)
+
+
 def test_the_same_failure_on_both_sides_is_no_parting(dash: Dash, standin: Standin) -> None:
     for doc in pair(standin, [step(ASKS, None)], [step(ASKS, None)]):
         failed(doc, 0)
