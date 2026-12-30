@@ -1457,7 +1457,7 @@
     return body;
   }
 
-  function cellsOf(s, pairs, side, success, run) {
+  function cellsOf(s, pairs, side, success, run, change) {
     return h("span", { class: "cells", "data-piece": "cells", "data-side": side },
       pairs.map((p) => {
         const one = p[side];
@@ -1465,8 +1465,25 @@
         const outcome = one.outcome === success ? "resolved" : gaveOutcome(one) ? "not-resolved" : "error";
         const title = `seed ${p.seed === null || p.seed === undefined ? "not recorded" : p.seed}: ${gaveOutcome(one) ? one.outcome : "an error"}`;
         if (!run) return h("span", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title });
-        return h("a", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title, href: routes.conversation(s, run, p.scenario, p.seed, one.row) });
+        return h("a", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title, href: ofChange(routes.conversation(s, run, p.scenario, p.seed, one.row), change) });
       }));
+  }
+
+  /** The address of a baseline's conversation as one of a change's: a baseline is the Before side of
+   * every change measured against it, and the page puts the named one's After side beside it. */
+  function ofChange(href, change) { return change ? `${href}?change=${enc(change)}` : href; }
+
+  /** The After side, in one change, of the baseline's conversation `row`: its row, where the server
+   * pairs the two, else `null`. */
+  async function afterIn(ctx, change, run, row) {
+    const c = await ctx.maybe(`/comparisons/${enc(change)}`);
+    const { before, after } = (c && c.runs) || {};
+    if (!before || before.name !== run || !after) return null;
+    const pairs = await ctx.maybeAll(`/comparisons/${enc(change)}/rows`, { scenario: row.scenario });
+    const mine = ((pairs && pairs.items) || []).find((p) => p.before && p.before.row === row.id);
+    const other = mine && mine.after ? await ctx.maybe(`/runs/${enc(after.name)}/rows/${enc(mine.after.row)}`) : null;
+    return other && other.pair && other.pair.run === run && other.pair.row === row.id
+      ? { run: after.name, row: other.id, first_difference: other.pair.first_difference, doc: other } : null;
   }
 
   /** The conversations of one side of a scenario that count, as the server's lines count them:
@@ -1533,7 +1550,7 @@
       const row = h("tr", { "data-row": id },
         h("td", {}, scenarioChip(s, id)),
         h("td", {}, h("div", { class: "sides" },
-          h("div", { class: "k" }, "Before · the baseline · ", resolvedOf(c, id, mine, "before", success)), cellsOf(s, mine, "before", success, before),
+          h("div", { class: "k" }, "Before · the baseline · ", resolvedOf(c, id, mine, "before", success)), cellsOf(s, mine, "before", success, before, c.name),
           h("div", { class: "k" }, "After · this change · ", resolvedOf(c, id, mine, "after", success)), cellsOf(s, mine, "after", success, after))),
         h("td", {}, movedOf(c, id, mine, success)),
         h("td", { class: "small reasoned" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : notRun.includes(id) ? "not run" : noWord(c, id)),
@@ -2751,13 +2768,17 @@
           [primaryLink("Open its run", routes.run(s, runName)), h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")]));
     }
     const doc = await ctx.get(`${at}/${enc(row.id)}`);
+    // The server pairs a baseline's conversation with the newest change's. Opened from a change,
+    // it has that one's beside it, or none.
+    const change = run && run.role !== "baseline" ? null : r.q.get("change");
+    if (change) doc.pair = await afterIn(ctx, change, runName, doc);
     let comparison = null;
     if (/-arm-\d+$/.test(runName)) comparison = await ctx.maybe(`/comparisons/${enc(compareOf(runName))}`);
     if (comparison && comparison.runs && comparison.runs.after && comparison.runs.after.name !== runName) comparison = null;
-    const pairDoc = doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
+    const pairDoc = change ? doc.pair && doc.pair.doc : doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
     // Which side of a change this conversation is. Before is the baseline's and After the
     // change's, whichever of the two is opened; a conversation with no other side has neither.
-    const side = !pairDoc ? null : run && run.role === "baseline" ? "before" : "after";
+    const side = !pairDoc ? null : change || (run && run.role === "baseline") ? "before" : "after";
     // The change the two belong to, asked Trace about for both: the opened run's own when it is
     // the change's, the other side's when the opened one is the baseline's.
     let pairComparison = comparison;
@@ -2780,7 +2801,7 @@
       const next = items.slice(mine + 1).concat(items.slice(0, Math.max(mine, 0))).find((x) => x.outcome !== success);
       const nth = failing.findIndex((x) => x.id === row.id);
       if (nth >= 0) place.replaceChildren(`${nth + 1} of ${failing.length} that did not resolve`); else place.remove();
-      if (next) primary.replaceWith(primaryLink("Next failing conversation", routes.conversation(s, runName, next.scenario, next.seed, next.id))); else primary.remove();
+      if (next) primary.replaceWith(primaryLink("Next failing conversation", ofChange(routes.conversation(s, runName, next.scenario, next.seed, next.id), change))); else primary.remove();
     };
     const tab = r.q.get("tab") === "timeline" ? "timeline" : "transcript";
     const captured = !run || !run.captured || run.captured.text !== false;
@@ -2803,7 +2824,7 @@
     const sideLine = side ? h("p", { class: "lead", "data-piece": "side-line", "data-side": side },
       side === "before" ? "This is the Before side: the baseline’s conversation, on the code as it was. " : "This is the After side: the change’s conversation. ",
       `${otherWords} is the same request and the same try on ${side === "before" ? "the change" : "the baseline"}: `,
-      h("a", { class: "lnk", "data-piece": "other-side", href: routes.conversation(s, doc.pair.run, pairDoc.scenario, pairDoc.seed, pairDoc.id) }, `open the ${otherWords} side`), ".") : null;
+      h("a", { class: "lnk", "data-piece": "other-side", href: ofChange(routes.conversation(s, doc.pair.run, pairDoc.scenario, pairDoc.seed, pairDoc.id), comparison && comparison.name) }, `open the ${otherWords} side`), ".") : null;
     const tablist = h("div", { class: "subtabs", role: "tablist", "aria-label": "How to read this conversation" });
     const panel = h("div", { role: "tabpanel" });
     const tabsOf = [["transcript", "Transcript"], ["timeline", "Timeline"]].map(([id, words]) => {

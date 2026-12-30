@@ -232,8 +232,8 @@ def fixed(standin: Standin, name: str, count: int) -> tuple[str, dict]:
             record["verdict"] = "no significant change"
 
     d.everywhere(standin, name, change_it)
-    told = words.change(d.comparison(standin, name), earlier=[earlier], whole=True)
-    d.set_wording(standin, name, lines=[line.text for line in told.lines])
+    answer = words.change(d.comparison(standin, name), earlier=[earlier], whole=True)
+    d.set_wording(standin, name, lines=[line.text for line in answer.lines])
     return cell["config"]["scenario"], cell
 
 

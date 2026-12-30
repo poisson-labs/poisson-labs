@@ -302,7 +302,7 @@ def converse(
     agent_turn: Callable[[int, str], str],
     *,
     user_base_url: str,
-    model: str = "gpt-4.1-mini",
+    model: str = "gpt-6-luna",
     ending: str = "done",
     at_least: int = 0,
 ) -> Conversation:

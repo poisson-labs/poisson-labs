@@ -86,7 +86,7 @@ result_kind = "dict"
 
 [model]
 client = "openai"
-requested = "gpt-4.1"
+requested = "gpt-6-luna"
 
 [capture]
 instrument = ["openai"]
@@ -150,7 +150,7 @@ kind = "conversation"
 [conversation]
 turn_target = "agent.chat:reply"
 horizon = 8
-simuser_model = "gpt-4.1"
+simuser_model = "gpt-6-luna"
 customer_version = 2     # the customer says why it ended, which a rule on ended reads
 
 [[scenarios]]  # confirm

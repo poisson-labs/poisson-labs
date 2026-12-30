@@ -4,21 +4,39 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.5 — 2026-12-30
+
+A release about the answer and about the first day. The answer to a change starts with what got
+worse, in the same words in the chat, at the terminal, on the page, in a pull request and from a
+coding agent, and after a fix it says whether the scenario is back. A comparison covers every
+scenario unless you ask for fewer. Every run says which agent ran. `poisson init` finishes for an
+agent that answers in its own words, names the files your agent uses, and asks which customers must
+be refused. To upgrade: `pip install --upgrade poisson-labs`, or `uv tool upgrade poisson-labs`. The
+next command that needs the local server starts it again as this version, and says so. A
+`poisson.toml` with a rule on `ended` needs `customer_version = 2` under `[conversation]`; without
+it the file is refused, with the line to add. A team server takes this version with `upgrade`, run
+with this version's image.
+
+Tested with: poisson-graph 0.2.6, poisson-prove 0.7.6, poisson-trace 0.7.0, poisson-tasks 0.7.1,
+poisson-break 0.3.11, poisson-labs-demo 0.1.1, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
+3.11 to 3.13.
 
 ### Added
 
 - **Every run the lab makes says which agent ran.** An agent version is one digest over the agent's
-  files, its tables of `poisson.toml`, its prompt files and the model it asked for. The same agent
-  has the same version on every machine, committed or not. A run records it from the first run after
-  `poisson init`, and a result record holds the digest in `runs[].agent_version`, or `null`.
-  Every link git lists in the repository is one of the agent's files, by where it says it leads.
-  Runs made by an earlier version say "not recorded" and are not worked out afterwards.
-- **A run that opened a file of the repository `poisson.toml` does not name has no agent version**,
-  and says which file. Nor has a run whose agent was edited while it went on, or one whose agent
-  started new Python processes by `multiprocessing`, which the lab cannot watch. A full run says the
-  first two as it ends in the chat, on its own page, and in the summary of a pull request's check. A
-  run's record has the files in `not_versioned_files`.
+  files, its tables of `poisson.toml`, its prompt files, the links git lists in the repository and
+  the model it asked for. The same agent has the same version on every machine, committed or not. A
+  result record holds the digest in `runs[].agent_version`, or `null`. Runs made by an earlier
+  version say "not recorded" and are not worked out afterwards.
+- **A run that used a file of the repository `poisson.toml` does not name has no agent version**, and
+  says which file. Nor has a run whose agent was edited while it went on. A full run says either as
+  it ends in the chat, on its own page and in the summary of a pull request's check. A run has no
+  version either where the lab cannot see every file it used, as when the agent starts a new Python
+  by `multiprocessing` that is no copy of itself, the usual way on a Mac.
+- **`poisson init` asks which customers must be refused**, for an agent that talks with a simulated
+  customer. It says how a conversation is counted and lists the customers. For each one you name,
+  giving up counts as resolved and getting what it asked for as unresolved. `poisson setup` and
+  `/setup` in the chat ask it of a customer added later.
 - **`/plan compare --reached`, the smaller comparison**: the scenarios your change reaches or whose
   reach is not known. The `plan` tool takes `all: false` for it, and the page of a comparison's plan
   has a link to it. The plan says how many scenarios it leaves out.
@@ -26,217 +44,262 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   conversations those were, and the days of the first and the last. It is `null` when there is none.
 - The MCP server tells a coding agent to ask what an edit reaches after it edits a file of the
   agent's system.
+- The `verdict` tool gives a scenario the key `counted` where what Prove counts is other than the
+  word and figures beside it. A scenario that gave no result is there too, without figures.
+- `openinference-instrumentation-openai` comes with the lab, so an agent on the plain OpenAI client
+  needs no second install for its steps to be recorded.
 
 ### Changed
+
+What a comparison says:
 
 - **The answer to a change starts with what got worse.** Its first line names the scenarios
   ("1 of 4 scenarios got worse: heating-credit"), and the outcome where only another outcome than
   the success moved. The chat, `poisson approve`, the change's page, a pull request's comment and
-  the `verdict` tool say the same sentences.
-- A scenario's two figures are of the conversations both runs have. Conversations that ended in an
-  error are said beside them, and a scenario with no result is named first.
-- A scenario whose outcome moved, but not clearly enough to count, is said in a line of its own.
+  the `verdict` tool say the same sentences. A scenario whose outcome moved, but not clearly enough
+  to count, is said in a line of its own.
+- **After a fix, the first thing said is whether the scenario is back**, is not clearly back or is
+  still worse. It is back only where the run shows it: Prove marks it worse on no outcome, and on
+  every outcome the change made worse it is nearer to the baseline than to that change. A
+  conversation that gave no result counts against it. A later comparison says the same of a scenario
+  that an earlier change made worse.
+- A scenario's two figures count the conversations that have a result on both sides, in the
+  sentences and on the pages. Conversations that ended in an error are said beside them and drawn
+  grey, and a scenario with no result is named first.
 - **When a file git tracks was edited after a change was measured, the first line says so** and
   names it. The next step is then `/plan compare`. A new file is named only where git tracked it
   when the change was measured.
-- **After a fix, the first thing said is whether the scenario is back**, is not clearly back or is
-  still worse, in the chat, at the terminal, on the page and in the `fix_check` tool.
-- The sentence on what a run can miss now reads "This run catches a change of 17.2 points or more at
-  least 4 times in 5, and can miss a smaller one." It is on the first screen where nothing moved,
-  and in `/stats` and "How sure" otherwise. After an experiment, `/stats` shows that experiment's
-  figures.
+- The sentence on what a run can miss reads "This run catches a change of 17.2 points or more at
+  least 4 times in 5, and can miss a smaller one." It is on the first screen where nothing moved, and
+  in `/stats` and "How sure" otherwise. After an experiment, `/stats` shows that experiment's
+  figures. Under a paired test, `/stats` and "How sure" give the shares of the pairs it compares.
+- Where Trace's comparison says that its range decided, the lab gives the range and what it rules
+  out, or what it does not, and the `where_runs_die` tool hands on what decided, the ratio and its
+  range. With the Trace this release was tested with, the sentences are as before.
 - `poisson approve` ends with the chat's answer and the link to the change's page.
-- The first `/plan baseline` is made at the size Prove asks for when `poisson.toml` holds the
-  placeholder size, and the plan says so.
-- The change's page has the answer under its title, and shows a setup file that is the same on both
-  sides as one closed line. It says "scenarios" where it said "requests".
-- The change's page shows what the customer was told also where the agent's own code wrote it, or
-  sent one part of what a model wrote, for runs made with this version. The answer is kept on this
-  machine under the same setting as the rest of the text.
-- **`poisson init` can finish for an agent that answers in its own words.** Such an agent has no fixed
-  reply, so its code does not say which answers are good, and `init` stopped after its last block. It
-  now asks one question, and so does the chat's first setup: a word or phrase that every good answer
-  holds. An answer that holds it, in any capitals, is the success, any other the failure. With Enter, any answer at all
-  is a success and an empty one is `no_answer`, and `init` prints the rule to add once you know what
-  a good answer holds. While that is the only rule, a full run's answer and a comparison's say that
-  the results only tell an answer from no answer.
-- The setup's own folders come first when an agent's modules are looked for, also when they were on
-  the path already.
-- A run leaves no saved bytecode in a git checkout, whether or not it has an agent version. Another
-  Python that the agent starts saves none either, unless you name a folder for it.
-- The copy of a commit that a run is given holds each link as the commit has it. A commit with a link
-  that leads out of the repository is not copied, and the lab says so.
-- Every git the lab starts reads a commit as other clones have it, whatever this clone puts in its
-  place.
-- A scenario's `files` are looked for among the files of a repository inside the checkout too, a file
-  that is a link is the file it leads to, and a `\` in a file's name is a letter of the name.
-- A scenario with a file that is there and cannot be read has no digest, so a plan asks to have the
-  scenario measured. A link that leads round in a circle is a file that is not there.
-- **A comparison covers every scenario unless asked, and "not seen" gives its dates.** Wherever the
-  lab says that a scenario was not seen to reach a change, it says in how many recorded
-  conversations and on which days: in the chat, a terminal, the `downstream` and `plan` tools, the
-  pages, and a pull request's status and summary. Those conversations may be of older code, and the
-  lines say so.
-- A comparison's plan says how many of its scenarios were not seen to reach the change and how to
-  leave them out. Its price is for every scenario it covers.
+- The change's page has the answer under its title, says "scenarios", and shows a setup file that is
+  the same on both sides as one closed line. It shows what the customer was told also where the
+  agent's own code wrote it, or sent one part of what a model wrote, for runs made with this version.
+  That answer is kept on this machine under the same setting as the rest of the text.
+
+What a run covers:
+
+- **A comparison covers every scenario unless asked.** Its price is for every scenario it covers, and
+  its plan says how many were not seen to reach the change and how to leave them out. `poisson demo`
+  runs all of its requests on both sides.
+- **"Not seen" gives its dates.** Wherever the lab says that a scenario was not seen to reach a
+  change, it says in how many recorded conversations and on which days, and that those may be of
+  older code: in the chat, a terminal, the `downstream` and `plan` tools, the pages, and a pull
+  request's status and summary.
 - An experiment on one part covers the scenarios that reach the part or whose reach is not known.
 - `poisson github setup` writes `POISSON_SCENARIOS: "all"`, so a pull request's check covers every
   scenario. A workflow file you already have keeps its own setting: `reached` covers the scenarios
   the pull request reaches or whose reach is not known.
-- `poisson demo` runs all of its requests on both sides, and names one that no recorded
-  conversation showed using what the edit touches.
+- **A run is the plan you approved.** Its size, the baseline it is compared with and the files it was
+  made from are kept with the plan, also when the server is started again. A job looks at those files
+  as it starts, and a run of two sides before each of them. When `poisson.toml`, a file of one of its
+  scenarios or the finding of a pin is another one by then, the job ends there and says to plan
+  again.
+- **A plan says ready only where a start would start it.** Each time a plan is read it gets the checks
+  a new one gets, and so does the plan of a demo recording. One that waited for a package or a key
+  starts once it is there, as the plan it was: its size, price, cap and code are not worked out
+  again, and where the code changed it says so.
+- **A plan that waits for a key says where to put one**: in your shell, or in this folder's `.env`. A
+  key you set after the lab's server started is found too: `poisson approve`, `poisson up` and the
+  chat start the server again with it, or say how to when a run is going on. When a key was set only
+  where the old server was started, the lab names it.
+- The first `/plan baseline` is made at the size Prove asks for when `poisson.toml` holds the
+  placeholder size, and the plan says so. A size you wrote is kept. A size that is too small is refused
+  with the command that has the number that would do, and the page of any plan that cannot
+  start shows its next step.
+- **`/plan smoke` measures the scenarios a plan is held back for.** A first baseline of two scenarios or
+  more waits until each has one measured conversation. The plan says `/plan smoke`, that runs the
+  scenarios it named, and after it Enter offers the baseline as it would start.
 - **A run on another model gives the agent that model's name before its code is loaded**, so what a
   module picks by the name as it is imported is picked for the model that answers.
-- **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing
-  of a file marked `assume-unchanged` or `skip-worktree`, which is every file a sparse checkout
-  leaves out. A run with one edited, or not there, records a commit with changes, and does not
-  stand as a run of that commit. In a sparse checkout that is every run.
-- **`poisson init` names the files of `[depends]` from the top of the git checkout**, as the map and
-  Poisson Graph read them. In a folder of a larger repository, `poisson setup` shows a
-  `poisson.toml` that names them from its own folder what to change.
-- `poisson results preview` shows this folder's own result: that of the system of the folder it is
-  run in, or of the nearest `poisson.toml` above.
-- **`poisson init` takes an agent's one fixed reply, such as "I could not finish that.", for a
-  failure**, unless it is a word for success such as "done". The file it proposes then holds no
-  success and no default, and `init` says how to write them before the first of its four parts.
-  `poisson setup` leaves what you wrote there as it is.
-- **With several fixed replies, none of them a word for success, `poisson init` proposes no success**
-  and asks which one is. It lists them all and says how to write the answer. It used to take the
-  first one it found.
+- **A tracked file git was told to overlook is part of what a run ran.** `git status` says nothing of a
+  file marked `assume-unchanged` or `skip-worktree`, which is every file a sparse checkout leaves
+  out. A run with one edited, or not there, records a commit with changes, and does not stand as a
+  run of that commit. In a sparse checkout that is every run.
+- The copy of a commit that a run is given holds each link as the commit has it. A commit with a link
+  that leads out of the repository is not copied, and the lab says so. Every git the lab starts reads
+  a commit as other clones have it, whatever this clone puts in its place.
+- A scenario's `files` are looked for among the files of a repository inside the checkout too, a file
+  that is a link is the file it leads to, and a `\` in a file's name is a letter of the name. A
+  scenario with a file that is there and cannot be read has no digest, so a plan asks to have it
+  measured. A link that leads round in a circle is a file that is not there.
+- A run leaves no saved bytecode in a git checkout. Another Python that the agent starts saves none
+  either, unless you name a folder for it. The setup's own folders come first when an agent's modules
+  are looked for, also when they were on the path already.
+
+Setting up an agent:
+
+- **`poisson init` can finish for an agent that answers in its own words.** It asks one question, and
+  so does the chat's first setup: a word or phrase that every good answer holds. An answer that holds
+  it, in any capitals, is the success, any other the failure. With Enter, any answer at all is a
+  success and an empty one is `no_answer`, and `init` prints the rule to add once you know what a
+  good answer holds. While that is the only rule, the answer to a full run, a comparison, an
+  experiment and a fix check says that the results only tell an answer from no answer.
 - **`poisson init` names the files it finds the agent using**: the repo's own modules its imports
   reach, and each file it opens to read by a name written out in the code, such as
-  `open("prompts/refunds.md")`. Each is shown with the line it was found at, for you to accept.
-  When an agent uses more than three files of a folder, and most of what the folder holds, the
-  folder is named instead. A name the code puts together as it runs is not guessed, and a file the
-  code only writes, one git ignores, an environment file and a file outside the checkout are never
-  named. The first `poisson setup` in a repo set up before may propose the files it now finds.
+  `open("prompts/refunds.md")`. Each is shown with the line it was found at, for you to accept. When
+  an agent uses more than three files of a folder, and most of what the folder holds, the folder is
+  named instead. A name the code puts together as it runs is not guessed, and a file the code only
+  writes, one git ignores, an environment file and a file outside the checkout are never named. The
+  first `poisson setup` in a repo set up before may propose the files it now finds.
+- **`poisson init` takes an agent's one fixed reply, such as "I could not finish that.", for a
+  failure**, unless it is a word for success such as "done". With several, none of them such a word,
+  it lists them all and asks which one is the success. The file it proposes holds no success until
+  you write it, and `init` says how. `poisson setup` leaves what you wrote there as it is.
+- **`poisson init` names the files of `[depends]` from the top of the git checkout**, as the map and
+  Poisson Graph read them. In a folder of a larger repository, `poisson setup` shows a `poisson.toml`
+  that names them from its own folder what to change.
+- **A rule on `ended` needs `customer_version = 2`** under `[conversation]`: only that customer says how
+  it ended. Without it the setup file is refused at the rule's line, with the line to add. The
+  Scenarios page says that the rules read how the customer ended the conversation, where one does.
+- A guardrail's fixed reply counts as resolved for a customer who must be refused, and that customer's
+  rules stand above the others.
+- The setup skill for coding agents writes `customer_version = 2` in its conversation form, tells the
+  agent to ask you which customers must be refused, and names `gpt-6-luna` in its examples. A
+  simulated customer runs on `gpt-6-luna` where your code calls the lab's harness and names no model.
+
+The demo and the local server:
+
 - **The demo is `poisson-labs-demo` 0.1.1.** Its setup file names every file its agent uses.
-- **A demo folder an earlier version laid says so, and never becomes a paid run.** Its recorded
-  replies are not on this machine after an upgrade, and the lab used to take the folder for an agent
-  of your own: a plan there asked for a key and would have called a model. Now a plan in it is not
-  ready, wherever it is made or started, and says that this was the demo, how to get a fresh one for
-  free, and how to run the agent live as your own if you want that. `poisson demo` says where the
-  folder is and prints the commands that give a fresh one. The folder is never changed, and the runs
-  made in it read as before.
-- `poisson demo` restarts a local server left running from before an upgrade, as `poisson up` does,
-  and says so: that server would lay the demo it was started with. While a run is going on it leaves
-  the server and says what to do when the run ends. One it does not restart, such as a later
-  version's, it names, and prints `poisson down` with the rest.
+- **A demo folder an earlier version laid says so.** Its recorded replies are not on this machine after
+  an upgrade, so a plan in it is not ready, wherever it is made or started. The plan says that this was
+  the demo, how to get a fresh one for free, and how to run the agent live as your own if you want
+  that. `poisson demo` says where the folder is and prints the commands that give a fresh one. The
+  folder is never changed, and the runs made in it read as before.
+- **An upgrade of the package is an upgrade of the lab.** `poisson up`, the chat as it opens,
+  `poisson demo` and every command that starts the server find one left running by an earlier version,
+  start it again at the same address, and say so. While a run is going on they leave it and say what
+  to type when it ends. A later version's server is left as it is.
+- `poisson results preview` shows this folder's own result: that of the system of the folder it is run
+  in, or of the nearest `poisson.toml` above.
+- **`poisson doctor` does not say `ready` while a capture package or a key is missing.** In a folder
+  set up for runs it says which package, with the command that installs it, or which key was not found
+  and where to put it: every key a run needs, that of the model a simulated customer or a judge runs on
+  as well as the agent's. With `--json` these are `capture_missing` and `keys_missing`, there only
+  when something is missing. `/keys` in the chat asks for the same keys, and `poisson init` says the
+  capture package's command as it writes the file.
 
 ### Fixed
 
-- After a smoke, at the end of `poisson approve` and in `/fixcheck`, the next step can be typed as it
-  is printed.
-- The line on `fail_on` is there only when `poisson.toml` has a `fail_on`.
-- `/plan fix` says what to do when the edit it would check was never committed.
-- `/stats` rounds its percentages to two decimals.
-- When the lab's server is started again and a key was set only for the old one, the lab names the
-  key.
-- `poisson setup` keeps each path you added to the agent's `paths` while the file is there. It
-  used to propose its own list in the place of yours, which took your file out.
-- `poisson setup` can place a changed set of fixed replies in the `poisson.toml` that `init` wrote,
-  where it always said that it could not. Your own rules, names and comments in the block stay,
-  and where one of your comments would be lost, or the reply you named as the success is gone, it
-  still says that it cannot place the change.
-- `poisson setup` can place scenarios in a file that holds `[axes.scenario]` and no scenario yet.
-- `poisson mcp install` leaves a config file that appears while it runs as it is, removes only the
-  temporary file it made, and refuses a JSON file with a number it would write back rounded. It
-  then prints the entry to add by hand.
-- `poisson doctor` says that another program answers when another home's server has the port this
-  home's server had, in words and in `--json`.
-- The heading of a smoke's plan names the scenario it runs.
-- `poisson demo` refuses a folder that was copied from another machine or home before its first
-  step, with the folder's path and what to do.
-- `poisson demo` starts on a free port when another program takes the usual one while the server
-  starts, as a second demo started in the same second does.
-- A question in the chat that names both a change and a size, such as "plan a fix from this run,
-  enough to see 10 points", reaches `/plan fix` with both. A model's reply could name a command with
-  four words after it, and this one takes five.
-- `poisson init` reads an agent whose only sign of an ending is an exception. It stopped with an
-  error.
-- `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when
-  its tokenizer is not fetched yet.
-- After `uv tool install poisson-labs`, the lab's server finds Prove and Trace. That install puts
-  neither on `PATH`, where the server alone looked. It now looks beside the lab first, as
-  `poisson prove` does.
-- An environment in your repository costs no run its agent version, also where git lists it, as it
-  lists one made with `python -m venv` on Python 3.11 or 3.12. What is installed for Python is not
-  part of the version, not a changed file, and not a file that a run used.
-- `prove-runs/`, the folder your runs are kept in, is never one of your changed files. The lab puts
-  a `.gitignore` in it that has git overlook it, and one in the environment it runs in, as `uv` and
-  Python 3.13 do in those they make. A folder that has an ignore file, or that you committed, is left
-  as you have it.
+Installing:
+
+- **The README's first lines work on a Mac with Homebrew's Python**, which refuses `pip install` outside
+  an environment. They say which Pythons the lab needs and make the environment first, and
+  `uv tool install` stands beside them for a machine with uv, with the Python to take.
+- After `uv tool install poisson-labs`, the lab's server finds Prove and Trace: it looks beside the lab
+  first, and then on `PATH`.
+- `poisson doctor` says that Poisson Tasks is newer than this release was tested with also when its
+  tokenizer is not fetched yet, and says that another program answers when another home's server has
+  the port this home's server had.
+
+Setting up an agent:
+
 - An agent that calls its model more than once in a conversation passes its first run. `poisson init`
-  wrote `horizon = 1` for an agent that is one function, which stopped its second call. It writes
-  `horizon = 20`. A file that holds 1 is left as it is. No price changes, and neither does what a cap
-  leaves room for: both come from measured conversations.
+  writes `horizon = 20` for an agent that is one function. A file that holds 1 is left as it is.
 - A run whose conversations were stopped by that limit says so, and names the line of `poisson.toml`
-  to change. It said that the first error was a `CallCap`. The chat, a terminal, the `plan` tool, the
-  pages and a pull request's summary all say it.
-- With neither `$VISUAL` nor `$EDITOR` set, `e` opens `vi`, in `poisson init`, in `poisson setup` and
-  in the chat's review. It opened nothing. An editor that is not on the machine is answered in words
-  and the review goes on, where the command stopped with an error.
-- An upgrade of the package is an upgrade of the lab. A server left running from the version before
-  went on answering, so the chat and the pages stayed the old ones. `poisson up`, the chat as it
-  opens, and every command that starts the server restart it, at the same address, and say so. While
-  a run is going on they leave it and say what to type when it ends. Only a newer lab does this to an
-  older server: with two installed on one machine, the older one leaves the newer one's running.
-- A first full run with too few conversations is refused with the number that would do: the next step
-  is `/plan baseline --replicates` and Prove's number, in the chat, in a terminal, in the `plan` tool
-  and on the plan's page. The page of any plan that cannot start shows its next step.
-- Every conversation a page links to opens, and every scenario has its count, in a run of more than
-  200 conversations. The conversation, Scenarios, scenario and run pages read only the first 200. The
-  end of a long log and the list of runs are whole too.
-- `poisson init` needs no second install for an agent on the plain OpenAI client:
-  `openinference-instrumentation-openai`, which records its steps, comes with the lab.
-- **A plan that waited for a package or a key starts once it is there.** `poisson approve` looks again
-  each time, and so does the plan's page. It used to answer that the package was missing after you had
-  installed it, and only a new plan got past that. What you say yes to is the plan as it was made: its
-  size, price, cap and code are not worked out again, and where the code changed it says so.
-- **A plan that waits for a key says where to put one**: in your shell, or in this folder's `.env`. A
-  key you set after the lab's server started is found too: `poisson approve`, `poisson up` and the chat
-  start the server again with it, or say how to when a run is going on.
-- **`poisson doctor` says `ready` only when a run could start.** In a folder set up for runs it says
-  which capture package is missing, with the command that installs it, or which key was not found and
-  where to put it. With `--json` these are `capture_missing` and `keys_missing`, there only when
-  something is missing. `poisson init` says the capture package's command as it writes the file.
+  to change: in the chat, a terminal, the `plan` tool, the pages and a pull request's summary, and
+  under an experiment and a fix check. It says so also when `poisson.toml` names `call_cap` as an
+  outcome, and when the first error was another.
+- **A rule on what an agent that answers with a dict says reads its text as it is**: an accent or a dash
+  is that letter, and no code such as `\u2014`. The word or phrase `poisson init` asks for is looked for
+  in what the dict says and not in the names of its keys.
+- `poisson init` reads an agent whose only sign of an ending is an exception.
+- `poisson setup` keeps each path you added to the agent's `paths` while the file is there.
+- `poisson setup` can place a changed set of fixed replies in the `poisson.toml` that `init` wrote.
+  Your own rules, names and comments in the block stay, and where one of your comments would be lost,
+  or the reply you named as the success is gone, it says that it cannot place the change. It can place
+  scenarios in a file that holds `[axes.scenario]` and no scenario yet.
+- **A customer taken out of your scenarios leaves no rule behind that names it.** The change you are
+  shown takes the rule out, or the name out of a rule for several. A change that would leave a
+  `poisson.toml` that does not load is refused.
+- **A `poisson.toml` with Windows line ends is edited like any other**: your edit is kept, `# confirm`
+  marks are taken out, and the line ends stay. The cap you type goes under the file's own `[cap]`
+  header, also with a comment on it.
+- With neither `$VISUAL` nor `$EDITOR` set, `e` opens `vi`, in `poisson init`, in `poisson setup` and in
+  the chat's review. An editor that is not on the machine is answered in words and the review goes on.
+- `poisson mcp install` leaves a config file that appears while it runs as it is, removes only the
+  temporary file it made, and refuses a JSON file with a number it would write back rounded. It then
+  prints the entry to add by hand.
+
+Reading an answer:
+
+- `/where` and `where_runs_die` with no scenario named show the scenario that is counted as worse, on
+  whichever outcome. The quote on a change's page, its button and the demo's last step are of that
+  scenario too.
+- With no outcome declared, a move on any outcome is said, and not on the first alone. After a fix,
+  "still worse" names the outcome that is still worse, and "also fell" is said only where a counted
+  move on that outcome fell too.
+- A scenario whose sides have no conversation in common is not said to show no significant change.
+- A scenario worse on any outcome is never marked "safer" alone, and an experiment's page gives each
+  scenario the word that is counted.
+- Every "scenario N" in a coding agent's answer has its name in the same reply.
+- A Trace comparison whose parts contradict each other is not put in words, and a range's end is never
+  rounded across the size asked for.
+- A pull request's status is sent also where the comparison has no finite limit. Where errors made a
+  run too small, a pull request's summary and the page point at them, and not at a larger baseline.
+- **A reply that the agent's own code wrote stands at the customer message it answers**, on a change's
+  page, in the demo, in the transcript and in "Copy as text". A reply that a model wrote as JSON in a
+  code fence is quoted without the fence.
+- **A conversation's page names the tools the model asked for** where an agent runs its own tools, in
+  place of "Tools called: none", and says "none recorded" where the run kept no text. "Copy as text"
+  says the same.
+- **The step marked as the one where the two sides of a pair part** is the first where their steps
+  differ, where a step ended in an error on one side only, or, for an agent that runs its own tools,
+  where the two models asked for different tools. The page opens there where no one call decided the
+  outcome.
+- A baseline's conversation opened from a change stands beside that change's, also when a newer change was
+  measured against the same baseline.
+- Every conversation a page links to opens, and every scenario has its count, in a run of more than 200
+  conversations. The end of a long log, the list of runs and the page of systems are whole too.
+- **The pages of a long run ask for what they show.** One conversation of a run of 5,000 is there before
+  the rest of the run is read, and a run that is going on is read on from where it was.
 - A tool call reads as the same step whether its capture stored it as `execute_tool` or `tool`, so a
   model call inside a tool is named by the tool under both, and a run stored under one word compares
   with a run stored under the other.
-- **The README's first lines work on a Mac with Homebrew's Python**, which refuses `pip install` outside
-  an environment. They say which Pythons the lab needs and make the environment first, and
-  `uv tool install` stands beside them for a machine with uv, with the Python to take: left to itself uv
-  takes the newest it finds, and on 3.14 an install has no Tasks.
-- **`/plan smoke` measures the scenarios a plan is held back for.** A first baseline of two scenarios or
-  more waits until each has one measured conversation. The chat named no next step, and `/plan smoke` ran
-  the first scenario each time it was typed, so that baseline could not be started from the chat. The plan
-  now says `/plan smoke`, and that runs the scenarios it named. After it, Enter offers the baseline as it
-  would start, at the size Prove asked for, and no more as the line that was refused.
-- **A run is the plan you approved.** Its size, the baseline it is compared with and the files it was made
-  from are kept with the plan, also when the server is started again. A job looks at those files as it
-  starts, and a run of two sides before each of them. When `poisson.toml`, a file of one of its
-  scenarios or the finding of a pin is another one by then, the job ends there and says to plan again.
-  Nothing more is run or paid for.
-- **A plan says ready only where a start would start it.** Each time a plan is read it gets the checks a
-  new one gets, and the plan of a demo recording does too: one that waited for a key is ready once the
-  key is there.
-- A server that a command would restart is asked to stop only if no job waits or runs, and answers in one
-  step. A job that comes after that is refused, and says that the server is stopping. A server of 0.1.4
-  or earlier cannot be asked this: every one of its jobs is looked at first.
+- The line on `fail_on` is there only when `poisson.toml` has a `fail_on`, and `/stats` gives the level
+  of its test with two decimals at most.
+
+Runs and next steps:
+
+- After a smoke, at the end of `poisson approve` and in `/fixcheck`, the next step can be typed as it is
+  printed. `/plan fix` says what to do when the edit it would check was never committed. After a fix
+  with no recorded conversation the next step is `/where`, and a recording for a pinned test ends on
+  `/pin`.
+- After a change that made one scenario worse and another better, the next step names the one that got
+  worse.
+- `poisson init` and `poisson approve` name `poisson approve NAME` only where it can start the plan. For
+  a plan held back by something in the code or in `poisson.toml`, they say to put that right and plan
+  again.
+- Runs, and a smoke's own page, call a smoke by its size, "a smoke of 3 conversations". A smoke of one is
+  "one conversation".
+- A run you just started stands in Runs under its own name from its first moment, and a run started by
+  hand while a job runs is listed too.
+- A question in the chat that names both a change and a size, such as "plan a fix from this run, enough
+  to see 10 points", reaches `/plan fix` with both.
+- The heading of a smoke's plan names the scenario it runs.
+- An environment in your repository costs no run its agent version, also where git lists it. What is
+  installed for Python is not part of the version, not a changed file, and not a file that a run used.
+- `prove-runs/`, the folder your runs are kept in, is never one of your changed files. The lab puts a
+  `.gitignore` in it that has git overlook it, and one in the environment it runs in. A folder that has
+  an ignore file, or that you committed, is left as you have it.
+
+The demo and the local server:
+
+- `poisson demo` starts on a free port when another program takes the usual one while the server starts,
+  as a second demo started in the same second does.
+- `poisson demo` refuses a folder that was copied from another machine or home before its first step,
+  with the folder's path and what to do.
+- A server that a command would restart is asked to stop only if no job waits or runs, and answers in
+  one step. A job that comes after that is refused, and says that the server is stopping. A server of
+  0.1.4 or earlier cannot be asked this: every one of its jobs is looked at first.
 - A command that stops a server takes away that server's address, and leaves the address of one that was
   started since.
-- **A rule on what an agent that answers with a dict says reads its text as it is**: an accent or a dash is
-  that letter, and no longer a code such as `\u2014`. The word or phrase `poisson init` asks for is looked
-  for in what the dict says and not in the names of its keys.
-- The line that a conversation was stopped by the limit on its model calls, and the line that the results
-  only tell an answer from no answer, are under an experiment and a fix check too. The first is there
-  also when `poisson.toml` names `call_cap` as an outcome, and when the first error was another.
-- **The pages of a long run ask for what they show.** One conversation of a run of 5,000 is there before
-  the rest of the run is read, and a run that is going on is read on from where it was. The page of
-  systems lists more than 200.
-- **`poisson doctor` asks the server for every key a run needs**: that of the model a simulated customer or
-  a judge runs on as well as the agent's. So does `/keys` in the chat. What `doctor` found out by itself
-  it says also when the server does not answer.
+- A Ctrl-C ends `poisson mcp` at any moment while it runs.
 
 ## 0.1.4 — 2026-12-26
 
