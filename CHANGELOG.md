@@ -177,9 +177,9 @@ The demo and the local server:
   to type when it ends. A later version's server is left as it is.
 - `poisson results preview` shows this folder's own result: that of the system of the folder it is run
   in, or of the nearest `poisson.toml` above.
-- **`poisson doctor` says `ready` only when a run could start.** In a folder set up for runs it says
-  which capture package is missing, with the command that installs it, or which key was not found and
-  where to put it: every key a run needs, that of the model a simulated customer or a judge runs on
+- **`poisson doctor` does not say `ready` while a capture package or a key is missing.** In a folder
+  set up for runs it says which package, with the command that installs it, or which key was not found
+  and where to put it: every key a run needs, that of the model a simulated customer or a judge runs on
   as well as the agent's. With `--json` these are `capture_missing` and `keys_missing`, there only
   when something is missing. `/keys` in the chat asks for the same keys, and `poisson init` says the
   capture package's command as it writes the file.
