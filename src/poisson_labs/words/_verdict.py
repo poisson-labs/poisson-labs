@@ -30,12 +30,14 @@ from ._refs import (
     DIFF,
     Names,
     allowed,
+    apart,
     cells_of,
     change_number,
     change_route,
     event_of,
     items,
     number,
+    rates,
     scenario_of,
     string,
     things,
@@ -490,9 +492,9 @@ def figures_behind(word: Any, prove: Any, runs: Sequence[str | None], write: Nam
     held_names: list[Any] = []
     for cell in cells_of(panel):
         scenario = scenario_of(cell)
-        figures = [number(get(cell, key)) for key in ("rate_a", "rate_b", "q", "p", "ci_lo", "ci_hi")]
+        figures = [*rates(cell), *(number(get(cell, key)) for key in ("q", "p", "ci_lo", "ci_hi"))]
         level = _level(get(cell, "ci_level"))
-        if scenario is None or level is None or any(one is None for one in figures):
+        if scenario is None or level is None or apart(cell) or any(one is None for one in figures):
             continue
         rate_a, rate_b, lo, hi = (fmt("points", figures[n]) for n in (0, 1, 4, 5))
         q, p = fmt("q", figures[2]), fmt("q", figures[3])

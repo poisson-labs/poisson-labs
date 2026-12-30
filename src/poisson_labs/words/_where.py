@@ -17,6 +17,7 @@ from typing import Any
 
 from . import _text as text
 from ._clean import clean
+from ._found import found, mover_line
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._objects import Answer, Line, Row
@@ -34,9 +35,7 @@ from ._refs import (
     how_sure,
     items,
     mappings,
-    moved,
     moved_elsewhere,
-    moved_line,
     number,
     scenario_of,
     scenario_route,
@@ -91,22 +90,29 @@ def _past(low: float, high: float | None, asked: float) -> tuple[bool, bool]:
 
 def _end(value: float, asked: float | None) -> str:
     """An end of a range, to two decimals. It has more where two would put it on another side of
-    0, of 1 or of the size asked than Trace's own number is on."""
+    0, of 1 or of the size asked than Trace's own number is on, up to every digit of it."""
     def side(end: float) -> tuple[bool, ...]:
         return end > 0, end > 1, end < 1, *(() if asked is None else _past(end, end, asked))
 
-    return next((shown for shown in (f"{value:.{places}f}" for places in range(2, 8)) if side(float(shown)) == side(value)), f"{value:.2f}")
+    return next((shown for shown in (f"{value:.{places}f}" for places in range(2, 8)) if side(float(shown)) == side(value)),
+                f"{Decimal(repr(value)):f}")
 
 
 def _counted_way(held: Any) -> str | None:
     """Which way the failures went, by Trace's counts: fewer in the baseline than Trace expected of
     it is more often in the change. Counts that differ by the rounding of a sum are level."""
     observed, expected = (number(get(held, key)) for key in ("observed_a", "expected_a"))
-    if observed is None or expected is None:
+    if observed is None or expected is None or observed < 0 or expected < 0:
         return None
     if math.isclose(observed, expected, rel_tol=1e-12):
         return text.COUNTS_LEVEL
     return text.FAILS_MORE if observed < expected else text.FAILS_LESS
+
+
+def _none_or(held: Any, key: str, low: float, high: float) -> bool:
+    """Whether a figure is absent or null, or a number from `low` to `high`."""
+    value = number(get(held, key))
+    return get(held, key) is None if value is None else low <= value <= high
 
 
 def _range_line(held: Mapping[str, Any]) -> str | None:
@@ -114,23 +120,32 @@ def _range_line(held: Mapping[str, Any]) -> str | None:
     conversations did, or, where it is null, the test had nothing to go on. `None` where the
     document's parts do not go together, so that nothing is guessed."""
     phrase, decided = string(get(held, "verdict")), string(get(held, "decided_by"))
+    if not _none_or(held, "p", 0, 1) or not _none_or(held, "hazard_ratio_level", 0, 1) or get(held, "hazard_ratio_level") in (0, 1):
+        return None
     if phrase == "too small to tell" and get(held, "decided_by") is None:
-        return text.TRACE_NO_VARIANCE
+        # With nothing to go on there is no range either.
+        return text.TRACE_NO_VARIANCE if get(held, "hazard_ratio_lo") is None and get(held, "hazard_ratio_hi") is None else None
     template = text.TRACE_RANGED.get((phrase, decided))
     low, high, level, p = (number(get(held, key)) for key in ("hazard_ratio_lo", "hazard_ratio_hi", "hazard_ratio_level", "p"))
     # An upper end of null is Trace's word for none. One that is missing, or no number, is not.
     if template is None or low is None or (high is None and held.get("hazard_ratio_hi", "") is not None):
         return None
     low, high = float(low), None if high is None else float(high)
+    if low < 0 or (high is not None and high < low):
+        return None
     asked = size = None
     if phrase == "different":
         way = None if p is None else _counted_way(held)
+        if (way == text.FAILS_MORE and high is not None and high <= 1) or (way == text.FAILS_LESS and low >= 1):
+            return None
     else:
         given = number(get(held, "max_mde_hr"))
-        if given is None:
+        if given is None or given <= 1:
             return None
         asked, size = float(given), f"{Decimal(str(given)).normalize():f}"       # as it was given: 1.5, and 2 for 2.0
         way = text.REACHES.get(_past(low, high, asked))
+        if phrase == "no significant difference" and way is not None:
+            return None
     if way is None and "{way}" in template:
         return None
     if high is None:
@@ -151,6 +166,8 @@ def _trace_line(compare: Any) -> str | None:
     if isinstance(held, Mapping) and "decided_by" in held:
         return _range_line(held)
     p, ratio, asked = (number(get(held, key)) for key in ("p", "mde_hazard_ratio", "max_mde_hr"))
+    if not _none_or(held, "p", 0, 1):
+        return None
     if phrase == "different":
         direction = string(get(held, "direction")) or ""
         way = "earlier" if "earlier in B" in direction else "later" if "later in B" in direction else None
@@ -305,24 +322,31 @@ def where(doc: Any, *, comparison: Any = None, chosen: str | None = None, worth:
                                                   before=fmt("count", count(get(beside, "reached")) or 0),
                                                   died=fmt("count", _died(beside))), tool=text.TRACE, about="before"))  # fmt: skip
 
-    # 4. The scenario's figure: its moved line, or what Prove could catch in it; for the whole
-    #    run, the run's limit; on a run with no comparison, that there is no figure.
+    # 4. The scenario's figure: its moved line, on the outcome it moved on, or what Prove could
+    #    catch in it; for the whole run, the run's limit; on a run with no comparison, that there
+    #    is no figure. It moved where Prove counts the move, as in the verdict's own lines.
     if comparison is not None:
         event, panel = event_of(get(comparison, "prove"))
+        moves = [one for one in found(get(comparison, "prove")).told if one.scenario == scenario]
+        figures_said = [(one, said_move) for one, said_move in ((one, mover_line(one, write)) for one in moves) if said_move is not None]
         if scenario is None:
             said_limit = panel_limit(panel, scenario=write.scenario)
             if said_limit is not None:
                 lines.append(Line(text=said_limit, tool=text.PROVE, about="limit"))
+        elif figures_said:
+            for one, said_move in figures_said:
+                held_names.append(one.event)
+                said_words += [one.way, how_sure(get(one.cell, "q"))]
+                lines.append(Line(text=said_move, tool=text.PROVE, about="figure"))
         elif event is not None:
             cell = cell_for(panel, scenario)
             if cell is not None:
                 held_names.append(event)
                 said_words += [get(cell, "verdict"), how_sure(get(cell, "q"))]
-                figure = moved_line(cell, scenario=write.scenario(scenario), event=write.outcome(event)) if moved(cell) else None
-                if figure is None:
-                    figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
+                figure = catch_text(cell, scenario=write.scenario(scenario), event=write.outcome(event))
                 lines.append(Line(text=figure, tool=text.PROVE, about="figure"))
-        undeclared = undeclared_line(get(comparison, "prove"), write)
+        # The line says which outcome is counted, so it is not said beside counts of another.
+        undeclared = undeclared_line(get(comparison, "prove"), write) if all(one.event == event for one, _ in figures_said) else None
         if undeclared is not None:
             lines.append(Line(text=undeclared, tool=text.PROVE, about="no_success"))
             held_names.append(event)
