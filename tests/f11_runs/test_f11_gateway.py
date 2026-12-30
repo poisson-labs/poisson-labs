@@ -57,18 +57,20 @@ def test_f11_28_the_gateway_listens_on_loopback_only_and_only_while_its_job_runs
     assert not s.listening(port), "the gateway outlived its session"
 
 
-def test_f11_28_a_recording_sessions_gateway_is_gone_after_close_on_every_end(bench: Any) -> None:
+def test_f11_28_a_recording_sessions_gateway_is_gone_after_close_on_every_end(benches: Any) -> None:
     """F11.28: through the seam, after `close()` no gateway listens: after a side
     that ran to its end, after one that was stopped, and after one in which nothing ran."""
+    # The conversation that is stopped notes its first answer, then pauses for longer than the stop is waited for.
+    bench = benches(scenarios=[{"id": "order-status", "input": system.INPUTS["order-status"]},
+                               {"id": "sc-slow", "input": "raw Are you there?; sleep 60000; ask Are you still there?"}])
     for how in ("ran", "stopped", "idle"):
         session = bench.record(side=f"side-{how}")
         port = s.port_of(dict(session.environ)[fmt.GATEWAY_VAR])
         if how == "ran":
             assert bench.sweep(session).code == 0
         elif how == "stopped":
-            before = bench.provider.count()
             child = bench.start(session, ["sc-slow"], replicates=3)
-            s.until(lambda: bench.provider.count() > before)
+            s.until(lambda: '"raw"' in bench.seen_file.read_text(encoding="utf-8"))
             assert s.stop(child)[0] == 130
         bench.close(session)
         assert not s.listening(port), how
