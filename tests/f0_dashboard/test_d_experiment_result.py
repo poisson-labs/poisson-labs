@@ -136,7 +136,7 @@ def test_a_finished_smokes_row_says_how_its_conversations_ended(dash: Dash, stan
     d.job_for(standin, plan, "done", done=2, result={"kind": "run", "id": smoke["id"], "name": smoke["name"], "sentence": said})
     page = dash.open(f"/{S}/runs", ready="P3")
     _, _, kind, result, *_ = row(page, smoke["name"])
-    assert kind == "one conversation" and result == said, (kind, result)
+    assert kind == "a smoke of 2 conversations" and result == said, (kind, result)
 
 
 def test_a_smoke_with_no_sentence_is_not_said_to_be_no_change(dash: Dash, standin: Standin) -> None:

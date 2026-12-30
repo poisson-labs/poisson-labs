@@ -62,13 +62,15 @@ BY_THE_REFUND = [rule("resolved", "ended", "goal_met"), rule("wrong_refund", "to
 
 def got_worse(standin: Standin, rules: list[dict]) -> tuple[dict, dict]:
     """The model swap made a change that got worse: its refund conversation resolved on the
-    baseline and not after the change, the setup's rules are `rules`, and every kept text is
-    long, as a real prompt is. Gives both rows' documents, to edit in place."""
+    baseline, where no step failed, and not after the change, the setup's rules are `rules`, and
+    every kept text is long, as a real prompt is. Gives both rows' documents, to edit in place."""
     after = d.row_doc(standin, d.SWAP_RUN, d.row_of(standin))
     before = standin.get(f"/runs/{after['pair']['run']}/rows/{after['pair']['row']}")
     assert [s["name"] for s in after["steps"]] == ["greet", "find_order", "policy_check", "refund"], after["steps"]
     assert len(before["steps"]) == PARTS == after["pair"]["first_difference"] and after["error_type"] is None
     before.update(outcome="resolved", error_type=None)
+    for span in before["spans"]:
+        span.update(status="ok", error_type=None)
     alter_prove(standin, lambda prove: cell_of(prove).update(verdict="worse"))
 
     def pairs(body: dict, seen: Any) -> None:

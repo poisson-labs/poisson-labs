@@ -1042,6 +1042,132 @@
     return null;
   }
 
+  /** The calls a model's message ends in, as the server writes a message that makes some: each
+   * `name(arguments)` on a line of its own, after the message's words where it has any. Gives
+   * their names, the last call as it is written, whether the message holds words before them, and
+   * whether each one's arguments are the JSON object a call is sent with. `null` for a message
+   * that does not end so. */
+  function callsAtTheEnd(text) {
+    const lines = text.split("\n");
+    const named = (line) => /^([\w.-]+)\(/.exec(line);
+    const sent = (held) => { try { const one = JSON.parse(held); return !!one && typeof one === "object" && !Array.isArray(one); } catch (e) { return false; } };
+    const readFrom = (from, whole) => {
+      const names = [];
+      let last = "";
+      for (let at = from; at < lines.length;) {
+        const [, name] = named(lines[at]) || [];
+        if (!name) return null;
+        let to = at;
+        for (last = lines[at]; !(last.endsWith(")") && (!whole || last === `${name}()` || sent(last.slice(name.length + 1, -1)))); last += `\n${lines[to]}`) {
+          to += 1;
+          if (!whole || to >= lines.length) return null;
+        }
+        names.push(name);
+        at = to + 1;
+      }
+      return names.length ? { names, last, words: from > 0, whole } : null;
+    };
+    for (const whole of [true, false]) {
+      for (let from = 0; from < lines.length; from += 1) {
+        const found = named(lines[from]) ? readFrom(from, whole) : null;
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  /** Whether a model's message that ends as one with calls does made them: `false` for a reply in
+   * words that only reads so, `null` where nothing on record says. The model's next call says it,
+   * since it is sent what each tool gave back, and a customer's message after a reply. Where no
+   * later call holds the message, what the customer was told says it: the message itself, or
+   * something else. */
+  function madeItsCalls(doc, content, item, body, calls) {
+    const items = ((content && content.items) || []).filter((one) => one && textOfItem(one) !== null);
+    const kindAt = (n) => (((doc && doc.steps) || [])[n] || {}).kind;
+    let next = true;
+    for (const one of items.filter((held) => held.role === "prompt" && Number.isInteger(held.step) && held.step > item.step && kindAt(held.step) === "llm")
+      .sort((x, y) => x.step - y.step)) {
+      const text = textOfItem(one);
+      if (next && /^(tool|function):/.test(text)) return true;
+      next = false;
+      const at = text.lastIndexOf(`${calls.last}\n`);
+      if (at >= 0) return !/^(user|system|developer):/.test(text.slice(at + calls.last.length + 1));
+      if (text.endsWith(calls.last) && !cutShort(one)) return true;
+    }
+    if (!calls.whole) return null;
+    const turns = turnsOf(doc, content);
+    const told = [...toldIn(content)].filter((one) => Number.isInteger(one.step) && turns[one.step] === turns[item.step]);
+    if (told.length) return !told.some((one) => one.span_id === item.span_id && sayTheSame(item, one));
+    // The simulated customer is sent the agent's replies as its own user's messages.
+    const read = items.filter((one) => one.role === "prompt" && !Number.isInteger(one.step)).map((one) => `\n${textOfItem(one)}\n`);
+    if (read.some((text) => text.includes(`\nuser: ${body}\n`))) return false;
+    if (!calls.words) return true;
+    return doc.error_type || doc.outcome === "app_error" ? true : null;
+  }
+
+  /** The names of the tools the agent's model asked for at each step, in order, each as often as it
+   * was asked, read from the conversation's own text: an agent that runs its own tools leaves no
+   * step for one. The simulated customer's calls are no steps, so none of theirs is read. A step's
+   * is `null` where its text was cut or does not say; the whole is `null` with no text or no steps. */
+  function askedAtEachStep(doc, content) {
+    if (!content || !doc || !Array.isArray(doc.steps)) return null;
+    const told = toldIn(content);
+    const role = /^\s*(?:assistant|agent)\s*:\s*/i;
+    return doc.steps.map((step, n) => {
+      if (step.kind !== "llm") return [];
+      const names = [];
+      for (const item of content.items || []) {
+        if (!item || item.step !== n || item.role !== "output" || told.has(item) || textOfItem(item) === null) continue;
+        if (cutShort(item)) return null;
+        for (const message of textOfItem(item).split(/\n(?=(?:assistant|agent): )/)) {
+          const body = message.replace(role, "").trim();
+          const calls = callsAtTheEnd(body);
+          if (!calls) continue;
+          const made = madeItsCalls(doc, content, item, body, calls);
+          if (made) names.push(...calls.names);
+          else if (made === null && calls.whole) return null;
+        }
+      }
+      return names;
+    });
+  }
+
+  /** What a conversation says of its tools, in the page's lines and in the copied text: those that
+   * left a step, else those its model asked for. `asked` says which of the two; `names` is `null`
+   * where neither is on record. */
+  function toolsOf(doc, content) {
+    const called = ((doc && doc.tools_called) || []).map(String);
+    if (called.length) return { asked: false, names: called };
+    const each = askedAtEachStep(doc, content);
+    const names = (each || []).flatMap((one) => one || []);
+    return { asked: names.length > 0, names: names.length || (each && each.every((one) => one !== null)) ? names : null };
+  }
+
+  /** The first step at which the two sides of a change part, or `null`: where the names of their
+   * steps differ or one side has no step (the server's own answer), where one side's step ended in
+   * an error and the other's did not, or where the two models asked for different tools.
+   * The last is known only where both texts were read, and is read only where no tool left a step:
+   * one that did is named by its own step, where the server's answer has the two sides part. */
+  function partingStep(doc, pairDoc, content, pairContent) {
+    const first = doc.pair && Number.isInteger(doc.pair.first_difference) ? doc.pair.first_difference : null;
+    if (!pairDoc) return first;
+    const failed = (held) => {
+      const spans = (held.spans || []).filter((one) => one && typeof one === "object");
+      const own = stepSpans(spans, spans.filter((one) => one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined)).map((one) => one.id));
+      return own.length === (held.steps || []).length ? own.map((n) => spans[n].status === "error") : [];
+    };
+    const ownSteps = [doc, pairDoc].some((held) => (held.tools_called || []).length);
+    const sides = [[doc, content], [pairDoc, pairContent]].map(([held, text]) => ({ failed: failed(held), asked: (!ownSteps && askedAtEachStep(held, text)) || [] }));
+    const both = Math.min((doc.steps || []).length, (pairDoc.steps || []).length);
+    for (let n = 0; n < both && n !== first; n += 1) {
+      const [mine, theirs] = sides;
+      if (n < mine.failed.length && n < theirs.failed.length && mine.failed[n] !== theirs.failed[n]) return n;
+      const [ours, other] = [mine.asked[n], theirs.asked[n]].map((names) => (names ? JSON.stringify([...names].sort()) : null));
+      if (ours !== null && other !== null && ours !== other) return n;
+    }
+    return first;
+  }
+
   /** One side of a pair in one customer turn: the customer's message, the agent's reply in
    * words (its last of that turn) with the step it was written at, and each tool it called in
    * that turn before the reply, with what the tool gave back. `own` is whether the agent's own
@@ -1142,14 +1268,13 @@
   }
 
   /** Where a conversation's address asks its page to open: `?at=decided` at the call that
-   * decided it, else at the first step its two sides differ in; `?step=N` at the N-th step,
+   * decided it, else at `part`, the step its two sides part at; `?step=N` at the N-th step,
    * counted from 1. `null`, the top, for any other address, and where there is no such step. */
-  function landingOf(query, setup, doc) {
+  function landingOf(query, setup, doc, part) {
     if (query.get("at") === "decided") {
       const call = decidingCall(setup, doc);
       if (call !== null) return { step: call, why: "call" };
-      const part = doc.pair ? doc.pair.first_difference : null;
-      return Number.isInteger(part) ? { step: part, why: "part" } : null;
+      return part !== null ? { step: part, why: "part" } : null;
     }
     return /^\d+$/.test(query.get("step") || "") ? { step: Number(query.get("step")) - 1, why: "asked" } : null;
   }
@@ -1661,15 +1786,17 @@
   });
 
   /** A run's kind in words, from its role, or from its plan's or its job's kind where it has no
-   * run yet. An experiment's two runs and a fix check's are each named with their side. */
+   * run yet. An experiment's two runs and a fix check's are each named with their side, and a smoke
+   * with how many conversations it has, where that is known. */
   const KINDS = {
-    arm: "comparison", compare: "comparison", baseline: "baseline", smoke: "one conversation",
+    arm: "comparison", compare: "comparison", baseline: "baseline",
     experiment: "experiment", a: "experiment, side a", b: "experiment, side b",
     fix: "fix check", old: "fix check, the old code", new: "fix check, the change",
     pin: "pin recording", pin_check: "pin check", propose: "setup read", import: "imported result",
   };
 
-  function kindWords(role) {
+  function kindWords(role, conversations) {
+    if (role === "smoke") return conversations === 1 ? "one conversation" : Number.isInteger(conversations) ? `a smoke of ${plural(conversations, "conversation")}` : "a smoke";
     if (Object.prototype.hasOwnProperty.call(KINDS, role)) return KINDS[role];
     if (role === null || role === undefined) return h("span", { class: "notrec", title: "The lab has no record of what kind of run this was." }, "not recorded");
     return "unknown";
@@ -1754,7 +1881,7 @@
     return h("tr", { "data-row": row.name },
       h("td", {}, badge(word, tone)),
       h("td", {}, nameChip),
-      h("td", {}, run ? kindWords(run.role) : kindWords(role)),
+      h("td", {}, kindWords(role, conversations)),
       h("td", {}, result),
       h("td", {}, conversations === null || conversations === undefined ? h("span", { class: "mut" }, "not known") : String(conversations)),
       h("td", {}, job ? durationOf(job) : experimentOf(run) ? h("span", { class: "mut" }, "in the experiment's") : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
@@ -1826,7 +1953,7 @@
         ["cost", "Cost", money(run.cost_usd)],
       ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
-        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
+        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role, run.episodes)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
           : [h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : run.role === "smoke" ? "not read for a change" : "no change")],
         ended ? [h("dt", {}, "Outcome"), h("dd", { "data-piece": "ended" }, ended)] : null,
@@ -2665,7 +2792,13 @@
     const stepAt = doc.ended_at ? steps.map((x) => x.name).lastIndexOf(doc.ended_at) : -1;
 
     const view = { ctx, s, runName, doc, pairDoc, comparison, pairComparison, side, captured, messages: null, textRead: null, timings: null, title, success,
-                   landing: landingOf(r.q, setup, doc) };
+                   opensAt: r.q.get("at") === "decided" || r.q.has("step"), landing: null, part: null };
+    // Where the two sides part, and so where the page opens, is read again once their text is.
+    view.place = (content, pairContent) => {
+      view.part = partingStep(doc, pairDoc, content, pairContent);
+      view.landing = landingOf(r.q, setup, doc, view.part);
+    };
+    view.place(null, null);
     const otherWords = side === "before" ? "After" : "Before";
     const sideLine = side ? h("p", { class: "lead", "data-piece": "side-line", "data-side": side },
       side === "before" ? "This is the Before side: the baseline’s conversation, on the code as it was. " : "This is the After side: the change’s conversation. ",
@@ -2716,7 +2849,8 @@
       });
       own(steps.length);
       if (!steps.length && !between.size) for (const item of ofNoStep(view.content, []).values()) lines.push("written by the agent's own code:", `  ${item.role}: ${textOf(item) || ""}`);
-      lines.push(`Tools called: ${(doc.tools_called || []).join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
+      const tools = toolsOf(doc, view.toolsText || view.content);
+      lines.push(`${tools.asked ? "The model asked for" : "Tools called"}: ${tools.names === null ? "none recorded" : tools.names.join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
       if (!view.content) lines.push("Text was not captured or not read, so this copies steps, tool names and the outcome.");
       PL.copyText(lines.join("\n"));
       const said = h("p", { class: "toast", role: "status" }, view.content ? "Copied this conversation as text." : "Copied its steps, tool names and outcome: its text was not read.");
@@ -2777,16 +2911,17 @@
         ? PL.call(ctx, "GET", `/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}/content`, { content: true }).then(
           (content) => (content && content.captured === false ? null : content), () => null)
         : Promise.resolve(null);
-      view.textRead = Promise.all([mine, theirs, landedText(view)]);
+      view.textRead = Promise.all([mine, theirs, wholeText(view, Promise.all([mine, theirs]))]);
     }
     view.textRead.then(([content, pairContent]) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content, pairContent); });
   }
 
   /** The two sides' text read whole, for a transcript opened at one of its steps: what a tool
-   * gave back is the last of a long prompt, which the transcript's own reading cuts. */
-  async function landedText(view) {
+   * gave back is the last of a long prompt, which the transcript's own reading cuts. So is a call
+   * the last of a long message, so it is read whole too where that reading cut one of a model's. */
+  async function wholeText(view, read) {
     const { ctx, doc } = view;
-    if (!view.landing) return;
+    if (!view.opensAt && !(await read).some((content) => content && (content.items || []).some((item) => item && item.role === "output" && cutShort(item)))) return;
     const whole = (run, row) => PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true, query: { max_bytes: CONTENT_MOST } })
       .then((content) => (content && content.captured === false ? null : content), () => null);
     const [mine, theirs, system] = await Promise.all([whole(view.runName, doc.id), view.side && doc.pair ? whole(doc.pair.run, doc.pair.row) : null,
@@ -2885,7 +3020,10 @@
     box.replaceChildren();
     const steps = doc.steps || [];
     const other = (pairDoc && pairDoc.steps) || [];
-    const first = doc.pair ? doc.pair.first_difference : null;
+    const [mineRead, theirsRead] = view.whole ? [view.whole.mine || content, view.whole.theirs || pairContent] : [content, pairContent];
+    view.toolsText = mineRead;
+    view.place(mineRead, theirsRead);
+    const first = view.part;
     const byStep = itemsByStep(content);
     const theirByStep = itemsByStep(pairContent);
     const turn = (item) => {
@@ -2953,11 +3091,15 @@
       const cells = side === "before" ? [mineCell(i), theirCell(i)] : side === "after" ? [theirCell(i), mineCell(i)] : [mineCell(i), theirCell(i)];
       grid.append(h("div", { class: "st" }, i < most ? `Step ${i + 1}` : ""), ...cells);
     }
-    const called = (held) => ((held.tools_called || []).length ? held.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
-    const sideWords = (label, held) => [h("span", { class: "k" }, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    const named = (tools) => (tools.names === null ? "none recorded" : tools.names.length ? tools.names.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
+    const [mineTools, theirTools] = [toolsOf(doc, mineRead), toolsOf(pairDoc, theirsRead)];
+    const sideWords = (label, held) => {
+      const tools = held === doc ? mineTools : theirTools;
+      return [h("span", { class: "k" }, `${label}: `), tools.asked ? "the model asked for " : "tools called ", named(tools), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    };
     box.append(grid, side
       ? h("p", { class: "pad soft", "data-piece": "sides-ended" }, sideWords("Before", side === "before" ? doc : pairDoc), h("br"), sideWords("After", side === "after" ? doc : pairDoc))
-      : h("p", { class: "pad soft" }, "Tools called: ", called(doc), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
+      : h("p", { class: "pad soft" }, mineTools.asked ? "The model asked for: " : "Tools called: ", named(mineTools), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
     const at = grid.querySelector('[data-marked="true"]');
     if (at) {
       grid.before(landedLine(view.landing, steps[view.landing.step]));
