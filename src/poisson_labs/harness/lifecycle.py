@@ -156,7 +156,7 @@ class AppWrapper:
     VOLATILE_FIELDS: ClassVar[tuple[str, ...]] = ()
     ENV: ClassVar[Mapping[str, str]] = {}
     KEY_VARS: ClassVar[tuple[str, ...]] = ()
-    MODEL: ClassVar[str] = "gpt-4.1-mini"
+    MODEL: ClassVar[str] = "gpt-6-luna"
     #: What names the system in a row: its `[system] id`, the same on every machine.
     SYSTEM_ID: ClassVar[str]
     #: The commit the run read, or None where the code folder is no checkout.
