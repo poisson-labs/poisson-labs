@@ -547,13 +547,14 @@ def test_f5_29_a_ref_is_frozen_and_built_with_keywords() -> None:
 
 
 def test_f5_43_a_verdicts_next_open_and_more() -> None:
-    """F5.43: `next` is `/where {the first scenario that moved}` in the chat
+    """F5.43: `next` is `/where {the first scenario that got worse}` in the chat
     and the same with that scenario's reference in the reference form; `open` is the change's page as a
     route below the system, which the surface completes; `more` is `/stats` in the chat only.
     Where nothing moved, `next` is the plan that measures the next edit, said as that."""
     lab = t.lab()
     prove, _ = _trade()
-    first = next(name for name in d.prove_order(prove) if name in ("refund_request", "lost_bag"))
+    first = "refund_request"
+    assert first in d.prove_order(prove)
     chat = lab.verdict(_comparison(prove))
     assert (chat.next, chat.open, chat.more) == (f"/where {first}", "/changes/3", "/stats")
     ref = lab.verdict(_comparison(prove), names=False)
@@ -564,6 +565,31 @@ def test_f5_43_a_verdicts_next_open_and_more() -> None:
     assert (still.next, still.next_note) == ("/plan compare", "after your next edit")
     assert lab.verdict(_comparison(none), names=False).next == "plan, kind compare"
     assert lab.verdict(_comparison(none)).more == "/stats"
+
+
+def _reversed(prove: dict[str, Any], first: str) -> dict[str, Any]:
+    """The document with this scenario's cells first of every event's."""
+    for event in prove["by_event"].values():
+        event["cells"].sort(key=lambda cell: cell["config"]["scenario"] != first)
+    assert d.prove_order(prove)[0] == first
+    return prove
+
+
+@pytest.mark.parametrize("first", ["lost_bag", "refund_request"])
+def test_f5_43_the_scenario_that_got_worse_is_next_wherever_prove_puts_it(first: str) -> None:
+    """A change that made one scenario worse and another safer: the conversations to read are the
+    worse one's, in the chat's answer and in the coding agent's, whichever Prove wrote first."""
+    lab = t.lab()
+    prove = _reversed(_trade()[0], first)
+    assert lab.verdict(_comparison(prove)).next == "/where refund_request"
+    ref = lab.verdict(_comparison(prove), names=False)
+    written = next(name for name, held in t.refs(ref).items() if held == ("scenario", "refund_request"))
+    assert ref.next == f"where_runs_die for {written}"
+
+
+def test_f5_43_with_none_worse_the_first_that_moved_is_next() -> None:
+    lab = t.lab()
+    assert lab.verdict(_comparison(_safer()[0])).next == "/where lost_bag"
 
 
 def test_f5_43_open_for_a_change_with_no_number() -> None:
