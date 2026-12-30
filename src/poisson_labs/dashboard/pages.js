@@ -1661,15 +1661,17 @@
   });
 
   /** A run's kind in words, from its role, or from its plan's or its job's kind where it has no
-   * run yet. An experiment's two runs and a fix check's are each named with their side. */
+   * run yet. An experiment's two runs and a fix check's are each named with their side, and a smoke
+   * with how many conversations it has, where that is known. */
   const KINDS = {
-    arm: "comparison", compare: "comparison", baseline: "baseline", smoke: "one conversation",
+    arm: "comparison", compare: "comparison", baseline: "baseline",
     experiment: "experiment", a: "experiment, side a", b: "experiment, side b",
     fix: "fix check", old: "fix check, the old code", new: "fix check, the change",
     pin: "pin recording", pin_check: "pin check", propose: "setup read", import: "imported result",
   };
 
-  function kindWords(role) {
+  function kindWords(role, conversations) {
+    if (role === "smoke") return conversations === 1 ? "one conversation" : Number.isInteger(conversations) ? `a smoke of ${plural(conversations, "conversation")}` : "a smoke";
     if (Object.prototype.hasOwnProperty.call(KINDS, role)) return KINDS[role];
     if (role === null || role === undefined) return h("span", { class: "notrec", title: "The lab has no record of what kind of run this was." }, "not recorded");
     return "unknown";
@@ -1754,7 +1756,7 @@
     return h("tr", { "data-row": row.name },
       h("td", {}, badge(word, tone)),
       h("td", {}, nameChip),
-      h("td", {}, run ? kindWords(run.role) : kindWords(role)),
+      h("td", {}, kindWords(role, conversations)),
       h("td", {}, result),
       h("td", {}, conversations === null || conversations === undefined ? h("span", { class: "mut" }, "not known") : String(conversations)),
       h("td", {}, job ? durationOf(job) : experimentOf(run) ? h("span", { class: "mut" }, "in the experiment's") : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
@@ -1826,7 +1828,7 @@
         ["cost", "Cost", money(run.cost_usd)],
       ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
-        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
+        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role, run.episodes)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
           : [h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : run.role === "smoke" ? "not read for a change" : "no change")],
         ended ? [h("dt", {}, "Outcome"), h("dd", { "data-piece": "ended" }, ended)] : null,
