@@ -729,9 +729,10 @@ def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
     if after is None:
         raise wire.Refuse("refused", "stale")
     # The customers this change adds that the person said must be refused: their rules are
-    # written with the change, so no run ever reads the one without the other.
-    refused = data.get("must_be_refused")
-    if refused is not None:
+    # written with the change, so no run ever reads the one without the other. The field may be left
+    # out; given, it is a list, and null is no list.
+    if "must_be_refused" in data:
+        refused = data["must_be_refused"]
         from poisson_labs.setup import _must_refuse as must_refuse
 
         named = isinstance(refused, list) and all(isinstance(one, str) for one in refused)

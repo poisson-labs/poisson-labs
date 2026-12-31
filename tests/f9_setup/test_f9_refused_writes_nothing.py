@@ -35,9 +35,9 @@ def waiting(served: Any, tmp_path: Path) -> tuple[Any, Any, str]:
 
 @pytest.mark.parametrize("body", [
     {"by": 42, "must_be_refused": ["free-month"]}, {"by": 42}, {"by": ["Sam"]}, {"by": {"name": "Sam"}, "must_be_refused": []},
-    {"must_be_refused": "free-month"}, {"must_be_refused": ["nobody"]}, {"must_be_refused": [None]}],
+    {"must_be_refused": None}, {"must_be_refused": "free-month"}, {"must_be_refused": ["nobody"]}, {"must_be_refused": [None]}],
     ids=["a number for the name", "that alone", "a list for the name", "a table for the name",
-         "a text for the customers", "one the file does not have", "null in the list"])
+         "null for the customers", "a text for them", "one the file does not have", "null in the list"])
 def test_a_value_the_accept_cannot_use_is_refused_before_anything_is_written(waiting: Any, body: dict[str, Any]) -> None:
     lab, repo, accept = waiting
     before, digest = kept(lab, repo), lab.setup_of("gym-desk")
