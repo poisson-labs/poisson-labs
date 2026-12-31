@@ -361,15 +361,23 @@ def test_f6_114_a_whole_answer_covers_exactly_what_is_reached_or_not_known(world
 
 @pytest.mark.parametrize("asked", [{}, {"all": False}])
 def test_f6_114_an_answer_that_is_not_whole_covers_every_scenario(worlds: Any, asked: dict[str, Any]) -> None:
-    """F6.114: with the downstream answer not whole, every scenario, asked for the smaller
-    comparison or not: "not known" is never "nothing"."""
+    """F6.114: with the downstream answer not whole, every scenario the baseline ran, asked for the
+    smaller comparison or not: "not known" is never "nothing"."""
     world = worlds(mutate=w.envelope(NONE, whole=False))
     rule, those = world.pc3()
     assert rule == "all", "the fixture's answer was meant not to be the whole answer"
     (made,) = world.mcp(("plan", {"kind": "compare", **asked}))
     doc = made.doc
-    # Every scenario is more than the fixture's baseline holds, so this plan is not ready
-    # (`baseline_differs`): what it covers is held here, and why it is not ready by F6.49.
+    # The fixture's baseline ran four of the eight: those are covered, none left out for its reach,
+    # and the other four are left out as ones the baseline never ran.
+    assert doc["result"] == "planned", doc["not_ready"]
+    plan = world.plan(doc["lists"]["name"])
+    assert plan["covers"] == world.scenarios[:4]
+    assert plan["leaves_out"] == [{"scenario": one, "outcome": "not_in_baseline"} for one in world.scenarios[4:]]
+    assert not any("not seen" in line for line in s.sentences(doc["answer"]))
+    # Every scenario, asked for as such, is more than the baseline holds.
+    (made,) = world.mcp(("plan", {"kind": "compare", "all": True}))
+    doc = made.doc
     assert doc["result"] == "not_ready" and doc["not_ready"]["reason"] == "baseline_differs", doc["not_ready"]
     assert sorted(world.plan(doc["lists"]["name"])["covers"]) == sorted(EIGHT)
     assert doc["lists"]["leaves_out"]["items"] == []
@@ -418,10 +426,11 @@ def test_f6_114_an_explicit_choice_can_leave_unknown_scenarios_out_and_says_so(w
 @pytest.mark.parametrize("smaller", [False, True], ids=["every scenario", "the smaller comparison"])
 def test_f6_114_the_tool_the_chat_and_the_changes_page_cover_the_same(worlds: Any, smaller: bool) -> None:
     """F6.114: the `plan` tool, `/plan compare` and the Changes page's Run simulation give the
-    same covers for one working tree: every scenario, or, where each is asked for the smaller
-    comparison, the rule for which scenarios that one simulates, worked out on the same answer."""
+    same covers for one working tree: every scenario the baseline ran, which is four of the
+    fixture's eight, or, where each is asked for the smaller comparison, the rule for which
+    scenarios that one simulates, worked out on the same answer."""
     world = worlds(mutate=w.envelope(SOME))
-    those = world.pc3()[1] if smaller else list(EIGHT)
+    those = world.pc3()[1] if smaller else world.scenarios[:4]
     asked = {"all": False} if smaller else {}
     before, jobs = {plan["name"] for plan in world.plans()}, [j["name"] for j in world.jobs()]
     tool = smaller_plan(world) if smaller else default_plan(world)
@@ -433,7 +442,9 @@ def test_f6_114_the_tool_the_chat_and_the_changes_page_cover_the_same(worlds: An
     assert set(by) == {"mcp", "chat", "dashboard"}, f"plans were made by {sorted(by)}"
     for who, plan in by.items():
         assert sorted(plan["covers"]) == sorted(those), who
-        # The fixture's baseline ran four of the eight, so a plan of them all waits for a new one.
-        assert plan["job"] is None and (plan["not_ready"] or {}).get("reason") == (None if smaller else "baseline_differs"), who
+        assert plan["job"] is None and plan["not_ready"] is None, who
+        # The four the baseline never ran are each named with that reason, whoever asked.
+        fresh = [one["scenario"] for one in plan["leaves_out"] if one["outcome"] == "not_in_baseline"]
+        assert smaller or sorted(fresh) == sorted(world.scenarios[4:]), who
     assert by["mcp"]["name"] == tool["lists"]["name"]
     assert [j["name"] for j in world.jobs()] == jobs

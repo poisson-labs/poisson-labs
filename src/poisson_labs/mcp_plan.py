@@ -51,8 +51,13 @@ from poisson_labs.words._plan import (
     REGISTERED,
     SAME_AS_BASELINE,
     WAITING,
+    for_reach,
+    never_ran,
+    never_ran_line,
     reach_line,
+    to_compare_it,
 )
+from poisson_labs.words._refs import Names
 
 # --- the fixed texts ------------------------------------------------------------------------------
 
@@ -88,8 +93,8 @@ DESCRIPTIONS = {
         "baseline. It says how many conversations each side simulates and whether both sides use the same ones, "
         "what the run is estimated to cost and its cap, and the smallest change it could catch, each read from Prove's "
         "own dry run. kind is smoke, baseline, compare, fix or experiment. A compare with none of from_node, scenarios and all covers "
-        "every scenario; with all false it covers only the scenarios the working tree's changes reach or whose reach is "
-        "not known. A fix re-runs the scenarios whose "
+        "every scenario the baseline ran, and says which it never ran; with all false it covers only those of them the "
+        "working tree's changes reach or whose reach is not known. A fix re-runs the scenarios whose "
         "conversations did not resolve in failing_from, on the old code and on the working tree's change side by side, "
         "and every scenario on the change against the baseline: give max_mde, the size of drop the person wants it to be "
         "able to see, as a fraction written as text (\"0.10\" is ten points), and only when the person has said one; "
@@ -291,8 +296,9 @@ INPUTS: dict[str, dict[str, Any]] = {
         "from_node": {**_NAME, "description": "For an experiment: only the scenarios that reach this part or whose reach is not known. "
                                                "A comparison from a part covers every scenario."},
         "scenarios": {"type": "array", "items": _TEXT, "description": "These scenarios, by id."},
-        "all": {"type": "boolean", "description": "For compare. Left out or true: every scenario. false: the scenarios the changed files "
-                                                "reach or whose reach is not known."},
+        "all": {"type": "boolean", "description": "For compare. Left out: every scenario the baseline ran. true: every scenario of "
+                                                "poisson.toml, which needs a baseline that ran them all. false: those the baseline ran that "
+                                                "the changed files reach or whose reach is not known."},
         "cap_usd": {"type": "string", "description": "The spending cap, as a money string. Left out: the setup file's cap."},
         "where": {"enum": ["this_machine", "own_cloud", "hosted", "cheapest"], "description": "Where it runs. Left out: this machine."},
         "failing_from": {**_NAME, "description": "For fix: the comparison or run whose conversations did not resolve. Left out: the "
@@ -857,7 +863,11 @@ def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost:
         lines.append(_line("limit", NOT_KNOWN))
     reach = reach_line(plan, way)
     if reach is not None:
-        lines.append(_line("left_out" if plan.get("leaves_out") else "not_seen", reach))
+        lines.append(_line("left_out" if for_reach(plan) else "not_seen", reach))
+    new = never_ran(plan)
+    if new:
+        lines.append(_line("not_in_baseline", never_ran_line(new, Names(False))))
+        lines.append(_line("to_compare_it", to_compare_it(len(new), tool=way == IN_TOOL)))
     behind = _whole_number(plan.get("setup_behind"))
     if behind:
         lines.append(_line("behind", ONE_BEHIND if behind == 1 else BEHIND.format(n=behind), "poisson setup"))

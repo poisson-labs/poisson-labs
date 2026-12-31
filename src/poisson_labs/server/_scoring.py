@@ -13,7 +13,7 @@ scored another way.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +27,14 @@ from ._runner import ACTION
 REASON, NEXT = "baseline_differs", "/plan baseline"
 
 
-def digest(folder: Path, setup_file: Path | None = None, *, commit: str | None = None, export: Path | None = None, pin: bool = False) -> str | None:
+def digest(folder: Path, setup_file: Path | None = None, *, commit: str | None = None, export: Path | None = None, pin: bool = False,
+           without: Collection[str] = ()) -> str | None:
     """The digest of the rules a run of this folder is scored with, or `None` when they cannot be
     read. `setup_file` is the file the run is given, the folder's own when left out; `commit` the one
     whose code it runs, exported to `export` where a job has done so; `pin` puts the pinned date in,
-    as an agent version's has it."""
+    as an agent version's has it; `without` leaves out what is said of these scenarios alone."""
     source = None if commit is None else identities.Commit(commit) if export is None else identities.Export(commit, export)
-    return identities.rules(folder, source=source, setup_file=setup_file, pin=pin)
+    return identities.rules(folder, source=source, setup_file=setup_file, pin=pin, without=without)
 
 
 def of_run(entry: Mapping[str, Any]) -> tuple[str | None, bool]:
@@ -58,9 +59,11 @@ def _named(outcomes: list[str], word: str) -> str:
 
 
 def held_back(lab: Any, folder: Path, baseline: Mapping[str, Any] | None, *, arm: Mapping[str, Any] | None = None,
-              client: str | None = None) -> dict[str, Any] | None:
+              client: str | None = None, left_out: Collection[str] = ()) -> dict[str, Any] | None:
     """What holds a comparison with this baseline back for its scoring, as a plan's `not_ready`, or
-    `None`. `arm` is the change's side, with the commit it runs where it runs one."""
+    `None`. `arm` is the change's side, with the commit it runs where it runs one. `left_out` is the
+    scenarios the comparison leaves out because the baseline never ran them: a rule that names only
+    those scores nothing that is compared, so one that came with them holds nothing back."""
     doc = specs.read(folder / identities.SETUP_NAME)
     entry = next(iter((baseline or {}).get("runs") or []), None)
     if baseline is None or doc is None or not isinstance(entry, Mapping):
@@ -81,7 +84,7 @@ def held_back(lab: Any, folder: Path, baseline: Mapping[str, Any] | None, *, arm
         # and a plan that is not ready would end it as a failure of the change.
         return None
     commit = (arm or {}).get("commit") if (arm or {}).get("kind") == "ref" else None
-    if digest(folder, commit=commit, pin=pin) in (held, None):
+    if digest(folder, commit=commit, pin=pin) in (held, None) or (left_out and digest(folder, commit=commit, pin=pin, without=left_out) == held):
         return None
     return told(said.JUDGE_AT_COMMIT, None) if commit is not None and digest(folder, pin=pin) == held else told(said.RULES)
 

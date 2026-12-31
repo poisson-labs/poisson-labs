@@ -23,8 +23,10 @@ import re
 import shutil
 import threading
 import types
+from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +55,9 @@ from ._approved import setup_digest
 #: The five kinds of arm, each planned and run.
 ARMS = runs.ARMS
 PLAN_KINDS = ("smoke", "baseline", "compare")
+#: Why a plan leaves a scenario out that its baseline never ran: `leaves_out[].outcome`, as
+#: `poisson_labs.words` reads it. The server imports no words when it starts.
+NOT_IN_BASELINE = "not_in_baseline"
 #: The experiment kind contract 1.2 adds, which a plan is made for and this build does not run:
 #: the plan is built and not ready.
 EXPERIMENT = "experiment"
@@ -1018,23 +1023,32 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     # an answer that is not the whole answer covers every scenario, since "not known" is never
     # "nothing". The answer is of the working tree's own edits: a comparison of a commit or of
     # another model is of another change, whose reach was not asked.
-    whole, outcomes, not_seen = False, None, None
+    whole, outcomes, seen = False, None, None
     if kind == "compare" and arm["kind"] == "working_tree":
         tools.overlook(folder)          # a store that an earlier version left is none of those edits
-        whole, outcomes, not_seen = reach(lab, folder)
+        whole, outcomes, seen = reach(lab, folder)
     smaller = kind == "compare" and scenarios is None and every is False
-    if scenarios is None and not whole:
-        # Every scenario is covered, whichever comparison was asked for: none is left out, and
-        # there is no smaller one to offer.
-        not_seen = None
     if scenarios is not None:
         covers = list(scenarios)
     elif smaller and whole and outcomes is not None:
         covers = [s for s in setup.scenarios if outcomes.get(s, "unknown") != "not_seen"]
     else:
         covers = list(setup.scenarios)
-    # What the sweep runs: the plan's own choice, or the comparison's reach when it chose.
-    picked = covers if smaller and whole else scenarios
+    # A comparison that names no scenario, and was not asked for every one, is of those its
+    # baseline ran, where the baseline ran some of them: one it never ran (`fresh`) has nothing to
+    # be compared with. It is left out, and the plan says which it is and why. Asked for by name or
+    # with `all`, it is planned, and the plan asks for a new baseline.
+    baseline = lab.baseline_job(slug)
+    held_scenarios = baseline_scenarios(lab, baseline) if kind == "compare" and baseline is not None else None
+    fresh: list[str] = []
+    if scenarios is None and not every and held_scenarios is not None and any(s in held_scenarios for s in covers):
+        fresh = [s for s in covers if s not in held_scenarios]
+        covers = [s for s in covers if s not in fresh]
+    # Where every scenario is asked for and the answer is not whole, none is left out for its reach,
+    # and there is no smaller comparison to offer.
+    not_seen = seen([s for s in setup.scenarios if s not in fresh]) if seen is not None and (scenarios is not None or whole) else None
+    # What the sweep runs: the plan's own choice, or what the comparison covers when it chose.
+    picked = covers if fresh or (smaller and whole) else scenarios
     # A demo system's one conversation at setup is the one its manifest names.
     # A demo folder whose tree is the person's own edit is run live when its keys are found.
     live = runs.live_edit(folder, arm["kind"] if kind == "compare" or (kind == "smoke" and arm is not None) else None,
@@ -1048,9 +1062,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     has_arm = kind == "compare" or (kind == "smoke" and arm is not None)
 
     keys = key_report(folder, setup)
-    baseline = lab.baseline_job(slug)
     # The same conversations need a baseline whose scenarios hold every one planned.
-    held_scenarios = baseline_scenarios(lab, baseline) if kind == "compare" and baseline is not None else None
     differs = held_scenarios is not None and any(s not in held_scenarios for s in covers)
     # A preview takes no name of the kind's own: the next plan made has the name it would have had.
     name = f"{slug}-{labs.KIND_WORD[kind]}-preview" if preview else lab.next_name(slug, kind)
@@ -1139,7 +1151,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
-        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, client=req.client)) is not None:
+        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, client=req.client,
+                                                                              left_out=fresh)) is not None:
             # Both sides are scored one way, or a difference could come from the scoring.
             not_ready, told = scored["reason"], scored
         elif dry.reason is not None:
@@ -1198,9 +1211,11 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         episodes=episodes, estimate_usd=estimate, estimate_source=source, cap_usd=cap, measure=measure,
         # `covers` is scenario ids, `leaves_out` pairs of a scenario
         # and the change library's word for its reach, `null` where no reach
-        # was worked out. A plan naming no scenarios covers every one, or a comparison's reach.
         covers=covers,
-        leaves_out=[{"scenario": s, "outcome": None if outcomes is None else outcomes.get(s)} for s in setup.scenarios if s not in covers],
+        # was worked out, or `not_in_baseline` for one that is left out because the baseline never
+        # ran it. A plan naming no scenarios covers every one the baseline ran, or a comparison's reach.
+        leaves_out=[{"scenario": s, "outcome": NOT_IN_BASELINE if s in fresh else None if outcomes is None else outcomes.get(s)}
+                    for s in setup.scenarios if s not in covers],
         sweep=sweep, keys=keys, ready=not_ready is None,
         # `next`: for a file nobody accepted, the one command that accepts it.
         # `{reason, sentence, next, names}`, `names` the variables a reason names.
@@ -1262,9 +1277,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     if replicates is not None:
         # And the size it was priced at, whichever way that was found: it is the size the job runs.
         lab.plans[name]["size"] = replicates
-    if smaller:
-        # So is the choice of the smaller comparison: made again, it is still the smaller one.
-        lab.plans[name]["all"] = False
+    if smaller or every:
+        # So is the choice of the smaller comparison, or of every scenario: made again, it is the same one.
+        lab.plans[name]["all"] = every
     lab.save_plan(name)
     if req.key is not None:
         lab.keys[req.key] = {"digest": req.digest, "kind": "plan", "name": name, "made": lab.clock(), "call": req.call}
@@ -1371,11 +1386,12 @@ def not_ready_next(reason: str, name: str) -> str | None:
     return None
 
 
-def reach(lab: labs.Lab, folder: Path) -> tuple[bool, dict[str, str] | None, dict[str, Any] | None]:
+def reach(lab: labs.Lab, folder: Path) -> tuple[bool, dict[str, str] | None, Callable[[list[str]], dict[str, Any] | None] | None]:
     """The downstream layer's answer for the working tree, as a comparison reads it: whether it
     is the whole answer, each scenario's outcome, and what recorded runs did not show
     (`not_seen_of`). An answer the downstream layer does not give is not the whole answer. The
-    outcomes are the document's own: the layer's lists hold forty scenarios at most."""
+    outcomes are the document's own: the layer's lists hold forty scenarios at most. The last is
+    asked with the scenarios its figures are to be of."""
     try:
         f7 = tools.f7()
         found = f7.answer(project=str(folder), setup=None, now=lab.now(),
@@ -1385,7 +1401,8 @@ def reach(lab: labs.Lab, folder: Path) -> tuple[bool, dict[str, str] | None, dic
             return False, None, None
         doc = json.loads(found.envelope)
         outcomes = {str(row["scenario"]): str(row["outcome"]) for row in doc["walk"]["scenarios"]}
-        return bool(found.words.whole), outcomes, f7.not_seen_of(doc)
+        f7.not_seen_of(doc)             # a document without those figures is not the whole answer
+        return bool(found.words.whole), outcomes, partial(f7.not_seen_of, doc)
     except Exception:  # noqa: BLE001 - a reach that cannot be worked out covers every scenario
         return False, None, None
 
@@ -1599,7 +1616,8 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
-    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), client=client)) is not None:
+    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), client=client,
+                                                                              left_out=never_ran(plan.get("leaves_out")) or ())) is not None:
         return scored
     if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read
@@ -1703,9 +1721,10 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         # file is never outlived by the one a plan carried.
         spec.pop("cap_usd", None)
     agents = old.get("cap_from") == caps.AGENT and "cap_usd" in spec and "cap_usd" not in data
-    if old.get("all") is False and "scenarios" not in data:
-        # The smaller comparison made again is the smaller one, unless the request says otherwise.
-        spec["all"] = False
+    if isinstance(old.get("all"), bool) and "scenarios" not in data:
+        # The smaller comparison made again is the smaller one, and one of every scenario is of
+        # every scenario, unless the request says otherwise.
+        spec["all"] = old["all"]
     spec.update(data)
     new = plan_from_file(lab, req, slug, folder, spec)
     if agents:
@@ -1966,6 +1985,8 @@ def comparison_record(lab: labs.Lab, slug: str, folder: Path, held: dict[str, An
                 "conversations": None if after is None else after["episodes"],
                 "cost_usd": None if after is None else after["cost_usd"],
                 "not_run": not_run(plan.get("leaves_out")),
+                # Those of them that were left out because the baseline never ran them.
+                NOT_IN_BASELINE: never_ran(plan.get("leaves_out")),
                 # The conversations the job planned and the
                 # cap it ran under, so a comparison the cap stopped can say how far it got.
                 # A fix job's comparison is of one of its two sides: what that side planned and the
@@ -1994,6 +2015,13 @@ def not_run(leaves_out: Any) -> list[str] | None:
     if not isinstance(leaves_out, list):
         return None
     return [str(one.get("scenario")) if isinstance(one, dict) else str(one) for one in leaves_out]
+
+
+def never_ran(leaves_out: Any) -> list[str] | None:
+    """The scenarios of a plan's `leaves_out` that its baseline never ran, by id."""
+    if not isinstance(leaves_out, list):
+        return None
+    return [str(one.get("scenario")) for one in leaves_out if isinstance(one, dict) and one.get("outcome") == NOT_IN_BASELINE]
 
 
 def planned(job: dict[str, Any], plan: dict[str, Any]) -> int | None:

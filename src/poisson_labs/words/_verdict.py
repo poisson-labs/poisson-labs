@@ -21,6 +21,7 @@ from ._found import OF_A_CHANGE, OF_AN_EDIT, Found, facts, few, found, lines_of,
 from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
+from ._plan import NOT_IN_BASELINE, was_not_compared
 from ._read import count, get, marked, newer_version, reads, unread
 from ._refs import (
     API_CHECK,
@@ -78,7 +79,7 @@ def _ran(comparison: Any) -> str | None:
     return string(get(comparison, "ran"))
 
 
-def _stopped(comparison: Mapping[str, Any], names: bool) -> Answer:
+def _stopped(comparison: Mapping[str, Any], names: bool, write: Names) -> Answer:
     """Stopped by the cap: the word `stopped` and no verdict word anywhere. The
     line needs the conversations planned and the cap, which contract 1.1 does not carry; it is
     printed when the comparison holds them."""
@@ -90,16 +91,19 @@ def _stopped(comparison: Mapping[str, Any], names: bool) -> Answer:
     if done is not None and planned is not None and _money(spent) and _money(cap):
         said = text.STOPPED.format(k=fmt("count", done), N=things(planned, "conversation", "conversations"), spent=_money(spent), cap=_money(cap))
         lines.append(Line(text=said, tool=text.PROVE, about="stopped"))
+    new = [one for one in items(get(tested, NOT_IN_BASELINE)) if isinstance(one, str)]
+    if new:
+        lines.append(Line(text=was_not_compared(new, write), tool=None, about="not_in_baseline"))
     # Which change it was, what was simulated before the cap and who started it are still true
     # of it, and none of them is a verdict.
     measured, measured_names = _measured(comparison)
     for about, said_line in (("measured", measured), ("tested", _tested(comparison)), ("started", started_line(get(comparison, "started")))):
         if said_line is not None:
             lines.append(Line(text=said_line, tool=None, about=about))
-    held = allowed(lines, names=(label, *measured_names))
+    held = allowed(lines, names=(label, *new, *measured_names))
     return Answer(kind="stopped", word="stopped", label=label, lines=tuple(lines), rows=(), next=None, open=change_route(comparison, names),
                   more=None, ran=_ran(comparison),
-                  allowed=Allowed(numbers=held.numbers, verdict_words=(), bounds=(), names=held.names))  # fmt: skip
+                  allowed=Allowed(numbers=held.numbers, verdict_words=(), bounds=(), names=held.names), refs=write.refs)  # fmt: skip
 
 
 def _money(value: Any) -> str | None:
@@ -225,7 +229,7 @@ def change(
         return marked(get(comparison, "not_read"), DIFF)
     ran = _ran(comparison)
     if get(comparison, "stopped") == "cap":
-        return _stopped(comparison, names)
+        return _stopped(comparison, names, Names(names) if write is None else write)
     prove = get(comparison, "prove")
     if not reads(prove, DIFF):
         return unread(prove, DIFF)
@@ -247,13 +251,18 @@ def change(
     lines += lines_of(word, prove, held, write, sides, names=names, than=after, cap=MOVED_CAP)
     if since and lines:
         lines[0] = dataclasses.replace(lines[0], text=since_line(lines[0].text, since, names))
+    # What was not compared stands with what was found, so the one is never read without the other.
+    new = [one for one in items(get(get(comparison, "tested"), NOT_IN_BASELINE)) if isinstance(one, str)]
+    if new:
+        lines.append(Line(text=was_not_compared(new, write), tool=None, about="not_in_baseline"))
     # On a demo system, where Prove says the gate's setting was the one both runs kept: what its
     # design was let through at, on the line after the limit.
     lines = with_limit(lines, word, held, write, beside=let_through_line(comparison), whole=whole)
     # --- what was not run, not compared, and how far the setup was behind
     held_names, said_words, numbers, bounds = facts(prove, held)
+    held_names += new
     not_run = get(get(comparison, "tested"), "not_run")
-    not_run = len(not_run) if isinstance(not_run, (list, tuple)) else count(not_run)
+    not_run = len([one for one in not_run if one not in new]) if isinstance(not_run, (list, tuple)) else count(not_run)
     if not_run:
         lines.append(Line(text=f"{things(not_run, 'scenario', 'scenarios')} {'was' if not_run == 1 else 'were'} not run.", tool=text.PROVE, about="not_run"))
     left_out = [name for name in items(get(prove, "left_out")) if isinstance(name, str)]
@@ -471,7 +480,7 @@ def stats(comparison: Mapping[str, Any], *, names: bool = True) -> Answer:
     """The held numbers of one comparison, printed only when asked: one row per cell of the
     event, in Prove's order, then the test's name and the two runs."""
     if reads(comparison, COMPARISON) and get(comparison, "not_read") is None and get(comparison, "stopped") == "cap":
-        return _stopped(comparison, names)
+        return _stopped(comparison, names, Names(names))
     if not readable(comparison):
         return unreadable(comparison)
     runs = [string(get(get(get(comparison, "runs"), side), "name")) for side in ("before", "after")]
