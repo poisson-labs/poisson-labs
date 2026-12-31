@@ -294,10 +294,12 @@ def hosts_lines(lab: labs.Lab, folder: Path, setup: setups.Setup) -> list[str]:
     return [setups.agreed_sentence(held) for held in setups.hosts_agreed_now(setup, setups.read_hosts_agreed(lab.home, folder))]
 
 
-def live_lines(lab: labs.Lab, folder: Path, setup: setups.Setup, keys: list[dict[str, Any]]) -> list[str]:
-    """The lines every plan of a live run says about its keys: where an agreed row sends one,
-    and the file and line one is read from."""
-    return [*hosts_lines(lab, folder, setup), *key_lines(folder, keys)]
+def live_lines(lab: labs.Lab, folder: Path, setup: setups.Setup, keys: list[dict[str, Any]], arms: Any = (None,)) -> list[str]:
+    """The lines every plan of a live run says about its keys and its price: where an agreed row
+    sends a key, the file and line one is read from, and the price the setup file gives when one
+    of the models its sides (`arms`) call is priced from it."""
+    priced = runs.file_price_line(folder, arms)
+    return [*hosts_lines(lab, folder, setup), *key_lines(folder, keys), *([] if priced is None else [priced])]
 
 
 def agreeing(given: Any, setup: setups.Setup) -> list[dict[str, str]]:
@@ -1150,7 +1152,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             # run could not be held to its cap, as with a declared model that has none.
             not_ready, told = "cannot_price", {
                 "reason": "cannot_price", "next": None, "names": [no_price[0]], "table": runs.lab_version(),
-                "sentence": runs.SENTENCES["cannot_price"].format(name=no_price[0], table=runs.lab_version())}
+                "sentence": runs.cannot_price(folder, no_price[0])}
         elif measure is not None and measure["unmeasured"] and kind != "smoke":
             # No finished conversation prices this side: a smoke of what is not measured comes
             # first. A smoke is that step, so it is never held back for it.
@@ -1176,7 +1178,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             agent = [] if local else [runs.side_models(folder, arm if has_arm else None)[0]]
             held_under = cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, made_at), name,
                                         runs.request_sizes(lab, slug, agent, made_at),
-                                        holds.others(lab, slug, [(folder, arm if has_arm else None)], made_at, covers))
+                                        holds.others(lab, slug, [(folder, arm if has_arm else None)], made_at, covers),
+                                        rows=runs.price_rows(folder))
             if held_under is not None:
                 not_ready, told = "cap_under_hold", held_under
 
@@ -1231,7 +1234,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         if given:
             says.append(runs.AGENT_ENV_LINE.format(names=", ".join(given)))
         if found is not None and not found.replay:
-            says += live_lines(lab, folder, setup, keys)
+            says += live_lines(lab, folder, setup, keys, (arm if has_arm else None,))
         if kind == "baseline" and found is not None and not found.replay and demo is None:
             # A baseline of a tree with uncommitted edits holds them: the plan names the files,
             # so the person sees it before anything starts.
@@ -1309,7 +1312,7 @@ HOLD_LIMIT = ("The cap ${cap} cannot hold one call to {model}: the agent's calls
 
 
 def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str, requests: Any = None,
-                   others: Any = ()) -> dict[str, Any] | None:
+                   others: Any = (), rows: Any = None) -> dict[str, Any] | None:
     """Why a live plan whose cap cannot hold one call is not ready, or `None` when it can.
 
     The job's gateway holds each call's worst case against the cap before it sends it: every
@@ -1324,8 +1327,9 @@ def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str,
     run's other known calls (`_holds.others`): the customer's, the judges' and those the agent
     makes to other models. Of the calls that do not fit, the one held at the most is named, with
     what is held for it and a cap that would fit them all: the hold and the plan's estimate, to
-    the cent above. A model with no price row, or whose row gives no maximum, holds nothing
-    here: the plan cannot know its hold."""
+    the cent above. `rows` are the rows the system's calls are priced at (`runs.price_rows`),
+    the table's alone when none are given. A model with no price row, or whose row gives no
+    maximum, holds nothing here: the plan cannot know its hold."""
     prices = importlib.import_module("poisson_labs.tape._prices")
     try:
         held_to = Decimal(str(cap))
@@ -1337,15 +1341,20 @@ def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str,
     cent = Decimal("0.01")
     agents = dict.fromkeys(one for one in models or () if isinstance(one, str) and one)
     calls = [holds.Call("agent", model, (limits or {}).get(model), (requests or {}).get(model)) for model in agents]
-    held = [(prices.plan_hold(call.model, call.limit, call.request), call) for call in (*calls, *others)]
+    held = [(prices.plan_hold(call.model, call.limit, call.request, rows), call) for call in (*calls, *others)]
     over = [(hold, call) for hold, call in held if hold is not None and held_to < hold]
     if not over:
         return None
     hold, call = max(over, key=lambda one: one[0])       # among equals, the first
     fits = (hold + (planned if planned.is_finite() and planned > 0 else Decimal(0))).quantize(cent, rounding="ROUND_CEILING")
     shown = f"${hold.quantize(cent, rounding='ROUND_CEILING')}"
+    row = prices.price_row(call.model, rows)
     said = holds.HOLD_HARNESS if call.namespace != "agent" else HOLD_LIMIT if call.limit is not None else HOLD_NO_LIMIT
-    tokens = call.limit if call.limit is not None else prices.max_output(prices.price_row(call.model))
+    if said is HOLD_NO_LIMIT and row is not None and row.get("from_file") is True:
+        from poisson_labs.words._stop import MAXIMUM_OUTPUT, TABLE_MAXIMUM
+
+        said = said.replace(MAXIMUM_OUTPUT, TABLE_MAXIMUM)
+    tokens = call.limit if call.limit is not None else prices.max_output(row)
     sentence = said.format(cap=cap, model=call.model, hold=shown, tokens=tokens, fits=fits, whose=holds.WHOSE.get(call.namespace))
     return {"reason": "cap_under_hold", "sentence": sentence, "next": f"poisson approve {name} --cap <amount>", "names": [call.model],
             "held_usd": prices.money(hold), "fits_usd": str(fits), "output_limit": call.limit}
@@ -1608,7 +1617,7 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
     beside = holds.others(lab, slug, [(folder, arm if isinstance(arm, dict) else None) for arm in arms or [None]], plan["created_at"],
                           plan.get("covers"), customer=not (plan.get("pin_of") or {}).get("production"))
     return cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, plan["created_at"]), name,
-                          runs.request_sizes(lab, slug, agents, plan["created_at"]), beside)
+                          runs.request_sizes(lab, slug, agents, plan["created_at"]), beside, rows=runs.price_rows(folder))
 
 
 def looked_again(lab: labs.Lab, plan: dict[str, Any], folder: Path | None, client: str | None, seen: dict[Any, Any] | None = None) -> dict[str, Any]:

@@ -148,7 +148,7 @@ def test_every_sentence_of_the_lab_that_holds_a_flag_is_one_the_tools_put_in_the
         _fix.OLD_SIZE: _fix.OLD_SIZE_REF,
     }
     assert not any(FLAG.search(said) for said in own_words.values())
-    assert not any(FLAG.search(said) for said in (_fix.NEXT_PIN_REF, _fix.NEXT_PLAN_PIN_REF, _fix.NEXT_PLAN_FIX_REF, _text.NEXT_WHOLE_RUN_REF))
+    assert not any(FLAG.search(said) for said in (_fix.NEXT_PIN_REF, _fix.NEXT_PLAN_FIX_REF, _text.NEXT_WHOLE_RUN_REF))
     unseen = {where: text for where, text in sentences_with_a_flag().items()
               if not (COMMAND.fullmatch(text) or text.startswith("/") or text in own_words or where.startswith("mcp_server.py:") and HELP(text))}
     assert unseen == {}, unseen

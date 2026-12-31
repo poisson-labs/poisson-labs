@@ -15,6 +15,10 @@ from typing import Any
 WHOSE = {"agent": "the agent's call", "user": "the simulated customer's call", "judge": "a judge's call"}
 NO_LIMIT = ("Stopped before a call was sent: {call} names no output limit, so {held} has to be held for it, the cost of "
             "the model's maximum output{most}, and {left} was left of the cap{cap}. Set an output limit on that call, or raise the cap.")
+#: What is held for a call that names no limit, to a model priced from the setup file: the lab does
+#: not know that model's own maximum.
+MAXIMUM_OUTPUT = "the model's maximum output"
+TABLE_MAXIMUM = "the most output any of its provider's models in the lab's price table gives"
 LIMIT = ("Stopped before a call was sent: {call} needs {held} held for it at its output limit{limit}, and {left} was left "
          "of the cap{cap}. Lower that limit, or raise the cap.")
 WAITED = " It waited for the run's other calls to settle first."
@@ -62,6 +66,8 @@ def refused_call(refused: Any, cap: Any = None, *, names: bool = True) -> str | 
     limit, most = _count(refused.get("output_limit")), _count(refused.get("max_output_tokens"))
     if limit is None:
         said = NO_LIMIT.format(call=call, held=held, left=left, cap=of_cap, most=f" ({most:,} tokens)" if most is not None else "")
+        if refused.get("max_output_from") == "table":
+            said = said.replace(MAXIMUM_OUTPUT, TABLE_MAXIMUM)
     else:
         said = LIMIT.format(call=call, held=held, left=left, cap=of_cap, limit=f" of {limit:,} tokens")
     return said + (WAITED if refused.get("waited") is True else "")

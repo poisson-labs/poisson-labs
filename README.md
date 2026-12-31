@@ -239,7 +239,7 @@ This release's tests ran against exactly these versions.
 
 | | version |
 |---|---|
-| poisson-graph | 0.2.6 |
+| poisson-graph | 0.2.7 |
 | mcp | 2.4.1 |
 | opentelemetry-api | 1.46.2 |
 | opentelemetry-sdk | 1.46.2 |
@@ -247,10 +247,10 @@ This release's tests ran against exactly these versions.
 | requests | 2.34.2 |
 | openai | 3.76.1 |
 | openinference-instrumentation-openai | 0.1.81 |
-| poisson-prove | 0.7.6 |
-| poisson-trace | 0.7.0 |
+| poisson-prove | 0.7.7 |
+| poisson-trace | 0.7.1 |
 | poisson-tasks | 0.7.1 |
-| poisson-break | 0.3.11 |
+| poisson-break | 0.3.12 |
 | poisson-labs-demo | 0.1.1 |
 | anthropic | 2.25.0 |
 | Python | 3.11, 3.12, 3.13 |

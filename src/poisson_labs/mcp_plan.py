@@ -780,6 +780,8 @@ UNCOMMITTED = ("It runs the working tree, which has uncommitted changes in {file
 SAME_CODE_START = "The baseline ran this same code: "
 #: How a plan's line starts when a coding agent asked for a cap above the setup file's.
 CAP_HELD_START = "The cap asked for, "
+#: How a plan's line starts when the setup file gives the price of the system's model.
+FILE_PRICE_START = "The price of the system's model is poisson.toml's, "
 SAME_CODE = ("The baseline was taken with the uncommitted changes that are still in the working tree, and nothing has changed "
              "since: this comparison would run the same code twice and show no change for them. Tell the person before they "
              "approve: to measure those changes they set them aside, take the baseline again on the last commit, bring them "
@@ -802,6 +804,13 @@ def _cap_held(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     held to the file's: none for any other plan."""
     says = plan.get("says")
     return [_line("cap", said) for said in (says if isinstance(says, list) else []) if isinstance(said, str) and said.startswith(CAP_HELD_START)]
+
+
+def _file_price(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The plan's own line that a model's price is the setup file's, with the price and its date:
+    none for a plan priced from the lab's table."""
+    says = plan.get("says")
+    return [_line("price", said) for said in (says if isinstance(says, list) else []) if isinstance(said, str) and said.startswith(FILE_PRICE_START)]
 
 
 def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost: Mapping[str, Any], catch: Mapping[str, Any],
@@ -834,6 +843,7 @@ def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost:
             lines.append(_line("cost", MEASURED.format(estimate=estimate, date=measured, cap=cap)))
         else:
             lines.append(_line("cost", ESTIMATED.format(estimate=estimate, cap=cap)))
+    lines += _file_price(plan)
     if _recorded(plan):
         lines.append(_line("recorded", RECORDED))
     edited = _uncommitted(plan)

@@ -17,6 +17,9 @@ the reply does not report as read from the cache is billed as a cache write: at 
 A request can also ask for what the table's rates do not cover: a tier its provider bills above
 the standard rates (`billing_tiers`), or work its provider does beyond what the request bounds
 (`provider_tools`). The gateway sends neither.
+
+A setup file may carry the price of the model it requests (`[model.price]`). It is used only for
+that model, and only where the table has no row for it (`rows_for`).
 """
 
 from __future__ import annotations
@@ -94,6 +97,76 @@ def price_row(model: str | None, rows: Iterable[Mapping[str, Any]] | None = None
         if provider is not None and row.get("provider") == provider:
             return row
     return found[0] if found else None
+
+
+def _most(rows: Iterable[Mapping[str, Any]], key: str, base: str) -> Decimal:
+    """The highest multiple any of the rows bills `key` at of its own `base` price; 1 where no
+    row gives one."""
+    found = [Decimal(1)]
+    for row in rows:
+        held, of = row.get(key), row.get(base)
+        if held is not None and of is not None and Decimal(str(of)) > 0:
+            found.append(Decimal(str(held)) / Decimal(str(of)))
+    return max(found)
+
+
+def file_rows(spec: Any, rows: Iterable[Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """The price a setup file gives for the model it requests, as rows of the table: one for each
+    provider a call can be sent to, the setup's own client's first. None for a file with no
+    `[model.price]`, for a model the table has a row for (the table's stands), and for an input
+    or output price of 0, under which nothing would count against a cap. `spec` is the setup's
+    `[model]`.
+
+    The file gives an input, an output and a cached input price. What it gives none for is billed
+    at the highest multiple the table has for that provider, so that no call counts at less than
+    its provider can bill for it: a cache write of each kind, and, for a prompt longer than the
+    shortest any model of the provider is billed more for, every kind. A call that names no output limit is held at
+    the most output any model of the provider gives. `from_file` marks the row."""
+    from poisson_labs.harness.frameworks import FRAMEWORKS
+
+    price, model = getattr(spec, "price", None), getattr(spec, "requested", None)
+    held = table() if rows is None else [dict(row) for row in rows]
+    if price is None or not model or price_row(model, held) is not None or zero_prices(price):
+        return []
+    client = str(getattr(spec, "client", ""))
+    first = str(FRAMEWORKS[client].provider) if client in FRAMEWORKS else client
+    return [_file_row(str(model), price, provider, held) for provider in dict.fromkeys((first, "openai", "anthropic"))]
+
+
+def _file_row(model: str, price: Any, provider: str, held: list[dict[str, Any]]) -> dict[str, Any]:
+    """One provider's row of `file_rows`."""
+    given, out, cached = (Decimal(str(one)) for one in (price.input, price.output, price.cached_input))
+    own = [row for row in held if row.get("provider") == provider]
+    dollars = {"input": given, "output": out, "cache_read": cached}
+    dollars.update({kind: given * _most(own, f"{kind}_usd_per_mtok", "input_usd_per_mtok") for kind in CACHE_KINDS[1:]})
+    made: dict[str, Any] = {"provider": provider, "model": model, "as_of": price.read_on, "from_file": True}
+    above = [row["long_above_tokens"] for row in own if _whole(row, "long_above_tokens")]
+    if above:
+        made["long_above_tokens"] = min(above)
+        dollars["long_input"] = given * _most(own, "long_input_usd_per_mtok", "input_usd_per_mtok")
+        dollars["long_output"] = out * _most(own, "long_output_usd_per_mtok", "output_usd_per_mtok")
+        dollars["long_cache_read"] = cached * _most(own, "long_cache_read_usd_per_mtok", "cache_read_usd_per_mtok")
+        for kind in CACHE_KINDS[1:]:
+            most = max(_most(own, f"long_{kind}_usd_per_mtok", "input_usd_per_mtok") * given, dollars["long_input"], dollars[kind])
+            dollars[f"long_{kind}"] = most
+    made.update({f"{kind}_usd_per_mtok": one for kind, one in dollars.items()})
+    outputs = [row["max_output_tokens"] for row in own if max_output(row) is not None]
+    if outputs:
+        made["max_output_tokens"] = max(outputs)
+    return made
+
+
+def zero_prices(price: Any) -> list[str]:
+    """Which of a setup file's input and output prices are 0: tokens of that kind would never
+    count against a cap, so such a file gives no price."""
+    return [kind for kind in ("input", "output") if not getattr(price, kind, 0) > 0]
+
+
+def rows_for(spec: Any) -> list[dict[str, Any]]:
+    """The rows a system's calls are priced at: the table's, and the setup file's own price for
+    the model it requests where the table has none (`file_rows`)."""
+    held = table()
+    return [*held, *file_rows(spec, held)]
 
 
 def money(amount: Decimal | int | str) -> str:
@@ -680,13 +753,14 @@ def known_calls(jobs: Iterable[tuple[str, str | Path]], *, namespace: str, made_
     return {model: (None if None in named else max(named), sizes.get(model)) for model, named in limits.items()}  # type: ignore[type-var]
 
 
-def plan_hold(model: str | None, limit: int | None, request: int | None = None) -> Decimal | None:
+def plan_hold(model: str | None, limit: int | None, request: int | None = None,
+              rows: Iterable[Mapping[str, Any]] | None = None) -> Decimal | None:
     """What a plan counts as held for one call of the agent's to a model: `worst_case` at the
     output limit its calls are known to name (the model's maximum output with none known), for
     a request of `request` input tokens (the largest the agent's calls are known to have been
     held at; `REQUEST_ALLOWANCE_BYTES` with none known), at the dearest rate the gateway could
     hold it at. `None` for a model with no row, or whose row gives no maximum."""
-    row = price_row(model)
+    row = price_row(model, rows)
     tokens = limit if limit is not None else max_output(row)
     if row is None or tokens is None:
         return None
@@ -719,8 +793,11 @@ def line_cost(line: Mapping[str, Any], rows: Iterable[Mapping[str, Any]] | None 
         if call.get("local") is True:
             continue
         model = call.get("model")
-        row = price_row(model if isinstance(model, str) else None, held)
-        # Every call of a line was sent by the gateway, and is priced as it billed it.
+        # Every call of a line was sent by the gateway, and is priced as it billed it: at the row
+        # of the provider that answered, which its usage shows.
+        used = call.get("usage")
+        route = ("openai" if "prompt_tokens" in used else "anthropic") if isinstance(used, Mapping) else None
+        row = price_row(model if isinstance(model, str) else None, held, provider=route)
         kept = call.get("cache_retention")
         one = cost(call.get("usage"), row, kept if kept in RETENTIONS else "30m")
         if one is None and row is not None and call.get("usage") is None:
@@ -795,7 +872,8 @@ def measure(jobs: Iterable[tuple[str, str | Path]], scenarios: Iterable[str], *,
         # equals only an earlier close takes the place of the one already held.
         if best is None or priced > best[0] or (priced == best[0] and at < best[1]):
             best = (priced, at, {"job": name, "side": line.get("side"), "scenario": scenario, "seed": line.get("seed"),
-                                 "at": line["at"], "commit": line["commit"], "cost_usd": money(priced)})
+                                 "at": line["at"], "commit": line["commit"], "cost_usd": money(priced),
+                                 **_file_priced(line, held)})
     unmeasured = [scenario for scenario in wanted if counts[scenario] == 0]
     whole = not unmeasured and best is not None
     return {"usd_per_rollout": best[2]["cost_usd"] if whole and best is not None else None,
@@ -804,6 +882,18 @@ def measure(jobs: Iterable[tuple[str, str | Path]], scenarios: Iterable[str], *,
                            "costliest_usd": money(dearest[scenario]) if scenario in dearest else None} for scenario in wanted],
             "costliest": best[2] if whole and best is not None else None,
             "oldest_at": oldest, "prices_version": prices_version(), "unmeasured": unmeasured}
+
+
+def _file_priced(line: Mapping[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """`file_price`, for a conversation with a call priced from the setup file: the model, the day
+    its price was read (`None` when the file does not say) and the other models its calls
+    were priced from the table for. Nothing for any other conversation."""
+    called = [price_row(call.get("model"), rows) for call in line.get("calls") or [] if isinstance(call, Mapping) and call.get("local") is not True]
+    own = next((row for row in called if row is not None and row.get("from_file") is True), None)
+    if own is None:
+        return {}
+    others = sorted({str(row["model"]) for row in called if row is not None and row.get("from_file") is not True})
+    return {"file_price": {"model": own["model"], "read_on": own["as_of"], "beside": others}}
 
 
 def _side_lines(jobs: Iterable[tuple[str, str | Path]], wanted: list[str], digests: Mapping[str, str], agent_model: str | None,
@@ -850,11 +940,14 @@ def unpriced(jobs: Iterable[tuple[str, str | Path]], scenarios: Iterable[str], *
 def basis(block: Mapping[str, Any]) -> str | None:
     """The one line that says where a measured figure came from, for the spec's `[cost] basis`:
     how many conversations, the costliest one's date, its commit and its job, and the table's
-    version. `None` for a block that is not measured."""
+    version, with the setup file's own price where a call was priced from it. `None` for a block
+    that is not measured."""
     costliest = block.get("costliest")
     if not isinstance(costliest, Mapping) or block.get("usd_per_rollout") is None:
         return None
     commit = costliest.get("commit")
+    own = costliest.get("file_price")
+    also = f" and of poisson.toml, {'read ' + str(own['read_on']) if own.get('read_on') else 'no date given'}" if isinstance(own, Mapping) else ""
     return (f"measured: costliest of {block.get('conversations')} conversations, {str(costliest.get('at'))[:10]}, "
             f"commit {commit[:7] if isinstance(commit, str) and commit else 'none'}, job {costliest.get('job')}; "
-            f"prices of table {block.get('prices_version')}")[:200]
+            f"prices of table {block.get('prices_version')}{also}")[:200]

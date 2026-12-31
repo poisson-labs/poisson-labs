@@ -374,6 +374,9 @@ class Session:
         self._app = getattr(system, "name", None) or str(system)
         self._system_id = getattr(system, "id", None)
         self._requested = str(setup.model.requested)
+        # The setup's `[model]`: it may carry the price of the model it requests, which the
+        # table may not have (`prices.rows_for`).
+        self._model_table = setup.model
         self._model = str(model) if model else self._requested
         self._swap = self._model if self._model != self._requested else None
         conversation = getattr(setup, "conversation", None)
@@ -711,7 +714,8 @@ class Session:
                 if self.refused_call is None and wanted is not None and self._spent < self._cap:
                     self.refused_call = {
                         "namespace": namespace, "model": model, "output_limit": limit, "max_output_tokens": most,
-                        "held_usd": prices.money(wanted), "left_usd": prices.money(max(left, Decimal(0))), "waited": waited}
+                        "held_usd": prices.money(wanted), "left_usd": prices.money(max(left, Decimal(0))), "waited": waited,
+                        **({"max_output_from": "table"} if row.get("from_file") is True else {})}
                 return None, _refusal("cap", "The call's worst case would pass what is left of the run's spending cap; it was not sent.",
                                       self._cap_stop())
             waited = True
@@ -775,7 +779,7 @@ class Session:
 
         local = namespace == "agent" and self._local is not None
         provider = "anthropic" if path == "v1/messages" else "openai"
-        row = None if local else prices.price_row(model, provider=provider)
+        row = None if local else prices.price_row(model, prices.rows_for(self._model_table), provider=provider)
         # OpenAI's reply does not count its cache writes apart from its prompt tokens: the call is
         # held and billed with its uncached prompt tokens at the write rate of the longest
         # retention it asked, for the whole request or at any part's breakpoint.
@@ -1122,7 +1126,7 @@ class Session:
         were priced at: the arm's on a model arm, the requested model's otherwise (a local arm's
         calls cost nothing and have no row)."""
         assert self._tapes is not None
-        row = prices.price_row(self._requested if self._local is not None else self._model)
+        row = prices.price_row(self._requested if self._local is not None else self._model, prices.rows_for(self._model_table))
         tapes = [{"file": tape.name, "sha256": fmt.sha256_of(tape), "bytes": tape.stat().st_size} for tape in fmt.tapes_in(self._tapes)]
         version = prices.prices_version()
         fmt.write_json(self._tapes / fmt.MANIFEST_NAME, {

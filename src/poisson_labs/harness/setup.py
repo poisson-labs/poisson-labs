@@ -5,8 +5,9 @@ key, with its type, each field named as its TOML key (`async` as `Entry.async_`)
 names no folder and no commit: the code folder is given to the loader, or is the folder the
 file sits in, and the commit is read from that folder when a run is built. `[system]` is a
 table (`name`, `id`, and optionally `version` and `parent`), `[cap]` holds the most one run
-may spend, `[model.price]` may carry the model's price, and every path is relative to the code
-folder. No other schema is read.
+may spend, `[model.price]` may carry the price of the model `requested` names, which a run is
+counted at where the lab's price table has no row for that model, and every path is relative to
+the code folder. No other schema is read.
 
 Two top-level tables are accepted and not read here: `[cloud]`, and `[depends]` with whatever
 it holds. The `Setup` is the same with or without them. Any other top-level name the loader

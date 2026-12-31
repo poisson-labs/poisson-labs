@@ -381,7 +381,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             agents = [runs.side_models(folder, arms[side])[0] for side in SIDES if arms[side]["kind"] != "local"]
             held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name,
                                               runs.request_sizes(lab, slug, agents, stamp),
-                                              holds.others(lab, slug, [(folder, arms[side]) for side in SIDES], stamp, scenarios))
+                                              holds.others(lab, slug, [(folder, arms[side]) for side in SIDES], stamp, scenarios),
+                                              rows=runs.price_rows(folder))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 
@@ -405,7 +406,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         approve_with={"command": f"poisson approve {name}", "url": f"{lab.origin()}/{slug}/runs/{name}"},
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran,
         made_by_name=made_by_name, setup_behind=behind, same_conversations=None,
-        sides=sides, measure=measure, **({"says": lines} if (lines := [*held_to, *calls.live_lines(lab, folder, setup, keys)]) else {}),
+        sides=sides, measure=measure,
+        **({"says": lines} if (lines := [*held_to, *calls.live_lines(lab, folder, setup, keys, [arms[side] for side in SIDES])]) else {}),
         not_seen=not_seen,
         experiment={"arms": arms, "scenarios": list(scenarios), "max_mde": max_mde, "question": question, "replicates": replicates,
                     "commits": commits},
