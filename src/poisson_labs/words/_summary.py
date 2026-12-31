@@ -323,7 +323,7 @@ def summary(report: Mapping[str, Any]) -> str:
     held = found(get(comparison, "prove")) if told is not None and told.word in text.PROVE_VERDICTS else None
     event = None if held is None else held.event
     out.line(PARTS[2])
-    if held is not None and event is not None and held.movers:
+    if held is not None and held.movers:
         # The outcome is named where a scenario moved on another than the comparison's own.
         if any(one.event != event for one in held.told):
             rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.told)]
@@ -341,7 +341,7 @@ def summary(report: Mapping[str, Any]) -> str:
     if held is not None:
         out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel)
                                                    if scenario_of(cell) not in held.moves and not apart(cell)])
-    if held is not None and event is not None:
+    if held is not None:
         said_limit = panel_limit(held.panel)
         if said_limit is not None:
             out.line(spanned(said_limit, names))
