@@ -1,0 +1,17 @@
+{
+  "schema": "poisson_break.candidates/1",
+  "candidates": [
+    {
+      "number": 1,
+      "condition": "tool:lookup_order#1=timeout"
+    },
+    {
+      "number": 2,
+      "condition": "tool:lookup_order#1=rate_limited"
+    },
+    {
+      "number": 3,
+      "condition": "tool:lookup_order#1=error"
+    }
+  ]
+}

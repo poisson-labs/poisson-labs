@@ -43,6 +43,15 @@ tell which agent ran, the run has no version and the record says why. These test
   what runs leave behind are never the agent's files, whatever git says of them: not in the version,
   not in what changed, not in what a run used. A real environment of this Python is made for one test.
 - **The time it takes** (`test_f21_time.py`), on a repository of a few thousand files.
+- **A Break hunt's runs** (`test_f21_hunts.py`). `poisson break hunt`, `confirm`, `recheck` and
+  `rate` hand Break the folder's version as the command begins, and Break writes it on each run it
+  makes: through a save, a kill and Ctrl-C. A target the version does not cover, or trouble of the
+  lab's own, hands over none and never stops the hunt. Any other word of Break's goes through
+  untouched. These hunts are real ones of Break's scripted desk agent, in the world of
+  `tests/f23_hunts`.
+- **When a hunt is handed no version** (`test_f21_hunt_versions.py`). Every file Python runs on the way
+  to the function a hunt calls has to be one of the version's, each package's own among them. With
+  no function to look at there is no version, and `--version` is left to Break.
 
 A test's name starts with the check it holds.
 

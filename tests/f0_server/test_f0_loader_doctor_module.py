@@ -400,7 +400,7 @@ def test_f0_75_the_wheels_requirements_gain_nothing(lab: Lab) -> None:
         "openinference-instrumentation-openai>=0.1.61", "poisson-prove>=0.7.5",
         "poisson-trace>=0.4.0",
         'poisson-tasks>=0.4.5; python_version < "3.14"',
-        "poisson-break>=0.3.1", "poisson-labs-demo==0.1.1",
+        "poisson-break>=0.3.9", "poisson-labs-demo==0.1.1",
     ]  # fmt: skip
 
 

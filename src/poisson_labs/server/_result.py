@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from poisson_labs import __version__
+from poisson_labs.runs import _hunts as hunts
 
+from . import _hunt_rows as of_break
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
@@ -47,7 +49,9 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].pinned_date", "string", "the date the run's conversations ran on", "the run's rows"),
     ("runs[].agent_version", "string or null", "which agent ran: the agent version's digest, 64 lowercase hexadecimal characters. Null for a run with none", "the job that made the run"),
     ("runs[].started_by", "word or null", "the kind of starter: `person`, `scheduler`, `runner` or `action`. Never a person's name or id. Null for a run the lab did not start", "the run's `started`"),
-    ("runs[].hunt", "object", "`stage`: Break's stage, null until Break supplies one", "Break"),
+    ("runs[].hunt", "object", "`stage`: the stage of a Break hunt the run is, `control`, `search`, `shrink`, `confirm`, `reference`, `recheck` or `rate`. Null for any other run. A hunt's run has two keys more, and only a hunt's run has them", "Break"),
+    ("runs[].hunt.mix", "object or null", "in a Break hunt's run only: the mix of conditions the hunt draws from, as `id`, which is its digest, and `kind`: `declared` for one the team wrote, `default` for Break's own. Null for a hunt with none. Under `tool_names: keyed` the digest is written in its keyed form, because it is made from the conditions' names", "Break"),
+    ("runs[].hunt.target", "name or null", "in a Break hunt's run only: the function Break called, as `module:name`. Null when the run's rows do not all name the same one", "Break"),
     ("runs[].manifest", "object", "`t_unit`, `status`, `poisson_prove_version`, `axis_types`, and `declared`: `outcomes`, `steps` and `gates`, each a list of names", "Prove and the setup file"),
     ("runs[].tally", "object", "counts: `rows`, `with_outcome`, `no_outcome`, `timed_out`, `infra`, `other`", "Prove"),
     ("runs[].capture", "object", "`active`, `reason`, `instrument`, `instrumented`. No captured content", "the runtime"),
@@ -67,9 +71,11 @@ FIELDS: tuple[tuple[str, str, str, str], ...] = (
     ("runs[].rows[].cost_usd", "money or null", "the conversation's cost; null until Prove stores it", "Prove"),
     ("runs[].rows[].calls", "list or null", "each call as `tool`, `status` (`ok`, `error` or `unknown`) and `duration_bucket`; no exact time", "the runtime"),
     ("runs[].rows[].tokens", "object or null", "`input` and `output` counts", "the gateway"),
-    ("runs[].rows[].condition", "object or null", "`name` and `changes`, each `surface`, `tool`, `fault`, `call`, `applied`, `applied_call`", "Break"),
-    ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count", "Break"),
-    ("runs[].rows[].selection", "object or null", "`strategy` and `probability`", "Break"),
+    ("runs[].rows[].condition", "object or null", "`name` and `changes`, each `surface`, `tool`, `fault`, `call`, `applied`, `applied_call`. A fault of the team's own is written `own`, and a `call` longer than 128 characters is null; `name` is null then, and under `tool_names: keyed`", "Break"),
+    ("runs[].rows[].failure", "object or null", "`kind` and `signals`: `gave_up`, `retry_storm`, `over_budget`, each a count. A verdict that is none of Break's own is written `own`", "Break"),
+    ("runs[].rows[].selection", "object or null", "`strategy` and `probability`. A strategy of the team's own is written `own`", "Break"),
+    ("runs[].rows[].selection.probability_kind", "word or null", "in a Break hunt's run only: what `probability` is, `each_draw`, `first_draw_no_repeats`, `fixed_order`, `adaptive_step`, `strategy_own` or `not_drawn`. Null where Break does not say", "Break"),
+    ("runs[].rows[].mix", "object or null", "in a Break hunt's run only: how often the row's condition is met under the hunt's mix, as `answer` (`in_mix`, `not_in_mix` or `no_mix`), `weight` and `total`. The last two are whole numbers written as text, and null unless the answer is `in_mix`. Null whole where the condition is not written whole, and where Break does not say", "Break"),
     ("runs[].where", "document or null", "Trace's `poisson-trace.where/1` document, whole, with the run's store named by its path inside the system's folder, or by its folder's name alone when it is kept outside: never by a path of the machine. It names each step by the name the system's code gives it, which is a tool's or an agent's name. Null under `tool_names: keyed`, for a run with no captured steps, for a run none of whose conversations ended in a failure, and when Trace gave no document", "Trace"),
     ("runs[].where_not_read", "object or null", "`reason` and `found`, when `where` is null: `no_failures` (no conversation of the run ended in a failure, so Trace was not asked), `not_captured` (the run has failures and no captured steps), `keyed`, `trace_refused` (Trace gave no document), or `tool_too_new` and `schema` (Trace printed a document this server does not read, `found` its id). Null when `where` holds the document", "the server"),
     ("comparison", "object or null", "present for a comparison", "the comparison"),
@@ -310,6 +316,69 @@ def run_part(lab: Any, folder: Path, setup: setups.Setup, run: dict[str, Any], n
     }
 
 
+#: What a hunt's record names as outcomes, whatever the setup file says: a row's is Break's verdict.
+HUNT_OUTCOMES = {"success": "ok", "failure": ["failed"], "default": None}
+
+
+def hunt_row(row_id: str, row: dict[str, Any], facts: dict[str, Any] | None, names: Names) -> dict[str, Any]:
+    """One row of a hunt's run. `facts` is what Break says of it (`of_break.facts_of`), or `None`, and then
+    each field that Break fills is null."""
+    keyed = names.keyed
+    said: dict[str, Any] = {
+        "row": names.row(row_id) if keyed else row_id, "config_hash": names.cell(row.get("config_hash")) if keyed else row.get("config_hash"),
+        "config": None, "replicate_index": wire.finite(row.get("replicate_index")), "seed": None if keyed else wire.finite(row.get("seed")),
+        "outcome": row.get("outcome") if row.get("outcome") in hunts.OUTCOMES else None,
+        "t": wire.finite(row.get("t")), "horizon": wire.finite(row.get("horizon")),
+        "tools_called": None, "span_kinds": None, "rule": None, "error_type": None, "cost_usd": None,
+        "calls": None, "tokens": None, "condition": None, "failure": None, "selection": None, "mix": None,
+    }
+    if facts is None:
+        return said
+    called, condition = [names.tool(tool) for tool in facts["calls"]], facts["condition"]
+    said.update({
+        "config": {"scenario": names.name(facts["case"])},
+        "tools_called": called,
+        # Break keeps neither how a call ended nor how long it took.
+        "calls": [{"tool": tool, "status": "unknown", "duration_bucket": "unknown"} for tool in called],
+        "condition": {"name": None if keyed else names.name(condition["name"]),
+                      "changes": [{**change, "tool": names.tool(change["tool"])} for change in condition["changes"]]},
+        "failure": facts["failure"], "selection": facts["selection"], "mix": facts["mix"],
+    })
+    return said
+
+
+def hunt_part(lab: Any, setup: setups.Setup, run: dict[str, Any], found: hunts.Found, stored: list[dict[str, Any]],
+              records: list[dict[str, Any] | None], mix: dict[str, Any] | None, names: Names) -> dict[str, Any]:
+    """One run of a Break hunt, as its record holds it. `records` is Break's record of each row of
+    `stored`. Trace is not asked: a hunt captures no steps."""
+    rows = [hunt_row(lab.row_id(found.own, row), row, of_break.facts_of(record), names) for row, record in zip(stored, records, strict=True)]
+    if names.keyed:
+        rows.sort(key=lambda row: row["row"])
+        mix = None if mix is None else {**mix, "id": names.cell(mix["id"])}
+    return {
+        "name": names.own(run["name"]), "role": None, "mode": None, "model": None, "pinned_date": None, "started_by": None,
+        "agent_version": hunts.version_of(records)[0],
+        # The function says which agent the version is of, as the system's own name does: it is never keyed.
+        "hunt": {"stage": found.stage, "target": names.own(hunts.target_of(records)), "mix": mix},
+        "manifest": {"t_unit": names.text(found.manifest.get("t_unit")), "status": names.text(found.manifest.get("status")),
+                     "poisson_prove_version": None, "axis_types": None,
+                     "declared": {"outcomes": list(hunts.OUTCOMES), "steps": [], "gates": []}},
+        "tally": tally_part(tools.tally(str(found.store), found.prove_id)),
+        "capture": {"active": False, "reason": None, "instrument": names.text(setup.get("capture", "instrument")), "instrumented": None},
+        "rows": rows, "where": None, "where_not_read": {"reason": "not_captured", "found": None},
+    }
+
+
+def hunt_read(lab: Any, setup: setups.Setup, found: hunts.Found) -> tuple[list[dict[str, Any]], list[dict[str, Any] | None], dict[str, Any] | None]:
+    """The rows of a hunt's run, Break's record of each and the hunt's mix, or the refusal of its record."""
+    try:
+        hunts.check(found.hunt)
+        stored = lab.hunt_rows(found)
+        return stored, *of_break.asked(found.hunt, stored, mix=True, keys=setup.key_variables())
+    except hunts.NoRecord as no:
+        raise (wire.Refuse("not_found") if no.reason is None else wire.Refuse("refused", no.reason)) from None
+
+
 def setup_part(setup: setups.Setup, names: Names) -> dict[str, Any]:
     rules = setup.table.get("rules") if setup.table is not None else None
     return {
@@ -358,42 +427,47 @@ def pr_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
     return {key: (names.name if key in ("branch", "base_branch") else names.text)(started["pr"].get(key)) for key in PR_KEYS}
 
 
-def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
+def preview(lab: Any, key: str, system: str | None = None, of_hunt: str | None = None) -> dict[str, Any]:
     """The exact result record that would be sent for one record, and nothing is sent (the
     preview call). The record is a comparison, a run, the baseline's run, or a downstream answer
     by its id. With `system`, a system's name or id, it is one of that system's comparisons or
     runs, built from that system's folder, or it is not found: two systems whose folders hold the
-    same runs hold records of one id."""
+    same runs hold records of one id. A run of a Break hunt is found the same way, in Break's own
+    output folder, and its record reads no consent and nothing of whether results are sent. With
+    `of_hunt`, a hunt's name, it is a run of that hunt, or it is not found."""
     from . import _versions as versions
 
     only = lab.system(system)[0] if system is not None else None
-    held = lab.answers.get(key) if only is None else None
+    held = lab.answers.get(key) if only is None and of_hunt is None else None
     if held is not None:
         return {"schema": SCHEMA, "id": lab.result_id(key), "kind": "downstream", "name": None,
                 "install": lab.install, "created_at": held["created_at"], "receipt": receipt(held["receipt"])}
     try:
+        if of_hunt is not None:
+            raise wire.Refuse("not_found")       # no comparison is a hunt's
         slug, made = lab.comparison(key, only, every=True)
         folder = lab.folders()[slug]
         runs = {r["name"]: r for r in lab.runs(slug, folder)}
         wanted = [runs.get(made["comparison"][side]) for side in ("before", "after")]
         described = {"id": lab.comparison_id(slug, made), "name": made["job"]["name"], "created_at": made["job"]["created_at"]}
-        kind, job = "comparison", made["job"]
+        kind, job, hunt = "comparison", made["job"], None
     except wire.Refuse as refused:
         if refused.error != "not_found":
             raise
-        slug, folder, run = lab.run(key, only)
+        slug, folder, run, hunt = lab.run_or_hunts(key, only, of_hunt)
         wanted, made = [run], None
         described = {"id": run["id"], "name": run["name"], "created_at": run["created_at"]}
-        baseline = lab.baseline_job(slug)
+        baseline = lab.baseline_job(slug) if hunt is None else None
         kind = "baseline" if baseline is not None and baseline["runs"][0]["name"] == run["name"] else "run"
-        known = lab.run_names(slug).get(run["prove"]["run_id"])
+        known = lab.run_names(slug).get(run["prove"]["run_id"]) if hunt is None else None
         job = known["held"]["job"] if known else None
     setup = lab.setup_of(folder)
+    stored_hunt, said_hunt, mix = ([], [], None) if hunt is None else hunt_read(lab, setup, hunt)
     names = Names(setup, lab.home, folder)
     present = [run for run in wanted if run is not None]
     # Every row is read before a name is written, so a tool one run called is known in the other's
     # names and in the setup's.
-    rows = [tools.rows(folder, run["prove"]["run_id"]) for run in present]
+    rows = [tools.rows(folder, run["prove"]["run_id"]) for run in present] if hunt is None else [stored_hunt]
     for stored in rows:
         names.learn(stored)
     last = present[-1] if present else None
@@ -411,12 +485,13 @@ def preview(lab: Any, key: str, system: str | None = None) -> dict[str, Any]:
                    "version_source": "declared" if isinstance(version, str) else ("commit" if commit.get("sha") else None)},
         "job": job_part(job, names),
         "pr": pr_part(job, names),
-        "runs": [run_part(lab, folder, setup, run, names, stored, versions.digest_of_run(lab, slug, run)) for run, stored in zip(present, rows, strict=True)],
+        "runs": [run_part(lab, folder, setup, run, names, stored, versions.digest_of_run(lab, slug, run)) for run, stored in zip(present, rows, strict=True)]
+        if hunt is None else [hunt_part(lab, setup, run, hunt, stored_hunt, said_hunt, mix, names)],
         "comparison": None,
-        "setup": setup_part(setup, names),
+        "setup": setup_part(setup, names) if hunt is None else {**setup_part(setup, names), "outcomes": dict(HUNT_OUTCOMES)},
         "receipt": None,
         "consent": [{**line, "system_ids": [names.own(one) for one in line["system_ids"]], "by": names.name(line["by"])}
-                    for line in setups.read_consent(folder)],
+                    for line in (setups.read_consent(folder) if hunt is None else ())],
     }
     if made is not None:
         said = lab.verdict_of(made)
