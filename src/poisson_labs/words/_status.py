@@ -47,6 +47,7 @@ NOTES: Mapping[str, tuple[str, str]] = MappingProxyType({
     "over_month_cap": ("pending", "not run: over this month's cap in poisson.yml. Nothing was spent."),
     "fork": ("pending", "not run: a pull request from a fork runs only when a maintainer starts it."),
     "setup_changed": ("pending", "not run: this pull request edits poisson.toml or a scenario file, so before and after would differ."),
+    "scoring_changed": ("pending", "not run: the scoring rules are not the ones the baseline was scored with. Measure a new baseline. Nothing was spent."),
     "not_paired": ("pending", "no verdict: before and after were not the same conversations."),
     "no_key": ("pending", "not ready: the runner has no {variable}."),
     "not_on_base": ("pending", "not run: poisson.yml is not on the base branch yet. Nothing was spent."),

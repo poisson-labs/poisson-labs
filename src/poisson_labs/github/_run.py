@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from poisson_labs import __version__
+from poisson_labs import _scored as scored
 from poisson_labs import result_file as results
 from poisson_labs import scenario_files
 from poisson_labs import words
@@ -537,6 +538,10 @@ class Run:
         if estimate > run_left:
             self.end(system, Ending("over_cap", "pending", _not_run(
                 "over_cap", measuring_spent, estimate=plan["estimate_usd"], left=run_left, cap=settings.cap_text)))
+            if e.kind == "check" and scored.of_scoring(sentence):
+                # No verdict stands on two ways of scoring, and nothing is wrong with the change.
+                self.end(system, Ending("scoring_changed", "pending", words.status_note("scoring_changed"), refusal=sentence))
+                return
             return
         if estimate > left:
             self.over_month(system, plan["estimate_usd"], left, measuring_spent)
