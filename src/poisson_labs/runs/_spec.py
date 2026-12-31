@@ -61,7 +61,7 @@ def scenario_ids(doc: dict[str, Any]) -> list[str]:
 
 def failures(doc: dict[str, Any]) -> list[str]:
     """The outcomes that are failures: the setup's `[outcomes] failure` in its order, then
-    `app_error`, which every run can end with. These are the events Prove's gate is asked about."""
+    `app_error`, which every run can end with."""
     held = _table(doc, "outcomes").get("failure")
     named = [held] if isinstance(held, str) else [one for one in held if isinstance(one, str)] if isinstance(held, list) else []
     out: list[str] = []
