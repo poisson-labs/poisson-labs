@@ -114,8 +114,8 @@ def _text(amount: Decimal) -> str:
 
 def result_says(job: Mapping[str, Any], note: str) -> str | None:
     """What a finished job says of its results beside them, for the summary: `call_limit`, that
-    conversations were stopped at the limit on their model calls, or `any_answer`, that the results
-    only tell an answer from no answer. `None` when it says nothing of that."""
+    conversations were stopped at the limit on their model calls, `rule_unread`, that a rule on a tool
+    could not be read, or `any_answer`, that the results only tell an answer from no answer. `None` when it says nothing of that."""
     result = job.get("result")
     said = result.get(note) if isinstance(result, dict) else None
     return said if isinstance(said, str) and said else None
@@ -596,7 +596,7 @@ class Run:
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
             line = self.baseline_line(system, lab.get(f"/systems/{slug}/baseline"))
-            for note in ("call_limit", "any_answer"):
+            for note in ("call_limit", "rule_unread", "any_answer"):
                 system.report[note] = result_says(job, note)
             self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
@@ -838,7 +838,7 @@ class Run:
         lab, report, settings = self.lab, system.report, self.settings
         assert lab is not None and settings is not None
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        for note in ("call_limit", "any_answer"):
+        for note in ("call_limit", "rule_unread", "any_answer"):
             report[note] = result_says(job, note)
         name = result.get("name") or job.get("name") or ""
         c = labs.q(name)
@@ -913,7 +913,15 @@ class Run:
         if isinstance(report.get("ran_downstream"), str):
             ran.insert(0, report["ran_downstream"])
         report["ran"] = [self.relative(line, system.path) for line in ran]
-        prove = comparison.get("prove") if isinstance(comparison.get("prove"), dict) else {}
+        prove = comparison.get("prove")
+        if not isinstance(prove, dict):
+            # The server read no document of Prove's: its own sentence says why, and nothing is known
+            # of whether the two sides were the same conversations.
+            sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else None
+            if comparison.get("not_read") is not None:
+                sentence = words.verdict(comparison).lines[0].text
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
         if prove.get("seed_identity_match") is not True:
             self.end(system, Ending("not_paired", "pending", words.status_note("not_paired")))
             return
