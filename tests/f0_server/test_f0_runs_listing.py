@@ -404,6 +404,23 @@ def test_another_prove_on_path_is_asked_for_its_own_list(world: World) -> None:
     assert set(world.listed(folder)) == {"run-a", "run-b"}
 
 
+@pytest.mark.parametrize(("printed", "reason"), [
+    ({"schema": "poisson-prove.runs/2", "items": []}, "tool_too_new"), ({"schema": "poisson-prove.runs/2"}, "tool_too_new"),
+    ({"schema": "poisson-prove.runs/2", "runs": {}}, "tool_too_new"), ({"schema": "poisson-prove.runs/2", "runs": []}, "tool_too_new"),
+    ({"schema": "another.runs/1", "items": []}, "schema"), ({"schema": "poisson-prove.runs/1", "items": []}, "tool_failed"),
+    ({"items": []}, "tool_failed"), ([], "tool_failed")])
+def test_a_list_says_its_version_before_its_body_is_read(world: World, printed: Any, reason: str) -> None:
+    """A newer Prove's list may hold other fields. It is still a newer version's list, and the
+    answer says so, with what to do: it is never told as a command that failed."""
+    folder = world.system()
+    (world.home / "say").write_text(json.dumps(printed), encoding="utf-8")
+    with pytest.raises(world.wire.Refuse) as refused:
+        world.tools.runs_document(folder)
+    assert refused.value.reason == reason
+    if reason == "tool_too_new":
+        assert "poisson-prove" in str(refused.value.sentence) or "Prove" in str(refused.value.sentence)
+
+
 def test_a_changed_environment_is_asked_again(world: World) -> None:
     folder = world.system()
     assert world.listed(folder)

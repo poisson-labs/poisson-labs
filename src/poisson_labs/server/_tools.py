@@ -458,15 +458,18 @@ def _made_from(command: str) -> tuple[Any, ...] | None:
 
 
 def _runs_read(text_and_doc: tuple[str, Any]) -> Any:
-    """A printed `runs/1` as its document, or the refusal for one this version does not read."""
+    """A printed `runs/1` as its document, or the refusal for one this version does not read. The
+    version is read first: what another version holds is not this one's to say."""
     _, doc = text_and_doc
-    if not isinstance(doc, dict) or not isinstance(doc.get("runs"), list):
+    if not isinstance(doc, dict) or not (isinstance(doc.get("schema"), str) or isinstance(doc.get("runs"), list)):
         raise wire.Refuse("unavailable", "tool_failed")
     if doc.get("schema") != RUNS_SCHEMA:
         # A document this version does not know is not read: a newer major of Prove's own is
         # `tool_too_new`, with the sentence that pins Prove back; any other id is `schema`.
         reason, said = unread(doc.get("schema"), RUNS_SCHEMA)
         raise wire.Refuse("unavailable", reason, sentence=said)
+    if not isinstance(doc.get("runs"), list):
+        raise wire.Refuse("unavailable", "tool_failed")
     return doc
 
 
