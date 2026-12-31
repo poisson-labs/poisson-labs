@@ -84,6 +84,16 @@ def refused(outcomes: Any, held: Any) -> list[str] | None:
     return list(by_id)
 
 
+def among(outcomes: Any, held: Any) -> list[str]:
+    """The customers that must be refused of a block that holds rules of a person's own too: those
+    with both rules that read the ending as Poisson writes them, each for that customer alone."""
+    if not isinstance(outcomes, Mapping) or outcomes.get("success") != RESOLVED or not isinstance(held, list):
+        return []
+    named = [one["scenarios"][0] for one in held if isinstance(one, Mapping) and isinstance(one.get("scenarios"), list)
+             and len(one["scenarios"]) == 1 and isinstance(one["scenarios"][0], str)]
+    return [one for one in dict.fromkeys(named) if all(rule in held for rule in rules([one], []))]
+
+
 def naming(lines: list[str], tables: Sequence[toml_text.Table], gone: set[str]) -> list[tuple[toml_text.Table, bool]]:
     """The rules, whoever wrote them, that are for a scenario in `gone`, each with whether it is
     for no other. A rule naming a scenario that is not there is one no run can load."""

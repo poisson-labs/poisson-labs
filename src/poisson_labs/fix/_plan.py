@@ -696,7 +696,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             agents = [models[0]]
             held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name,
                                               runs.request_sizes(lab, slug, agents, stamp),
-                                              holds.others(lab, slug, [(folder, None)], stamp))
+                                              holds.others(lab, slug, [(folder, None)], stamp), rows=runs.price_rows(folder))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 

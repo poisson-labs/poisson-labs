@@ -3,7 +3,8 @@
 A plan of two sides carries `estimate_sources`, one basis a side in the order of its `sides`.
 The page lists them under the estimate, each with its side's name. A plan with no such list (a
 plan of one side) shows none. The page also shows the plan's own line where a coding agent asked
-for a cap above the setup file's and the plan is held to the file's.
+for a cap above the setup file's and the plan is held to the file's, and where the price of the
+system's model is the setup file's.
 """
 
 from __future__ import annotations
@@ -100,3 +101,15 @@ def test_a_plan_held_to_the_files_cap_says_so_on_its_page(dash: Dash, standin: S
     assert shown.count(HELD) == 1 and f"Cap {HELD}" in shown, shown
     page = plan_page(dash, standin, cap_usd="2.00", says=["Another line of the plan's."])
     assert "The cap asked for" not in d.words(page.locator("main").inner_text())
+
+
+PRICED = ("The price of the system's model is poisson.toml's, read 2026-12-30: $2 a million input tokens, $0.50 cached, and $8 a million "
+          "output tokens. Cache writes and very long prompts are counted at the highest rate the lab's price table has for OpenAI.")
+
+
+def test_a_plan_priced_from_the_setup_file_says_so_on_its_page(dash: Dash, standin: Standin) -> None:
+    page = plan_page(dash, standin, says=["Another line of the plan's.", PRICED])
+    shown = d.words(page.locator("main").inner_text())
+    assert shown.count(PRICED) == 1 and f"Price {PRICED}" in shown, shown
+    page = plan_page(dash, standin, says=["Another line of the plan's."])
+    assert "The price of the system's model" not in d.words(page.locator("main").inner_text())

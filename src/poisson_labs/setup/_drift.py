@@ -337,6 +337,8 @@ class _Look:
             parts += [one.text() for one in [*must_refuse.sections(refused, replies), *render.rule_sections(self.found)]]
             self.new_failures = [w for w in want.get("failure") or [] if w not in (have.get("success"), *(have.get("failure") or []))]
             return old, "\n".join(parts), equal
+        if any(one["when"] == "ended" for one in rules):
+            refused = refused or must_refuse.among(have, have_rules)
         new = self._merged_outcomes(run, want, have, rules, have_rules, refused)
         return (old, new, equal) if new is not None else (None, "", equal)
 
@@ -370,8 +372,8 @@ class _Look:
         """The block with the rule of each reply that is gone taken out, one for each new reply put
         in, and the names changed that no rule tells any more; every other line as it is. `None`
         where what a reply counts as would have to be guessed. `refused` are the customers that
-        must be refused of a block that is Poisson's but for a person's comments: each has a
-        rule of its own for a guardrail's reply, a success, as Poisson writes them."""
+        must be refused: each has a rule of its own for a guardrail's reply, a success, as Poisson
+        writes them. A person's rule for one of them stays where it is."""
         failure = have.get("failure") or []
         if not isinstance(failure, list) or not all(isinstance(one, str) for one in failure):
             return None
@@ -380,12 +382,14 @@ class _Look:
             return None                                # a call that became a conversation, in a file a person wrote in
         rows: list[tuple[Any, dict[str, Any], toml_text.Table, str]] = []
         gone: list[str] = []
+        unsaid: set[str] = set()                       # the replies whose rule is taken out
         at = run[0].own_end
         for rule, table in zip(have_rules, run[1:]):
             before, at = toml_text.text_of(self.lines, at, table.start), table.own_end
             word = _reply(rule)
             if word is not None and _told(rule) not in wanted and not self._still_written(word):
                 gone.append(rule["outcome"])
+                unsaid.add(word)
             else:
                 # A rule for some customers alone is no mark of where a rule for every one goes.
                 rows.append((None if "scenarios" in rule else _told(rule), rule, table, before))
@@ -428,12 +432,13 @@ class _Look:
                 if changed[0][1] is None:
                     return None
             text = before + toml_text.set_keys(self.lines, where, changed)
-            if refused and "scenarios" in rule:
-                one = rule["scenarios"][0]
-                if rule["when"] == "result_contains":
+            one = next((one for one in refused if rule.get("scenarios") == [one]), None)
+            if one is not None:
+                _, *for_replies, gave_up = must_refuse.rules([one], [*replies, *unsaid])
+                if rule in for_replies:
                     said[one, rule["value"]] = text    # put back above "it gave up", those the code still gives
                     continue
-                if rule["value"] == "gave_up":
+                if rule == gave_up:
                     for reply, section in zip(replies, must_refuse.sections([one], replies)[1:]):
                         texts.append((None, said.get((one, reply), "\n" + section.text())))
             texts.append((told, text))

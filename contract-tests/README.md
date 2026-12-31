@@ -616,3 +616,8 @@ added, removed or renamed.
   false. A backend with no checkout runs no Trace and changes nothing for the ratio: no test asks it with one.
 - **The harness:** a stand-in cloud that reads back what it holds, so FT6b runs there, and twenty rows
   of planted mistakes and of backends that must pass (`harness/proofs_cloud.py`).
+
+**Version 1.3.12 (2026-12-31) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.7.1 and poisson-prove 0.7.7,
+the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.7) and
+`trace.version` (0.7.1). No other key or value moved.

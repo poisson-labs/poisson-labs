@@ -44,6 +44,9 @@ def _project(tmp_path: Path) -> repos.Repo:
 
 
 def _install(lab: Any, repo: repos.Repo, client: str, *more: str, home: Path) -> Any:
+    # The coding agent is on this machine: its folder is in the home folder.
+    if client in s.SKILL_PATHS:
+        (home / {"claude-code": ".claude", "codex": ".codex", "cursor": ".cursor"}[client]).mkdir(exist_ok=True)
     env = lab.environ({"HOME": str(home)})
     return s.poisson("mcp", "install", "--for", client, "--skill", *more, env=env, cwd=repo.folder)
 

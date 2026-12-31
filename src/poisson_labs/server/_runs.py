@@ -49,6 +49,12 @@ SENTENCES = {
                       "the lab's gateway. Let it read {variable}, or give it no address."),
     "cannot_price": ("The price table (version {table}) holds no price for {name}, so a run could not be held to its cap. "
                      "Name another model."),
+    # The same of the model `[model] requested` names, the one model the setup file can give a price for.
+    "cannot_price_requested": ("The price table (version {table}) holds no price for {name}, so a run could not be held to its cap. "
+                               "Name another model, or give its price under [model.price] in poisson.toml."),
+    # A setup file whose price for that model is 0: nothing would count against the cap.
+    "cannot_price_zero": ("The price table (version {table}) holds no price for {name}, and poisson.toml gives its {kinds} price as 0, "
+                          "so a run could not be held to its cap. Name another model, or give its price under [model.price] in poisson.toml."),
     "setup_invalid": "poisson.toml does not run as it stands: {why}",
     "no_host": "poisson.toml does not run as it stands: it has no [[hosts]] row for {name}, the provider of the model {model}.",
     "bad_adapter": "poisson.toml does not run as it stands: a metric rule names the adapter {name}, and the lab has deepeval and ragas.",
@@ -90,10 +96,68 @@ def lab_version() -> str:
     return str(importlib.import_module("poisson_labs").__version__)
 
 
-def priced(model: str) -> bool:
-    """Whether the lab's one price table holds a row for this model."""
-    table = importlib.import_module("poisson_labs.model").prices()
-    return any(row.get("model") == model for row in table)
+def model_table(folder: Path) -> Any:
+    """The setup file's `[model]` as the harness's loader reads it, or `None` for one that does
+    not load. The rest of the file is not looked at: a file with no cap yet has its price."""
+    from poisson_labs.runs import _spec as specs
+
+    try:
+        return importlib.import_module("poisson_labs.harness.setup")._model(specs.read(folder / files.SETUP_NAME) or {})
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def price_rows(folder: Path) -> list[dict[str, Any]]:
+    """The rows this system's calls are priced at: the table's, and its setup file's own price
+    for the model it requests where the table has none. The gateway of its run reads the same."""
+    return importlib.import_module("poisson_labs.tape._prices").rows_for(model_table(folder))  # type: ignore[no-any-return]
+
+
+def cannot_price(folder: Path, model: str) -> str:
+    """The sentence of a plan held back for a model with no price: what to do about it, which for
+    the model `[model] requested` names is also to give its price in the setup file."""
+    spec = model_table(folder)
+    if spec is None or spec.requested != model:
+        return SENTENCES["cannot_price"].format(name=model, table=lab_version())
+    zero = importlib.import_module("poisson_labs.tape._prices").zero_prices(spec.price) if spec.price is not None else []
+    return SENTENCES["cannot_price_zero" if zero else "cannot_price_requested"].format(name=model, table=lab_version(), kinds=" and ".join(zero))
+
+
+#: What a live plan says when a model it calls is priced from the setup file: the price, the day it
+#: was read, and what the file gives no price for. Its start is fixed, for the surfaces that give it
+#: a row of its own.
+FILE_PRICE_START = "The price of the system's model is poisson.toml's, "
+FILE_PRICE_LINE = (FILE_PRICE_START + "{read}: {input} a million input tokens, {cached} cached, and {output} a million output tokens. "
+                   "Cache writes and very long prompts are counted at the highest rate the lab's price table has for {provider}.")
+
+
+def file_price_line(folder: Path, arms: Any = (None,)) -> str | None:
+    """That line for a plan whose sides run on these arms, or `None` when none of their models is
+    priced from the setup file."""
+    own = next((row for row in price_rows(folder) if row.get("from_file") is True), None)
+    if own is None:
+        return None
+    called: set[str | None] = set()
+    for arm in arms:
+        agent, user, judges = side_models(folder, arm)
+        local = isinstance(arm, dict) and arm.get("kind") == "local"
+        called.update([None if local else agent, user, *judges])
+    if own["model"] not in called:
+        return None
+    from poisson_labs.model import _api as api
+
+    def dollars(kind: str) -> str:
+        text = importlib.import_module("poisson_labs.tape._prices").money(own[f"{kind}_usd_per_mtok"])
+        whole, _, part = text.partition(".")
+        return f"${whole}.{part.ljust(2, '0')}" if part else f"${whole}"
+
+    return FILE_PRICE_LINE.format(read=f"read {own['as_of']}" if own["as_of"] else "with no date given", input=dollars("input"),
+                                  cached=dollars("cache_read"), output=dollars("output"), provider=api.NAMES.get(own["provider"], own["provider"]))
+
+
+def priced(model: str, rows: list[dict[str, Any]]) -> bool:
+    """Whether one of these price rows is this model's."""
+    return any(row.get("model") == model for row in rows)
 
 
 def client_provider(client: str) -> str:
@@ -469,9 +533,10 @@ def look(lab: Any, slug: str, folder: Path, *, kind: str, arm: dict[str, Any] | 
             if missing:
                 found.refuse("no_recording", demos.EDITED, count=missing)
 
+    priced_at = price_rows(folder)
     for _, model in models:
-        if not priced(model):
-            found.refuse("cannot_price", SENTENCES["cannot_price"].format(name=model, table=lab_version()),
+        if not priced(model, priced_at):
+            found.refuse("cannot_price", cannot_price(folder, model),
                          names=[model], table=lab_version())
             break
     if record and not found.replay:
@@ -607,7 +672,7 @@ def measured(lab: Any, slug: str, folder: Path, *, scenarios: list[str] | None, 
     """One side's measure block: its scenarios (those named, in the setup's order, else every
     one), each measured or not by the finished conversations of this system's jobs, of every
     kind and every end, read from their `conversations.jsonl` lines alone and priced at the
-    table as it is now. `held` gives the digests when the side runs another setup than the
+    table, and the setup file's own price, as they are now. `held` gives the digests when the side runs another setup than the
     folder's. It never fails a plan: a job folder that cannot be read gives no line."""
     from poisson_labs.runs import _spec as specs
 
@@ -619,20 +684,21 @@ def measured(lab: Any, slug: str, folder: Path, *, scenarios: list[str] | None, 
             for one in sorted(lab.jobs_of(slug), key=lambda h: (h["job"].get("created_at") or "", h["job"].get("id") or ""))]
     agent, user, judges = models
     return tape.measure(jobs, wanted, digests=digests(folder) if held is None else held, agent_model=agent, user_model=user,  # type: ignore[no-any-return]
-                        judge_model=judges, made_at=made_at, finished=finished or Finished(lab, folder))
+                        judge_model=judges, made_at=made_at, finished=finished or Finished(lab, folder),
+                        rows=price_rows(folder))
 
 
 def unpriced(lab: Any, slug: str, folder: Path, *, scenarios: list[str], made_at: str, models: tuple[str | None, str | None, list[str]],
              held: dict[str, str] | None = None) -> list[str]:
-    """The models this side's conversations of the scenarios given called that the price table
-    holds no row for: an agent may call a model its setup does not declare."""
+    """The models this side's conversations of the scenarios given called that neither the price
+    table nor the setup file prices: an agent may call a model its setup does not declare."""
     prices = importlib.import_module("poisson_labs.tape._prices")
     jobs = [(str(one["job"]["name"]), lab.job_folder(one["job"]["name"]))
             for one in sorted(lab.jobs_of(slug), key=lambda h: (h["job"].get("created_at") or "", h["job"].get("id") or ""))]
     agent, user, judges = models
     try:
         return prices.unpriced(jobs, scenarios, digests=digests(folder) if held is None else held, agent_model=agent,  # type: ignore[no-any-return]
-                               user_model=user, judge_model=judges, made_at=made_at)
+                               user_model=user, judge_model=judges, made_at=made_at, rows=price_rows(folder))
     except Exception:  # noqa: BLE001 - a job folder that cannot be read names no model
         return []
 

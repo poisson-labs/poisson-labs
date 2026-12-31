@@ -679,7 +679,7 @@ def _run(asked: _Asked) -> int:
         plan = _plan(client, top, entry, asked.repair)
 
     skill_state: str | None = None
-    if asked.skill and asked.client in setup_skill.PATHS:
+    if asked.skill and asked.client in setup_skill.PATHS and plan is not None:
         skill_state = setup_skill.state(top, asked.client)
         if skill_state == "different" and not asked.repair:
             shown = "/".join(setup_skill.PATHS[asked.client])
@@ -742,6 +742,7 @@ def _run(asked: _Asked) -> int:
         out.append(
             f"ok  {client.name} was not found on this machine, so no file was written. "
             f'the "{SERVER}" server goes in {client.shown} in this repo, as below.'
+            + (f" the setup skill would go to {'/'.join(setup_skill.PATHS[client.word])}." if asked.skill else "")
         )
     elif plan.did == "already":
         out.append(f'ok  the "{SERVER}" server is already installed for {client.name} in this repo ({client.shown})')

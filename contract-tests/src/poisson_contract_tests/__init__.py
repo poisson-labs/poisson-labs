@@ -169,9 +169,12 @@ or renamed: the `DELETE` of a task set (C39) and of one run (C40). A backend may
 calls and not these, so OT3 and FT124 go by the call and not by its id. OT5 asks for no path that is a
 call of the table, and FT6b asks for a record's preview only where O43 is served. OT46 and OT105 ask
 with a hazard ratio of 1.5 and of 1.7, since a ratio is above 1.
+1.3.12 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.7.1 prints, with poisson-prove 0.7.7, for the same rows. Two values moved,
+`prove.version` (0.7.7) and `trace.version` (0.7.1); no other key or value moved.
 """
 
-__version__ = "1.3.11"
+__version__ = "1.3.12"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"
