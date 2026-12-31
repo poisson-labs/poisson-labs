@@ -169,6 +169,8 @@ NOT_ASKED = "Trace was not asked whether they end at different steps; that needs
 #: the one scenario and gave no comparison.
 TRACE_NOT_COMPARED = "Trace could not compare where this scenario's conversations end on the two sides."
 TRACE_DIFFERENT = "Trace: where they end is different; runs die {direction} in the change than in the baseline (log-rank, p = {p})."
+TRACE_DIFFERENT_LEVEL = ("Trace: where they end is different; the baseline has as many failures as Trace expected, so the counts do not say which way "
+                         "(log-rank, p = {p}).")
 TRACE_NO_DIFFERENCE = "Trace: no significant difference in where they end (p = {p}); it could not have detected a hazard ratio below {hr}."
 TRACE_TOO_SMALL = "Trace: too small to tell where they end; it could not have detected a hazard ratio below {hr}, and {asked} was asked for."
 #: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's test did, or

@@ -40,6 +40,19 @@ def test_a_comparison_that_does_not_say_what_decided_it_keeps_its_words(changed:
     assert [one for one in lines if one.startswith("Trace")] == [line]
 
 
+@pytest.mark.parametrize("said", [d.LATER, "tries still running fail more often in B", d.NO_DIRECTION, None])
+def test_which_way_a_difference_goes_is_the_counts_whatever_the_sentence_says(said: str | None) -> None:
+    held = {**json.loads(KEPT.read_text(encoding="utf-8"))["comparison"], **BY_THE_LIMIT[0][0], "direction": said}
+    assert t.said(_where(doc=d.worse_where(timings_of=_item(), with_compare=held)))[4] == BY_THE_LIMIT[0][1]
+
+
+def test_level_counts_say_that_they_do_not_say_which_way() -> None:
+    held = {**json.loads(KEPT.read_text(encoding="utf-8"))["comparison"], **BY_THE_LIMIT[0][0], "observed_a": 12.0, "expected_a": 12.0}
+    assert t.said(_where(doc=d.worse_where(timings_of=_item(), with_compare=held)))[4] == (
+        "Trace: where they end is different; the baseline has as many failures as Trace expected, so the counts do not say which way "
+        "(log-rank, p = 0.004).")
+
+
 def test_one_with_no_limit_is_still_not_read() -> None:
     """Without a limit there is nothing in such a document for its line to name."""
     held = {**json.loads(KEPT.read_text(encoding="utf-8"))["comparison"], "mde_hazard_ratio": None}

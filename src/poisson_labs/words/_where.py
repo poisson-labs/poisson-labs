@@ -169,11 +169,12 @@ def _trace_line(compare: Any) -> str | None:
     if not _none_or(held, "p", 0, 1):
         return None
     if phrase == "different":
-        direction = string(get(held, "direction")) or ""
-        way = "earlier" if "earlier in B" in direction else "later" if "later in B" in direction else None
+        way = _counted_way(held)
         if way is None or p is None:
             return None
-        return text.TRACE_DIFFERENT.format(direction=way, p=fmt("q", p))
+        if way == text.COUNTS_LEVEL:
+            return text.TRACE_DIFFERENT_LEVEL.format(p=fmt("q", p))
+        return text.TRACE_DIFFERENT.format(direction="earlier" if way == text.FAILS_MORE else "later", p=fmt("q", p))
     if phrase == "no significant difference" and p is not None and ratio is not None:
         return text.TRACE_NO_DIFFERENCE.format(p=fmt("q", p), hr=fmt("ratio", ratio))
     if phrase == "too small to tell" and ratio is not None and asked is not None:
