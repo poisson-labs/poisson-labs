@@ -56,8 +56,9 @@ def source(pin: Mapping[str, Any]) -> str:
     name, function = str(pin["name"]), function_name(pin)
     return (f"# A pinned test made by poisson: {name}, scenario {scenario_shown(pin)}, seed {int(pin['seed'])},\n"
             f"# as it resolved on {commit_shown(pin)} with your change. It replays its recording with no network and\n"
-            "# no key. If your code now asks something the recording does not hold, the test says so;\n"
-            f"# record it again with /plan pin {name}.\n"
+            "# no key. If your code now asks something the recording does not hold, the test fails and cannot\n"
+            "# say whether the conversation still resolves. Run /plan compare to find out what the change did;\n"
+            f"# if the change is what you want, record it again after that with /plan pin {name}.\n"
             "from pathlib import Path\n"
             "\n"
             "from poisson_labs.pinned import check\n"
