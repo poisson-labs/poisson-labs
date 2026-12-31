@@ -29,7 +29,7 @@ from . import _experiment
 from . import _fix
 from . import _verdict
 from ._demo import let_through
-from ._again import could_be_back, open_in
+from ._again import asks_of_earlier, could_be_back, open_in
 from ._any_answer import ANY_ANSWER
 from ._found import found
 from ._stop import all_errored, call_limit, host_refused, refused_call
@@ -105,6 +105,7 @@ __all__ = [
     "ANY_ANSWER",
     "all_errored",
     "call_limit",
+    "asks_of_earlier",
     "could_be_back",
     "host_refused",
     "refused_call",

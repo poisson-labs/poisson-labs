@@ -82,7 +82,23 @@ def test_the_status_says_when_no_success_is_declared() -> None:
     only = comparison("timeout", "worse", error="worse")
     del only["prove"]["by_event"]["timeout"]
     only["prove"]["events"] = ["app_error"]
-    assert words().status_line(only) == "worse; no success outcome declared"
+    assert words().status_line(only) == "worse: 1 of 3 scenarios on app_error (refund-simple 23 → 13 of 24); no success outcome declared"
+    only["prove"]["by_event"]["app_error"] = comparison("timeout")["prove"]["by_event"]["app_error"]
+    only["verdict"] = only["prove"]["verdict"] = "no significant change"
+    assert words().status_line(only) == "no significant change; no success outcome declared"
+
+
+def test_the_summary_names_the_scenario_whose_agent_stopped_with_an_error_more_often() -> None:
+    """With no outcome declared, `app_error` is the only one compared."""
+    only = comparison("timeout", "worse", error="worse")
+    del only["prove"]["by_event"]["timeout"]
+    only["prove"]["events"] = ["app_error"]
+    said = summary_of(only)
+    assert "1 of 3 scenarios got worse on `app_error`" in said and "No scenario moved significantly" not in said, said
+    found, same = said.split(t.PARTS[2], 1)[1].split(t.PARTS[3], 1)
+    assert "| `refund-simple` | `app_error` | 23 of 24 | 13 of 24 | very sure |" in found, found
+    held = [cell["config"]["scenario"] for cell in only["prove"]["by_event"]["app_error"]["cells"]]
+    assert all(f"| `{name}` | " in same for name in held if name != "refund-simple") and "| `refund-simple` | " not in same, same
 
 
 @pytest.mark.parametrize("success", NAMES)

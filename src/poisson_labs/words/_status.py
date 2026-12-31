@@ -215,7 +215,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     held = found(prove)
     # With no success declared the line says so, unless it names the event it counts.
     undeclared = NO_SUCCESS if success_of(prove) is None and word not in text.NAMES_ITS_EVENT else ""
-    if held.event is None:
+    if held.event is None and not held.moves:
         return f"{word}{NO_SUCCESS}" if get(prove, "by_event") else None  # only `app_error` is held
     if not held.scenarios:
         return None
@@ -285,7 +285,7 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
     # Over 140 with the bracket dropped: only an outcome's name can make it so. It is cut to what
     # room is left, and the word, the counts, the limit and `not run` stay whole.
     # Where many outcomes moved, the first of them are said.
-    longest = max(len(" ".join(clean(one).split())) for one in (held.event, *(one.event for one in held.told)))
+    longest = max(len(" ".join(clean(one).split())) for one in (held.event or "", *(one.event for one in held.told)))
     for outcomes in range(max(len(rates), 1), 0, -1):
         for cap in range(longest, 1 if outcomes == 1 else 11, -1):
             said = line(False, cap, outcomes)

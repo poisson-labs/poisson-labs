@@ -361,13 +361,17 @@ def test_f6_98_lists_scenarios_holds_one_item_per_cell_with_proves_own_figures(l
     _, o33 = e.comparison(lab, NEWEST)
     cells = o33["prove"]["by_event"]["resolved"]["cells"]
     items = doc["lists"]["scenarios"]["items"]
-    keys = ("ref", "scenario", "verdict", "before", "after", "how_sure", "q", "limit", "did_not_resolve_on_same_seeds")
+    keys = ("ref", "scenario", "verdict", "before", "after", "how_sure", "q", "limit", "did_not_resolve_on_same_seeds", "counted")
     assert [tuple(item) for item in items] == [keys] * len(cells)
     for item, cell in zip(items, cells, strict=True):
         assert item["scenario"] == cell["config"]["scenario"] and item["verdict"] == cell["verdict"]
         assert item["before"] == {"events": cell["events_a"], "n": cell["n_a"]} and item["after"] == {"events": cell["events_b"], "n": cell["n_b"]}
         assert item["q"] == cell["q"]
         assert item["limit"] == {key: cell[key] for key in ("mde", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note")}
+        # What Prove's verdict counts of the scenario, on any outcome.
+        assert [one["outcome"] for one in item["counted"]] == [
+            event for event, panel in o33["prove"]["by_event"].items() for one in panel["cells"]
+            if one["config"] == cell["config"] and one.get("holm_one_sided", one.get("holm")) is True]
     by_name = {item["scenario"]: item for item in items}
     assert by_name["refund_request"]["how_sure"] == "very sure" and by_name["refund_request"]["ref"] == "scenario 1"
     assert by_name["seat_change"]["how_sure"] is None and by_name["seat_change"]["ref"] is None

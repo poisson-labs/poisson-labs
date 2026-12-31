@@ -146,6 +146,23 @@ def test_the_edit_committed_as_it_was_measured_is_the_same_edit(desk: Any) -> No
     assert "has changed since" not in made.said("/verdict 1")["chat"]
 
 
+def test_a_scenario_mended_in_two_steps_is_back_everywhere(desk: Any) -> None:
+    """Change 1 broke it, change 2 mended half of it and change 3 the rest."""
+    made = desk("1", "2")
+    world = made.lab.world
+    halfway = world.comparisons[SYSTEM][0]
+    whole = json.loads(json.dumps(same.held("2")).replace(f"{SYSTEM}-compare-2", f"{SYSTEM}-compare-3").replace(f"{SYSTEM}-arm-2", f"{SYSTEM}-arm-3"))
+    for event, now in (("resolved", 81), ("unresolved", 101)):
+        for cell in halfway["prove"]["by_event"].get(event, {"cells": []})["cells"]:
+            if cell["config"]["scenario"] == "heating-credit":
+                cell.update(events_b=now, rate_b=now / 182, share_b={"value": now / 182})
+    world.add_comparison(SYSTEM, whole["comparison"], check=whole["check"])
+    for surface, text in made.said("/verdict 2").items():
+        assert "heating-credit is not clearly back: resolved 81 of 182" in text, (surface, text)
+    for surface, text in made.said("/verdict 3").items():
+        assert "heating-credit is back: resolved 147 of 182, as many as the baseline. It was 72 of 182 in change #1." in text, (surface, text)
+
+
 def test_an_older_changes_answer_says_nothing_of_later_edits(desk: Any) -> None:
     """Only the newest change is one the folder can have moved on from."""
     made = desk("1", "2")

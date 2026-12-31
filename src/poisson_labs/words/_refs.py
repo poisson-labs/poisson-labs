@@ -181,12 +181,13 @@ def event_of(prove: Any) -> tuple[str | None, Mapping[str, Any]]:
     return (None, {}) if event is None else (event, panels[event])
 
 
-def undeclared_line(prove: Any, write: Names) -> str | None:
+def undeclared_line(prove: Any, write: Names, *, moved: bool = False) -> str | None:
     """The line that says no success outcome is declared, and which outcome is counted in its
-    place. `None` when one is declared, and for a document that holds no event's figures."""
+    place. `None` when one is declared, and for a document that holds no event's figures. With no
+    outcome but `app_error` there is none to count, unless a scenario `moved` on it."""
     if success_of(prove) is not None or not panels_of(prove):
         return None
-    event, _ = event_of(prove)
+    event = event_of(prove)[0] or (text.APP_ERROR if moved else None)
     return text.NO_SUCCESS_NONE if event is None else text.NO_SUCCESS.format(event=write.outcome(event))
 
 

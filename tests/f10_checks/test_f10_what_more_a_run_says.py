@@ -9,7 +9,7 @@ from typing import Any
 import f10_support as s
 import pytest
 
-from poisson_labs import words
+from poisson_labs import _scored, words
 
 SAID = {"call_limit": words.call_limit(20), "any_answer": words.ANY_ANSWER}
 
@@ -25,6 +25,18 @@ def saying(scene: s.Scene, more: dict[str, Any]) -> None:
         return held
 
     scene.backend._O26 = answered
+
+
+@pytest.mark.parametrize(("tools", "named"), [
+    (["refund_payment"], "`refund_payment`"),
+    (["refund_payment", "cancel_order"], "`refund_payment` and `cancel_order`"),
+    (["a", "[b](http://x)", "<c>"], "`a`, `[b](http://x)` and `<c>`"),
+], ids=["one", "two", "names that are Markdown"])
+def test_the_summary_says_that_a_rule_on_a_tool_could_not_be_read(tools: list[str], named: str) -> None:
+    said = words.summary({"system": "cs-agents", "kind": "baseline", "ending": {"state": "success"}, "rule_unread": _scored.unread(tools)})
+    rule = "The rule on" if len(tools) == 1 else "The rules on"
+    assert f"\n{rule} {named} could not be read: no tool call of this agent was recorded.\n" in said, said
+    assert "could not be read" not in words.summary({"system": "cs-agents", "kind": "baseline", "ending": {"state": "success"}, "rule_unread": None})
 
 
 @pytest.mark.parametrize("kind", ["baseline", "check"])
