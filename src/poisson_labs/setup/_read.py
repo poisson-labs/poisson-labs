@@ -36,6 +36,14 @@ LOOKED_FOR = {
                    "the customer's message"),
     "plays": "persona and goal: what the simulated customer plays",
     "turn_outcomes": "a guardrail tripwire the entry catches and answers with text",
+    "tools": "the names of all the tools given at {lines}, each a function's name or text in the tool's JSON",
+}
+#: What is said of a model call this read saw and could not follow, where no entry is found.
+UNFOLLOWED = {
+    "place": "{where} calls the model, and makes its client in a way this read does not follow. Make the client at the top of the file.",
+    "wrapped": ("{where} calls the model on a client that another call makes or wraps, which this read does not follow. "
+                "Make the client at the top of the file with {client}(...) alone."),
+    "elsewhere": "{where} calls the model from a place this read does not look. Make the call in a function at the top of the file.",
 }
 #: What a conversation's simulated customer can end with, and the outcome each gives: the open
 #: harness's own endings, not read from the repo.
@@ -59,16 +67,32 @@ def named(root: Path) -> str:
     the folder holds one and that name is a slug, so a proposal for a system a person has named
     keeps its name and can be accepted for it; else the folder's name made a slug. Only
     `[system] name` is read from the file here."""
+    name = _table(_written(root), "system").get("name")
+    return name if isinstance(name, str) and NAME.fullmatch(name) else slug(root.name)
+
+
+def _written(root: Path) -> dict[str, Any]:
+    """The folder's own `poisson.toml`, or nothing where there is none that parses."""
     text = listing.read_text(root, SETUP_NAME)
-    if text is not None:
-        try:
-            system = tomllib.loads(text).get("system")
-        except (tomllib.TOMLDecodeError, RecursionError):
-            system = None
-        name = system.get("name") if isinstance(system, dict) else None
-        if isinstance(name, str) and NAME.fullmatch(name):
-            return name
-    return slug(root.name)
+    try:
+        return tomllib.loads(text) if text is not None else {}
+    except (tomllib.TOMLDecodeError, RecursionError):
+        return {}
+
+
+def _table(held: dict[str, Any], name: str) -> dict[str, Any]:
+    table = held.get(name)
+    return table if isinstance(table, dict) else {}
+
+
+def entry_written(root: Path) -> tuple[str | None, list[str]]:
+    """The function the folder's own `poisson.toml` names as its entry, the one a conversation's
+    turns are given to, else the one a call is made of; and the folders it says imports start from."""
+    held = _written(root)
+    name = _table(held, "conversation").get("turn_target", _table(held, "entry").get("target"))
+    roots = _table(held, "entry").get("pythonpath")
+    return name if isinstance(name, str) else None, \
+        [one.rstrip("/") for one in roots if isinstance(one, str)] if isinstance(roots, list) else []
 
 
 def cite(rel: str, line: int) -> str:
@@ -117,11 +141,24 @@ class Read:
     provider: str | None = None
     model: str | None = None
     model_cites: list[str] = field(default_factory=list)
+    #: The environment variables the entry's calls read a model's name from.
+    model_variables: set[str] = field(default_factory=set)
+    #: Whether `model` is only what such a variable falls back to: what runs when nobody chose one.
+    model_default: bool = False
     result_kind: str | None = None
     tools: list[tuple[str, str]] = field(default_factory=list)          # (name, citation)
+    #: The lines that give tools the read could not name all of.
+    tools_unread: list[str] = field(default_factory=list)
+    #: Where no entry is found: the model call seen that was not followed, and what to change there.
+    unfollowed: str | None = None
     providers: list[tuple[str, str]] = field(default_factory=list)      # (provider, citation of the client)
     services: list[tuple[str, str]] = field(default_factory=list)       # (host, citation)
     paths: list[str] = field(default_factory=list)
+    #: Every file of the folder the entry is found to use, the files read in the folder, and those of
+    #: them no path is named for (`_brought`).
+    used: list[str] = field(default_factory=list)
+    listed: tuple[str, ...] = ()
+    apart: set[str] = field(default_factory=set)
     #: The files `paths` names beyond the entry's own and its tools', and the folders named in their
     #: place: `(the path, whether it is a folder, the lines it was read at)`. One outside this
     #: folder, elsewhere in the checkout, starts with `..`.
@@ -155,7 +192,8 @@ class Read:
 
 def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
     """One read of the folder. `entry` names the entry a person chose among several that fit,
-    as `module:function`; a name that is none of them chooses nothing."""
+    as `module:function`, and where it is not given the folder's own `poisson.toml` names it; a
+    name that is none of them chooses nothing."""
     files = listing.listing(folder)
     root = files.folder
     found = Read(root, named(root), files.whole, files.stopped, place=listing.place(root))
@@ -175,9 +213,9 @@ def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
             text = listing.read_text(root, rel)
             if text is not None:
                 scenario_files.append((rel, text))
-    reader = python.read(texts)
     _scenarios(found, scenario_files)
-    _entry(found, reader, entry)
+    reader = _fitting(found, python.read(texts), entry, *entry_written(root))
+    _entry(found, reader)
     _brought(found, reader, files)
     _outcomes(found)
     _recordable(found, reader)
@@ -203,15 +241,42 @@ def _scenarios(found: Read, files: list[tuple[str, str]]) -> None:
 # ---- how the system is called, and its parts
 
 
-def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
+def _fitting(found: Read, reader: Any, chosen: str | None, written: str | None, roots: list[str]) -> Any:
+    """Sets the functions that fit as the entry, and gives the reader they are read with. The first
+    read follows every folder an import of the repo's is held under. One that no file the entry
+    reaches needs may hold a file named like a library, so the files are read again without it.
+    `written` and `roots` are the setup file's own entry and the folders it names: the one its entry
+    is named from is kept."""
+    found.entries = _candidates(found, reader, chosen if chosen is not None else written)
+    if not found.entries:
+        return reader
+
+    def named_from(function: python.Function, folder: str) -> bool:
+        rel = function.module.rel
+        return rel.startswith(folder + "/") and written == f"{python.path_name(rel[len(folder) + 1:])}:{function.name}"
+
+    kept = [folder for folder in roots if any(named_from(function, folder) for function in found.entries)]
+    needed = reader.needed({function.module.rel for function in found.entries}, kept)
+    if needed == reader.roots:
+        return reader
+    again = reader.again(needed)
+    one = found.entries[0] if len(found.entries) == 1 else None
+    entries = _candidates(found, again, f"{python.path_name(one.module.rel)}:{one.name}" if one is not None else chosen)
+    if not entries:
+        return reader
+    found.entries = entries
+    return again
+
+
+def _candidates(found: Read, reader: Any, chosen: str | None) -> list[python.Function]:
     customers = {s.customer for rows in found.groups.values() for s in rows if s.customer}
     tools_named: set[tuple[str, str]] = set()
     candidates = []
     for module in reader.modules.values():
         for function in module.functions.values():
             for call in function.calls:
-                for tool in call.tools:
-                    tools_named.add((module.name, tool))
+                for home, tool in call.tools.named:
+                    tools_named |= {(module.name, tool), (home.name, tool)}
     for module in sorted(reader.modules.values(), key=lambda m: m.rel):
         for function in sorted(module.functions.values(), key=lambda f: f.line):
             if function.calls and not function.is_tool and not function.is_guardrail and function.symbol not in customers \
@@ -222,20 +287,32 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     fits = [function for function in candidates if function.required in (1, 2)]
     if fits:
         candidates = fits
-    # Several fit: the one a person chose is the entry, and the read is of it alone.
-    picked = [function for function in candidates if function.symbol == chosen] if len(candidates) > 1 else []
-    if len(picked) == 1:
-        candidates = picked
-    found.entries = candidates
+    # Several fit: the one a person chose is the entry, and the read is of it alone. Its module may
+    # be named from any folder above it.
+    module, _, name = (chosen or "").partition(":")
+    picked = [one for one in candidates if one.name == name and f".{python.path_name(one.module.rel)}".endswith(f".{module}")] if module else []
+    exact = [one for one in picked if one.symbol == chosen]
+    return exact or (picked if len(picked) == 1 else candidates)
+
+
+def _entry(found: Read, reader: Any) -> None:
+    """How the system is called and its parts, for the functions `_fitting` set; asked for by itself,
+    for every function that fits."""
+    if not found.entries:
+        found.entries = _candidates(found, reader, None)
+    candidates = found.entries
     if len(candidates) == 1:
         found.entry = candidates[0]
         found.entry_kind = {1: "call", 2: "conversation"}.get(candidates[0].required)
     models = []
+    defaults = []
     shapes = set()
     several = False
     for function in candidates:
         for call in function.calls:
             shapes.add(call.shape)
+            reads = [call.model, *[agent.read for _, agent in reader.runs(call)]]
+            found.model_variables |= {one.env for one in reads if one is not None and one.env is not None}
             if call.starts:
                 held, guards = _conversation_models(reader, call)
                 several = several or len(held) > 1
@@ -243,10 +320,14 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
                 for name, cites in guards:
                     found.guardrail_models.setdefault(name, []).extend(cites)
             elif call.model is not None:
-                models.append((call.model[0], [cite(rel, line) for rel, line in call.model[1]]))
+                (models if call.model.env is None else defaults).append((call.model.text, [cite(*one) for one in call.model.cited]))
+    # A model written as text is the one a call runs on. What a variable's default names is asked
+    # for where no call says more.
+    models = models or defaults
     named = list(dict.fromkeys(m for m, _ in models))
     if len(named) == 1:
         found.model = models[0][0]
+        found.model_default = all(_defaults_only(reader, call) for function in candidates for call in function.calls)
         found.model_cites = sorted({c for _, cites in models for c in cites}, key=_cite_order)
     elif several:
         found.models_shown = [(name, sorted({c for m, cites in models if m == name for c in cites}, key=_cite_order)) for name in named]
@@ -256,6 +337,10 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
         found.client = shape
         found.provider = python.BY_SHAPE[shape]["provider"]
     entry = found.entry
+    if not found.entries:
+        calls = [(used.a_test(rel), python.UNFOLLOWED.index(why), rel, line, client) for why, rel, line, client in reader.unfollowed()]
+        for _, why, rel, line, client in sorted(calls)[:1]:
+            found.unfollowed = UNFOLLOWED[python.UNFOLLOWED[why]].format(where=cite(rel, line), client=client)
     if entry is None:
         return
     found.agent_cite = cite(entry.module.rel, entry.line)
@@ -263,30 +348,28 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
     found.result_kind = "dict" if kinds == {"dict"} else "str" if kinds == {"str"} else None
     tools: dict[str, str] = {}
     modules = {entry.module.rel}
-    for call in entry.calls:
-        if call.starts:
-            agents = reader.reached(call)
-            for home, agent in agents:
-                modules.add(home.rel)
-                for name in agent.tools:
-                    where = reader.tool_line(home, name)
-                    if where is not None:
-                        tools.setdefault(name, cite(*where))
-                        modules.add(where[0])
-                    elif agent.tools_line is not None:
-                        tools.setdefault(name, cite(home.rel, agent.tools_line))
-            modules |= {home.rel for home, _ in reader.guards(agents)}
-            continue
-        home = call.agent[0] if call.agent is not None else entry.module
-        for name in call.tools:
+
+    def take(given: python.Tools) -> None:
+        for home, name in given.named:
             where = reader.tool_line(home, name)
             if where is not None:
-                tools.setdefault(name, cite(*where))
                 modules.add(where[0])
-            elif call.tools_line is not None:
-                tools.setdefault(name, cite(home.rel, call.tools_line))
-        if call.agent is not None:
-            modules.add(call.agent[0].rel)
+            tools.setdefault(name, cite(*(where or given.line)))
+        for name, where in given.written:
+            tools.setdefault(name, cite(*where))
+        if given.unread and cite(*given.line) not in found.tools_unread:
+            found.tools_unread.append(cite(*given.line))
+
+    for call in entry.calls:
+        if call.agent is None:
+            take(call.tools)
+            continue
+        agents = reader.reached(call)
+        for home, agent in agents:
+            modules.add(home.rel)
+            take(agent.tools)
+        if call.starts:
+            modules |= {home.rel for home, _ in reader.guards(agents)}
     for function in entry.module.functions.values():
         if function.is_tool and function.name not in tools:
             tools[function.name] = cite(entry.module.rel, function.line)
@@ -304,6 +387,7 @@ def _entry(found: Read, reader: Any, chosen: str | None = None) -> None:
         for host, line in function.http:
             services.setdefault(host, cite(function.module.rel, line))
     found.services = sorted(services.items())
+    found.used = sorted(modules)
     found.paths = sorted({rel.split("/", 1)[0] for rel in modules})
 
 
@@ -345,6 +429,7 @@ def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
             elif found.place and not found.from_top(rel).startswith("../"):
                 far.setdefault(rel, cites)
     own = found.paths
+    found.used, found.listed, found.apart = sorted({*found.used, *held}), files.files, apart
     held = {rel: cites for rel, cites in held.items() if not under(rel, own)}
     beside = listing.beside(root, found.place, [found.from_top(rel) for rel in far]) if far else set()
     for name in _named(sorted(held), files.files, apart):
@@ -353,6 +438,23 @@ def _brought(found: Read, reader: Any, files: listing.Listing) -> None:
         found.brought.append((name, name not in held, list(dict.fromkeys(lines))))
     found.brought += [(rel, False, cites) for rel, cites in sorted(far.items()) if found.from_top(rel) in beside]
     found.paths = sorted([*own, *[name for name, _, _ in found.brought]], key=found.from_top)
+
+
+def beside_others(found: Read, theirs: list[str]) -> list[str]:
+    """`paths` without what other parts declare, `theirs` as counted from the checkout's top. A
+    folder that holds a file of theirs is named by the files in it that the agent uses and no other
+    part has."""
+    out: list[str] = []
+    for one in found.paths if "." not in theirs else []:
+        name = found.from_top(one)
+        if under(name, theirs):
+            continue
+        if not any(under(path, [name]) for path in theirs):
+            out.append(one)
+            continue
+        others = {rel for rel in found.listed if under(rel, [one]) and under(found.from_top(rel), theirs)}
+        out += _named([rel for rel in found.used if under(rel, [one]) and rel not in others], found.listed, found.apart | others)
+    return sorted(dict.fromkeys(out), key=found.from_top)
 
 
 def under(rel: str, paths: list[str]) -> bool:
@@ -421,6 +523,15 @@ def _conversation_models(reader: Any, call: Any) -> tuple[list[tuple[str, list[s
     if len(guard_texts) == 1:
         return [(name, cites + [c for cs in guard_fallbacks.values() for c in cs]) for name, cites in guard_texts.items()], []
     return list((guard_texts or guard_fallbacks).items()), []
+
+
+def _defaults_only(reader: Any, call: Any) -> bool:
+    """Whether the models of a call are each only what an environment variable falls back to. A
+    conversation's are its own agents', and its guardrails' where none of its own names one."""
+    agents = reader.reached(call) if call.starts else []
+    reads = [agent.read for _, agent in agents if agent.read is not None] or \
+        [agent.read for _, agent in reader.guards(agents) if agent.read is not None] if call.starts else [call.model]
+    return all(one is None or one.env is not None for one in reads)
 
 
 def _roots(found: Read, reader: Any) -> None:
@@ -588,7 +699,7 @@ def _keys(found: Read, reader: Any, root: Path, env_files: list[str]) -> None:
         if text is not None:
             names |= set(data.env_names(text))
             del text
-    found.keys = sorted(names - MODEL_NAME_VARIABLES)
+    found.keys = sorted(names - MODEL_NAME_VARIABLES - found.model_variables)
 
 
 # ---- the four blocks' findings, and each decision key's evidence
@@ -604,7 +715,8 @@ def _blocks(found: Read) -> None:
     for function in found.entries:
         system.append(finding("entry", function.symbol, [cite(function.module.rel, function.line)]))
     if not found.entries:
-        missing.append(_not_found("entry"))
+        said = _not_found("entry")
+        missing.append({**said, "looked_for": f"{said['looked_for']}. {found.unfollowed}"} if found.unfollowed else said)
     if found.entry is not None and found.entry_kind is None:
         missing.append(_not_found("entry_kind"))
     elif found.conversation and found.agent_cite:
@@ -624,6 +736,8 @@ def _blocks(found: Read) -> None:
         system.append(finding("result_kind", found.result_kind, [c for c in lines if c]))
     for name, where in found.tools:
         system.append(finding("tool", name, [where]))
+    if found.tools_unread:
+        missing.append({**_not_found("tools"), "looked_for": LOOKED_FOR["tools"].format(lines=", ".join(found.tools_unread))})
     for host, where in found.services:
         system.append(finding("service", host, [where]))
     if found.paths and found.agent_cite:

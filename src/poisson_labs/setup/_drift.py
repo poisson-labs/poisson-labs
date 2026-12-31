@@ -14,7 +14,14 @@ list or a `cites` table is citation-only. The cap is never the subject of a chan
 Two keys hold what a person adds by hand, and a change of them is what the evidence moved, worked
 into what the file holds: the agent's `paths` keep each path that is still there, and the outcomes
 keep each rule and name that is not one of a reply the code no longer gives. Where that would take
-out a comment a person wrote, the change is not placed.
+out a comment a person wrote, the change is not placed. The agent's `tools` are kept too, while the
+code gives some that no read of it can name.
+
+Nothing is proposed that another part of the file already has. The read sees one agent, and a file a
+person wrote may split it into parts, each with its own prompts and tools: a path another part
+declares, a folder that holds one and a tool another part serves would join them again, and an edit
+of one part would reach every part's tools. A model that is only an environment variable's default
+is proposed to a file that names none, and to no other.
 
 One change needs no other evidence than the file: the agent's `paths` named from the setup's own
 folder, where they are counted from the top of the git checkout, and so miss the agent's code.
@@ -124,6 +131,15 @@ class _Look:
         self.current = tomllib.loads(text)
         self.want = tomllib.loads(render.text(found))
         self.lines, self.tables = toml_text.scan(text)
+        #: The tools read that another part of the file serves, and the agent's paths but theirs.
+        self.others_tools: set[str] = set()
+        self.agents_paths = found.paths
+        self._leave_to_others()
+        if found.tools_unread:
+            self._keep_tools()
+        have = self.current.get("model")
+        if found.model_default and isinstance(have, dict) and isinstance(have.get("requested"), str) and "model" in self.want:
+            self.want["model"]["requested"] = have["requested"]
         #: The one line a change of the entry's kind says of a `[sweep]` it left alone, or `None`.
         self.sweep_left: str | None = None
         #: The replies a change of the outcomes counts as failures that the file did not hold.
@@ -436,6 +452,61 @@ class _Look:
         have = (self.current.get("depends") or {}).get(name) if isinstance(self.current.get("depends"), dict) else None
         return want, have if isinstance(have, dict) else {}
 
+    def _leave_to_others(self) -> None:
+        """Takes out of what is proposed for the agent the paths and the tools other parts have."""
+        want, have = self._depends(self.found.agent)
+        parts = self.current.get("depends")
+        others = [part for name, part in parts.items() if name != self.found.agent and isinstance(part, dict)] if isinstance(parts, dict) else []
+
+        def texts(part: dict[str, Any], key: str) -> list[str]:
+            return [one for one in part[key] if isinstance(one, str)] if isinstance(part.get(key), list) else []
+
+        repo = have.get("repo", want.get("repo"))
+        paths = [os.path.normpath(path) for part in others if part.get("repo", repo) == repo for path in texts(part, "paths")]
+        if want and paths:
+            self.agents_paths = reads.beside_others(self.found, paths)
+            want["paths"] = [self.found.from_top(one) for one in self.agents_paths]
+        self.others_tools = {tool for part in others for tool in texts(part, "tools")} - set(texts(have, "tools"))
+        tools = [tool for tool in want.get("tools") or [] if tool not in self.others_tools]
+        if tools != want.get("tools", tools):
+            for key, left in (("tools", tools), ("cites", {name: want["cites"][name] for name in tools})):
+                if left:
+                    want[key] = left
+                else:
+                    del want[key]
+
+    def evidence(self, key: str) -> list[dict[str, Any]]:
+        """The findings shown with a change of a key: those of what is proposed."""
+        out = []
+        for one in self.found.evidence.get(key, []):
+            if one["what"] == "tool" and one["value"] in self.others_tools:
+                continue
+            if key == "agent.paths" and one["what"] == "paths":
+                one = {**one, "value": self.agents_paths}
+            elif key == "agent.paths" and one["value"] not in self.agents_paths:
+                continue
+            out.append(one)
+        return out
+
+    def _keep_tools(self) -> None:
+        """The agent's tools as the file names them, with the ones read that it does not. Some that
+        the code gives were not read, so one the file names may be one of those."""
+        want, have = self._depends(self.found.agent)
+        named = [one for one in have.get("tools") or [] if isinstance(one, str)] if isinstance(have.get("tools"), list) else []
+        cites = {k: v for k, v in have["cites"].items() if isinstance(v, dict)} if isinstance(have.get("cites"), dict) else {}
+        read = want.get("tools") or []
+        if want and named:
+            want["tools"] = [*named, *[one for one in read if one not in named]]
+            want["cites"] = {name: want["cites"][name] if name in read else cites[name] for name in want["tools"] if name in read or name in cites}
+
+    def _sections(self, name: str) -> list[render.Section]:
+        """One `[depends]` table and its `cites` as the evidence would write them."""
+        want, _ = self._depends(name)
+        path = render.join_path("depends", name)
+        out = [render.Section(path, "system", lines=[(k, v, None) for k, v in want.items() if k != "cites"])]
+        return out + [render.Section(render.join_path("depends", name, "cites", one), "system", lines=[(k, v, None) for k, v in held.items()])
+                      for one, held in (want.get("cites") or {}).items()]
+
     def _is_there(self, name: str) -> bool:
         """Whether a path counted from the checkout's top is a file, or a folder that holds one.
         What Python or an editor leaves of a folder that moved is not one."""
@@ -503,14 +574,13 @@ class _Look:
         cites_equal = have.get("cited") == want.get("cited") and (have.get("cites") or {}) == (want.get("cites") or {})
         path = render.join_path("depends", name)
         found = toml_text.find(self.tables, path, array=False)
-        built = [s for s in render.depends_sections(self.found) if s.path == path or s.path.startswith(path + ".")]
         if not have:
             anchor = [t for t in self.tables if t.path and t.path.startswith("depends.")] or toml_text.find(self.tables, "sweep")
             if not anchor:
                 return None, "", equal, cites_equal
             last = anchor[-1]
             old = toml_text.text_of(self.lines, last.start, last.own_end)
-            return old, old + "\n" + "\n".join(s.text() for s in built), equal, cites_equal
+            return old, old + "\n" + "\n".join(s.text() for s in self._sections(name)), equal, cites_equal
         if len(found) != 1:
             return None, "", equal, cites_equal
         index = self.tables.index(found[0])
@@ -527,9 +597,8 @@ class _Look:
             changed = [(k, v) for k, v in want.items() if k not in ("cites", *(["paths"] if name == self.found.agent else []))
                        and have.get(k) != v]
         parts = [toml_text.set_keys(self.lines, run[0], changed)]
-        subtables = [s for s in built if s.path != path]
         if (have.get("cites") or {}) != (want.get("cites") or {}) or len(run) > 1:
-            parts += [s.text() for s in subtables]
+            parts += [s.text() for s in self._sections(name)[1:]]
         else:
             parts += [toml_text.text_of(self.lines, t.start, t.own_end) for t in run[1:]]
         return self.span(run[0], run[-1]), "\n".join(parts), equal, cites_equal
@@ -566,7 +635,7 @@ def _sentence(key: str, look: _Look, citation_only: bool) -> str:
     if key == f"depends.{found.agent}":
         _, have = look._depends(found.agent)
         named = set(have.get("tools") or [])
-        new = [(n, w) for n, w in found.tools if n not in named]
+        new = [(n, w) for n, w in found.tools if n not in named and n not in look.others_tools]
         if new:
             return f"tool `{new[0][0]}` is defined at {new[0][1]} and is not in poisson.toml."
         return "the agent's tools or the parts it calls are not the ones poisson.toml holds."
@@ -619,7 +688,7 @@ def pending(folder: str | os.PathLike[str], accepted: str | None) -> list[dict[s
             placed = all(left.count(one) >= held.count(one) for one in held)
         if not placed:
             look.new_failures = []                     # nothing is counted as anything
-        evidence = list(found.evidence.get(key, []))
+        evidence = look.evidence(key)
         sentence = _sentence(key, look, citation_only)
         if not citation_only and key not in basis:
             sentence = f"{NEVER_ACCEPTED}: {sentence}"
