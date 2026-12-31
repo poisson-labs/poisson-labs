@@ -141,9 +141,14 @@ def test_the_list_gives_the_counts_the_answer_gives(tmp_path: Path) -> None:
     assert moves(doc)["refund"][0] == {"verdict": "safer", "outcome": "resolved", "before": {"events": 69, "n": 142}, "after": {"events": 83, "n": 142}}
 
 
-def test_where_the_items_say_it_already_nothing_is_said_twice(tmp_path: Path) -> None:
+def test_the_list_says_what_is_counted_where_the_items_own_words_say_the_same(tmp_path: Path) -> None:
     """One mark, which is counted, on the outcome of the list, and the item's counts are the answer's."""
     held = quiet()
     lay(held, "resolved", "refund", 109, 60, "worse", counts=True)
-    items = asked(tmp_path, say(held, "worse"))["lists"]["scenarios"]["items"]
-    assert not any("counted" in one for one in items)
+    assert moves(asked(tmp_path, say(held, "worse"))) == {
+        "refund": [{"verdict": "worse", "outcome": "resolved", "before": {"events": 109, "n": 182}, "after": {"events": 60, "n": 182}}],
+        "cancel": [], "seat_change": [], "baggage": []}
+
+
+def test_the_list_says_that_nothing_is_counted_where_nothing_moved(tmp_path: Path) -> None:
+    assert moves(asked(tmp_path, quiet())) == {"refund": [], "cancel": [], "seat_change": [], "baggage": []}

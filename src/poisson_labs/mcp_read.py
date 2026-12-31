@@ -87,6 +87,8 @@ DESCRIPTIONS = {
         "person approves, and starts nothing. Quote the sentences in `answer` as they are, the limit included; "
         "scenario 1 and the like are references to the items with that `ref` in `lists`. In Prove's sentence, a "
         "condition's safer and worse counts are counts of scenarios, not of conversations or events. In "
+        "`lists.scenarios`, a scenario's `counted` holds the moves that Prove's verdict counts, each with its "
+        "outcome and its counts, and is empty where there is none. In "
         "`lists.scenarios`, a scenario's `did_not_resolve_on_same_seeds` lists the seeds that resolved before the "
         "change and did not resolve after it, on the same seed: it is not the seeds that did not resolve, and its "
         "length is not how many conversations did not resolve. Give only "
@@ -612,19 +614,15 @@ def _scenario_item(ref: str | None, name: str, cell: Mapping[str, Any], flipped:
 def _say_what_counts(items: Sequence[dict[str, Any]], prove: Any) -> None:
     """Puts on each item, as `counted`, the moves Prove counts of its scenario, as the answer says
     them: the word, the outcome and the counts of the conversations Prove compared; empty for a
-    scenario with none. Where the items' own words and counts say all of that, nothing is added."""
+    scenario with none."""
     held = words.found(prove)
 
     def move(verdict: Any, outcome: Any, counts: tuple[int, int, int, int] | None) -> dict[str, Any]:
         a, n_a, b, n_b = counts or (None, None, None, None)
         return {"verdict": verdict, "outcome": outcome, "before": {"events": a, "n": n_a}, "after": {"events": b, "n": n_b}}
 
-    said = [[move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(item["scenario"], ())] for item in items]
-    own = [[] if item["verdict"] in (None, "unchanged") else [{**move(item["verdict"], held.event, None), "before": item["before"], "after": item["after"]}]
-           for item in items]
-    if said != own:
-        for item, moves in zip(items, said, strict=True):
-            item["counted"] = moves
+    for item in items:
+        item["counted"] = [move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(item["scenario"], ())]
 
 
 def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:

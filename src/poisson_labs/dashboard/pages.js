@@ -637,7 +637,7 @@
     const panel = h("div", { role: "tabpanel" });
     const panelSheet = h("div", { class: "sheet", "data-piece": "every-conversation" },
       h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by scenario"),
-        h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
+        h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, grey where it ended in an error, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
       tablist, panel);
 
     function drawPanel(id) {
@@ -1487,15 +1487,13 @@
   }
 
   /** The conversations of one side of a scenario that count, as the server's lines count them:
-   * those that gave an outcome and, where Prove compared pairs and one ended in an error, gave one
-   * on the other side too. */
+   * those that gave an outcome and, where Prove compared pairs, gave one on the other side too. */
   function countedOf(c, id, pairs, side) {
     const other = side === "before" ? "after" : "before";
     const cell = mainCell(c, id);
     const paired = cell ? typeof cell.pairs === "number" : ((c && c.prove) || {}).method === "mcnemar_bh";
     const mine = pairs.filter((p) => p[side] && gaveOutcome(p[side]));
-    const errored = pairs.some((p) => (p.before && !gaveOutcome(p.before)) || (p.after && !gaveOutcome(p.after)));
-    return paired && errored ? mine.filter((p) => p[other] && gaveOutcome(p[other])) : mine;
+    return paired ? mine.filter((p) => p[other] && gaveOutcome(p[other])) : mine;
   }
 
   PL.countedOf = countedOf;
@@ -2281,7 +2279,7 @@
   /** A finished experiment's result: Prove's word and sentence for the two sides, then, for each
    * scenario, how many of each side's conversations ended on the setup's success, with the side's
    * conversations drawn beside the count and Prove's word for the scenario. The counts are of the
-   * conversations each side's run holds; the words are Prove's own. */
+   * conversations Prove compared; the words are Prove's own. */
   function experimentResult(s, record, job, runNames, sides, success) {
     const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
     const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
@@ -2297,11 +2295,21 @@
     const ids = [...new Set([...(Array.isArray(record.scenarios) ? record.scenarios : []), ...sides.flatMap((rows) => rows.map((x) => x.scenario))])]
       .filter((id) => typeof id === "string");
     const arms = record.arms || {};
+    // The two sides' conversations of a scenario, side a's as before and side b's as after, each
+    // with the one of the same seed on the other side.
+    const pairsOf = (id) => {
+      const held = new Map();
+      sides.forEach((rows, i) => (rows || []).filter((x) => x.scenario === id).forEach((x) => {
+        const key = x.seed ?? `try ${x.replicate}`;
+        held.set(key, { before: null, after: null, ...held.get(key), [i ? "after" : "before"]: x });
+      }));
+      return [...held.values()];
+    };
     const side = (i, id) => {
       const mine = sides[i] ? sides[i].filter((x) => x.scenario === id) : [];
       if (!mine.length) return h("span", { class: "mut" }, "not run");
-      const resolved = mine.filter((x) => x.outcome === success).length;
-      return h("span", { class: "wrap" }, h("span", { "data-piece": "count" }, `${resolved} of ${mine.length} ${success}`), " ", PL.runCells(s, mine, success, runNames[i], "after"));
+      return h("span", { class: "wrap" }, h("span", { "data-piece": "count" }, resolvedOf(record, id, pairsOf(id), i ? "after" : "before", success)), " ",
+        PL.runCells(s, mine, success, runNames[i], "after"));
     };
     const noVerdict = record.stopped === "cap" ? "It stopped at its cap before both sides finished, so it has no verdict."
       : record.not_read ? "Prove's document for it is newer than this version of the lab reads, so no verdict is read from it."

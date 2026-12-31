@@ -73,6 +73,8 @@ DESCRIPTIONS = {
         "Quote the sentences in `answer` as they are, the limit included; scenario 1 and the like are "
         "references to the items with that `ref` in `lists`. In Prove's sentence, a condition's safer and "
         "worse counts are counts of scenarios, not of conversations or events. In `lists.scenarios`, a "
+        "scenario's `counted` holds the moves that Prove's verdict counts, each with its outcome and its "
+        "counts, and is empty where there is none. In `lists.scenarios`, a "
         "scenario's `did_not_resolve_on_same_seeds` lists the seeds that resolved before the change and did "
         "not resolve after it, on the same seed: it is not the seeds that did not resolve, and its length is "
         "not how many conversations did not resolve. Give only numbers the result "
