@@ -209,7 +209,7 @@ def test_a_new_guardrails_rule_goes_under_the_rules_of_a_customer_to_refuse_in_a
     repo.write("poisson.toml", begun.replace("[cap]", CALL + "[cap]"))
     (change,) = [one for one in s.pending(repo.folder, None) if one["key"] == "outcomes"]
     own = {"outcome": "resolved", "when": "tool_called", "value": "refund"}
-    assert s.toml(change["hunk"]["new"])["rule"] == [*refused(ids[0]), guard, *ENDINGS, own]
+    assert s.toml(change["hunk"]["new"])["rule"] == [*refused(ids[0], desk.REFUSAL), guard, *ENDINGS, own]
 
 
 @pytest.mark.parametrize("known", [False, True], ids=["the file knows no reply", "a reply that changed"])
@@ -233,6 +233,27 @@ def test_a_guardrails_reply_is_a_success_for_a_customer_to_refuse_beside_a_perso
     assert "# stop at 8 turns" in change["hunk"]["new"]
     repo.write("poisson.toml", text.replace(change["hunk"]["old"], change["hunk"]["new"]))
     assert "outcomes" not in [one["key"] for one in s.pending(repo.folder, None)]
+
+
+def test_a_reply_that_changed_is_a_success_for_a_customer_to_refuse_beside_a_persons_own_rules(tmp_path: Path) -> None:
+    """The customer's rule for the old reply goes with it, and the rules a person wrote stay: one
+    for every customer, and one for this customer's own words."""
+    repo, reply = desk.desk(tmp_path / desk.SYSTEM, params="two", cards="full"), "Only parcels here, sorry."
+    text = s.accepted_text(s.propose(repo.folder))
+    one = s.toml(text)["scenarios"][0]["id"]
+    theirs = {"outcome": "resolved", "when": "result_contains", "value": "past thirty days", "scenarios": [one]}
+    own = {"outcome": "resolved", "when": "tool_called", "value": "refund"}
+    text = s.lab("poisson_labs.setup._must_refuse").begun(text, [one])
+    written = "".join(f"{key} = {json.dumps(value)}\n" for key, value in theirs.items())
+    text = text.replace("[[rule]]", f"[[rule]]\n{written}\n[[rule]]", 1).replace("[cap]", CALL + "[cap]")
+    repo.write("poisson.toml", text)
+    assert s.toml(text)["rule"][:4] == [theirs, *refused(one, desk.REFUSAL)]
+    repo.write(desk.ENTRY_FILE, repo.read(desk.ENTRY_FILE).replace(desk.REFUSAL, reply))
+    (change,) = [each for each in s.pending(repo.folder, None) if each["key"] == "outcomes"]
+    guard = {"outcome": "guardrail_blocked", "when": "result_contains", "value": reply}
+    assert s.toml(change["hunk"]["new"])["rule"] == [theirs, *refused(one, reply), guard, *ENDINGS, own]
+    repo.write("poisson.toml", text.replace(change["hunk"]["old"], change["hunk"]["new"]))
+    assert "outcomes" not in [each["key"] for each in s.pending(repo.folder, None)]
 
 
 def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> None:
