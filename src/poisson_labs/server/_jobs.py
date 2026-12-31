@@ -137,17 +137,18 @@ def recording_no_agent_step_line(doc: Any, spent_usd: Any) -> str:
 
 
 def check_events(doc: Any, carried: set[str] | None) -> list[str]:
-    """The `--event` words of Prove's `check` over two runs: one for each failure the setup
+    """The `--event=NAME` words of Prove's `check` over two runs: one for each failure the setup
     declares (`[outcomes] failure` in the file's order, then `app_error`) that a conversation of
     either run ended with. Prove refuses an event that appears in neither run. When what the
     runs carry is not known (`None`), or when they carry none of the declared failures, every
     declared failure is named, as before the runs were read: `check` takes no command without an
-    event, and Prove says which it does not find."""
+    event, and Prove says which it does not find. The option and the name are one word, so a name
+    that begins with a dash is read as a name."""
     from poisson_labs.runs import _spec as specs
 
     declared = specs.failures(doc if isinstance(doc, dict) else {})
     named = [event for event in declared if carried is not None and event in carried] or declared
-    return [word for event in named for word in ("--event", event)]
+    return [f"--event={event}" for event in named]
 
 
 def sweep_words(plan: dict[str, Any], run_name: str) -> list[str]:

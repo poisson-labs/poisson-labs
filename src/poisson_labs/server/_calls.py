@@ -2090,16 +2090,16 @@ def timings_of(req: Request) -> list[str]:
 
 
 def trace_events(folder: Path, *runs: list[dict[str, Any]]) -> list[str]:
-    """The `--event` words of a Trace command over these runs' rows: one for each failure of the
+    """The `--event=NAME` words of a Trace command over these runs' rows: one for each failure of the
     system's setup that a conversation of one of the runs ended with. The failures are the ones
     Prove's gate is asked about: `[outcomes] failure` in the file's order, then `app_error`,
-    which every run can end with. Trace refuses a name none of the runs carries."""
+    which every run can end with. Trace refuses a name none of the runs carries. The option and the
+    name are one word, so a name that begins with a dash is read as a name."""
     from poisson_labs.runs import _spec as specs
 
     setup = setups.read(folder)
     carried = {row.get("outcome") for rows in runs for row in rows}
-    return [word for event in specs.failures((setup.table if setup is not None else None) or {}) if event in carried
-            for word in ("--event", event)]
+    return [f"--event={event}" for event in specs.failures((setup.table if setup is not None else None) or {}) if event in carried]
 
 
 def held_by(rows: list[dict[str, Any]], timings: list[str]) -> list[str]:
@@ -2156,7 +2156,7 @@ def where_side(lab: labs.Lab, folder: Path, run: dict[str, Any], scenario: str |
     events = trace_events(folder, rows)
     if not events:
         return {"captured": True, "setting": None, "where": None, "steps": labs.step_counts(rows)}, None
-    args = ["where", run_id, *events, "--json", "--by", "step", *(["--scenario", scenario] if filtered and scenario is not None else []),
+    args = ["where", run_id, *events, "--json", "--by", "step", *([f"--scenario={scenario}"] if filtered and scenario is not None else []),
             "--store", tools.trace_store(folder)]
     for value in timings:
         args += ["--timings-of", value]
@@ -2237,7 +2237,7 @@ def o37(lab: labs.Lab, req: Request, comparison: str) -> Any:
         # alone, and is given only the `timings_of` values that name one of them. A pair of
         # subsets Trace cannot compare (no failure it can place on either, no cell in common) is
         # its exit code 1: there is then no comparison, and each side's own reading stands.
-        args = ["compare", *ids, *events, "--json", "--by", "step", "--max-mde-hr", ratio, "--scenario", scenario,
+        args = ["compare", *ids, *events, "--json", "--by", "step", "--max-mde-hr", ratio, f"--scenario={scenario}",
                 "--store", tools.trace_store(folder)]
         for value in held_by([row for run_id in ids for row in read.get(run_id, [])], timings):
             args += ["--timings-of", value]

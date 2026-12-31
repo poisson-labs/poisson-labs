@@ -84,7 +84,7 @@ def on_real_store(command: list[str]) -> list[str]:
 def built(lab: Any, query: dict[str, str]) -> list[list[str]]:
     lab.api.get(f"/comparisons/{SWAP}/where", query=query).must_be(200)
     commands = [list(c) for c in lab.ran("poisson-trace") if c[0] in ("where", "compare")]
-    assert commands and all("--scenario" in c for c in commands)
+    assert commands and all(f"--scenario={ONE}" in c for c in commands)
     return commands
 
 
@@ -102,7 +102,7 @@ def test_the_where_and_compare_lines_built_for_one_scenario_are_taken_by_the_rea
         done = real(on_real_store(command))
         assert done.returncode == 0, f"poisson-trace {' '.join(command)} exited {done.returncode}: {done.stderr}"
         doc = json.loads(done.stdout)
-        assert doc["scenario"]["name"] == ONE and command[command.index("--scenario") + 1] == ONE
+        assert doc["scenario"]["name"] == ONE and command.count(f"--scenario={ONE}") == 1
         if command[0] == "where":
             assert list(doc)[list(doc).index("run") + 1] == "scenario"
             held = rows[command[1]]
@@ -135,7 +135,7 @@ def test_the_real_trace_refuses_timings_of_another_scenarios_conversation_which_
 def test_a_scenario_the_run_does_not_hold_is_the_real_traces_exit_1_with_nothing_printed(lab: Any, real: Any) -> None:
     """The exit the server reads as "not found" for one scenario, and never as a failed tool."""
     line = base_where(lab)
-    line[line.index("--scenario") + 1] = "no-such-scenario"
+    line[line.index(f"--scenario={ONE}")] = "--scenario=no-such-scenario"
     done = real(line)
     assert done.returncode == 1 and done.stdout == "", (done.returncode, done.stderr)
 
@@ -150,8 +150,8 @@ def test_the_servers_rule_for_a_scenario_name_is_the_real_traces(lab: Any, real:
     option (exit 2); a name the server would pass is one Trace takes, and then does not find
     (exit 1). A NUL cannot be passed on a command line at all, so it is not asked here."""
     line = base_where(lab)
-    at = line.index("--scenario")
-    done = real([*line[:at], f"--scenario={name}", *line[at + 2:]])
+    line[line.index(f"--scenario={ONE}")] = f"--scenario={name}"
+    done = real(line)
     assert done.returncode == (1 if tools.trace_takes_scenario(name) else 2), (name, done.returncode, done.stderr[-300:])
 
 

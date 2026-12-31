@@ -68,7 +68,7 @@ def check(argv: list[str]) -> int:
     runs = [a for a in argv[argv.index("check") + 1:] if not a.startswith("--")][:2]
     home = Path(os.environ.get("POISSON_STANDIN_HOME", "."))
     diffs = sorted((home / "printed").glob("*-diff.txt")) if (home / "printed").is_dir() else []
-    if "--event" not in argv:
+    if not any(one == "--event" or one.startswith("--event=") for one in argv):
         sys.stderr.write("error: check needs --event NAME\n")
         return 1
     if not diffs or len(runs) != 2:
