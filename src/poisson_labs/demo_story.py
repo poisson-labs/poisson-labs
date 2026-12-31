@@ -288,18 +288,26 @@ def rules_of(setup: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [one for one in held if isinstance(one, dict)] if isinstance(held, list) else []
 
 
+def answered(reply: Any) -> dict[str, Any]:
+    """The document a read was answered with. `Unread`, with the server's own sentence when it gave
+    one, for anything else: a read that failed says nothing of what was asked."""
+    if reply.ok and isinstance(reply.body, dict):
+        return dict(reply.body)
+    given = isinstance(reply.body, dict) and isinstance(reply.body.get("sentence"), str)
+    raise Unread(*([reply.sentence()] if given else []))
+
+
 def all_items(lab: Any, path: str) -> list[dict[str, Any]]:
-    """Every item of one of the server's lists, in its order: each page, walked by its cursor."""
+    """Every item of one of the server's lists, in its order: each page, walked by its cursor.
+    `Unread` when a page was not answered: part of a list is not the list."""
     found: list[dict[str, Any]] = []
     cursor = None
     while True:
         more = "&" if "?" in path else "?"
-        page = lab.get(f"{path}{more}limit=200" + (f"&cursor={quote(cursor, safe='')}" if cursor else ""))
-        if not page.ok or not isinstance(page.body, dict):
-            return found
-        items = [one for one in page.body.get("items") or [] if isinstance(one, dict)]
+        page = answered(lab.get(f"{path}{more}limit=200" + (f"&cursor={quote(cursor, safe='')}" if cursor else "")))
+        items = [one for one in page.get("items") or [] if isinstance(one, dict)]
         found += items
-        cursor = page.body.get("next_cursor")
+        cursor = page.get("next_cursor")
         if not isinstance(cursor, str) or not items:
             return found
 
@@ -645,6 +653,10 @@ class Stop(Exception):
     def __init__(self, *lines: str) -> None:
         super().__init__(*lines)
         self.lines = tuple(line for line in lines if line)
+
+
+class Unread(Stop):
+    """The lab's server gave no document where one was asked for."""
 
 
 class Story:

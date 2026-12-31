@@ -1008,6 +1008,9 @@ class _Look:
                     return 0
                 comparison = comparison_of(named)
             count, quoted = tale.step_6(comparison)
+        except story.Unread as unread:
+            screen.leave()
+            raise _Refused(*unread.lines, SILENT) from None
         except story.Stop as stop:
             screen.leave()
             raise _Refused(*stop.lines) from None
@@ -1100,11 +1103,15 @@ class _Look:
         was made after it; `(None, False)` when there is none. One that was not played on the
         demo's recorded replies says so, and is never the demo's. One an earlier version made
         does not say which of the demo's versions it ran: it is the demo's where the folder still
-        holds the demo's edit, or where it is the first made since the edit."""
+        holds the demo's edit, or where it is the first made since the edit. A list that was not
+        answered is not an empty one: the command stops, and says so."""
         from poisson_labs import demo_story as story
 
-        listed = [one for one in story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
-                  if str(one.get("created_at") or "") >= applied]
+        try:
+            every = story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
+        except story.Unread as unread:
+            raise _Refused(*unread.lines, SILENT) from None
+        listed = [one for one in every if str(one.get("created_at") or "") >= applied]
         for n, one in enumerate(listed):
             got = lab.get(f"/comparisons/{quote(str(one.get('name')), safe='')}")
             held = got.body.get("demo") if got.ok and isinstance(got.body, dict) else None
