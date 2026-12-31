@@ -52,8 +52,12 @@ def test_the_smaller_plan_says_each_ones_own_reason(dash: Dash, standin: Standin
 
 def test_the_page_of_a_change_names_it_with_why(dash: Dash, standin: Standin) -> None:
     measured(standin, NEW)
-    ran = d.text_of(d.part(dash.open(d.change_route(SWAP), ready="P2"), "what-ran"))
+    page = dash.open(d.change_route(SWAP), ready="P2")
+    ran = d.text_of(d.part(page, "what-ran"))
     assert ran.count(NOT_COMPARED) == 1 and "was not run" not in ran and "as asked" not in ran, ran
+    # Under the title and its verdict, above the edit, which can be longer than a screen.
+    line = d.part(page, "not-compared").first
+    assert d.text_of(line) == NOT_COMPARED and d.box(line)["y"] < d.box(d.part(page, "edit"))["y"]
 
 
 def test_beside_one_left_out_for_its_reach_each_has_its_own_line(dash: Dash, standin: Standin) -> None:

@@ -702,6 +702,8 @@
         [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
           c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, whereItFails, primary]),
       findings.length ? h("p", { class: "answer", "data-piece": "answer" }, findings[0]) : null,
+      // The verdict beside the title never stands without it, however long the edit under it is.
+      pageState === "read" && neverRan.length ? h("p", { "data-piece": "not-compared" }, PL.notComparedLine(neverRan)) : null,
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
