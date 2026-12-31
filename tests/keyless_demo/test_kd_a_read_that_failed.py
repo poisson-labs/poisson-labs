@@ -1,7 +1,8 @@
 """A read of the lab's server that failed is never taken for "there is none".
 
-The demo asks which comparisons there are. An error in place of an answer says nothing of them: the
-command says that the server did not answer and what to do, and starts nothing.
+The demo asks which comparisons there are and whose each one is. An error in place of an answer says
+nothing of either: the command says that the server did not answer and what to do, starts nothing,
+and shows no other result as the demo's.
 """
 
 from __future__ import annotations
@@ -60,6 +61,14 @@ def refused(ask: Callable[[], Any]) -> str:
     with pytest.raises(_Refused) as stopped:
         ask()
     return " ".join(stopped.value.lines)
+
+
+def test_a_comparison_whose_side_could_not_be_read_is_not_the_demos() -> None:
+    """The newest is a live one. Where its side is read, the demo's own result is the one below it."""
+    listed = comparisons("live-2", "demo-1")
+    assert own(Server(**{"systems": [listed], "live-2": [side("other")], "demo-1": [side("change")]})) == ("demo-1", True)
+    said = refused(lambda: own(Server(**{"systems": [listed], "live-2": [FAILED, side("other")], "demo-1": [side("change")]})))
+    assert SILENT in said and FAILED[1]["sentence"] in said
 
 
 @pytest.mark.parametrize("pages", [[FAILED], [comparisons("live-2", cursor="more"), FAILED]], ids=["the first page", "a later page"])
