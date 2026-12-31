@@ -49,6 +49,9 @@ __all__ = ["ADAPTERS", "AdapterMissing", "DeepevalAdapter", "JudgeModel", "Ragas
 
 #: The most a judge's reply may run to on the Messages route, which requires a bound.
 JUDGE_MAX_TOKENS = 4096
+#: The most a judge's reply may run to on the Chat Completions route, where the tokens a model
+#: thinks with count too. No model of the price table gives less than this.
+JUDGE_MAX_COMPLETION_TOKENS = 16384
 ANTHROPIC_VERSION = "2023-06-01"
 #: How long one judge call may take, in seconds.
 JUDGE_TIMEOUT_S = 600.0
@@ -102,7 +105,7 @@ def load_adapter(name: str | None) -> type[DeepevalAdapter] | type[RagasAdapter]
 class JudgeModel:
     """The judge's model as the gateway serves it: one prompt in, the reply's text out, on the
     route of the model's provider (Chat Completions, or Anthropic's Messages), temperature 0,
-    the placeholder where a key would be."""
+    an output limit of its own on both, the placeholder where a key would be."""
 
     def __init__(self, model: str, base_url: str, key: str) -> None:
         self.model = model
@@ -113,7 +116,7 @@ class JudgeModel:
         """The judge model's reply to one prompt; `JudgeError` when it gives none."""
         import httpx
 
-        from .simuser import messages_reply, provider_of, trust
+        from .simuser import SAID_NOTHING, messages_reply, provider_of, trust
 
         turn = [{"role": "user", "content": str(prompt)}]
         if provider_of(self.model) == "anthropic":
@@ -121,7 +124,7 @@ class JudgeModel:
             body: dict[str, Any] = {"model": self.model, "max_tokens": JUDGE_MAX_TOKENS, "temperature": 0, "messages": turn}
         else:
             path, headers = "/chat/completions", {"authorization": f"Bearer {self.key}"}
-            body = {"model": self.model, "temperature": 0, "messages": turn}
+            body = {"model": self.model, "max_completion_tokens": JUDGE_MAX_COMPLETION_TOKENS, "temperature": 0, "messages": turn}
         try:
             answer = httpx.post(self.base_url + path, json=body, headers=headers, timeout=JUDGE_TIMEOUT_S, trust_env=False, verify=trust())
         except httpx.HTTPError as exc:
@@ -134,11 +137,18 @@ class JudgeModel:
         except ValueError as exc:
             raise JudgeError(f"the judge's call on {self.model} was answered with a body that is not JSON") from exc
         if path == "/messages":
-            return messages_reply(doc)
-        try:
-            return str(doc["choices"][0]["message"]["content"] or "")
-        except (KeyError, IndexError, TypeError) as exc:
-            raise JudgeError(f"the judge's call on {self.model} was answered with no reply") from exc
+            reply, limit = messages_reply(doc), JUDGE_MAX_TOKENS
+            cut = isinstance(doc, Mapping) and doc.get("stop_reason") == "max_tokens"
+        else:
+            try:
+                choice = doc["choices"][0]
+                reply, limit = str(choice["message"]["content"] or ""), JUDGE_MAX_COMPLETION_TOKENS
+                cut = choice.get("finish_reason") == "length"
+            except (KeyError, IndexError, TypeError, AttributeError) as exc:
+                raise JudgeError(f"the judge's call on {self.model} was answered with no reply") from exc
+        if cut and not reply.strip():
+            raise JudgeError(SAID_NOTHING.format(call="the judge's call", model=self.model, limit=limit))
+        return reply
 
 
 # ---------- where a package runs ----------

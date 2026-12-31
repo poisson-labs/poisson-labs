@@ -236,12 +236,16 @@ def test_dr_a_turn_that_says_nothing_is_recorded_replayed_and_shipped(world: Any
 def test_dr_a_priced_side_runs_under_a_cap_left_below_proves_own_figure(world: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """After an earlier job, a side is priced at the costliest earlier conversation times its
     conversations: more than the side spends, since not every conversation is the costliest. A
-    cap that covers what both sides spend, and leaves the change side less than Prove's figure
-    for it, runs to its end: the gateway holds the cap, and no sweep is given `--max-cost`."""
+    cap that covers what both sides spend and has room to hold one call of the simulated
+    customer's, and that leaves the change side less than Prove's figure for it, runs to its
+    end: the gateway holds the cap, and no sweep is given `--max-cost`."""
     # The fixture agent names no output limit and this cap is a few calls' real cost: its model
     # is one with no known maximum output, so its calls leave under that cap.
     __import__("f11_support").no_known_maximum(monkeypatch)
     dr = support()
+    # The customer's calls name an output limit, and each is held at it: the answers cost enough
+    # here that this room is less than what Prove's figure leaves over.
+    costlier(world, 20)
     first = run(world, pilot=True)
     first.ended("done")
     by = {(line["side"], line["namespace"]): Decimal(0) for line in first.ledger}
@@ -251,8 +255,11 @@ def test_dr_a_priced_side_runs_under_a_cap_left_below_proves_own_figure(world: A
     # spends more than it was priced at, and what is left for the change side is under its figure.
     spent = {"base": 2 * by["base", "agent"] + by["base", "user"], "change": first.spent("change")}
     assert all(amount > 0 for amount in spent.values()), spent
-    cap = spent["base"] + spent["change"] + Decimal("0.000001")
-    costlier_on_base(world)
+    prices = __import__("f11_support").lab("poisson_labs.tape._prices")
+    [customer] = {line["model"] for line in first.ledger if line["namespace"] == "user"}
+    room = prices.plan_hold(customer, prices.harness_limit("user", "openai"), prices.CUSTOMER_REQUEST_BYTES)
+    cap = spent["base"] + spent["change"] + room
+    costlier(world, 2, of_base=True)
 
     rec = run(world, pilot=True, cap_usd=dr.money(cap))
     assert rec.error is None and rec.plan is not None, rec.error
@@ -270,9 +277,10 @@ def test_dr_a_priced_side_runs_under_a_cap_left_below_proves_own_figure(world: A
     assert sweeps and not [c for c in sweeps if "--max-cost" in c], "a side's sweep was given Prove's own cap"
 
 
-def costlier_on_base(world: Any) -> None:
-    """From here on, a call of the base tree's agent is answered with twice the usage. The
-    change tree's agent is told never to refund, which is how the provider tells the two."""
+def costlier(world: Any, times: int, *, of_base: bool = False) -> None:
+    """From here on, a call is answered with this many times the usage: every call, or those of
+    the base tree's agent alone. The change tree's agent is told never to refund, which is how
+    the provider tells the two."""
     import kd_provider
     from f11_hosts import Answer
 
@@ -281,10 +289,10 @@ def costlier_on_base(world: Any) -> None:
     def answer(got: Any) -> Any:
         said = inner(got)
         system = got.json["messages"][0]["content"]
-        if system.startswith(kd_provider.CUSTOMER) or "Never issue a refund" in system:
+        if of_base and (system.startswith(kd_provider.CUSTOMER) or "Never issue a refund" in system):
             return said
         doc = json.loads(said.body)
-        doc["usage"] = {**doc["usage"], **{key: 2 * doc["usage"][key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")}}
+        doc["usage"] = {**doc["usage"], **{key: times * doc["usage"][key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")}}
         return Answer(chunks=[json.dumps(doc).encode()])
 
     world.provider._answer = answer

@@ -121,6 +121,8 @@ def facts(store: Path, runs: Iterable[tuple[str, datetime]], make: Any) -> list[
 PROVIDER_FAULTS = ("ProviderFailed", "CustomerCallError")
 #: The error of a conversation whose agent made more model calls than `[sweep] horizon` allows.
 CALL_LIMIT = "CallCap"
+#: The error of a conversation the spending cap refused a call.
+CAP_REACHED = "CapReached"
 #: The outcome of the same conversation where the setup file declares it.
 CALL_CAP = "call_cap"
 
@@ -169,6 +171,39 @@ def call_limit(row: dict[str, Any]) -> int | None:
     if not stopped or isinstance(limit, bool) or not isinstance(limit, (int, float)):
         return None
     return int(limit)
+
+
+def cut_off(row: dict[str, Any]) -> dict[str, Any] | None:
+    """How a conversation was cut off, by its row, in the words its line in a job's
+    `conversations.jsonl` says it (`how`, and the `limit` it was stopped at), or `None` for one
+    that was not: for a line written before lines said so themselves."""
+    limit = call_limit(row)
+    if limit is not None:
+        return {"how": "call_limit", "limit": limit}
+    error = row.get("error")
+    return {"how": "cap"} if row.get("outcome") is None and isinstance(error, str) and error.startswith(CAP_REACHED) else None
+
+
+def bears_out(line: dict[str, Any], cut: Any) -> bool:
+    """Whether a line that says nothing of a cut can be of a conversation its row says was cut
+    off so: one stopped at the limit made that many of the agent's calls, and its line has them."""
+    if not isinstance(cut, dict):
+        return False
+    calls = line.get("calls")
+    made = sum(1 for call in calls if isinstance(call, dict) and call.get("namespace") == "agent") if isinstance(calls, list) else 0
+    return cut.get("how") != "call_limit" or made >= cut["limit"]
+
+
+def ends_so(cut: Any, setup: Any) -> bool:
+    """Whether a conversation cut off like this still ended as its setup file says one may: at
+    the limit on the agent's model calls, where the file lists `call_cap` among its outcomes and
+    its limit is no higher now. A conversation the cap or a stop cut off never did."""
+    if not isinstance(cut, dict) or not isinstance(setup, dict) or cut.get("how") != "call_limit":
+        return False
+    outcomes, sweep = setup.get("outcomes"), setup.get("sweep")
+    declared = [one for held in (outcomes.values() if isinstance(outcomes, dict) else ()) if isinstance(held, list) for one in held]
+    limit, now = cut.get("limit"), sweep.get("horizon") if isinstance(sweep, dict) else None
+    return CALL_CAP in declared and isinstance(limit, int) and isinstance(now, int) and now <= limit
 
 
 def refused_hosts(found: Iterable[dict[str, Any]]) -> list[str]:

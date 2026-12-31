@@ -333,6 +333,17 @@ def output_limit(doc: Any, path: str = CHAT_COMPLETIONS) -> int | None:
     return limit
 
 
+def harness_limit(namespace: str, provider: str | None) -> int | None:
+    """The output limit the harness names on a model call it makes itself, on the route of the
+    model's provider: the simulated customer's (`user`) or a judge's. `None` for any other call,
+    whose limit is not the harness's to name."""
+    from poisson_labs.harness import adapters, simuser
+
+    return {("user", "openai"): simuser.CUSTOMER_MAX_COMPLETION_TOKENS, ("user", "anthropic"): simuser.CUSTOMER_MAX_TOKENS,
+            ("judge", "openai"): adapters.JUDGE_MAX_COMPLETION_TOKENS, ("judge", "anthropic"): adapters.JUDGE_MAX_TOKENS,
+            }.get((namespace, str(provider)))
+
+
 def choices(doc: Any, path: str = CHAT_COMPLETIONS) -> int:
     """How many answers a request asks for: chat completions' `n`, each billed its own output;
     one on the messages endpoint, which has no such field, and for a request that names none."""
@@ -610,6 +621,9 @@ def named_limit(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | No
 #: room for a first request several times the usual size. At the table's dearest input rate
 #: it adds under $2 to one call's hold, and under 7 cents on a row whose input is $2 a million.
 REQUEST_ALLOWANCE_BYTES = 32_768
+#: The same for the simulated customer, whose request is the harness's own: its prompt, what the
+#: scenario tells it and the messages so far. A first one is one to three kilobytes.
+CUSTOMER_REQUEST_BYTES = 8_192
 
 
 def largest_request(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str | None, made_at: str) -> int | None:
@@ -633,6 +647,37 @@ def largest_request(jobs: Iterable[tuple[str, str | Path]], *, agent_model: str 
                 if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
                     largest = size if largest is None else max(largest, size)
     return largest
+
+
+def known_calls(jobs: Iterable[tuple[str, str | Path]], *, namespace: str, made_at: str, agent_model: str | None = None,
+                scenarios: Iterable[str] | None = None) -> dict[str, tuple[int | None, int | None]]:
+    """The models a system's calls of one namespace are known to have been made to, each with
+    what `named_limit` and `largest_request` say of the agent's own model: the largest output
+    limit its calls named (`None` when one named none, or was written down before limits were)
+    and the most input tokens one was held at (`None` with none known). Read from the
+    conversations that closed no more than thirty days before `made_at`; with `agent_model`, of
+    those whose agent ran on it, and with `scenarios`, of those that ran one of them."""
+    made = _moment(made_at)
+    wanted = None if scenarios is None else set(scenarios)
+    limits: dict[str, list[int | None]] = {}
+    sizes: dict[str, int] = {}
+    for _, folder in jobs:
+        for line in fmt.read_lines(Path(folder) / fmt.CONVERSATIONS_NAME):
+            at = _moment(line.get("at"))
+            if at is None or made is None or (made - at).total_seconds() > MEASURE_SECONDS:
+                continue
+            if (agent_model is not None and line.get("agent_model") != agent_model) or (wanted is not None and line.get("scenario") not in wanted):
+                continue
+            calls = line.get("calls")
+            for call in calls if isinstance(calls, list) else []:
+                model = call.get("model") if isinstance(call, Mapping) else None
+                if not isinstance(model, str) or not model or call.get("namespace") != namespace or call.get("local") is True:
+                    continue
+                limits.setdefault(model, []).append(_whole(call, "output_limit"))
+                size = _whole(call, "input_held")
+                if size is not None:
+                    sizes[model] = max(size, sizes.get(model, 0))
+    return {model: (None if None in named else max(named), sizes.get(model)) for model, named in limits.items()}  # type: ignore[type-var]
 
 
 def plan_hold(model: str | None, limit: int | None, request: int | None = None) -> Decimal | None:
@@ -712,7 +757,7 @@ def measure(jobs: Iterable[tuple[str, str | Path]], scenarios: Iterable[str], *,
     `jobs` are the system's jobs as `(name, folder)`, the earliest made first. `scenarios` are
     the side's, in the setup's order, and `digests` each one's digest in the setup the side runs
     on. The three models are the side's. `made_at` is the plan's own time. `finished(job, line)`
-    says whether a line is one of a conversation that ran, whatever its outcome.
+    says whether a line is one of a conversation that ran and was not cut off, whatever its outcome.
 
     Only each job's `conversations.jsonl` is read: no tape and no ledger. A line measures its
     scenario when it carries every key of `MEASURE_KEYS`, names one of the side's scenarios with

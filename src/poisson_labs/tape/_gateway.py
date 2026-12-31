@@ -145,10 +145,19 @@ class _Episode:
     capped: bool = False
     reached_cap: bool = False
     call_capped: bool = False
+    #: How the gateway cut the conversation off (`cut_off`); `None` for one it refused no call.
+    cut: str | None = None
     provider_failed: str | None = None
     misses: list[dict[str, Any]] = field(default_factory=list)
     tape: list[dict[str, Any]] | None = None
     used: list[bool] = field(default_factory=list)
+
+    def cut_off(self, how: str) -> None:
+        """Keep that the gateway refused the conversation a call: `stop` (its job was stopped or
+        had failed), `cap`, or `call_limit` for the agent's call past the limit. The first of
+        them stands, except that one at the limit may still be cut off by the cap or a stop."""
+        if self.cut is None or (self.cut == "call_limit" and how != "call_limit"):
+            self.cut = how
 
 
 def _refusal(word: str, message: str, then: tuple[Callable[[], Any], ...] = ()) -> _Answer:
@@ -226,6 +235,17 @@ def load_setup(path: str | os.PathLike[str]) -> Any:
     from poisson_labs.harness.setup import load_setup as load
 
     return load(Path(path))
+
+
+def _key_before_the_limit(namespace: str, path: str, doc: Any) -> str | None:
+    """The key a request of the harness's own had before the harness named an output limit on
+    Chat Completions: the simulated customer's and a judge's, without that one field. `None` for
+    every other request, a judge's with a limit that is not the harness's among them."""
+    if path != "v1/chat/completions" or not isinstance(doc, dict) or namespace not in ("user", "judge"):
+        return None
+    if doc.get("max_completion_tokens") != prices.harness_limit(namespace, "openai"):
+        return None
+    return fmt.request_key(namespace, "POST", path, _dumped({name: value for name, value in doc.items() if name != "max_completion_tokens"}))
 
 
 def _usage_of(content_type: str | None, body: bytes) -> Any:
@@ -439,8 +459,12 @@ class Session:
         in the ledger, and a conversation that is open can still be closed, so what it spent
         is kept. The gateway stays up until `close()`."""
         with self._lock:
-            self._stopped = True
-            self._settled.notify_all()
+            self._stop()
+
+    def _stop(self) -> None:
+        """`stop`, called with the lock held."""
+        self._stopped = True
+        self._settled.notify_all()
 
     def close(self) -> Any:
         """Stop the gateway and write the side's files. A second call returns what the first did
@@ -570,12 +594,13 @@ class Session:
             if episode is None:
                 return _refusal("no_episode", "This process has no episode open.")
             unconsumed = self._after_replay(episode, ended=True)
-            whole = not episode.capped and episode.provider_failed is None
+            whole = episode.cut not in ("cap", "stop") and episode.provider_failed is None
             if self.mode != "replay" and whole and episode.taped:
                 self._write_tape(episode)
-            # A conversation's line is kept when it ran whole, and also when the cap cut it short
-            # after it spent: what it spent is part of what the scenario can cost. One a provider
-            # failed keeps none.
+            # A conversation's line is kept when it ran whole, and also when the cap or a stop cut
+            # it off after it spent: its calls are what a later plan knows of the agent's. The line
+            # of one that was cut off says so, and no price is made from it. One a provider failed
+            # keeps none.
             if self.mode != "replay" and episode.provider_failed is None and (whole or episode.cost > 0):
                 if self._folder is not None:
                     fmt.append_line(self._folder / fmt.CONVERSATIONS_NAME, {
@@ -585,7 +610,9 @@ class Session:
                         # what it would run: the models, the scenario as it was, the commit, the time.
                         "agent_model": self._model, "user_model": self._line_user, "judge_model": list(self._line_judges),
                         "scenario_sha256": self._digests.get(episode.scenario) if isinstance(episode.scenario, str) else None,
-                        "commit": self._commit, "at": _now()})
+                        "commit": self._commit, "at": _now(),
+                        **({} if episode.cut is None else {"cut": {
+                            "how": episode.cut, **({"limit": episode.call_cap} if episode.cut == "call_limit" else {})}})})
             report: dict[str, Any] = {
                 "misses": len(episode.misses), "unconsumed": unconsumed, "capped": episode.capped,
                 "call_capped": episode.call_capped, "calls_by_ns": dict(episode.calls),
@@ -621,15 +648,19 @@ class Session:
         reached, or the agent's call past the episode's call cap."""
         episode = self._episodes.get(proc)
         if self._stopped:
+            if episode is not None:
+                episode.cut_off("stop")
             return None, _refusal("closed", STOPPED)
         if episode is None:
             return None, _refusal("no_episode", "This process has no episode open.")
         if self.mode != "replay" and self._cap is not None and self._spent >= self._cap:
             episode.capped = True
+            episode.cut_off("cap")
             return None, _refusal("cap", "The run reached its spending cap; no further request is answered.", self._cap_stop())
         if namespace == "agent" and episode.call_cap is not None:
             if episode.agent_admitted >= episode.call_cap:
                 episode.call_capped = True
+                episode.cut_off("call_limit")
                 return None, _refusal("call_cap", f"The agent's call is past the episode's call cap of {episode.call_cap}.")
             episode.agent_admitted += 1
         return episode, None
@@ -669,12 +700,14 @@ class Session:
             left = self._cap - self._spent - self._reserved
             if self._stopped:
                 # The job was stopped while this call waited for room: it is not sent.
+                episode.cut_off("stop")
                 return None, _refusal("closed", STOPPED)
             if left > 0 and (wanted is None or wanted <= left):
                 break
             remaining = until - time.monotonic()
             if self._flying == 0 or self._closed or remaining <= 0:
                 episode.capped = True
+                episode.cut_off("cap")
                 if self.refused_call is None and wanted is not None and self._spent < self._cap:
                     self.refused_call = {
                         "namespace": namespace, "model": model, "output_limit": limit, "max_output_tokens": most,
@@ -732,7 +765,7 @@ class Session:
         key = fmt.request_key(namespace, "POST", path, recorded)
         model = doc.get("model") if is_json and isinstance(doc, dict) and isinstance(doc.get("model"), str) else None
         if self.mode == "replay":
-            return self._from_tape(episode, namespace, key)
+            return self._from_tape(episode, namespace, key, before=_key_before_the_limit(namespace, path, doc))
         if namespace == "user" and episode.cursor is not None:
             with self._lock:
                 text = episode.cursor.next_turn()
@@ -767,7 +800,7 @@ class Session:
             if tiers:
                 return self._fault("billing_tier", ", ".join(tiers), BILLING_TIER.format(named=", ".join(tiers)))
         if not local and row is None:
-            return self._cannot_price(model)
+            return self._cannot_price(episode, model)
         if local:
             base, host = self._local, None
         else:
@@ -877,8 +910,9 @@ class Session:
             if episode.provider_failed is None:
                 episode.provider_failed = reason
 
-    def _cannot_price(self, model: str | None) -> _Answer:
-        """Refuse a call the price table cannot price, and tell the job once."""
+    def _cannot_price(self, episode: _Episode, model: str | None) -> _Answer:
+        """Refuse a call the price table cannot price, and tell the job once. A job that is told
+        fails, so nothing more is sent for it from here on, without waiting for it to say so."""
         then: tuple[Callable[[], Any], ...] = ()
         with self._lock:
             self.faults.append({"type": "cannot_price", "name": str(model)})
@@ -886,6 +920,8 @@ class Session:
                 self._fault_called = True
                 on_fault = self._on_fault
                 if on_fault is not None:
+                    self._stop()
+                    episode.cut_off("stop")
                     then = (lambda: on_fault("cannot_price", model),)
         return _refusal("cannot_price", f"The price table (version {prices.prices_version()}) cannot price this call "
                                         f"for the model {model}: no row for it, or an answer with no usage.", then)
@@ -1025,15 +1061,17 @@ class Session:
                 "response_body": fmt.b64(response), "usage": usage, "cost_usd": cost})
         return ordinal
 
-    def _from_tape(self, episode: _Episode, namespace: str, key: str, tool: str | None = None) -> _Answer:
+    def _from_tape(self, episode: _Episode, namespace: str, key: str, tool: str | None = None, before: str | None = None) -> _Answer:
         """Answer a request from its conversation's tape: the next exchange with the same key
-        that was not yet given. A request with none is a miss, and is never forwarded."""
+        that was not yet given. A request with none is a miss, and is never forwarded. `before`
+        is the key the request had in a recording made before the harness named its output
+        limit, looked for when the tape holds none under `key`."""
         with self._lock:
             ordinal = episode.requests
             episode.requests += 1
             tape = episode.tape or []
-            for index, exchange in enumerate(tape):
-                if not episode.used[index] and exchange["key"] == key and exchange["namespace"] == namespace:
+            for wanted, index, exchange in ((wanted, *held) for wanted in (key, before) if wanted for held in enumerate(tape)):
+                if not episode.used[index] and exchange["key"] == wanted and exchange["namespace"] == namespace:
                     episode.used[index] = True
                     episode.calls[namespace] = episode.calls.get(namespace, 0) + 1
                     if tool is not None:
@@ -1277,7 +1315,8 @@ def gateway(*, mode: str, folder: str | os.PathLike[str], side: str, scenarios: 
     address, where the `agent` requests then go, with no key and at no cost. `commit` is the
     commit the run read; without it, the commit the setup's folder stands on. `pinned_date` is
     the date every conversation opens on. `on_cap()` is called once, when a request is first refused
-    at the cap or when the conversation whose call reached the cap closes, and `on_fault("cannot_price", model)` once when a call cannot be priced.
+    at the cap or when the conversation whose call reached the cap closes, and `on_fault("cannot_price", model)` once when a call cannot be priced:
+    a session with an `on_fault` answers no call after that one.
 
     `user_model` and `judge_model` are the simulated customer's model and the judges' models
     each conversation's line is to name; without them, the setup's own. `scenario_sha256` gives

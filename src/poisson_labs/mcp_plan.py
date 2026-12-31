@@ -778,6 +778,8 @@ UNCOMMITTED = ("It runs the working tree, which has uncommitted changes in {file
                "the baseline, so a comparison made later will not show them as a change. Tell the person before they approve: "
                "to take the baseline on the last commit, they commit the changes or set them aside, and the plan is made again.")
 SAME_CODE_START = "The baseline ran this same code: "
+#: How a plan's line starts when a coding agent asked for a cap above the setup file's.
+CAP_HELD_START = "The cap asked for, "
 SAME_CODE = ("The baseline was taken with the uncommitted changes that are still in the working tree, and nothing has changed "
              "since: this comparison would run the same code twice and show no change for them. Tell the person before they "
              "approve: to measure those changes they set them aside, take the baseline again on the last commit, bring them "
@@ -793,6 +795,13 @@ def _uncommitted(plan: Mapping[str, Any]) -> str | None:
         if found is not None:
             return UNCOMMITTED.format(files=found.group(1))
     return None
+
+
+def _cap_held(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The plan's own line when the cap this tool sent is above the setup file's and the plan is
+    held to the file's: none for any other plan."""
+    says = plan.get("says")
+    return [_line("cap", said) for said in (says if isinstance(says, list) else []) if isinstance(said, str) and said.startswith(CAP_HELD_START)]
 
 
 def _plan_lines(plan: Mapping[str, Any], conversations: Mapping[str, Any], cost: Mapping[str, Any], catch: Mapping[str, Any],
@@ -887,7 +896,7 @@ def _fix_result(plan: Mapping[str, Any], text: str) -> Result:
     f5 = words.plan(plan, names=False)
     lines = [_line(line.about or "line", line.text) for line in f5.lines]
     lines += [_line(row.label.replace(" ", "_").replace("-", "_"), f"{row.label}: {' '.join(row.values)}") for row in f5.rows]
-    lines.append(_line("approval", APPROVAL))
+    lines += [*_cap_held(plan), _line("approval", APPROVAL)]
     answer = _answer(PLANNED if ready else NOT_READY, lines)
     covers, leaves_out = _scenario_items(plan)
     lists = {"covers": covers, "leaves_out": leaves_out, "calls": plan.get("calls"), "name": plan.get("name"),
@@ -918,7 +927,7 @@ def _pin_result(plan: Mapping[str, Any], text: str) -> Result:
     if not ready:
         said = _get(not_ready, "sentence")
         lines.insert(0, _line("not_ready", said if isinstance(said, str) else NOT_READY))
-    lines.append(_line("approval", APPROVAL))
+    lines += [*_cap_held(plan), _line("approval", APPROVAL)]
     answer = _answer(PLANNED if ready else NOT_READY, lines)
     lists = {"name": plan.get("name"), "kind": plan.get("kind"), "where": plan.get("where"), "pin_of": plan.get("pin_of"),
              "scenarios": plan.get("scenarios")}
@@ -942,7 +951,7 @@ def _experiment_result(plan: Mapping[str, Any], text: str) -> Result:
     f5 = words.plan(plan, names=False)
     lines = [_line(line.about or "line", line.text) for line in f5.lines]
     lines += [_line(row.label.replace(" ", "_").replace("-", "_"), f"{row.label}: {' '.join(row.values)}") for row in f5.rows]
-    lines.append(_line("approval", APPROVAL))
+    lines += [*_cap_held(plan), _line("approval", APPROVAL)]
     answer = _answer(PLANNED if ready else NOT_READY, lines)
     covers, leaves_out = _scenario_items(plan)
     asked = plan.get("experiment") if isinstance(plan.get("experiment"), Mapping) else {}
@@ -989,7 +998,7 @@ def _plan_result(plan: Mapping[str, Any], text: str) -> Result:
     approval = _line("approval", APPROVAL, command if isinstance(command, str) else None)
     held = _plan_lines(plan, conversations, cost, catch, same, IN_TOOL)
     if ready:
-        lines = [*held, approval]
+        lines = [*held, *_cap_held(plan), approval]
         answer = _answer(PLANNED, lines, next=command, open=url)
     else:
         said = _get(not_ready, "sentence")
@@ -1005,7 +1014,7 @@ def _plan_result(plan: Mapping[str, Any], text: str) -> Result:
         # A line's next step is a command. A step that is a plan to make (a smoke that measures
         # the scenarios) is data, in `not_ready.next`, and no line holds it.
         step = _get(not_ready, "next")
-        lines = [_line("not_ready", said if isinstance(said, str) else NOT_READY, step if isinstance(step, str) else None), *figures, approval]
+        lines = [_line("not_ready", said if isinstance(said, str) else NOT_READY, step if isinstance(step, str) else None), *figures, *_cap_held(plan), approval]
         answer = _answer(NOT_READY, lines, next=command, open=url)
     covers, leaves_out = _scenario_items(plan)
     lists = {"covers": covers, "leaves_out": leaves_out, "calls": plan.get("calls"), "name": plan.get("name"),

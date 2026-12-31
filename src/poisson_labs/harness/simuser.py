@@ -13,7 +13,10 @@ an OpenAI model, the Messages API for an Anthropic one. A Messages request carri
 as the top-level `system`, never as a message; its messages start with `OPENING_CUE` as a user
 turn, since the Messages API takes a user turn first and the customer's own opening is an
 assistant turn; it sets `max_tokens` (`CUSTOMER_MAX_TOKENS`) and no sampling parameter; and
-the reply is the answer's text blocks, past any thinking block.
+the reply is the answer's text blocks, past any thinking block. A Chat Completions request sets
+`max_completion_tokens` (`CUSTOMER_MAX_COMPLETION_TOKENS`), so on both routes a call is held
+against the cap at a limit of its own. An answer that reached its limit with no words in it is
+no message: the call has failed, and the agent is not sent an empty one.
 
 `converse(..., ending="marker")` is the version 2 customer: its prompt is `TEMPLATE_V2`, and a
 reply holding `[END` or `[DONE]` anywhere ends the conversation there, nothing of that reply
@@ -92,6 +95,11 @@ ENDINGS = ("done", "marker")
 OPENING_CUE = "The support chat is open. Write your first message to the agent."
 #: The most a customer's reply may run to on the Messages route, which requires a bound.
 CUSTOMER_MAX_TOKENS = 1024
+#: The most a customer's reply may run to on the Chat Completions route, where the tokens a
+#: model thinks with count too. No model of the price table gives less than this.
+CUSTOMER_MAX_COMPLETION_TOKENS = 8192
+#: What is said of a call whose answer reached its output limit with no words in it.
+SAID_NOTHING = "{call} on {model} reached its output limit of {limit:,} tokens before it said anything"
 ANTHROPIC_VERSION = "2023-06-01"
 #: How long one customer call may take, in seconds.
 CUSTOMER_TIMEOUT_S = 600.0
@@ -270,11 +278,21 @@ def _ask_messages(
             f"the simulated customer's call on {model} was answered {answer.status_code}: {said}"
         )
     try:
-        return messages_reply(answer.json())
+        doc = answer.json()
     except ValueError as exc:
         raise CustomerCallError(
             f"the simulated customer's call on {model} was answered with a body that is not JSON"
         ) from exc
+    reply = messages_reply(doc)
+    if not reply.strip() and isinstance(doc, Mapping) and doc.get("stop_reason") == "max_tokens":
+        raise _said_nothing(model, CUSTOMER_MAX_TOKENS)
+    return reply
+
+
+def _said_nothing(model: str, limit: int) -> CustomerCallError:
+    return CustomerCallError(
+        SAID_NOTHING.format(call="the simulated customer's call", model=model, limit=limit)
+    )
 
 
 def _ask_chat(client: Any, model: str, system: str, transcript: Sequence[tuple[str, str]]) -> str:
@@ -284,6 +302,7 @@ def _ask_chat(client: Any, model: str, system: str, transcript: Sequence[tuple[s
         completion = client.chat.completions.create(
             model=model,
             messages=transcript_messages(system, transcript),
+            max_completion_tokens=CUSTOMER_MAX_COMPLETION_TOKENS,
         )
     except openai.APIStatusError as exc:
         said = " ".join(str(exc.response.text).split())[:500]
@@ -294,7 +313,11 @@ def _ask_chat(client: Any, model: str, system: str, transcript: Sequence[tuple[s
         raise CustomerCallError(
             f"the simulated customer's call on {model} was not answered: {type(exc).__name__}"
         ) from exc
-    return completion.choices[0].message.content or ""
+    choice = completion.choices[0]
+    reply = choice.message.content or ""
+    if not reply.strip() and choice.finish_reason == "length":
+        raise _said_nothing(model, CUSTOMER_MAX_COMPLETION_TOKENS)
+    return reply
 
 
 def converse(
