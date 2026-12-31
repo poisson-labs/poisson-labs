@@ -1229,6 +1229,20 @@ class Worker:
         return None
 
     @staticmethod
+    def _outcomes(folder: Path, *runs: str) -> set[str] | None:
+        """The outcomes the conversations of these Prove runs ended with, from Prove's own
+        reader; `None` when a run's rows cannot be read."""
+        from poisson_labs.runs import _store as stores
+
+        carried: set[str] = set()
+        try:
+            for run in runs:
+                carried |= {str(row["outcome"]) for row in stores.rows(Path(tools.store_of(folder)), run) if row.get("outcome") is not None}
+        except Exception:  # noqa: BLE001 - whatever stops the reader, what the runs carry is not known
+            return None
+        return carried
+
+    @staticmethod
     def _last_line(err: bytes, setup: setups.Setup, fixed: str = "Prove's sweep stopped with an error.", *,
                    folder: Path | None = None, names: Any = (), replay: bool = False) -> str:
         """What the tool said, for a failed job's log: the last line it wrote that starts

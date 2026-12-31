@@ -617,7 +617,7 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         held_back("hosts_unagreed", asked["sentence"], asked["next"], names=asked["names"], hosts=asked["hosts"])
     elif where == "own_cloud":
         held_back("where_not_here")
-    elif (scored := scoring.held_back(lab, folder, baseline, client=req.client)) is not None:
+    elif (scored := scoring.held_back(lab, folder, baseline)) is not None:
         # The new side is compared with the baseline, so both are scored one way.
         held_back(scored["reason"], scored["sentence"], scored["next"], names=scored["names"])
 
