@@ -450,6 +450,21 @@
     return typeof said === "string" ? h("p", { class: "pad small soft", "data-piece": "call-limit" }, said) : null;
   }
 
+  /** Under a run whose setup has a rule on a tool and in which no tool call was recorded: that the
+   * rule could not be read, in the job's own sentence. */
+  function ruleUnread(job) {
+    const said = ((job || {}).result || {}).rule_unread;
+    return typeof said === "string" ? h("p", { class: "pad small soft", "data-piece": "rule-unread" }, said) : null;
+  }
+
+  /** Under a first run: how each customer's conversations ended, and that one was stopped at the
+   * limit on its turns, a line for each of the job's own. */
+  function eachEnded(job) {
+    const said = ((job || {}).result || {}).each;
+    const lines = Array.isArray(said) ? said.filter((one) => typeof one === "string") : [];
+    return lines.length ? h("ul", { class: "pad small soft plain", "data-piece": "each" }, lines.map((one) => h("li", {}, one))) : null;
+  }
+
   /** Under the results of a run made while any answer at all was a success. The words layer's
    * `ANY_ANSWER`. */
   function anyAnswer(run) {
@@ -637,7 +652,7 @@
     const panel = h("div", { role: "tabpanel" });
     const panelSheet = h("div", { class: "sheet", "data-piece": "every-conversation" },
       h("div", { class: "sh" }, h("span", {}, num(5), "Every conversation, by scenario"),
-        h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
+        h("small", {}, "a square is one conversation: pale where it resolved, orange where it did not, grey where it ended in an error, hollow where it was not run. Before the edit above, after it below. Click one to read it.")),
       tablist, panel);
 
     function drawPanel(id) {
@@ -690,6 +705,7 @@
         story.rest,
         anyAnswer((c.runs || {}).after),
         callLimit(job),
+        ruleUnread(job),
         h("div", { class: "statsrow" }, toggle), fold);
     }
 
@@ -1487,15 +1503,13 @@
   }
 
   /** The conversations of one side of a scenario that count, as the server's lines count them:
-   * those that gave an outcome and, where Prove compared pairs and one ended in an error, gave one
-   * on the other side too. */
+   * those that gave an outcome and, where Prove compared pairs, gave one on the other side too. */
   function countedOf(c, id, pairs, side) {
     const other = side === "before" ? "after" : "before";
     const cell = mainCell(c, id);
     const paired = cell ? typeof cell.pairs === "number" : ((c && c.prove) || {}).method === "mcnemar_bh";
     const mine = pairs.filter((p) => p[side] && gaveOutcome(p[side]));
-    const errored = pairs.some((p) => (p.before && !gaveOutcome(p.before)) || (p.after && !gaveOutcome(p.after)));
-    return paired && errored ? mine.filter((p) => p[other] && gaveOutcome(p[other])) : mine;
+    return paired ? mine.filter((p) => p[other] && gaveOutcome(p[other])) : mine;
   }
 
   PL.countedOf = countedOf;
@@ -1957,7 +1971,10 @@
     // A run read for no change (one conversation of each scenario) still ended some way: its
     // conversations' outcomes, counted from the run's own rows.
     const errors = ((((run.prove || {}).outcomes || {}).by_name) || {}).app_error > 0;
-    const smokeRows = run.role === "smoke" || errors ? await ctx.maybeAll(`/runs/${enc(run.name)}/rows`) : null;
+    const [smokeRows, job] = await Promise.all([
+      run.role === "smoke" || errors ? ctx.maybeAll(`/runs/${enc(run.name)}/rows`) : null,
+      run.role === "smoke" || run.role === "baseline" ? ctx.maybe(`/jobs/${enc(run.name)}`) : null,
+    ]);
     if (!ctx.alive) return;
     const ownRows = smokeRows && Array.isArray(smokeRows.items) ? smokeRows.items : [];
     const ended = run.role === "smoke" ? endedWords(ownRows) : null;
@@ -1968,7 +1985,7 @@
         ["conversations", "Conversations", plural(run.episodes, "conversation")],
         ["started-by", "Started by", startedBy(run.started)],
         ["cost", "Cost", money(run.cost_usd)],
-      ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
+      ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), eachEnded(job), callLimit(null, ownRows), ruleUnread(job)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
         h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role, run.episodes)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
@@ -2255,12 +2272,14 @@
         h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
 
     const calls = plan.calls ? [plan.calls.client, plan.calls.model].filter(Boolean).join(" · ") : null;
+    // A finished fix check's word is on its own answer; a rule that could not be read is said here.
+    const unreadRule = ended ? null : ruleUnread(job);
     const resultSheet = ended && found ? experimentResult(s, found, job, runNames, (sideRows || []).map((rows) => (rows && Array.isArray(rows.items) ? rows.items : [])), success) : null;
     return show(ctx, "P4", pageState,
       head(crumbs(s, h("a", { href: routes.runs(s) }, "Runs")), title, [badgeWord, h("span", { class: "sp" }), action, primary]),
       words,
       resultSheet,
-      h("div", { class: "sheet" }, facts),
+      h("div", { class: "sheet" }, facts, unreadRule),
       touchSheet,
       allSheet,
       smallerSheet,
@@ -2284,7 +2303,7 @@
   /** A finished experiment's result: Prove's word and sentence for the two sides, then, for each
    * scenario, how many of each side's conversations ended on the setup's success, with the side's
    * conversations drawn beside the count and Prove's word for the scenario. The counts are of the
-   * conversations each side's run holds; the words are Prove's own. */
+   * conversations Prove compared; the words are Prove's own. */
   function experimentResult(s, record, job, runNames, sides, success) {
     const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
     const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
@@ -2300,11 +2319,21 @@
     const ids = [...new Set([...(Array.isArray(record.scenarios) ? record.scenarios : []), ...sides.flatMap((rows) => rows.map((x) => x.scenario))])]
       .filter((id) => typeof id === "string");
     const arms = record.arms || {};
+    // The two sides' conversations of a scenario, side a's as before and side b's as after, each
+    // with the one of the same seed on the other side.
+    const pairsOf = (id) => {
+      const held = new Map();
+      sides.forEach((rows, i) => (rows || []).filter((x) => x.scenario === id).forEach((x) => {
+        const key = x.seed ?? `try ${x.replicate}`;
+        held.set(key, { before: null, after: null, ...held.get(key), [i ? "after" : "before"]: x });
+      }));
+      return [...held.values()];
+    };
     const side = (i, id) => {
       const mine = sides[i] ? sides[i].filter((x) => x.scenario === id) : [];
       if (!mine.length) return h("span", { class: "mut" }, "not run");
-      const resolved = mine.filter((x) => x.outcome === success).length;
-      return h("span", { class: "wrap" }, h("span", { "data-piece": "count" }, `${resolved} of ${mine.length} ${success}`), " ", PL.runCells(s, mine, success, runNames[i], "after"));
+      return h("span", { class: "wrap" }, h("span", { "data-piece": "count" }, resolvedOf(record, id, pairsOf(id), i ? "after" : "before", success)), " ",
+        PL.runCells(s, mine, success, runNames[i], "after"));
     };
     const noVerdict = record.stopped === "cap" ? "It stopped at its cap before both sides finished, so it has no verdict."
       : record.not_read ? "Prove's document for it is newer than this version of the lab reads, so no verdict is read from it."
@@ -2314,7 +2343,7 @@
         word ? badge(word, toneOf(word)) : badge("no verdict", "outline"),
         h("p", { class: "sentence", "data-piece": "sentence" }, word ? (record.sentence || "") : noVerdict),
         word ? h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict, from side a to side b") : null),
-      record.stopped ? null : anyAnswer(record), callLimit(job),
+      record.stopped ? null : anyAnswer(record), callLimit(job), ruleUnread(job),
       ids.length ? h("div", { class: "scroll" }, h("table", { "data-piece": "sides" },
         h("thead", {}, h("tr", {}, h("th", {}, "Scenario"),
           ...["a", "b"].map((name, i) => h("th", {}, `Side ${name}`, h("small", {}, ` · ${armShort({ arm: arms[name] })}`),
@@ -2419,11 +2448,12 @@
         empty("This is not the baseline on this machine.", ["The baseline is the run every change is measured against. An older baseline is not kept here."],
           primaryLink("See the runs that are here", routes.runs(s))));
     }
-    const [list, rows, setup, map] = await Promise.all([
+    const [list, rows, setup, map, job] = await Promise.all([
       ctx.all(`/systems/${enc(s)}/comparisons`),
       ctx.all(`/runs/${enc(name)}/rows`),
       ctx.maybe(`/systems/${enc(s)}/setup`),
       ctx.maybe(`/systems/${enc(s)}/map`),
+      ctx.maybe(`/jobs/${enc(name)}`),
     ]);
     const listed = new Set((list.items || []).map((x) => x.name));
     const newestName = (list.items || [])[0] && list.items[0].name;
@@ -2472,7 +2502,7 @@
         ["cost", "Cost", money(run.cost_usd)],
         ["catch", "What it can catch", after && newest ? h("span", {}, "per scenario below, from ", changeChip(s, newest.name, listed.has(newest.name))) : h("span", { class: "mut" }, "known after the first comparison")],
         ["started-by", "Started by", startedBy(run.started)],
-      ]), anyAnswer(run), noVersion(run), callLimit(null, all), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
+      ]), anyAnswer(run), noVersion(run), callLimit(null, all), ruleUnread(job), prove.sentence ? h("p", { class: "pad small soft", "data-piece": "proves-line" }, "Prove’s own line for this run: ", prove.sentence) : null,
       typeof base.ran === "string" && base.ran ? ranRow(base.ran, "Prove ran") : null),
       h("div", { class: "sheet" }, h("div", { class: "sh" }, "What it simulated"),
         PL.pathDrawing(s, map, { ids: whole, order: ["scenario", "agent", "tool", "service"], unknown: "Unknown: the map names no part yet." })),

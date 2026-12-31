@@ -257,10 +257,11 @@ class Beside:
 
 def earlier_changes(comparison: Any, listed: list[Mapping[str, Any]], read: Callable[[str], Any]) -> list[Any]:
     """The changes before this one that say whether a scenario is back, newest first, each asked
-    for by its name. None is asked for where a scenario got worse in this one, and none past the
-    last that could have made one worse or past the one every scenario is found in."""
+    for by its name. Where a scenario got worse in this one, only so many as say what it was in the
+    change before. None is asked for past the last that could have made one worse or past the one
+    every scenario is found in."""
     at = next((n for n, one in enumerate(listed) if one.get("name") == _named(comparison)), None)
-    if at is None or not words.could_be_back(comparison):
+    if at is None:
         return []
     waiting, out = list(listed[at + 1:]), []
     while any(one.get("verdict") in ("worse", "trade") for one in waiting) and words.open_in(comparison, out):
@@ -338,7 +339,7 @@ def ended(api: Api, system: str, comparison: Any, *, names: bool = True) -> word
 
     listed = [comparison]
     folder = folder_of(system)
-    if words.could_be_back(comparison) or (folder is not None and _moved_on(comparison, folder)):
+    if words.asks_of_earlier(comparison) or (folder is not None and _moved_on(comparison, folder)):
         try:
             _, listed = listed_changes(api, system)
         except Refused:

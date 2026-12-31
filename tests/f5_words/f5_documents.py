@@ -529,7 +529,7 @@ def where(trace_steps: Sequence[Mapping[str, Any]], *, timings: Mapping[str, Any
 def trace_comparison(verdict: str = "too small to tell", *, direction: str = NO_DIRECTION, p: float = 0.78,
                      mde_hazard_ratio: float | None = 4.1234, max_mde_hr: float = 1.5) -> dict[str, Any]:
     """`compare/1`'s `comparison`, with its keys in Trace's order."""
-    return {"cells": 4, "excluded_cells": {"a_only": 0, "b_only": 0}, "observed_a": 8, "expected_a": 7.5,
+    return {"cells": 4, "excluded_cells": {"a_only": 0, "b_only": 0}, "observed_a": 8, "expected_a": 8.5 if direction == EARLIER else 7.5,
             "variance": 3.2, "statistic": 0.078, "p": p, "alpha": 0.05, "direction": direction, "paired": False,
             "hazard_ratio": 1.1, "hazard_ratio_lo": 0.4, "hazard_ratio_hi": 3.0,
             "mde_hazard_ratio": mde_hazard_ratio, "max_mde_hr": max_mde_hr, "verdict": verdict, "guidance": None}

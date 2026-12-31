@@ -128,6 +128,35 @@ def test_a_conversation_that_ended_in_an_error_is_drawn_and_named_as_that(dash: 
     assert cells.first.get_attribute("href"), "it can still be opened"
 
 
+def test_the_line_over_the_squares_says_what_each_colour_is(dash: Dash, standin: Standin) -> None:
+    quiet(standin, WORSE)
+    plant(standin, WORSE, ONE, LOST)
+    page = dash.open(d.change_route(WORSE), ready="P2")
+    head = words_of(d.part(page, "every-conversation").locator(".sh"))
+    assert "pale where it resolved, orange where it did not, grey where it ended in an error, hollow where it was not run" in head, head
+    square = row_of(page, ONE).locator('[data-cell][data-outcome="error"]').first
+    assert d.colour(square, "background-color") == d.TOKENS["light"]["neutral"], "it is not grey"
+
+
+def test_a_conversation_on_one_side_alone_is_not_counted_where_prove_compared_pairs(dash: Dash, standin: Standin) -> None:
+    """No conversation ended in an error. Two of the baseline's have no other side: 2 to 1 of 3 pairs
+    and, of each side's own, 4 of 5 then 1 of 3."""
+    for name in (WORSE, SWAP):
+        quiet(standin, name)
+        plant(standin, name, ONE, [(R, R), (R, E), (E, E)], {R: "worse"})
+        rows = standin.lists[f"/comparisons/{name}/rows"]["items"]
+        for n in (3, 4):
+            alone = d.clone(next(one for one in rows if one["scenario"] == ONE))
+            alone.update(seed=101 + n, after=None)
+            alone["before"].update(row=f"row_before{ONE}{n}", replicate=n, outcome=R)
+            rows.append(alone)
+    said = words_of(row_of(dash.open(d.change_route(WORSE), ready="P2"), ONE))
+    assert "the baseline · 2 of 3 resolved" in said and "this change · 1 of 3 resolved" in said, said
+    assert "2 of 3 → 1 of 3 resolved" in words_of(row_of(dash.open(ROUTES["P6"], ready="P6"), ONE))
+    page = dash.open(ROUTES["P7"], ready="P7")
+    assert "1 of 3 resolved · the baseline 2 of 3 resolved" in words_of(d.fact(page, "resolved"))
+
+
 def test_the_scenarios_page_counts_as_the_server_does(dash: Dash, standin: Standin) -> None:
     quiet(standin, SWAP)
     plant(standin, SWAP, ONE, LOST, {R: "safer"})
@@ -257,6 +286,24 @@ def test_a_run_too_small_that_lost_none_points_at_a_larger_one(dash: Dash, stand
 
 
 # ---------------------------------------------------------------- an experiment's page
+
+@pytest.mark.parametrize(("lost", "said"), [
+    ({"b": [0]}, ["1 of 1 resolved", "0 of 1 resolved"]),
+    ({"a": [0], "b": [1]}, ["not counted", "not counted"]),
+], ids=["one side's", "none in common"])
+def test_an_experiments_page_counts_the_conversations_that_gave_a_result_on_both_sides(
+        dash: Dash, standin: Standin, lost: dict[str, list[int]], said: list[str]) -> None:
+    """Each side ran two. `lost` are those that ended in an error."""
+    experiments.experiment(standin)
+    for side, at in lost.items():
+        mine = [one for one in d.rows_of(standin, f"{experiments.NAME}-{side}") if one["scenario"] == ONE]
+        for n in at:
+            mine[n]["outcome"] = None
+    page = dash.open(d.run_route(experiments.NAME), ready="P4")
+    row = d.part(page, "sides").locator(f'tr[data-row="{ONE}"]')
+    assert [words_of(row.locator(f'td[data-side="{side}"] [data-piece="count"]')) for side in "ab"] == said
+    assert row.locator("[data-cell]").count() == 4, "each is drawn"
+
 
 def word_in_an_experiment(dash: Dash, standin: Standin, marks: dict[str, tuple[str, bool]]) -> str:
     """The word beside `refund-simple`, where Prove gives each outcome this word, counted or not."""

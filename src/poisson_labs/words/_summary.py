@@ -11,6 +11,7 @@ list's row with one fixed line.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
@@ -54,6 +55,7 @@ NEXT: Mapping[str, str] = {
     "fork": "A maintainer starts it with Run workflow, giving this pull request's number.",
 }
 BASELINE_DONE = "The baseline finished."
+_UNREAD = re.compile(r"(?P<before>The rules? on )(?P<tools>.+)(?P<after> could not be read: [^:]+)")
 TOO_SMALL_NEXT = "A larger baseline is the next step: more conversations for each scenario."
 
 
@@ -176,6 +178,16 @@ def _names_of(comparison: Mapping[str, Any]) -> list[str]:
     return names
 
 
+def _unread_rule(said: str) -> str:
+    """The job's sentence on rules that could not be read, with each tool it names ("a", "a and b",
+    "a, b and c") in a code span."""
+    held = _UNREAD.fullmatch(said)
+    if held is None:
+        return code(said)
+    parts = re.split(r"(, | and )", held["tools"])
+    return plain(held["before"]) + "".join(part if n % 2 else code(part) for n, part in enumerate(parts)) + plain(held["after"])
+
+
 def summary(report: Mapping[str, Any]) -> str:
     """The summary of one system's check or baseline, from what the run read.
 
@@ -187,7 +199,8 @@ def summary(report: Mapping[str, Any]) -> str:
     `baseline` (`name`, `commit`) and `behind`; `simulated` (`run`, `of`, `conversations`,
     `spent`, `cap`, `seconds`); `same`; `not_run` as `(name, outcome)` pairs, with `not_seen`, how
     many conversations did not show them reaching the change and when; `month` (`spent`, `cap`); `edits_workflow`; `started` (`event`, `run`, `attempt`); `ran`, the commands as
-    lines; `text`."""
+    lines; `text`; and, each where the job's result says it, `call_limit`, `rule_unread` and
+    `any_answer`."""
     out = _Out()
     system = str(report.get("system") or "")
     if report.get("posted") is False:
@@ -267,9 +280,9 @@ def summary(report: Mapping[str, Any]) -> str:
         on = f", which ran on {code(baseline['commit'])}" if isinstance(baseline.get("commit"), str) else ""
         out.line(f"Head {code(report['head'])} against the baseline {code(baseline['name'])}{on}.")
         out.gap()
-    for note in ("no_version", "call_limit", "any_answer"):
+    for note in ("no_version", "call_limit", "rule_unread", "any_answer"):
         if isinstance(report.get(note), str):
-            out.line(plain(report[note]))
+            out.line(_unread_rule(report[note]) if note == "rule_unread" else plain(report[note]))
             out.gap()
     behind = count(report.get("behind"))
     if behind:
@@ -323,7 +336,7 @@ def summary(report: Mapping[str, Any]) -> str:
     held = found(get(comparison, "prove")) if told is not None and told.word in text.PROVE_VERDICTS else None
     event = None if held is None else held.event
     out.line(PARTS[2])
-    if held is not None and event is not None and held.movers:
+    if held is not None and held.movers:
         # The outcome is named where a scenario moved on another than the comparison's own.
         if any(one.event != event for one in held.told):
             rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.told)]
@@ -341,7 +354,7 @@ def summary(report: Mapping[str, Any]) -> str:
     if held is not None:
         out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel)
                                                    if scenario_of(cell) not in held.moves and not apart(cell)])
-    if held is not None and event is not None:
+    if held is not None:
         said_limit = panel_limit(held.panel)
         if said_limit is not None:
             out.line(spanned(said_limit, names))

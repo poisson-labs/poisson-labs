@@ -163,11 +163,38 @@ def test_with_no_declared_success_the_answer_says_so_and_names_what_it_counts() 
 
 
 def test_app_error_never_stands_in_for_the_success() -> None:
+    """It is not the outcome the comparison is about. Where a scenario moved on it, that is said, on
+    `app_error` by name; where none did, there is nothing to count."""
     held = undeclared(("app_error", "worse"))
     lab = t.lab()
     assert lab.event_of(held) == (None, {}) and lab.success_of(held) is None
-    lines = said(lab.verdict(d.comparison(held)))
-    assert NO_SUCCESS_NONE in lines and not any("app_error" in line or "got worse" in line for line in lines), lines
+    answer = lab.verdict(d.comparison(held))
+    assert said(answer)[:4] == [f"1 of 4 scenarios got worse on app_error{AFTER}: {SCENARIO}", NO_SUCCESS.format(event="app_error"), ROSE,
+                                "The other 3 showed no significant change. A run this size can miss a small one."]
+    assert answer.next == f"/where {SCENARIO}"
+    still = undeclared(("app_error", "unchanged"), verdict="no significant change")
+    lines = said(lab.verdict(d.comparison(still)))
+    assert lines[0] == NO_SUCCESS_NONE and not any("app_error" in line for line in lines), lines
+
+
+ROSE = f"{SCENARIO}: app_error rose from 1 of 12 to 8 of 12. app_error is the agent's own code stopping with an error. How sure: very sure."
+
+
+def test_where_says_what_the_verdict_says_of_the_agents_own_errors() -> None:
+    held = d.comparison(undeclared(("app_error", "worse")))
+    lines = said(t.lab().where(d.worse_where(), comparison=held, chosen="worse", scenario=SCENARIO))
+    assert ROSE in lines and ROSE in said(t.lab().verdict(held)), lines
+
+
+@pytest.mark.parametrize("names", [True, False])
+def test_a_mark_on_app_error_that_does_not_count_is_said_to_not_count(names: bool) -> None:
+    held = undeclared(("app_error", "worse"))
+    other = held["by_event"]["app_error"]["cells"][1]
+    other.update(d.cell(OTHERS[0], "worse", before=(1, 12), after=(4, 12), q=0.2, mde=0.2501), holm=False, holm_one_sided=False)
+    lines = said(t.lab().verdict(d.comparison(held), names=names))
+    on, name = ("app_error", OTHERS[0]) if names else ("outcome 1", "scenario 2")
+    assert f"{on} also rose on {name}, but not clearly enough to count as worse." in lines, lines
+    assert "The other 2 showed no significant change. A run this size can miss a small one." in lines, lines
 
 
 def test_an_outcome_named_resolved_that_is_declared_a_failure_is_not_the_success() -> None:
