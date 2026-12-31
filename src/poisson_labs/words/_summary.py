@@ -22,7 +22,7 @@ from ._found import found, names_in
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
-from ._refs import cells_of, figures, scenario_of
+from ._refs import apart, cells_of, figures, scenario_of
 from ._status import BASELINE_COMMAND
 from ._verdict import verdict
 
@@ -208,7 +208,8 @@ def summary(report: Mapping[str, Any]) -> str:
             out.line(f"{lead}{spanned(line.text, names)} · {line.tool or 'the lab'}")
             out.gap()
         if told.word == "too small to tell":
-            out.line(TOO_SMALL_NEXT)
+            # The chat's own next step: where conversations were lost, a larger run loses its own.
+            out.line(TOO_SMALL_NEXT if told.next in (None, text.NEXT_BASELINE) else f"next  poisson, then {code(told.next)}")
             out.gap()
     else:
         said = str(ending.get("description") or "")
@@ -322,10 +323,10 @@ def summary(report: Mapping[str, Any]) -> str:
     held = found(get(comparison, "prove")) if told is not None and told.word in text.PROVE_VERDICTS else None
     event = None if held is None else held.event
     out.line(PARTS[2])
-    if held is not None and held.movers:
+    if held is not None and event is not None and held.movers:
         # The outcome is named where a scenario moved on another than the comparison's own.
-        if any(one.event != event for one in held.movers):
-            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.movers)]
+        if any(one.event != event for one in held.told):
+            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.told)]
             out.table(("scenario", "outcome", "before", "after", "how sure"), rows)
         else:
             out.table(("scenario", "before", "after", "how sure"), [_cell_row(one.cell) for one in held.movers])
@@ -338,7 +339,8 @@ def summary(report: Mapping[str, Any]) -> str:
         out.gap()
     out.line(PARTS[3])
     if held is not None:
-        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel) if scenario_of(cell) not in held.moves])
+        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel)
+                                                   if scenario_of(cell) not in held.moves and not apart(cell)])
     if held is not None and event is not None:
         said_limit = panel_limit(held.panel)
         if said_limit is not None:

@@ -888,6 +888,7 @@ def _server(project: str, setup: str | None) -> Server[Any]:
 
 async def _serve(project: str, setup: str | None) -> None:
     server = _server(project, setup)
+    _wake_on_interrupt()
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
 
@@ -965,6 +966,20 @@ def _stop_on_interrupt() -> Any:
         return signal.signal(signal.SIGINT, stop)
     except (ValueError, OSError):  # not the main thread
         return None
+
+
+def _wake_on_interrupt() -> None:
+    """From here on a Ctrl-C also ends the event loop's wait. One that comes just as the loop
+    begins to wait is noted by Python and acted on only when the wait ends, and with no client
+    talking nothing else ends it. Setting asyncio's own handler makes a signal wake the loop.
+    The handler of `_stop_on_interrupt` is then put back: it also stops a call that keeps the
+    loop busy. Closing the loop takes the waking away again."""
+    held = signal.getsignal(signal.SIGINT)
+    try:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGINT, os._exit, 130)
+        signal.signal(signal.SIGINT, held)
+    except RuntimeError:  # not the main thread, or Windows, where a signal wakes the loop as it is
+        pass
 
 
 def main(argv: Sequence[str]) -> int:

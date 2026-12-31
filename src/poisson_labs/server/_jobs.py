@@ -462,16 +462,36 @@ class Worker:
 
     def run_folder(self) -> Path | None:
         """The folder Prove made in its store for the sweep in hand: the one that was not there
-        before it began and holds an event log."""
-        store = self.store
+        before it began and whose run has the name the job gave the sweep. Prove records that name
+        when it makes the run, which is when it first lists it, and writes the event log only once
+        the first conversation has ended. A sweep a person started beside the job has another
+        name, or none. A run whose name cannot be read is the job's when it holds an event log."""
+        store, now = self.store, self.now
         if store is None:
             return None
         try:
             new = [store / name for name in os.listdir(store) if name not in self.before]
         except OSError:
             return None
+        held = self.lab.jobs.get(now) if now is not None else None
+        own = self.lab.sweep_name(now, held) if held is not None else None
+        if own is not None:
+            names = {p: self.run_name(store, p.name) for p in new}
+            mine = next((p for p in new if names[p] == own), None)
+            if mine is not None:
+                return mine
+            new = [p for p in new if names[p] is None]
         made = [p for p in new if (p / "events.jsonl").is_file()]
         return max(made, key=lambda p: (p / "events.jsonl").stat().st_mtime_ns) if made else None
+
+    @staticmethod
+    def run_name(store: Path, run_id: str) -> str | None:
+        """The name a run was given when it was started, through Prove's own reader: `""` for one
+        given none, and `None` when it cannot be read."""
+        try:
+            return importlib.import_module("poisson_prove.store").Store(str(store)).manifest(run_id).name or ""
+        except Exception:  # noqa: BLE001 - a run not written yet, or a store Prove's reader cannot read
+            return None
 
     @staticmethod
     def events(folder: Path | None) -> dict[str, Any]:

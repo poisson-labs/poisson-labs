@@ -74,9 +74,11 @@ KEPT_BESIDE = ("call", "setup_sha256", "made_from", "cap_from", "replicates", "s
 
 
 def captured_by(rows: list[dict[str, Any]]) -> dict[str, bool]:
-    """Whether these rows hold a step of the agent's, and whether they hold a prompt or an output."""
+    """Whether these rows hold a step of the agent's, and whether they hold a prompt, an output or what
+    the customer was told."""
     steps = text = False
     for row in rows:
+        text = text or bool(tools.answers_kept(row))
         spans = tools.spans_of(row)
         if spans is None:
             continue
@@ -744,14 +746,24 @@ class Lab:
 
     # ---- runs
 
+    @staticmethod
+    def sweep_name(name: str, held: dict[str, Any]) -> str | None:
+        """The name a job gives the sweep it has in hand, and then holds the run under. A job of
+        two sides (a fix check, an experiment) runs them in order and holds each as
+        `<job>-<side>`, so its sweep in hand is the first side it does not hold yet. `None` for a
+        demo recording, which keeps no run under its job, and once both sides are held."""
+        kind = held["job"].get("kind")
+        if kind in TWO_SIDES:
+            done = {run.get("role") for run in held.get("runs") or [] if isinstance(run, dict)}
+            side = next((one for one in TWO_SIDES[kind] if one not in done), None)
+            return f"{name}-{side}" if side is not None else None
+        return name if kind in ("baseline", "smoke") else f"{held['job'].get('system')}-arm-{name.rsplit('-', 1)[1]}" if kind == "compare" else None
+
     def in_flight(self, slug: str) -> tuple[str | None, str] | None:
         """The run a running job of this system is writing now, as `(name, Prove's id for it)`:
         the folder its sweep made in the store, and the name the job will hold it under when the
-        sweep ends. A job of two sides (a fix check, an experiment) runs them in order and holds
-        each as `<job>-<side>`, so its run in flight is the first side it does not hold yet. A
-        demo recording keeps no run under its job, so its run in flight has no name (`None`).
-        `None` when no job of the system is running, when its sweep has made no folder yet, and
-        once the job holds the run."""
+        sweep ends (`sweep_name`). `None` when no job of the system is running, when its sweep has
+        made no folder yet, and once the job holds the run."""
         worker = self.worker
         now = getattr(worker, "now", None)
         held = self.jobs.get(now) if isinstance(now, str) else None
@@ -762,13 +774,7 @@ class Lab:
         made = worker.run_folder()
         if made is None or any(isinstance(run, dict) and run.get("prove_run") == made.name for run in held.get("runs") or []):
             return None
-        kind = held["job"].get("kind")
-        if kind in TWO_SIDES:
-            done = {run.get("role") for run in held.get("runs") or [] if isinstance(run, dict)}
-            side = next((one for one in TWO_SIDES[kind] if one not in done), None)
-            return (f"{now}-{side}" if side is not None else None), made.name
-        name = now if kind in ("baseline", "smoke") else f"{slug}-arm-{now.rsplit('-', 1)[1]}" if kind == "compare" else None
-        return name, made.name
+        return Lab.sweep_name(str(now), held), made.name
 
     def run_in_flight(self, key: str) -> tuple[Path, dict[str, Any]] | None:
         """The run a running job is writing, by the name the job will hold it under: its folder
@@ -787,10 +793,11 @@ class Lab:
         from . import _versions as versions
 
         doc = tools.runs_document(folder)
+        # In this order: a sweep that ends between the two reads is held by its job in the second.
+        flying = self.in_flight(slug)
         made = self.run_names(slug)
         tags = versions.read_tags(self, slug)
         out = []
-        flying = self.in_flight(slug)
         for index, entry in enumerate(doc["runs"]):
             if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), str):
                 continue
@@ -832,7 +839,8 @@ class Lab:
     def rows_read(self, folder: Path, entry: dict[str, Any]) -> dict[str, Any]:
         """What a run's stored rows say that Prove's `runs/1` does not, read through Prove's own
         reader: `steps` when a conversation holds a step of the agent's among its stored spans, `text` when a span holds a prompt
-        or an output (its own, or a model call's messages in its attributes), and `rows`, how many there are (`None` when they cannot be read). A
+        or an output (its own, or a model call's messages in its attributes) or its record holds
+        what the customer was told, and `rows`, how many there are (`None` when they cannot be read). A
         finished run's rows do not change, so its answer is kept for as long as Prove lists the
         run the same way and the run's folder in the store holds the same files, unchanged
         (`run_state`). One that is not finished is read again when there is more of it."""

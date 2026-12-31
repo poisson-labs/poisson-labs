@@ -318,31 +318,38 @@ def free_replay(plan: Mapping[str, Any]) -> bool:
             and not plan.get("keys") and free)
 
 
-def pick_pair(cells: Sequence[Mapping[str, Any]], pairs: Sequence[Mapping[str, Any]], success: str | None) -> tuple[str | None, dict[str, Any] | None]:
-    """The conversation the result quotes. The scenario is the first Prove called worse, in the
-    comparison's own order; the pair is its first, in the rows' order, that ended in the success
-    outcome before and in another after. No scenario worse gives none; a scenario with no such
-    pair gives the scenario alone."""
-    worse = [scenario_of(cell) for cell in cells if cell.get("verdict") == "worse"]
-    if not worse or worse[0] is None:
+def got_worse(prove: Any) -> tuple[Any, ...]:
+    """The scenarios that got worse, one move for each: those that are counted. Where Prove's word
+    is worse and its document counts none, those it marks, so that the word is never left alone."""
+    from poisson_labs import words
+
+    found = words.found(prove)
+    word = prove.get("verdict") if isinstance(prove, Mapping) else None
+    return found.of("worse") or tuple(one for one in found.unclear if word == "worse" and one.way == "worse")
+
+
+def pick_pair(prove: Any, pairs: Sequence[Mapping[str, Any]]) -> tuple[str | None, dict[str, Any] | None]:
+    """The conversation the result quotes. The scenario is the first that got worse, as
+    the first line names them; the pair is its first, in the rows' order, that went the way the
+    scenario did on the outcome it got worse on: it ended in that outcome before and not after
+    where the outcome fell, and after and not before where it rose. A side that gave no result
+    shows neither. No scenario worse gives none; one with no such pair gives the scenario alone."""
+    from poisson_labs import words
+
+    worse = got_worse(prove)
+    if not worse:
         return None, None
+    first, fell = worse[0], words.went(worse[0].cell) == "fell"
     for pair in pairs:
-        before, after = pair.get("before"), pair.get("after")
-        if pair.get("scenario") != worse[0] or not isinstance(before, Mapping) or not isinstance(after, Mapping):
-            continue
-        if before.get("outcome") == success and after.get("outcome") not in (None, success):
-            return worse[0], dict(pair)
-    return worse[0], None
-
-
-def scenario_of(cell: Mapping[str, Any]) -> str | None:
-    config = cell.get("config")
-    held = config.get("scenario") if isinstance(config, Mapping) else None
-    return held if isinstance(held, str) else None
+        ends = [one.get("outcome") if isinstance(one := pair.get(side), Mapping) else None for side in ("before", "after")]
+        if pair.get("scenario") == first.scenario and None not in ends and [end == first.event for end in ends] == [fell, not fell]:
+            return first.scenario, dict(pair)
+    return first.scenario, None
 
 
 _TOOL_CALL = re.compile(r"[A-Za-z_][\w.]*\(.*\)", re.S)
 _ROLE = re.compile(r"(assistant|agent)\s*:\s*", re.I)
+_FENCE = re.compile(r"```[\w+-]*(?![\w+-])(.*?)```", re.S)
 _USER = re.compile(r"(?:^|\n)user:[ \t]*(.*?)(?=\n(?:assistant|system|tool|user|developer):|\Z)", re.S)
 #: The name the lab's harness gives a simulated customer's turn among a conversation's spans.
 CUSTOMER_TURN = "simulated_user.turn"
@@ -361,7 +368,7 @@ def _cut_short(item: Mapping[str, Any]) -> bool:
 
 def _words(item: Mapping[str, Any]) -> str | None:
     """An output's text when it is the agent's reply in words. A tool call and a check's own JSON
-    document are no reply in words."""
+    document, in a code fence or not, are no reply in words."""
     text = _text(item)
     if text is None:
         return None
@@ -369,18 +376,23 @@ def _words(item: Mapping[str, Any]) -> str | None:
     role = _ROLE.match(text)
     if role:
         text = text[role.end():].strip()
-    return None if not text or _TOOL_CALL.fullmatch(text) or _is_json(text) else text
+    fence = _FENCE.fullmatch(text)
+    return None if not text or _TOOL_CALL.fullmatch(text) or _is_json(fence.group(1).strip() if fence else text) else text
 
 
 def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
     """The customer turn each step of a conversation is in, counted from 0. A turn is everything
     the agent does between two messages of the customer: the first runs from the opening message,
     and each turn of the simulated customer among the conversation's spans starts the next. A
-    step is placed by its own span; a step whose span is not known (a tool call holds no text)
-    is in the turn of the step before it."""
+    step is placed by its own span: the steps are the agent's spans that hold no other of its
+    spans, in order. Where that is not as many as the steps, a step is placed by the span its
+    text is kept under, and one that holds no text is in the turn of the step before it."""
     spans = [one for one in doc.get("spans") or [] if isinstance(one, Mapping)]
     place = {one.get("id"): n for n, one in enumerate(spans)}
     customers = [n for n, one in enumerate(spans) if one.get("name") == CUSTOMER_TURN and one.get("parent") is None]
+    own = _step_spans(spans, {spans[n].get("id") for n in customers})
+    if len(own) == len(doc.get("steps") or []):
+        return [sum(1 for c in customers if c < n) for n in own]
     at: dict[int, int] = {}
     for item in content.get("items") or []:
         if isinstance(item, Mapping) and isinstance(item.get("step"), int) and item.get("span_id") in place:
@@ -392,6 +404,37 @@ def turns_of(doc: Mapping[str, Any], content: Mapping[str, Any]) -> list[int]:
             turn = max(turn, sum(1 for c in customers if c < at[n]))
         turns.append(turn)
     return turns
+
+
+def _step_spans(spans: Sequence[Mapping[str, Any]], theirs: set[Any]) -> list[int]:
+    """Where the spans that are steps stand among a conversation's: the ones that are not the
+    customer's (`theirs`, and every span below one) and hold no other such span."""
+    below: dict[Any, list[Any]] = {}
+    for one in spans:
+        below.setdefault(one.get("parent"), []).append(one.get("id"))
+    theirs, reach = set(theirs), list(theirs)
+    while reach:
+        for child in below.get(reach.pop(), ()):
+            if child not in theirs:
+                theirs.add(child)
+                reach.append(child)
+    parents = {one.get("parent") for one in spans if one.get("id") not in theirs}
+    return [n for n, one in enumerate(spans) if one.get("id") not in theirs and one.get("id") not in parents]
+
+
+def _of_no_step(content: Mapping[str, Any], turns: Sequence[int]) -> dict[int, Mapping[str, Any]]:
+    """What the agent's own code answered in each turn in which it took no step, by its turn. The
+    server gives one such output for each of these turns, in order: they are the turns that no
+    step is in."""
+    said = [one for one in content.get("items") or [] if isinstance(one, Mapping) and one.get("role") == "output"
+            and one.get("step") is None and "span_id" in one and one["span_id"] is None]
+    free = (n for n in range(len(turns) + len(said)) if n not in turns)
+    return dict(zip(free, said, strict=False))
+
+
+def _last_turn(content: Mapping[str, Any], turns: Sequence[int]) -> int:
+    """The last customer turn that was answered, by a step or with none."""
+    return max([0, *turns, *_of_no_step(content, turns)])
 
 
 def _result_of(content: Mapping[str, Any], step: int) -> str | None:
@@ -420,14 +463,15 @@ def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence
     reply: tuple[int, str] | None = None
     own = told = silent = False
     calls: set[Any] = set()
+    bare = _of_no_step(content, turns)
     for item in content.get("items") or []:
         if not isinstance(item, Mapping):
             continue
         # An output of no span is what the agent's own code answered, after the turn's last step, and
-        # a call's second output what the customer was told of its text. A conversation of no step
-        # has one turn, and what it answered is at no step.
+        # a call's second output what the customer was told of its text. What it answered in a turn
+        # of no step is at no step (`_of_no_step`).
         answered = item.get("role") == "output" and "span_id" in item and item["span_id"] is None
-        if item.get("step") not in mine and not (answered and not turns):
+        if item.get("step") not in mine and item is not bare.get(turn):
             continue
         second = answered or (item.get("role") == "output" and "span_id" in item and item["span_id"] in calls)
         if item.get("role") == "prompt" and customer is None and not _cut_short(item):
@@ -447,7 +491,7 @@ def _side_of(doc: Mapping[str, Any], content: Mapping[str, Any], turns: Sequence
              for n in mine if isinstance(steps[n], Mapping) and steps[n].get("kind") == "tool" and str(steps[n].get("name")) in called
              and (reply is None or told or n < reply[0])]
     return {"customer": customer, "reply": reply[1] if reply else None, "step": reply[0] if reply else None, "own": own, "silent": silent, "tools": tools,
-            "turns": turns[-1] + 1 if turns else 0}
+            "turns": _last_turn(content, turns) + 1 if turns or bare else 0}
 
 
 def same_turn(before: tuple[Mapping[str, Any], Mapping[str, Any]], after: tuple[Mapping[str, Any], Mapping[str, Any]]) -> dict[str, Any]:
@@ -463,8 +507,7 @@ def same_turn(before: tuple[Mapping[str, Any], Mapping[str, Any]], after: tuple[
         steps = sides[side][0].get("steps") or []
         return [str(steps[n].get("name")) for n, held in enumerate(turns[side]) if held == turn]
 
-    last = {side: (turns[side][-1] if turns[side] else 0) for side in sides}
-    both = min(last.values())
+    both = min(_last_turn(sides[side][1], turns[side]) for side in sides)
     turn = next((k for k in range(both + 1) if names("before", k) != names("after", k)), both)
     return {"turn": turn, **{side: _side_of(*sides[side], turns[side], turn) for side in sides}}
 
@@ -950,15 +993,13 @@ class Story:
 
         s = self.screen
         s.heading(6, HEADINGS[6])
-        event, panel = words.event_of(comparison.get("prove"))
-        counted = event or self.success or "resolved"
-        cells = [cell for cell in (panel.get("cells") or []) if isinstance(cell, Mapping)] if isinstance(panel, Mapping) else []
-        worse = [cell for cell in cells if cell.get("verdict") == "worse"]
-        safer = [cell for cell in cells if cell.get("verdict") == "safer"]
-        rest = [cell for cell in cells if cell.get("verdict") not in ("worse", "safer")]
+        found = words.found(comparison.get("prove"))
+        worse = got_worse(comparison.get("prove"))
+        safer = [one for one in found.of("safer") if one.scenario not in {held.scenario for held in worse}]
+        rest = found.others
         files = [one for one in comparison.get("files") or [] if isinstance(one, str)] if isinstance(comparison.get("files"), list) else []
         edited = f"The edit to {Path(files[0]).name}" if len(files) == 1 else "The edit"
-        n = len(cells)
+        n = found.scenarios
         if worse and safer:
             did = f"made {len(worse)} of the {n} requests worse and {len(safer)} better"
         elif worse:
@@ -969,15 +1010,14 @@ class Story:
             did = f"changed none of the {n} requests in a way this run could see"
         word = str(comparison.get("verdict") or "").replace("_", " ").upper()
         s.para(f"{edited} {did}.", lead=f"  {word}   " if word else "  ")
-        moved = [*worse, *safer][:3]
+        moved = [(one, held) for one in [*worse, *safer][:3] if (held := words.figures(one.cell)) is not None]
         if moved:
             s.say()
-            wide = max(len(str(scenario_of(cell))) for cell in moved)
-            for cell in moved:
-                s.para(f"{counted} {cell.get('events_a')} of {cell.get('n_a')} before the edit, {cell.get('events_b')} of {cell.get('n_b')} after",
-                       lead=f"      {str(scenario_of(cell)):<{wide}}   ")
+            wide = max(len(one.scenario) for one, _ in moved)
+            for one, (a, n_a, b, n_b) in moved:
+                s.para(f"{one.event} {a} of {n_a} before the edit, {b} of {n_b} after", lead=f"      {one.scenario:<{wide}}   ")
         pairs = all_items(self.lab, f"/comparisons/{quote(str(comparison.get('name')), safe='')}/rows")
-        scenario, pair = pick_pair(cells, pairs, event or self.success)
+        scenario, pair = pick_pair(comparison.get("prove"), pairs)
         count, quoted = len([one for one in pairs if one.get("scenario") == scenario]) if scenario is not None else 0, False
         if scenario is not None:
             read = self._pair_read(comparison, scenario, pair) if pair is not None else None
@@ -993,7 +1033,7 @@ class Story:
                 s.para(READ_ONE_BELOW)
         s.say()
         if rest and (worse or safer):
-            others = "The other request" if len(rest) == 1 else f"The other {len(rest)} requests"
+            others = "The other request" if rest == 1 else f"The other {rest} requests"
             s.para(f"{others} showed no significant change. {SMALL_ONE}")
         elif rest:
             s.para(SMALL_ONE)

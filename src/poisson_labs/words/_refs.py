@@ -189,9 +189,10 @@ def undeclared_line(prove: Any, write: Names) -> str | None:
 
 
 def moved_elsewhere(prove: Any) -> bool:
-    """Whether a scenario moved in an event other than the one the comparison is about."""
+    """Whether a scenario moved, by Prove's count, in an event other than the one the comparison
+    is about."""
     event, _ = event_of(prove)
-    return any(moved(cell) for name, panel in panels_of(prove).items() if name != event for cell in cells_of(panel))
+    return any(counted(cell) for name, panel in panels_of(prove).items() if name != event for cell in cells_of(panel))
 
 
 def cells_of(panel: Any) -> list[Mapping[str, Any]]:
@@ -223,22 +224,53 @@ def counted(cell: Any) -> bool:
     return held is True
 
 
+def apart(cell: Any) -> bool:
+    """Whether the two sides of a cell have no conversation in common: Prove pairs them by their
+    seed, and none gave an outcome on both. There is nothing to compare, whatever its word."""
+    return count(get(cell, "pairs")) == 0
+
+
 def figures(cell: Any) -> tuple[int, int, int, int] | None:
     """How many of how many conversations ended in the cell's outcome, before and after: of the
     pairs, the conversations that gave an outcome on both sides, which are what Prove tested; of
-    every conversation where the cell holds no pairs. `None` where it does not hold the counts."""
+    every conversation where the cell is of no pairs. `None` where it does not hold the counts,
+    and where its pairs are not every conversation and it does not hold a side's share of them."""
     held = [count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b")]
     if any(one is None for one in held) or not held[1] or not held[3]:
         return None
     pairs = count(get(cell, "pairs"))
-    shares = [number(get(get(cell, side), "value")) for side in ("share_a", "share_b")]
-    if pairs and not pairs == held[1] == held[3] and all(one is not None for one in shares):
+    if pairs is not None and not pairs == held[1] == held[3]:
+        shares = _shares(cell)
+        if not pairs or any(one is None for one in shares):
+            return None
         a, b = (Decimal(str(one)) * pairs for one in shares)
         whole_a, whole_b = int(a.to_integral_value()), int(b.to_integral_value())
         # A share of other conversations than the pairs is no whole number of them.
         if abs(a - whole_a) < Decimal("0.01") and abs(b - whole_b) < Decimal("0.01"):
             return whole_a, pairs, whole_b, pairs
     return held[0], held[1], held[2], held[3]  # type: ignore[return-value]
+
+
+def _shares(cell: Any) -> list[float | int | Decimal | None]:
+    """Prove's share of the pairs that ended in the cell's outcome, before and after."""
+    return [number(get(get(cell, side), "value")) for side in ("share_a", "share_b")]
+
+
+def rates(cell: Any) -> list[float | int | Decimal | None]:
+    """The two shares that the cell's test and interval are of: of the pairs, where it has them,
+    and else each side's own."""
+    shares = _shares(cell)
+    return [number(get(cell, key)) for key in ("rate_a", "rate_b")] if any(one is None for one in shares) else shares
+
+
+def went(cell: Any) -> str | None:
+    """Which way the share of a cell's conversations went, `fell` or `rose`: by its counts and,
+    where it does not hold them, by Prove's `direction`."""
+    held = figures(cell)
+    if held is None:
+        return {"lower": "fell", "higher": "rose"}.get(str(get(cell, "direction")))
+    a, n_a, b, n_b = held
+    return "fell" if b * n_a < a * n_b else "rose"
 
 
 def moved_line(cell: Any, *, scenario: str, event: str, gloss: str = "") -> str | None:
@@ -250,7 +282,7 @@ def moved_line(cell: Any, *, scenario: str, event: str, gloss: str = "") -> str 
         return None
     a, n_a, b, n_b = held
     line = (
-        f"{scenario}: {event} {'fell' if b * n_a < a * n_b else 'rose'} from {fmt('count', a)} of {fmt('count', n_a)} "
+        f"{scenario}: {event} {went(cell)} from {fmt('count', a)} of {fmt('count', n_a)} "
         f"to {fmt('count', b)} of {fmt('count', n_b)}.{gloss}"
     )
     sure = how_sure_label(get(cell, "q"))

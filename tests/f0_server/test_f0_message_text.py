@@ -138,3 +138,26 @@ def test_a_run_whose_text_is_in_message_attributes_alone_is_read_as_holding_text
     assert read(recorded()) == {"steps": True, "text": True, "rows": 1}
     bare = [span("a", None, "agent", "Triage Agent", 1), span("l1", "a", "llm", "generation", 2, {"llm.model_name": "m"})]
     assert read(bare) == {"steps": True, "text": False, "rows": 1}
+
+
+@pytest.mark.parametrize("spans", [[span("t1", None, "tool", "lookup_order", 1)], [], None], ids=["a tool call", "no step", "no spans"])
+def test_a_run_whose_every_answer_its_own_code_wrote_is_read_as_holding_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spans: Any) -> None:
+    """No span holds a word: the answers are on the conversation's record, which has them only
+    where text is kept."""
+    from poisson_labs.server import _lab as labs
+    from poisson_labs.server import _tools as tools
+
+    class Kept:
+        _captured: dict[Any, Any] = {}
+
+    def read(answers: Any) -> bool:
+        stored = row(spans or [])
+        if spans is None:
+            del stored["meta"]["trace"]
+        stored["meta"]["lab"] = {"answers": answers}
+        monkeypatch.setattr(tools, "rows", lambda folder, run_id: [stored])
+        Kept._captured = {}
+        return labs.Lab.rows_read(Kept(), tmp_path, {"run_id": "run-1", "status": "running"})["text"]  # type: ignore[arg-type]
+
+    assert read(["Your booking is cancelled."]) is True
+    assert [read(one) for one in (None, [], "text", [1])] == [False] * 4

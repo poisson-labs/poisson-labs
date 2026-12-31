@@ -161,9 +161,12 @@ one worked example of the summary a run is sent as.
 1.3.9 is the same contract with one field added to the tests' list of what a result record may hold:
 `runs[].agent_version`, which the contract has named since 1.2. OT67 allows it, OT89 asks that
 `/results/format` name it, and the stand-in cloud takes a record that holds it.
+1.3.10 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.7.0 prints, with poisson-prove 0.7.6, for the same rows. Two values moved,
+`prove.version` (0.7.6) and `trace.version` (0.7.0); no other key or value moved.
 """
 
-__version__ = "1.3.9"
+__version__ = "1.3.10"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

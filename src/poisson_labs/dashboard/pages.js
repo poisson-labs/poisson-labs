@@ -66,45 +66,99 @@
     return movedCell(cell) && [cell.holm_one_sided, cell.holm].find((held) => typeof held === "boolean") !== false;
   }
 
-  /** Where a scenario of a comparison moved, by a move Prove counts: Prove's word for it and the
-   * outcome it is about. The outcome the comparison is about is read first, then the others in
+  /** Whether the two sides of a cell have no conversation in common that gave an outcome, so there
+   * is nothing to compare. The words layer's `apart`. */
+  function apartCell(cell) { return !!cell && cell.pairs === 0; }
+
+  /** Every move of a comparison that Prove counts: the scenario, Prove's word, the outcome it is
+   * about and its cell. The outcome the comparison is about is read first, then the others in
    * Prove's order. */
+  function movesOf(comparison) {
+    const prove = comparison && !comparison.not_read ? comparison.prove : null;
+    if (!prove || !prove.by_event) return [];
+    const main = eventOf(prove);
+    return [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || [])
+      .filter((cell) => countedCell(cell) && !apartCell(cell) && cell.config && cell.config.scenario)
+      .map((cell) => ({ scenario: cell.config.scenario, word: cell.verdict, event, cell, other: event !== successEvent(prove) })));
+  }
+
+  /** The one move a scenario is known by: the one that made it worse, where one did, and else its
+   * first. */
   function cellMove(comparison, scenario) {
+    const mine = movesOf(comparison).filter((move) => move.scenario === scenario);
+    return mine.find((move) => move.word === "worse") || mine[0] || null;
+  }
+
+  /** The first scenario a comparison counts as worse, in the order its first line names them. The
+   * quoted conversation, the button above it and the table's order are of this one. */
+  function firstWorse(comparison) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
     const main = eventOf(prove);
-    for (const event of new Set([...(main ? [main] : []), ...eventsOf(prove)])) {
-      for (const cell of prove.by_event[event].cells || []) {
-        if (countedCell(cell) && cell.config && cell.config.scenario === scenario) {
-          return { word: cell.verdict, event, other: event !== successEvent(prove) };
-        }
-      }
+    const order = [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || []).map((cell) => (cell.config || {}).scenario));
+    const moves = order.map((id) => cellMove(comparison, id));
+    return moves.find((move) => move && move.word === "worse") || null;
+  }
+
+  /** The first of a scenario's pairs that shows how it got worse: it ended in the outcome before
+   * and not after where that is the success, and after and not before where it is a failure. A side
+   * that gave no result shows neither. */
+  function pairOf(pairs, move) {
+    const fell = !move.other;
+    const ends = (one) => !!one && gaveOutcome(one);
+    return pairs.find((p) => p.scenario === move.scenario && ends(p.before) && ends(p.after)
+      && (p.before.outcome === move.event) === fell && (p.after.outcome === move.event) !== fell) || null;
+  }
+
+  /** Whether a conversation gave an outcome: one that ended in an error gave none. */
+  function gaveOutcome(one) { return one.outcome !== null && one.outcome !== undefined; }
+
+  /** How many conversations ended in a cell's outcome, as `[before, of, after, of]`: of the pairs,
+   * which are what Prove tested, where it has them, and else of each side's own. `null` where the
+   * cell does not hold the counts. The words layer's `figures` is the same rule. */
+  function countsOf(cell) {
+    const held = ["events_a", "n_a", "events_b", "n_b"].map((k) => cell[k]);
+    if (held.some((n) => typeof n !== "number") || !held[1] || !held[3]) return null;
+    if (typeof cell.pairs === "number" && !(cell.pairs === held[1] && cell.pairs === held[3])) {
+      const shares = [cell.share_a, cell.share_b].map((share) => (share && typeof share.value === "number" ? share.value * cell.pairs : null));
+      if (!cell.pairs || shares.includes(null)) return null;
+      const whole = shares.map(Math.round);
+      if (shares.every((n, i) => Math.abs(n - whole[i]) < 0.01)) return [whole[0], cell.pairs, whole[1], cell.pairs];
     }
-    return null;
+    return held;
   }
 
   /** Prove's own word for one scenario of a comparison, where Prove counts it. */
   function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
 
   /** What stands beside a scenario's word: the outcome it is about, where that is not the success
-   * the counts beside it are of; and, for a word other than `worse`, each other outcome the
-   * scenario got worse on, so a success that rose never hides a failure that rose with it. */
+   * the counts beside it are of; and, where a move other than its first made it worse, the first
+   * one's word and each outcome it got worse on. */
   function onOther(comparison, scenario) {
-    const move = cellMove(comparison, scenario);
+    const [move, ...more] = movesOf(comparison).filter((one) => one.scenario === scenario);
     if (!move) return null;
-    const { prove } = comparison;
-    const worse = move.word === "worse" ? [] : eventsOf(prove).filter((event) => event !== move.event
-      && (prove.by_event[event].cells || []).some((cell) => countedCell(cell) && cell.config && cell.config.scenario === scenario && cell.verdict === "worse"));
+    const worse = move.word === "worse" ? [] : more.filter((one) => one.word === "worse");
     return [
+      // The badge is `worse`: what the scenario's first outcome did is said beside it.
+      worse.length ? h("small", { "data-piece": "also-word" }, ` ${move.word}`) : null,
       move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
-      worse.map((event) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, event))),
+      worse.map((one) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, one.event))),
     ];
   }
 
   function ranScenario(comparison, scenario) {
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return false;
-    return Object.values(prove.by_event).some((e) => ((e && e.cells) || []).some((c) => c.config && c.config.scenario === scenario));
+    return Object.values(prove.by_event).some((e) => ((e && e.cells) || []).some((c) => c.config && c.config.scenario === scenario))
+      // One whose conversations all ended in an error has no cell. It ran.
+      || (prove.coverage || []).some((one) => one.rows_b > 0 && one.config && one.config.scenario === scenario);
+  }
+
+  /** Whether Prove compared a scenario: it has a cell for the outcome the comparison is about, and
+   * conversations that gave an outcome on both sides. */
+  function comparedIn(comparison, scenario) {
+    const cell = mainCell(comparison, scenario);
+    return !!cell && !apartCell(cell);
   }
 
   function readable(comparison) { return comparison && !comparison.not_read && comparison.prove && comparison.verdict !== null; }
@@ -539,18 +593,26 @@
         unknown: "Unknown: the map names no part this change touched or reached." }));
 
     // the scenario that moved: the one the primary action opens
-    const moved = scenarios.find((id) => cellWord(c, id) === "worse") || scenarios.find((id) => cellWord(c, id))
-      || (pairs.find((p) => p.after && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
+    const worst = pageState === "read" ? firstWorse(c) : null;
+    const moved = (worst && worst.scenario) || scenarios.find((id) => cellWord(c, id))
+      || (pairs.find((p) => p.after && gaveOutcome(p.after) && p.after.outcome !== success) || {}).scenario || scenarios[0] || null;
 
-    // The conversation "What it did" quotes: of the scenario that moved, the first pair that
-    // ended in the success outcome before the change and not after it.
-    const featured = pairs.find((p) => p.scenario === moved && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+    // The conversation "What it did" quotes: of the scenario that got worse, the first pair that
+    // went the way it did. Where none got worse, one of the scenario that moved that ended in the
+    // success outcome before the change and not after it.
+    const featured = worst ? pairOf(pairs, worst)
+      : pairs.find((p) => p.scenario === moved && p.before && p.after && p.before.outcome === success && gaveOutcome(p.after) && p.after.outcome !== success) || null;
 
     // the actions for the state: one primary, the rest quiet
     let primary = null;
     let whereItFails = null;
     if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
-    else if (pageState === "read" && c.verdict === "too small to tell") primary = planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
+    else if (pageState === "read" && c.verdict === "too small to tell") {
+      // The chat's next step: where conversations were lost to errors, a larger run loses its own.
+      const lost = lostIn(c);
+      primary = lost ? primaryLink("See where it fails", `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(lost)}`)
+        : planButton(ctx, "Plan a larger run", `/systems/${enc(s)}/plans`, planBody(c, null), { primary: true });
+    }
     else if (pageState === "read" && c.verdict !== "no significant change" && moved) {
       // The conversation to read first: the one "What it did" quotes, on the change's side.
       const funnelAt = `${routes.change(s, c.name)}?tab=scenarios&scenario=${enc(moved)}`;
@@ -605,7 +667,7 @@
     let did;
     if (pageState !== "read") did = h("div", { class: "sheet", "data-piece": "what-it-did" }, h("div", { class: "sh" }, h("span", {}, num(3), "What it did")), verdictSheet);
     else {
-      const story = storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings);
+      const story = storyOf(ctx, s, c, pairs, setup, toRow, demo, findings);
       const toggle = h("button", { type: "button", class: "open-btn", "data-piece": "how-sure", "aria-expanded": stats ? "true" : "false" }, "How sure");
       const fold = h("div", {});
       const drawFold = (on) => {
@@ -836,12 +898,13 @@
   }
 
   /** An output's text when it is the agent's reply in words. A tool call and a check's own JSON
-   * document are no reply in words. */
+   * document, in a code fence or not, are no reply in words. */
   function wordsOf(item) {
     let text = textOfItem(item);
     if (text === null) return null;
     text = text.trim().replace(/^(assistant|agent)\s*:\s*/i, "").trim();
-    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(text) ? null : text;
+    const fence = /^```[\w+-]*(?![\w+-])([\s\S]*?)```$/.exec(text);
+    return !text || /^[A-Za-z_][\w.]*\([\s\S]*\)$/.test(text) || isJson(fence ? fence[1].trim() : text) ? null : text;
   }
 
   /** Whether an item is what the agent's own code answered: an output of no span. */
@@ -896,12 +959,15 @@
   /** The customer turn each step of a conversation is in, counted from 0. A turn is everything
    * the agent does between two messages of the customer: the first runs from the opening
    * message, and each turn of the simulated customer among the conversation's spans starts the
-   * next. A step is placed by its own span; a step whose span is not known (a tool call holds
-   * no text) is in the turn of the step before it. */
+   * next. A step is placed by its own span: the steps are the agent's spans that hold no other
+   * of its spans, in order. Where that is not as many as the steps, a step is placed by the span
+   * its text is kept under, and one that holds no text is in the turn of the step before it. */
   function turnsOf(doc, content) {
     const spans = ((doc && doc.spans) || []).filter((one) => one && typeof one === "object");
     const place = new Map(spans.map((one, n) => [one.id, n]));
     const customers = spans.map((one, n) => (one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined) ? n : -1)).filter((n) => n >= 0);
+    const own = stepSpans(spans, customers.map((n) => spans[n].id));
+    if (own.length === ((doc && doc.steps) || []).length) return own.map((n) => customers.filter((c) => c < n).length);
     const at = new Map();
     for (const item of (content && content.items) || []) {
       if (item && Number.isInteger(item.step) && place.has(item.span_id) && !at.has(item.step)) at.set(item.step, place.get(item.span_id));
@@ -914,6 +980,53 @@
     }
     return turns;
   }
+
+  /** Where the spans that are steps stand among a conversation's: the ones that are not the
+   * customer's (the given ones, and every span below one) and hold no other such span. */
+  function stepSpans(spans, customers) {
+    const up = (one) => (one.parent === undefined ? null : one.parent);
+    const below = new Map();
+    for (const one of spans) { if (!below.has(up(one))) below.set(up(one), []); below.get(up(one)).push(one.id); }
+    const theirs = new Set(customers);
+    const reach = [...theirs];
+    while (reach.length) for (const child of below.get(reach.pop()) || []) if (!theirs.has(child)) { theirs.add(child); reach.push(child); }
+    const parents = new Set(spans.filter((one) => !theirs.has(one.id)).map(up));
+    return spans.map((one, n) => (!theirs.has(one.id) && !parents.has(one.id) ? n : -1)).filter((n) => n >= 0);
+  }
+
+  /** What the agent's own code answered in each turn in which it took no step, by its turn. The
+   * server gives one such output for each of these turns, in order: they are the turns that no
+   * step is in. */
+  function ofNoStep(content, turns) {
+    const out = new Map();
+    let turn = 0;
+    for (const item of (content && content.items) || []) {
+      if (!ownWords(item) || Number.isInteger(item.step)) continue;
+      while (turns.includes(turn)) turn += 1;
+      out.set(turn, item);
+      turn += 1;
+    }
+    return out;
+  }
+
+  /** The last customer turn that was answered, by a step or with none. */
+  function lastTurn(content, turns) { return Math.max(0, ...turns, ...ofNoStep(content, turns).keys()); }
+
+  /** The replies of `ofNoStep`, each before the step it stands above: `[[turn, item], ...]` by that
+   * step's number, one more than the last where no step comes after. A conversation of one message
+   * has none: its text stands above its steps. */
+  function betweenSteps(content, turns) {
+    const out = new Map();
+    if (!lastTurn(content, turns)) return out;
+    for (const [turn, item] of ofNoStep(content, turns)) {
+      const after = turns.findIndex((held) => held > turn);
+      const at = after < 0 ? turns.length : after;
+      out.set(at, [...(out.get(at) || []), [turn, item]]);
+    }
+    return out;
+  }
+
+  function answeredFrom(turn) { return `Customer message ${turn + 1} is answered from here`; }
 
   /** What a tool gave back for the call at `step`: the last `tool:` message the next step's
    * model call was sent. `null` when that step holds no prompt, or its text was cut. */
@@ -929,6 +1042,132 @@
     return null;
   }
 
+  /** The calls a model's message ends in, as the server writes a message that makes some: each
+   * `name(arguments)` on a line of its own, after the message's words where it has any. Gives
+   * their names, the last call as it is written, whether the message holds words before them, and
+   * whether each one's arguments are the JSON object a call is sent with. `null` for a message
+   * that does not end so. */
+  function callsAtTheEnd(text) {
+    const lines = text.split("\n");
+    const named = (line) => /^([\w.-]+)\(/.exec(line);
+    const sent = (held) => { try { const one = JSON.parse(held); return !!one && typeof one === "object" && !Array.isArray(one); } catch (e) { return false; } };
+    const readFrom = (from, whole) => {
+      const names = [];
+      let last = "";
+      for (let at = from; at < lines.length;) {
+        const [, name] = named(lines[at]) || [];
+        if (!name) return null;
+        let to = at;
+        for (last = lines[at]; !(last.endsWith(")") && (!whole || last === `${name}()` || sent(last.slice(name.length + 1, -1)))); last += `\n${lines[to]}`) {
+          to += 1;
+          if (!whole || to >= lines.length) return null;
+        }
+        names.push(name);
+        at = to + 1;
+      }
+      return names.length ? { names, last, words: from > 0, whole } : null;
+    };
+    for (const whole of [true, false]) {
+      for (let from = 0; from < lines.length; from += 1) {
+        const found = named(lines[from]) ? readFrom(from, whole) : null;
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  /** Whether a model's message that ends as one with calls does made them: `false` for a reply in
+   * words that only reads so, `null` where nothing on record says. The model's next call says it,
+   * since it is sent what each tool gave back, and a customer's message after a reply. Where no
+   * later call holds the message, what the customer was told says it: the message itself, or
+   * something else. */
+  function madeItsCalls(doc, content, item, body, calls) {
+    const items = ((content && content.items) || []).filter((one) => one && textOfItem(one) !== null);
+    const kindAt = (n) => (((doc && doc.steps) || [])[n] || {}).kind;
+    let next = true;
+    for (const one of items.filter((held) => held.role === "prompt" && Number.isInteger(held.step) && held.step > item.step && kindAt(held.step) === "llm")
+      .sort((x, y) => x.step - y.step)) {
+      const text = textOfItem(one);
+      if (next && /^(tool|function):/.test(text)) return true;
+      next = false;
+      const at = text.lastIndexOf(`${calls.last}\n`);
+      if (at >= 0) return !/^(user|system|developer):/.test(text.slice(at + calls.last.length + 1));
+      if (text.endsWith(calls.last) && !cutShort(one)) return true;
+    }
+    if (!calls.whole) return null;
+    const turns = turnsOf(doc, content);
+    const told = [...toldIn(content)].filter((one) => Number.isInteger(one.step) && turns[one.step] === turns[item.step]);
+    if (told.length) return !told.some((one) => one.span_id === item.span_id && sayTheSame(item, one));
+    // The simulated customer is sent the agent's replies as its own user's messages.
+    const read = items.filter((one) => one.role === "prompt" && !Number.isInteger(one.step)).map((one) => `\n${textOfItem(one)}\n`);
+    if (read.some((text) => text.includes(`\nuser: ${body}\n`))) return false;
+    if (!calls.words) return true;
+    return doc.error_type || doc.outcome === "app_error" ? true : null;
+  }
+
+  /** The names of the tools the agent's model asked for at each step, in order, each as often as it
+   * was asked, read from the conversation's own text: an agent that runs its own tools leaves no
+   * step for one. The simulated customer's calls are no steps, so none of theirs is read. A step's
+   * is `null` where its text was cut or does not say; the whole is `null` with no text or no steps. */
+  function askedAtEachStep(doc, content) {
+    if (!content || !doc || !Array.isArray(doc.steps)) return null;
+    const told = toldIn(content);
+    const role = /^\s*(?:assistant|agent)\s*:\s*/i;
+    return doc.steps.map((step, n) => {
+      if (step.kind !== "llm") return [];
+      const names = [];
+      for (const item of content.items || []) {
+        if (!item || item.step !== n || item.role !== "output" || told.has(item) || textOfItem(item) === null) continue;
+        if (cutShort(item)) return null;
+        for (const message of textOfItem(item).split(/\n(?=(?:assistant|agent): )/)) {
+          const body = message.replace(role, "").trim();
+          const calls = callsAtTheEnd(body);
+          if (!calls) continue;
+          const made = madeItsCalls(doc, content, item, body, calls);
+          if (made) names.push(...calls.names);
+          else if (made === null && calls.whole) return null;
+        }
+      }
+      return names;
+    });
+  }
+
+  /** What a conversation says of its tools, in the page's lines and in the copied text: those that
+   * left a step, else those its model asked for. `asked` says which of the two; `names` is `null`
+   * where neither is on record. */
+  function toolsOf(doc, content) {
+    const called = ((doc && doc.tools_called) || []).map(String);
+    if (called.length) return { asked: false, names: called };
+    const each = askedAtEachStep(doc, content);
+    const names = (each || []).flatMap((one) => one || []);
+    return { asked: names.length > 0, names: names.length || (each && each.every((one) => one !== null)) ? names : null };
+  }
+
+  /** The first step at which the two sides of a change part, or `null`: where the names of their
+   * steps differ or one side has no step (the server's own answer), where one side's step ended in
+   * an error and the other's did not, or where the two models asked for different tools.
+   * The last is known only where both texts were read, and is read only where no tool left a step:
+   * one that did is named by its own step, where the server's answer has the two sides part. */
+  function partingStep(doc, pairDoc, content, pairContent) {
+    const first = doc.pair && Number.isInteger(doc.pair.first_difference) ? doc.pair.first_difference : null;
+    if (!pairDoc) return first;
+    const failed = (held) => {
+      const spans = (held.spans || []).filter((one) => one && typeof one === "object");
+      const own = stepSpans(spans, spans.filter((one) => one.name === CUSTOMER_TURN && (one.parent === null || one.parent === undefined)).map((one) => one.id));
+      return own.length === (held.steps || []).length ? own.map((n) => spans[n].status === "error") : [];
+    };
+    const ownSteps = [doc, pairDoc].some((held) => (held.tools_called || []).length);
+    const sides = [[doc, content], [pairDoc, pairContent]].map(([held, text]) => ({ failed: failed(held), asked: (!ownSteps && askedAtEachStep(held, text)) || [] }));
+    const both = Math.min((doc.steps || []).length, (pairDoc.steps || []).length);
+    for (let n = 0; n < both && n !== first; n += 1) {
+      const [mine, theirs] = sides;
+      if (n < mine.failed.length && n < theirs.failed.length && mine.failed[n] !== theirs.failed[n]) return n;
+      const [ours, other] = [mine.asked[n], theirs.asked[n]].map((names) => (names ? JSON.stringify([...names].sort()) : null));
+      if (ours !== null && other !== null && ours !== other) return n;
+    }
+    return first;
+  }
+
   /** One side of a pair in one customer turn: the customer's message, the agent's reply in
    * words (its last of that turn) with the step it was written at, and each tool it called in
    * that turn before the reply, with what the tool gave back. `own` is whether the agent's own
@@ -940,9 +1179,9 @@
     let reply = null;
     let silent = false;
     const said = toldIn(content);
+    const bare = ofNoStep(content, turns);
     for (const item of (content && content.items) || []) {
-      // A conversation of no step has one turn, and its one answer is at no step.
-      if (!item || !(mine.has(item.step) || (!turns.length && ownWords(item)))) continue;
+      if (!item || !(mine.has(item.step) || item === bare.get(turn))) continue;
       if (item.role === "prompt" && customer === null && !cutShort(item)) {
         const asked = [...(textOfItem(item) || "").matchAll(/(?:^|\n)user:[ \t]*([\s\S]*?)(?=\n(?:assistant|system|tool|user|developer):|$)/g)];
         if (asked.length && asked[asked.length - 1][1].trim()) customer = asked[asked.length - 1][1].trim();
@@ -959,7 +1198,7 @@
       .filter((n) => steps[n] && steps[n].kind === "tool" && called.has(String(steps[n].name)) && (reply === null || reply.told || n < reply.step))
       .map((n) => ({ name: String(steps[n].name), step: n, result: resultOf(content, n) }));
     return { customer, reply: reply ? reply.text : null, step: reply ? reply.step : null, own: !!reply && reply.own, silent, tools,
-             turns: turns.length ? turns[turns.length - 1] + 1 : 0 };
+             turns: turns.length || bare.size ? lastTurn(content, turns) + 1 : 0 };
   }
 
   /** What a pair of conversations is quoted by: both sides in the same customer turn. Each side
@@ -971,8 +1210,7 @@
     const sides = { before, after };
     const turns = { before: turnsOf(before.doc, before.content), after: turnsOf(after.doc, after.content) };
     const names = (side, turn) => ((sides[side].doc && sides[side].doc.steps) || []).filter((_, n) => turns[side][n] === turn).map((one) => String(one.name));
-    const last = (side) => (turns[side].length ? turns[side][turns[side].length - 1] : 0);
-    const both = Math.min(last("before"), last("after"));
+    const both = Math.min(lastTurn(before.content, turns.before), lastTurn(after.content, turns.after));
     let turn = both;
     for (let k = 0; k <= both; k += 1) {
       if (JSON.stringify(names("before", k)) !== JSON.stringify(names("after", k))) { turn = k; break; }
@@ -1030,14 +1268,13 @@
   }
 
   /** Where a conversation's address asks its page to open: `?at=decided` at the call that
-   * decided it, else at the first step its two sides differ in; `?step=N` at the N-th step,
+   * decided it, else at `part`, the step its two sides part at; `?step=N` at the N-th step,
    * counted from 1. `null`, the top, for any other address, and where there is no such step. */
-  function landingOf(query, setup, doc) {
+  function landingOf(query, setup, doc, part) {
     if (query.get("at") === "decided") {
       const call = decidingCall(setup, doc);
       if (call !== null) return { step: call, why: "call" };
-      const part = doc.pair ? doc.pair.first_difference : null;
-      return Number.isInteger(part) ? { step: part, why: "part" } : null;
+      return part !== null ? { step: part, why: "part" } : null;
     }
     return /^\d+$/.test(query.get("step") || "") ? { step: Number(query.get("step")) - 1, why: "asked" } : null;
   }
@@ -1048,11 +1285,9 @@
    * that ended in the success outcome before the change and not after it: each side with the
    * customer's message, the tools called, the agent's reply and how it ended, read from the
    * rows' own text as the conversation's page reads it. */
-  function storyOf(ctx, s, c, pairs, setup, success, toRow, demo, findings) {
+  function storyOf(ctx, s, c, pairs, setup, toRow, demo, findings) {
     const prove = c.prove || {};
-    const event = prove.by_event ? eventOf(prove) : null;
-    const cells = event ? prove.by_event[event].cells || [] : [];
-    const worse = cells.filter((cell) => countedCell(cell) && cell.verdict === "worse");
+    const worst = firstWorse(c);
     const ids = eventsOf(prove).flatMap((name) => (prove.by_event[name].cells || []).map((cell) => (cell.config || {}).scenario)).filter(Boolean);
     /** A line that starts with a scenario's name, with the name as its chip and a change it names as a link. */
     const about = (line, piece, id) => h("p", { class: "paircount", "data-piece": piece, "data-scenario": id },
@@ -1075,16 +1310,16 @@
     const head = [again,
       h("div", { class: "verd" }, badge(c.verdict, toneOf(c.verdict)), h("p", { class: "sentence", "data-piece": "headline" }, first === null ? c.sentence || "" : first)),
       told];
-    if (!worse.length) {
+    if (!worst) {
       // Prove's own sentence is one click away on a demo, under "How sure", and is quoted here on a
       // system whose owner reads Prove's words.
       return { rest: after, block: [head,
         first !== null && !demo && c.sentence ? h("p", { class: "restline", "data-piece": "proves-words" }, "In Prove’s words: ", c.sentence) : null] };
     }
 
-    const id = (worse[0].config || {}).scenario;
+    const id = worst.scenario;
     const rest = after;
-    const pair = pairs.find((p) => p.scenario === id && p.before && p.after && p.before.outcome === success && p.after.outcome !== success) || null;
+    const pair = pairOf(pairs, worst);
     if (!pair) return { block: head, rest };
 
     const sides = {};
@@ -1222,24 +1457,67 @@
     return body;
   }
 
-  function cellsOf(s, pairs, side, success, run) {
+  function cellsOf(s, pairs, side, success, run, change) {
     return h("span", { class: "cells", "data-piece": "cells", "data-side": side },
       pairs.map((p) => {
         const one = p[side];
         if (!one) return h("span", { "data-cell": true, "data-seed": p.seed, "data-outcome": "not-run", title: `seed ${p.seed}: not run` });
-        const outcome = one.outcome === success ? "resolved" : "not-resolved";
-        const title = `seed ${p.seed === null || p.seed === undefined ? "not recorded" : p.seed}: ${one.outcome}`;
+        const outcome = one.outcome === success ? "resolved" : gaveOutcome(one) ? "not-resolved" : "error";
+        const title = `seed ${p.seed === null || p.seed === undefined ? "not recorded" : p.seed}: ${gaveOutcome(one) ? one.outcome : "an error"}`;
         if (!run) return h("span", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title });
-        return h("a", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title, href: routes.conversation(s, run, p.scenario, p.seed, one.row) });
+        return h("a", { "data-cell": true, "data-seed": p.seed, "data-outcome": outcome, title, href: ofChange(routes.conversation(s, run, p.scenario, p.seed, one.row), change) });
       }));
   }
 
+  /** The address of a baseline's conversation as one of a change's: a baseline is the Before side of
+   * every change measured against it, and the page puts the named one's After side beside it. */
+  function ofChange(href, change) { return change ? `${href}?change=${enc(change)}` : href; }
+
+  /** The After side, in one change, of the baseline's conversation `row`: its row, where the server
+   * pairs the two, else `null`. */
+  async function afterIn(ctx, change, run, row) {
+    const c = await ctx.maybe(`/comparisons/${enc(change)}`);
+    const { before, after } = (c && c.runs) || {};
+    if (!before || before.name !== run || !after) return null;
+    const pairs = await ctx.maybeAll(`/comparisons/${enc(change)}/rows`, { scenario: row.scenario });
+    const mine = ((pairs && pairs.items) || []).find((p) => p.before && p.before.row === row.id);
+    const other = mine && mine.after ? await ctx.maybe(`/runs/${enc(after.name)}/rows/${enc(mine.after.row)}`) : null;
+    return other && other.pair && other.pair.run === run && other.pair.row === row.id
+      ? { run: after.name, row: other.id, first_difference: other.pair.first_difference, doc: other } : null;
+  }
+
+  /** The conversations of one side of a scenario that count, as the server's lines count them:
+   * those that gave an outcome and, where Prove compared pairs and one ended in an error, gave one
+   * on the other side too. */
+  function countedOf(c, id, pairs, side) {
+    const other = side === "before" ? "after" : "before";
+    const cell = mainCell(c, id);
+    const paired = cell ? typeof cell.pairs === "number" : ((c && c.prove) || {}).method === "mcnemar_bh";
+    const mine = pairs.filter((p) => p[side] && gaveOutcome(p[side]));
+    const errored = pairs.some((p) => (p.before && !gaveOutcome(p.before)) || (p.after && !gaveOutcome(p.after)));
+    return paired && errored ? mine.filter((p) => p[other] && gaveOutcome(p[other])) : mine;
+  }
+
+  PL.countedOf = countedOf;
+
   /** How many of a side's conversations resolved, of how many. A side that ran none of them
-   * reads "not run", never "0 of 0". */
-  function resolvedOf(pairs, side, success) {
-    const ran = pairs.filter((p) => p[side]);
-    if (!ran.length) return "not run";
-    return `${ran.filter((p) => p[side].outcome === success).length} of ${ran.length} ${success}`;
+   * reads "not run", and one of whose conversations none counts "not counted", never "0 of 0". */
+  function resolvedOf(c, id, pairs, side, success) {
+    if (!pairs.some((p) => p[side])) return "not run";
+    const held = countedOf(c, id, pairs, side);
+    return held.length ? `${held.filter((p) => p[side].outcome === success).length} of ${held.length} ${success}` : "not counted";
+  }
+
+  /** The scenario whose conversations are the next thing to read where a run was too small to tell
+   * and lost some: the first that moved or gave no result on a side, else the one that lost the
+   * most. `null` where none was lost. The words layer's next step is the same. */
+  function lostIn(c) {
+    const lost = ((c.prove || {}).coverage || []).filter((one) => one.config && one.config.scenario && ((one.no_outcome_a || 0) + (one.no_outcome_b || 0)) > 0);
+    if (!lost.length) return null;
+    const gone = lost.find((one) => one.rows_a > 0 && one.rows_b > 0 && (one.no_outcome_a === one.rows_a || one.no_outcome_b === one.rows_b));
+    const of = (one) => (one.no_outcome_a || 0) + (one.no_outcome_b || 0);
+    const moved = movesOf(c)[0];
+    return moved ? moved.scenario : (gone || lost.reduce((most, one) => (of(one) > of(most) ? one : most))).config.scenario;
   }
 
   /** The scenarios of a change in the order a reader looks for them: those Prove called worse,
@@ -1251,7 +1529,7 @@
       const mine = pairs.filter((p) => p.scenario === id);
       const ran = mine.some((p) => p.after) && !notRun.includes(id);
       const word = cellWord(c, id);
-      const count = (side) => mine.filter((p) => p[side] && p[side].outcome === success).length;
+      const count = (side) => countedOf(c, id, mine, side).filter((p) => p[side].outcome === success).length;
       return { id, rank: !ran ? 3 : word === "worse" ? 0 : word ? 1 : 2, moved: ran ? Math.abs(count("after") - count("before")) : 0 };
     };
     return scenarios.map(key).sort((a, b) => a.rank - b.rank || b.moved - a.moved || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((k) => k.id);
@@ -1272,9 +1550,9 @@
       const row = h("tr", { "data-row": id },
         h("td", {}, scenarioChip(s, id)),
         h("td", {}, h("div", { class: "sides" },
-          h("div", { class: "k" }, "Before · the baseline · ", resolvedOf(mine, "before", success)), cellsOf(s, mine, "before", success, before),
-          h("div", { class: "k" }, "After · this change · ", resolvedOf(mine, "after", success)), cellsOf(s, mine, "after", success, after))),
-        h("td", {}, movedOf(mine, success)),
+          h("div", { class: "k" }, "Before · the baseline · ", resolvedOf(c, id, mine, "before", success)), cellsOf(s, mine, "before", success, before, c.name),
+          h("div", { class: "k" }, "After · this change · ", resolvedOf(c, id, mine, "after", success)), cellsOf(s, mine, "after", success, after))),
+        h("td", {}, movedOf(c, id, mine, success)),
         h("td", { class: "small reasoned" }, word ? [badge(word, toneOf(word)), onOther(c, id)] : notRun.includes(id) ? "not run" : noWord(c, id)),
         h("td", {}, btn));
       const drill = h("tr", { class: "drill", hidden: !expanded }, h("td", { colspan: "5" }, h("div", { class: "in" },
@@ -1326,23 +1604,24 @@
    * sentence with the row's own count a side and no other figure. */
   function noWord(c, id) {
     const cell = mainCell(c, id);
-    if (!cell) return "no word for this scenario";
+    if (!cell || apartCell(cell)) return "no word for this scenario";
+    const [a, ofA, b, ofB] = countsOf(cell) || [];
     if (movedCell(cell)) {
-      const verb = cell.events_b * cell.n_a < cell.events_a * cell.n_b ? "fell" : "rose";
+      const verb = (a === undefined ? cell.direction === "lower" : b * ofA < a * ofB) ? "fell" : "rose";
       return ["no significant change: ", h("span", { "data-piece": "unclear" }, `${eventOf(c.prove)} ${verb}, but not clearly enough to count as ${cell.verdict}.`)];
     }
-    const differ = typeof cell.events_a === "number" && typeof cell.events_b === "number" && cell.events_a !== cell.events_b
-      && typeof cell.n_a === "number" && cell.n_a === cell.n_b;
-    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${cell.n_a} a side, chance alone moves a count this far`),
+    const differ = a !== undefined && a !== b && ofA === ofB;
+    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${ofA} a side, chance alone moves a count this far`),
       h("span", { "data-piece": "not-called" }, ". The lab does not call a change it cannot tell from chance.")] : null];
   }
 
   /** How far a scenario moved: the difference of the two resolved counts shown beside it. The
    * page works out no rate of its own. */
-  function movedOf(pairs, success) {
-    const a = pairs.filter((p) => p.before);
-    const b = pairs.filter((p) => p.after);
-    if (!a.length || !b.length) return h("span", { class: "mut" }, "not run");
+  function movedOf(c, id, pairs, success) {
+    if (!pairs.some((p) => p.before) || !pairs.some((p) => p.after)) return h("span", { class: "mut" }, "not run");
+    const a = countedOf(c, id, pairs, "before");
+    const b = countedOf(c, id, pairs, "after");
+    if (!a.length || !b.length) return h("span", { class: "mut" }, "not counted");
     const diff = b.filter((p) => p.after.outcome === success).length - a.filter((p) => p.before.outcome === success).length;
     return h("span", { "data-piece": "moved" }, diff === 0 ? "the same" : diff > 0 ? `${diff} more ${success}` : `${-diff} fewer ${success}`);
   }
@@ -1408,15 +1687,19 @@
         const held = typeof cell.holm_one_sided === "boolean" ? cell.holm_one_sided : cell.holm;
         const counts = has(cell.verdict) && cell.verdict !== "unchanged" && typeof held === "boolean"
           ? (held ? ", counted in the verdict" : ", not counted in the verdict") : "";
-        // The row's own outcome, counted on each side: Prove's counts for this cell.
-        const own = ["events_a", "n_a", "events_b", "n_b"].every((k) => typeof cell[k] === "number")
-          ? `${cell.events_a} of ${cell.n_a} → ${cell.events_b} of ${cell.n_b}` : mine.length && event === success ? `${resolvedOf(mine, "before", success)} → ${resolvedOf(mine, "after", success)}` : "not given";
+        // The row's own outcome, counted on each side: Prove's counts for this cell, of the
+        // conversations its test and its interval are of; so are the two rates.
+        const counts4 = countsOf(cell);
+        const own = apartCell(cell) ? "not counted" : counts4 ? `${counts4[0]} of ${counts4[1]} → ${counts4[2]} of ${counts4[3]}`
+          : mine.length && event === success ? `${resolvedOf(c, id, mine, "before", success)} → ${resolvedOf(c, id, mine, "after", success)}` : "not given";
+        const ofPairs = !!counts4 && counts4[1] === cell.pairs && !(cell.n_a === cell.pairs && cell.n_b === cell.pairs);
+        const rate = (k) => (ofPairs ? figure(cell[`share_${k}`].value) : given(cell, `rate_${k}`));
         const rank = counts === ", counted in the verdict" ? 0 : event === main ? 1 : 2;
         rows.push([rank, h("tr", { "data-counted": rank === 0 ? "true" : null },
           h("td", {}, h("code", {}, breakable(id))), h("td", {}, h("code", {}, breakable(event))),
           h("td", {}, counted),
           h("td", { "data-piece": "own-count" }, own),
-          h("td", {}, given(cell, "rate_a"), " → ", given(cell, "rate_b")),
+          h("td", {}, rate("a"), " → ", rate("b")),
           h("td", {}, has(cell.ci_lo) && has(cell.ci_hi) ? [figure(cell.ci_lo), " to ", figure(cell.ci_hi)] : "not given"),
           h("td", {}, given(cell, "p", level)),
           h("td", {}, given(cell, "q", level)),
@@ -1520,15 +1803,17 @@
   });
 
   /** A run's kind in words, from its role, or from its plan's or its job's kind where it has no
-   * run yet. An experiment's two runs and a fix check's are each named with their side. */
+   * run yet. An experiment's two runs and a fix check's are each named with their side, and a smoke
+   * with how many conversations it has, where that is known. */
   const KINDS = {
-    arm: "comparison", compare: "comparison", baseline: "baseline", smoke: "one conversation",
+    arm: "comparison", compare: "comparison", baseline: "baseline",
     experiment: "experiment", a: "experiment, side a", b: "experiment, side b",
     fix: "fix check", old: "fix check, the old code", new: "fix check, the change",
     pin: "pin recording", pin_check: "pin check", propose: "setup read", import: "imported result",
   };
 
-  function kindWords(role) {
+  function kindWords(role, conversations) {
+    if (role === "smoke") return conversations === 1 ? "one conversation" : Number.isInteger(conversations) ? `a smoke of ${plural(conversations, "conversation")}` : "a smoke";
     if (Object.prototype.hasOwnProperty.call(KINDS, role)) return KINDS[role];
     if (role === null || role === undefined) return h("span", { class: "notrec", title: "The lab has no record of what kind of run this was." }, "not recorded");
     return "unknown";
@@ -1613,7 +1898,7 @@
     return h("tr", { "data-row": row.name },
       h("td", {}, badge(word, tone)),
       h("td", {}, nameChip),
-      h("td", {}, run ? kindWords(run.role) : kindWords(role)),
+      h("td", {}, kindWords(role, conversations)),
       h("td", {}, result),
       h("td", {}, conversations === null || conversations === undefined ? h("span", { class: "mut" }, "not known") : String(conversations)),
       h("td", {}, job ? durationOf(job) : experimentOf(run) ? h("span", { class: "mut" }, "in the experiment's") : h("span", { class: "mut" }, run ? "not recorded" : "not run")),
@@ -1685,7 +1970,7 @@
         ["cost", "Cost", money(run.cost_usd)],
       ]), run.role === "smoke" ? null : anyAnswer(run), noVersion(run), callLimit(null, ownRows)),
       h("div", { class: "sheet" }, h("dl", { class: "rows" },
-        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role)),
+        h("dt", {}, "Kind"), h("dd", {}, kindWords(run.role, run.episodes)),
         sideOf ? [h("dt", {}, "Experiment"), h("dd", { "data-piece": "side-of" }, `side ${run.role} of `, chip("run", sideOf, routes.run(s, sideOf), `An experiment: ${sideOf}`), " · its result is on the experiment's page")]
           : [h("dt", {}, "Change"), h("dd", {}, isCompare ? changeChip(s, compareOf(run.name), listed.has(compareOf(run.name))) : run.role === "smoke" ? "not read for a change" : "no change")],
         ended ? [h("dt", {}, "Outcome"), h("dd", { "data-piece": "ended" }, ended)] : null,
@@ -1997,11 +2282,14 @@
   function experimentResult(s, record, job, runNames, sides, success) {
     const word = typeof record.verdict === "string" && record.verdict ? record.verdict : null;
     const prove = !record.not_read && record.prove && record.prove.by_event ? record.prove : null;
-    const event = prove ? eventOf(prove) : null;
-    const cells = event ? (prove.by_event[event].cells || []) : [];
+    // The word that is counted, on whichever outcome, with that outcome beside it. A mark that is
+    // not counted is said as one; with none, Prove's own word is `unchanged`.
     const wordOf = (id) => {
-      const cell = cells.find((c) => c && c.config && c.config.scenario === id);
-      return cell && typeof cell.verdict === "string" && cell.verdict ? cell.verdict : null;
+      const counted = cellWord(record, id);
+      if (counted) return [badge(counted, toneOf(counted)), onOther(record, id)];
+      const cell = prove ? mainCell(record, id) : null;
+      if (!cell || apartCell(cell) || typeof cell.verdict !== "string" || !cell.verdict) return h("span", { class: "mut" }, "none");
+      return movedCell(cell) ? noWord(record, id) : badge(cell.verdict, toneOf(cell.verdict));
     };
     const ids = [...new Set([...(Array.isArray(record.scenarios) ? record.scenarios : []), ...sides.flatMap((rows) => rows.map((x) => x.scenario))])]
       .filter((id) => typeof id === "string");
@@ -2028,7 +2316,7 @@
           h("th", {}, "Prove's word"))),
         h("tbody", {}, ids.map((id) => h("tr", { "data-row": id }, h("td", {}, scenarioChip(s, id)),
           h("td", { "data-side": "a" }, side(0, id)), h("td", { "data-side": "b" }, side(1, id)),
-          h("td", { "data-piece": "word" }, wordOf(id) ? badge(wordOf(id), toneOf(wordOf(id))) : h("span", { class: "mut" }, "none"))))))) : null);
+          h("td", { "data-piece": "word" }, wordOf(id))))))) : null);
   }
 
   // A not-ready plan's next step, as the terminal and the chat print it. One that is not a line to
@@ -2230,9 +2518,15 @@
           const latestMine = latestPairs.filter((p) => p.scenario === id);
           const ranLatest = latest && ranScenario(latest, id);
           const word = latest ? cellWord(latest, id) : null;
-          const bars = [{ label: "the baseline", resolved: mine.filter((x) => x.outcome === success).length, of: mine.length, moved: null }];
+          // The baseline's own count, or the one the latest change is compared by, where it was
+          // measured against this baseline.
+          const gave = mine.filter(gaveOutcome);
+          const against = ranLatest && base && base.run && latest.runs && latest.runs.before && latest.runs.before.name === base.run.name
+            ? countedOf(latest, id, latestMine, "before").map((p) => p.before) : [];
+          const counted = against.length ? against : gave;
+          const bars = [{ label: "the baseline", resolved: gave.filter((x) => x.outcome === success).length, of: gave.length, moved: null }];
           for (let i = items.length - 1; i >= 0; i -= 1) {
-            const p = ((pairsOf[i] && pairsOf[i].items) || []).filter((x) => x.scenario === id && x.after);
+            const p = countedOf(details[i], id, ((pairsOf[i] && pairsOf[i].items) || []).filter((x) => x.scenario === id), "after");
             const w = cellWord(details[i], id);
             bars.push({ label: `#${numberOf(items[i].name)}`, resolved: p.filter((x) => x.after.outcome === success).length, of: p.length, moved: w ? `${w} in this change` : null });
           }
@@ -2241,8 +2535,9 @@
             h("td", {}, scenarioChip(s, id)),
             h("td", {}, mine.length ? PL.runCells(s, mine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
             h("td", {}, !latest ? h("span", { class: "mut" }, "no change measured") : !ranLatest ? h("span", { class: "mut" }, "not run")
-              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, "no significant change"))),
-            h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length}` : "", ranLatest && latestMine.length ? ` → ${resolvedOf(latestMine, "after", success)}` : ""),
+              : h("span", { class: "chips" }, cellsOf(s, latestMine, "after", success, latest.runs && latest.runs.after ? latest.runs.after.name : null), word ? h("span", {}, badge(word, toneOf(word)), onOther(latest, id)) : h("span", { class: "small" }, comparedIn(latest, id) ? "no significant change" : "no word for this scenario"))),
+            h("td", {}, counted.length ? `${counted.filter((x) => x.outcome === success).length} of ${counted.length}` : mine.length ? "not counted" : "",
+              ranLatest && latestMine.length ? ` → ${resolvedOf(latest, id, latestMine, "after", success)}` : ""),
             h("td", {}, PL.acrossBars(bars)),
             h("td", { class: "wrap" }, captured === false ? h("span", { class: "mut", title: "Its runs captured no steps. [capture] instrument in poisson.toml turns capture on." }, "unknown")
               : through.length ? h("span", { class: "chips" }, through.map((nid) => partChip(s, nid, nodes.get(nid).name))) : h("span", { class: "mut" }, "unknown")),
@@ -2288,10 +2583,10 @@
     const word = mover ? cellWord(mover, id) : null;
     const newestRead = details.find((c) => readable(c));
     // With no mover, the newest change that was read is the one the badge speaks for.
-    const cited = mover || (newestRead && ranScenario(newestRead, id) ? newestRead : null);
+    const cited = mover || (newestRead && comparedIn(newestRead, id) ? newestRead : null);
     const citedWord = mover ? word : "no significant change";
     const scenarioBadge = cited ? badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord))
-      : newestRead ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("not compared yet", "outline");
+      : newestRead && !ranScenario(newestRead, id) ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("not compared yet", "outline");
     // The badge names a change's verdict word, so that change's own fixed lines are shown with
     // it, as the server words them. The page words none of its own. Beside "no significant
     // change" the limit is part of the answer, whatever else that change moved.
@@ -2303,7 +2598,8 @@
       h("div", { class: "lines", "data-piece": "lines" }, moverLines.map((line) => h("p", { "data-piece": "line" }, line))),
       h("span", { class: "tool", "data-piece": "tool" }, "Prove's verdict for ", changeChip(s, cited.name, true)))) : null;
 
-    const failingPairs = pairs.filter((p) => p.after && p.after.outcome !== success);
+    const failingPairs = pairs.filter((p) => p.after && gaveOutcome(p.after) && p.after.outcome !== success);
+    const counted = chosenDetail ? countedOf(chosenDetail, id, pairs, "after") : [];
     const failing = failingPairs[0];
     const primary = failing && after ? primaryLink("Open a failing conversation", routes.conversation(s, after, id, p7seed(failing), failing.after.row)) : null;
     const ownCaptured = chosenDetail && chosenDetail.runs && chosenDetail.runs.after && chosenDetail.runs.after.captured ? chosenDetail.runs.after.captured.steps : null;
@@ -2332,10 +2628,11 @@
     // the band
     const cell = chosenDetail ? cellOf(chosenDetail, id) : null;
     const facts = band([
-      ["resolved", "Resolved now", pairs.length ? h("span", {}, resolvedOf(pairs, "after", success), h("small", {}, " · the baseline ", resolvedOf(pairs, "before", success))) : h("span", { class: "mut" }, "not run in this change")],
+      ["resolved", "Resolved now", pairs.length ? h("span", {}, resolvedOf(chosenDetail, id, pairs, "after", success), h("small", {}, " · the baseline ", resolvedOf(chosenDetail, id, pairs, "before", success))) : h("span", { class: "mut" }, "not run in this change")],
       ["latest", "The change", chosen ? changeChip(s, chosen.name, true) : h("span", { class: "mut" }, "no change measured")],
       ["fall", "The smallest fall it could catch", cell && typeof cell.mde_fall === "number" ? points(cell.mde_fall) : cell && cell.mde_fall_note ? cell.mde_fall_note : h("span", { class: "mut" }, "known after a comparison")],
-      ["not-resolved", "Did not resolve", pairs.some((p) => p.after) ? `${failingPairs.length} of ${pairs.filter((p) => p.after).length}` : h("span", { class: "mut" }, "not run")],
+      ["not-resolved", "Did not resolve", counted.length ? `${counted.filter((p) => p.after.outcome !== success).length} of ${counted.length}`
+        : h("span", { class: "mut" }, pairs.some((p) => p.after) ? "not counted" : "not run")],
       ["steps", "Steps", captured === true ? "captured" : captured === false ? h("span", { class: "mut" }, "not captured") : h("span", { class: "mut" }, "not known")],
     ]);
 
@@ -2373,10 +2670,11 @@
     const statsUrl = new URL(location.href);
     if (stats) statsUrl.searchParams.delete("stats"); else statsUrl.searchParams.set("stats", "1");
     const baseMine = (baseRows && baseRows.items) || [];
+    const baseGave = baseMine.filter(gaveOutcome);
     const acrossRows = [h("tr", { "data-row": base && base.run ? base.run.name : "baseline", "data-kind": "baseline", class: "sep" },
       h("td", {}, base && base.run ? runChip(s, base.run.name, true) : h("b", {}, "The baseline")),
       h("td", {}, baseMine.length ? PL.runCells(s, baseMine, success, base.run.name, "before") : h("span", { class: "mut" }, "not run")),
-      h("td", {}, baseMine.length ? `${baseMine.filter((x) => x.outcome === success).length} of ${baseMine.length}` : ""),
+      h("td", {}, baseGave.length ? `${baseGave.filter((x) => x.outcome === success).length} of ${baseGave.length}` : baseMine.length ? "not counted" : ""),
       h("td", {}, ""), h("td", {}, badge("baseline", "outline")), h("td", {}, base && base.run ? when(base.run.created_at) : ""), h("td", {}, ""))];
     items.forEach((c, i) => {
       const d = details[i];
@@ -2386,9 +2684,9 @@
       acrossRows.push(h("tr", { "data-row": c.name, "aria-current": chosen && c.name === chosen.name ? "true" : null },
         h("td", {}, changeChip(s, c.name, true), " ", h("span", { class: "mut" }, c.label || "")),
         h("td", {}, mine.length ? cellsOf(s, mine, "after", success, run) : h("span", { class: "mut" }, "not run")),
-        h("td", {}, mine.length ? resolvedOf(mine, "after", success) : ""),
-        h("td", {}, mine.length ? movedOf(mine, success) : ""),
-        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? [badge(`moved it: ${w}`, toneOf(w)), onOther(d, id)] : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : "no significant change"),
+        h("td", {}, mine.length ? resolvedOf(d, id, mine, "after", success) : ""),
+        h("td", {}, mine.length ? movedOf(d, id, mine, success) : ""),
+        h("td", {}, d && d.not_read ? h("span", { class: "mut" }, "not read") : w ? [badge(`moved it: ${w}`, toneOf(w)), onOther(d, id)] : !ranScenario(d, id) ? h("span", { class: "mut" }, "not run") : comparedIn(d, id) ? "no significant change" : "no word for this scenario"),
         h("td", {}, when(c.created_at)),
         h("td", {}, chosen && c.name === chosen.name ? (mine.some((p) => p.after) ? h("span", { class: "mut" }, "its funnel is below") : null) : h("a", { class: "lnk", href: `${routes.scenario(s, id)}?change=${numberOf(c.name)}` }, "Read its funnel"))));
     });
@@ -2405,7 +2703,9 @@
 
     // 4. the conversations that did not resolve
     const rowOf = new Map((((afterRows && afterRows.items) || [])).map((x) => [x.id, x]));
-    const notResolved = chosenDetail ? h("div", { class: "sheet" }, h("div", { class: "sh" }, "The conversations that did not resolve", chosen ? h("small", {}, "in ", chosen.label || chosen.name) : null),
+    // With none, and some that ended in an error, not every conversation resolved: nothing is said.
+    const errored = pairs.some((p) => p.after && !gaveOutcome(p.after));
+    const notResolved = chosenDetail && (failingPairs.length || !errored) ? h("div", { class: "sheet" }, h("div", { class: "sh" }, "The conversations that did not resolve", chosen ? h("small", {}, "in ", chosen.label || chosen.name) : null),
       failingPairs.length ? h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Conversation", "Ended at", "What happened", "Tool calls", "Cost"].map((t) => h("th", {}, t)))),
         h("tbody", {}, failingPairs.map((p) => {
@@ -2468,13 +2768,17 @@
           [primaryLink("Open its run", routes.run(s, runName)), h("a", { class: "lnk", href: routes.runs(s) }, "See the runs that are here")]));
     }
     const doc = await ctx.get(`${at}/${enc(row.id)}`);
+    // The server pairs a baseline's conversation with the newest change's. Opened from a change,
+    // it has that one's beside it, or none.
+    const change = run && run.role !== "baseline" ? null : r.q.get("change");
+    if (change) doc.pair = await afterIn(ctx, change, runName, doc);
     let comparison = null;
     if (/-arm-\d+$/.test(runName)) comparison = await ctx.maybe(`/comparisons/${enc(compareOf(runName))}`);
     if (comparison && comparison.runs && comparison.runs.after && comparison.runs.after.name !== runName) comparison = null;
-    const pairDoc = doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
+    const pairDoc = change ? doc.pair && doc.pair.doc : doc.pair && doc.pair.run && doc.pair.row ? await ctx.maybe(`/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}`) : null;
     // Which side of a change this conversation is. Before is the baseline's and After the
     // change's, whichever of the two is opened; a conversation with no other side has neither.
-    const side = !pairDoc ? null : run && run.role === "baseline" ? "before" : "after";
+    const side = !pairDoc ? null : change || (run && run.role === "baseline") ? "before" : "after";
     // The change the two belong to, asked Trace about for both: the opened run's own when it is
     // the change's, the other side's when the opened one is the baseline's.
     let pairComparison = comparison;
@@ -2497,7 +2801,7 @@
       const next = items.slice(mine + 1).concat(items.slice(0, Math.max(mine, 0))).find((x) => x.outcome !== success);
       const nth = failing.findIndex((x) => x.id === row.id);
       if (nth >= 0) place.replaceChildren(`${nth + 1} of ${failing.length} that did not resolve`); else place.remove();
-      if (next) primary.replaceWith(primaryLink("Next failing conversation", routes.conversation(s, runName, next.scenario, next.seed, next.id))); else primary.remove();
+      if (next) primary.replaceWith(primaryLink("Next failing conversation", ofChange(routes.conversation(s, runName, next.scenario, next.seed, next.id), change))); else primary.remove();
     };
     const tab = r.q.get("tab") === "timeline" ? "timeline" : "transcript";
     const captured = !run || !run.captured || run.captured.text !== false;
@@ -2509,12 +2813,18 @@
     const stepAt = doc.ended_at ? steps.map((x) => x.name).lastIndexOf(doc.ended_at) : -1;
 
     const view = { ctx, s, runName, doc, pairDoc, comparison, pairComparison, side, captured, messages: null, textRead: null, timings: null, title, success,
-                   landing: landingOf(r.q, setup, doc) };
+                   opensAt: r.q.get("at") === "decided" || r.q.has("step"), landing: null, part: null };
+    // Where the two sides part, and so where the page opens, is read again once their text is.
+    view.place = (content, pairContent) => {
+      view.part = partingStep(doc, pairDoc, content, pairContent);
+      view.landing = landingOf(r.q, setup, doc, view.part);
+    };
+    view.place(null, null);
     const otherWords = side === "before" ? "After" : "Before";
     const sideLine = side ? h("p", { class: "lead", "data-piece": "side-line", "data-side": side },
       side === "before" ? "This is the Before side: the baseline’s conversation, on the code as it was. " : "This is the After side: the change’s conversation. ",
       `${otherWords} is the same request and the same try on ${side === "before" ? "the change" : "the baseline"}: `,
-      h("a", { class: "lnk", "data-piece": "other-side", href: routes.conversation(s, doc.pair.run, pairDoc.scenario, pairDoc.seed, pairDoc.id) }, `open the ${otherWords} side`), ".") : null;
+      h("a", { class: "lnk", "data-piece": "other-side", href: ofChange(routes.conversation(s, doc.pair.run, pairDoc.scenario, pairDoc.seed, pairDoc.id), comparison && comparison.name) }, `open the ${otherWords} side`), ".") : null;
     const tablist = h("div", { class: "subtabs", role: "tablist", "aria-label": "How to read this conversation" });
     const panel = h("div", { role: "tabpanel" });
     const tabsOf = [["transcript", "Transcript"], ["timeline", "Timeline"]].map(([id, words]) => {
@@ -2551,11 +2861,17 @@
     copyAsText.addEventListener("click", () => {
       const lines = [title, toolLine ? toolLine.querySelector(".sentence").textContent : `${doc.outcome}`];
       const byStep = itemsByStep(view.content);
+      const between = view.content ? betweenSteps(view.content, turnsOf(doc, view.content)) : new Map();
+      const own = (i) => { for (const [at, item] of between.get(i) || []) lines.push(`${answeredFrom(at)}:`, `  ${item.role}: ${textOf(item) || ""}`); };
       steps.forEach((step, i) => {
+        own(i);
         lines.push(`Step ${i + 1}: ${step.name} (${step.kind})`);
         for (const item of byStep.get(i) || []) { const t = textOf(item); lines.push(`  ${item.role}: ${t === null ? "" : t}`); }
       });
-      lines.push(`Tools called: ${(doc.tools_called || []).join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
+      own(steps.length);
+      if (!steps.length && !between.size) for (const item of ofNoStep(view.content, []).values()) lines.push("written by the agent's own code:", `  ${item.role}: ${textOf(item) || ""}`);
+      const tools = toolsOf(doc, view.toolsText || view.content);
+      lines.push(`${tools.asked ? "The model asked for" : "Tools called"}: ${tools.names === null ? "none recorded" : tools.names.join(", ") || "none"}`, `Outcome: ${doc.outcome || "not recorded"}`);
       if (!view.content) lines.push("Text was not captured or not read, so this copies steps, tool names and the outcome.");
       PL.copyText(lines.join("\n"));
       const said = h("p", { class: "toast", role: "status" }, view.content ? "Copied this conversation as text." : "Copied its steps, tool names and outcome: its text was not read.");
@@ -2616,16 +2932,17 @@
         ? PL.call(ctx, "GET", `/runs/${enc(doc.pair.run)}/rows/${enc(doc.pair.row)}/content`, { content: true }).then(
           (content) => (content && content.captured === false ? null : content), () => null)
         : Promise.resolve(null);
-      view.textRead = Promise.all([mine, theirs, landedText(view)]);
+      view.textRead = Promise.all([mine, theirs, wholeText(view, Promise.all([mine, theirs]))]);
     }
     view.textRead.then(([content, pairContent]) => { if (ctx.alive && box.isConnected) fillTranscript(view, box, content, pairContent); });
   }
 
   /** The two sides' text read whole, for a transcript opened at one of its steps: what a tool
-   * gave back is the last of a long prompt, which the transcript's own reading cuts. */
-  async function landedText(view) {
+   * gave back is the last of a long prompt, which the transcript's own reading cuts. So is a call
+   * the last of a long message, so it is read whole too where that reading cut one of a model's. */
+  async function wholeText(view, read) {
     const { ctx, doc } = view;
-    if (!view.landing) return;
+    if (!view.opensAt && !(await read).some((content) => content && (content.items || []).some((item) => item && item.role === "output" && cutShort(item)))) return;
     const whole = (run, row) => PL.call(ctx, "GET", `/runs/${enc(run)}/rows/${enc(row)}/content`, { content: true, query: { max_bytes: CONTENT_MOST } })
       .then((content) => (content && content.captured === false ? null : content), () => null);
     const [mine, theirs, system] = await Promise.all([whole(view.runName, doc.id), view.side && doc.pair ? whole(doc.pair.run, doc.pair.row) : null,
@@ -2682,12 +2999,14 @@
     if (!side || !pairDoc || !whole || !whole.mine || !whole.theirs) return null;
     const mine = turnsOf(doc, whole.mine);
     const theirs = turnsOf(pairDoc, whole.theirs);
-    const turn = mine[Math.min(landing.step, mine.length - 1)] || 0;
+    const bare = betweenSteps(whole.mine, mine).get(mine.length);
+    const turn = landing.step < mine.length ? mine[landing.step] : bare ? bare[0][0] : mine[mine.length - 1] || 0;
     const other = theirs[landing.step];
     if (landing.why !== "call" && (other === undefined || other === turn)) return null;
     const label = side === "after" ? "Before" : "After";
     const at = `customer message ${turn + 1}`;
-    if (!theirs.length || turn > theirs[theirs.length - 1]) {
+    const answered = theirs.length || ofNoStep(whole.theirs, theirs).size;
+    if (!answered || turn > lastTurn(whole.theirs, theirs)) {
       return { turn: other, block: h("p", { class: "aboutcall", "data-piece": "same-message" }, `${label} had ended by ${at}: its outcome was `, h("code", {}, pairDoc.outcome || "not recorded"), ".") };
     }
     const told = sideOf(pairDoc, whole.theirs, theirs, turn);
@@ -2722,7 +3041,10 @@
     box.replaceChildren();
     const steps = doc.steps || [];
     const other = (pairDoc && pairDoc.steps) || [];
-    const first = doc.pair ? doc.pair.first_difference : null;
+    const [mineRead, theirsRead] = view.whole ? [view.whole.mine || content, view.whole.theirs || pairContent] : [content, pairContent];
+    view.toolsText = mineRead;
+    view.place(mineRead, theirsRead);
+    const first = view.part;
     const byStep = itemsByStep(content);
     const theirByStep = itemsByStep(pairContent);
     const turn = (item) => {
@@ -2738,14 +3060,20 @@
     else box.append(h("p", { class: "pad soft" }, "Text was not captured for this run, so only its steps, tools and outcome are shown. ",
       `${view.setting || "[capture] content"} = true in poisson.toml turns text on.`));
     // Where each side's answer to the customer's next message starts. The two sides reach it at
-    // steps of their own, so a row holds the same step number and not always the same message.
-    const starts = (held, text) => {
-      const turns = side && text ? turnsOf(held, text) : [];
-      return (i) => (i > 0 && i < turns.length && turns[i] !== turns[i - 1]
-        ? h("p", { class: "turnmark", "data-piece": "next-message" }, `Customer message ${turns[i] + 1} is answered from here`) : null);
+    // steps of their own, so a row holds the same step number and not always the same message. A
+    // message that the agent's own code answered in no step stands between the steps around it.
+    const between = (held, text) => (text ? betweenSteps(text, turnsOf(held, text)) : new Map());
+    const mineBetween = between(doc, content);
+    const theirBetween = between(pairDoc, pairContent);
+    const mark = (at) => h("p", { class: "turnmark", "data-piece": "next-message" }, answeredFrom(at));
+    const bareCell = (held) => held.map(([at, item]) => [at > 0 ? mark(at) : null, turn(item)]);
+    const starts = (held, text, bare) => {
+      const turns = (side || bare.size) && text ? turnsOf(held, text) : [];
+      return (i) => [bareCell(bare.get(i) || []),
+        i < turns.length && turns[i] !== (i > 0 ? turns[i - 1] : 0) ? mark(turns[i]) : null];
     };
-    const mineStarts = starts(doc, content);
-    const theirStarts = starts(pairDoc, pairContent);
+    const mineStarts = starts(doc, content, mineBetween);
+    const theirStarts = starts(pairDoc, pairContent, theirBetween);
     const beside = view.landing ? sameMessage(view) : null;
     // One cell of a side: the opened conversation's with its text; the other side's with its
     // text where it was read, else its step alone.
@@ -2762,6 +3090,7 @@
       const theirs = other[i];
       if (beside && i === view.landing.step) {
         return h("div", { "data-pair-step": i, "data-part": i === first ? "true" : null }, beside.block,
+          bareCell((theirBetween.get(i) || []).filter(([at]) => String(at) !== beside.block.dataset.turn)),
           theirs ? h("details", { "data-piece": "own-step" }, h("summary", {}, `Its own step ${i + 1}, `, h("code", {}, theirs.name),
             Number.isInteger(beside.turn) ? `, at customer message ${beside.turn + 1}` : ""), (theirByStep.get(i) || []).map(turn)) : null);
       }
@@ -2774,17 +3103,24 @@
       : [["Before · the baseline", side === "before" ? opened : null], ["After · the change", side === "after" ? opened : null]];
     const grid = h("div", { class: "three" },
       h("div", { class: "hd" }, "Step"), h("div", { class: "hd", "data-column": side ? "before" : "this" }, heads[0]), h("div", { class: "hd", "data-column": side ? "after" : "pair" }, heads[1]));
-    if (byStep.has("none")) grid.append(h("div", { class: "whole" }, byStep.get("none").map(turn)));
-    const n = Math.max(steps.length, other.length);
+    const placed = new Set([...mineBetween.values()].flat().map(([, item]) => item));
+    const above = (byStep.get("none") || []).filter((item) => !placed.has(item));
+    if (above.length) grid.append(h("div", { class: "whole" }, above.map(turn)));
+    const most = Math.max(steps.length, other.length);
+    const n = Math.max(most, ...[...mineBetween.keys(), ...theirBetween.keys()].map((at) => at + 1));
     for (let i = 0; i < n; i += 1) {
       const cells = side === "before" ? [mineCell(i), theirCell(i)] : side === "after" ? [theirCell(i), mineCell(i)] : [mineCell(i), theirCell(i)];
-      grid.append(h("div", { class: "st" }, `Step ${i + 1}`), ...cells);
+      grid.append(h("div", { class: "st" }, i < most ? `Step ${i + 1}` : ""), ...cells);
     }
-    const called = (held) => ((held.tools_called || []).length ? held.tools_called.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
-    const sideWords = (label, held) => [h("span", { class: "k" }, `${label}: `), "tools called ", called(held), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    const named = (tools) => (tools.names === null ? "none recorded" : tools.names.length ? tools.names.map((t, i) => [i ? ", " : "", h("code", {}, t)]) : "none");
+    const [mineTools, theirTools] = [toolsOf(doc, mineRead), toolsOf(pairDoc, theirsRead)];
+    const sideWords = (label, held) => {
+      const tools = held === doc ? mineTools : theirTools;
+      return [h("span", { class: "k" }, `${label}: `), tools.asked ? "the model asked for " : "tools called ", named(tools), " · outcome ", h("code", {}, held.outcome || "not recorded")];
+    };
     box.append(grid, side
       ? h("p", { class: "pad soft", "data-piece": "sides-ended" }, sideWords("Before", side === "before" ? doc : pairDoc), h("br"), sideWords("After", side === "after" ? doc : pairDoc))
-      : h("p", { class: "pad soft" }, "Tools called: ", called(doc), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
+      : h("p", { class: "pad soft" }, mineTools.asked ? "The model asked for: " : "Tools called: ", named(mineTools), " · outcome ", h("code", {}, doc.outcome || "not recorded")));
     const at = grid.querySelector('[data-marked="true"]');
     if (at) {
       grid.before(landedLine(view.landing, steps[view.landing.step]));

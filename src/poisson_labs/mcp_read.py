@@ -438,6 +438,16 @@ def _capped(items: Sequence[Any]) -> dict[str, Any]:
     return {"items": held[:LIST_CAP], "left_out": max(len(held) - LIST_CAP, 0)}
 
 
+def _named(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """`_capped`, of a list that names what the answer refers to: an item with a `ref` is never
+    among the rest, wherever it stands."""
+    held = list(items)
+    room = max(LIST_CAP - sum(one["ref"] is not None for one in held), 0)
+    first = {at for at, _ in [(at, one) for at, one in enumerate(held) if one["ref"] is None][:room]}
+    kept = [one for at, one in enumerate(held) if one["ref"] is not None or at in first]
+    return {"items": kept, "left_out": len(held) - len(kept)}
+
+
 def _get(value: Any, *keys: str) -> Any:
     for key in keys:
         value = value.get(key) if isinstance(value, Mapping) else None
@@ -589,6 +599,34 @@ def _run_item(run: Any) -> dict[str, Any] | None:
     return {"name": run.get("name"), "commit": run.get("commit"), "conversations": run.get("episodes")}
 
 
+def _scenario_item(ref: str | None, name: str, cell: Mapping[str, Any], flipped: list[int]) -> dict[str, Any]:
+    """One scenario of a comparison, with Prove's figures of it as they stand: all `null` for a
+    scenario that has none, whose `cell` is empty."""
+    return {"ref": ref, "scenario": name, "verdict": cell.get("verdict"),
+            "before": {"events": cell.get("events_a"), "n": cell.get("n_a")}, "after": {"events": cell.get("events_b"), "n": cell.get("n_b")},
+            "how_sure": words.how_sure(cell.get("q")), "q": cell.get("q"),
+            "limit": {key: cell.get(key) for key in ("mde", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note")},
+            "did_not_resolve_on_same_seeds": flipped}
+
+
+def _say_what_counts(items: Sequence[dict[str, Any]], prove: Any) -> None:
+    """Puts on each item, as `counted`, the moves Prove counts of its scenario, as the answer says
+    them: the word, the outcome and the counts of the conversations Prove compared; empty for a
+    scenario with none. Where the items' own words and counts say all of that, nothing is added."""
+    held = words.found(prove)
+
+    def move(verdict: Any, outcome: Any, counts: tuple[int, int, int, int] | None) -> dict[str, Any]:
+        a, n_a, b, n_b = counts or (None, None, None, None)
+        return {"verdict": verdict, "outcome": outcome, "before": {"events": a, "n": n_a}, "after": {"events": b, "n": n_b}}
+
+    said = [[move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(item["scenario"], ())] for item in items]
+    own = [[] if item["verdict"] in (None, "unchanged") else [{**move(item["verdict"], held.event, None), "before": item["before"], "after": item["after"]}]
+           for item in items]
+    if said != own:
+        for item, moves in zip(items, said, strict=True):
+            item["counted"] = moves
+
+
 def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     brief = given.get("brief")
     made = reads.verdict(asked.api, asked.name, given.get("change"))
@@ -619,12 +657,13 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
                 one["seed"] for one in made.pair_items
                 if isinstance(one, Mapping) and one.get("scenario") == name and isinstance(one.get("seed"), int)
                 and success is not None and _get(one, "before", "outcome") == success and isinstance(one.get("after"), Mapping) and _get(one, "after", "outcome") != success)
-            scenarios.append({
-                "ref": scenario_refs.get(name), "scenario": name, "verdict": cell.get("verdict"),
-                "before": {"events": cell.get("events_a"), "n": cell.get("n_a")}, "after": {"events": cell.get("events_b"), "n": cell.get("n_b")},
-                "how_sure": words.how_sure(cell.get("q")), "q": cell.get("q"),
-                "limit": {key: cell.get(key) for key in ("mde", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note")},
-                "did_not_resolve_on_same_seeds": flipped})
+            scenarios.append(_scenario_item(scenario_refs.get(name), name, cell, flipped))
+    # The answer also names scenarios that Prove has no figures of, as one whose conversations all
+    # ended in an error: their names are here too.
+    listed = {one["scenario"] for one in scenarios}
+    scenarios += [_scenario_item(ref, scenario, {}, []) for scenario, ref in scenario_refs.items() if scenario not in listed]
+    if read_out:
+        _say_what_counts(scenarios, comparison.get("prove"))
     name = comparison.get("name")
     not_run = _get(comparison, "tested", "not_run")
     left_out = _get(comparison, "prove", "left_out") if read_out else None
@@ -636,7 +675,7 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
         recent.append({"ref": None, "name": one["name"], "number": words.change_number(one["name"]), "label": one.get("label"),
                        "verdict": word if word in _VERDICTS and (read_out or one["name"] != name) else None, "measured_at": one.get("created_at")})
     lists = {
-        "scenarios": _capped(scenarios),
+        "scenarios": _named(scenarios),
         "not_run": _capped(not_run if isinstance(not_run, list) else ()),
         "not_compared": _capped(left_out if isinstance(left_out, list) else ()),
         "outcomes": _capped([{"ref": ref, "name": outcome} for outcome, ref in outcome_refs.items()]),

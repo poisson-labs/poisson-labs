@@ -1180,14 +1180,15 @@
     return null;
   }
 
-  /** One scenario's conversations as cells, in seed order: resolved, not resolved (a link to that
-   * conversation when `run` is given), or an outline for one not run. */
+  /** One scenario's conversations as cells, in seed order: resolved, not resolved, or ended in an
+   * error; one that did not resolve is a link to that conversation when `run` is given. */
   function runCells(s, rows, success, run, side) {
     const sorted = [...rows].sort((a, b) => (a.seed ?? a.replicate ?? 0) - (b.seed ?? b.replicate ?? 0));
     return h("span", { class: "cells", "data-piece": "cells", "data-side": side || "after" }, sorted.map((row) => {
-      const outcome = row.outcome === success ? "resolved" : "not-resolved";
+      const gave = row.outcome !== null && row.outcome !== undefined;
+      const outcome = row.outcome === success ? "resolved" : gave ? "not-resolved" : "error";
       const name = row.seed === null || row.seed === undefined ? `try ${row.replicate}` : `seed ${row.seed}`;
-      const title = `${name}: ${row.outcome === null || row.outcome === undefined ? "no outcome recorded" : row.outcome}`;
+      const title = `${name}: ${gave ? row.outcome : "an error"}`;
       if (!run || outcome === "resolved") return h("span", { "data-cell": true, "data-seed": row.seed, "data-outcome": outcome, title });
       return h("a", { "data-cell": true, "data-seed": row.seed, "data-outcome": outcome, title, href: routes.conversation(s, run, row.scenario, row.seed, row.id) });
     }));

@@ -28,8 +28,9 @@ temporary folders.
 | the lab's own `poisson_labs.downstream` (F7), and for O41 `poisson_labs.words` (F5) and `poisson_labs.model` (F8) | this repo's |
 
 **No test runs Prove, Trace or a model.** Each is stood in (below). `git` and poisson-graph's
-run-layer writer are real. The change library's `downstream` is stood in, because the contract
-fixture's envelopes are made up.
+run-layer writer are real, and so is the store of `test_f0_run_in_flight_first_moment.py`, which
+Prove's own `Store` writes and reads. The change library's `downstream` is stood in, because the
+contract fixture's envelopes are made up.
 
 **Jobs of every kind.** The contract fixture's own system runs smokes, baselines, comparisons,
 proposals and imports. The tests of what an ended job says of its record need the other kinds too,
@@ -63,6 +64,7 @@ its place:
 |---|---|
 | Prove's and Trace's commands, and git | `poisson-prove`, `poisson-trace` and `git`, found by name on `PATH`, run as child processes in the system's folder |
 | Prove's reader | `poisson_prove.store.Store(root).read(run_id, trace="full")`, read only through `.to_dict("records")` |
+| The name a run was started with | `poisson_prove.store.Store(root).manifest(run_id).name`, for the run a job is writing. A reader that cannot give it (the stand-ins) leaves the run to be known by its event log |
 | the change library | `poisson_graph.downstream.downstream(**call)` with F7's inputs, printed with `poisson_graph.downstream.to_json`. O18's map and `declared` are that answer's `map` (printed with `poisson_graph.map.to_json`) and `declared` |
 | the run layer | `poisson_labs.downstream.write_runs` (F7) |
 | the wording model | `poisson_labs.model.choose(environ=, state_dir=)`; its `word(request, cancel=)` gives `sentences` |

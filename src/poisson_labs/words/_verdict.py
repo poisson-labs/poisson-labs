@@ -30,12 +30,14 @@ from ._refs import (
     DIFF,
     Names,
     allowed,
+    apart,
     cells_of,
     change_number,
     change_route,
     event_of,
     items,
     number,
+    rates,
     scenario_of,
     string,
     things,
@@ -309,12 +311,12 @@ def since_line(first: str, files: Sequence[str], names: bool) -> str:
 
 def _next(word: str, held: Found, write: Names, names: bool, since: bool) -> tuple[str | None, str | None]:
     """What comes next, and what is said beside it. The folder as it is now, where a file was
-    edited since; the conversations of the first scenario that moved, or of one that lost its
-    conversations; a larger baseline, where the run was too small; and with
+    edited since; the conversations of the first scenario that got worse, else of the first that
+    moved, else of one that lost its conversations; a larger baseline, where the run was too small; and with
     nothing moved, the next edit."""
     if since:
         return (text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF), None
-    ends = next((one.scenario for one in (*held.movers, *held.gone)), None)
+    ends = next((one.scenario for one in (*held.of("worse"), *held.movers, *held.gone)), None)
     if ends is None and word == "too small to tell" and held.lost:
         ends = max(held.lost, key=lambda one: one.before + one.after).scenario
     if ends is not None:
@@ -490,9 +492,9 @@ def figures_behind(word: Any, prove: Any, runs: Sequence[str | None], write: Nam
     held_names: list[Any] = []
     for cell in cells_of(panel):
         scenario = scenario_of(cell)
-        figures = [number(get(cell, key)) for key in ("rate_a", "rate_b", "q", "p", "ci_lo", "ci_hi")]
+        figures = [*rates(cell), *(number(get(cell, key)) for key in ("q", "p", "ci_lo", "ci_hi"))]
         level = _level(get(cell, "ci_level"))
-        if scenario is None or level is None or any(one is None for one in figures):
+        if scenario is None or level is None or apart(cell) or any(one is None for one in figures):
             continue
         rate_a, rate_b, lo, hi = (fmt("points", figures[n]) for n in (0, 1, 4, 5))
         q, p = fmt("q", figures[2]), fmt("q", figures[3])

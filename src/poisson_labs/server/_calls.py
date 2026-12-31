@@ -736,6 +736,9 @@ def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
     if not files.lab_folder_is_own(folder):
         raise wire.Refuse("refused", "lab_folder_not_own")
     written = after.encode("utf-8")
+    wrong = setups.Setup(written).checked(slug, folder=folder)
+    if wrong:                                            # as the setup PUT refuses such a file
+        raise wire.Refuse("bad_request", "invalid_setup", sentence=invalid_setup_sentence(wrong[0]))
     files.write_atomic(folder / files.SETUP_NAME, written)
     lab.keep_registration(folder, record, setup_sha256=wire.sha256_hex(written), accepted=lab.stamp())
     setups.write_accepted(folder, written, only_if_kept=True)

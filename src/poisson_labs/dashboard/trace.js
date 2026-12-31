@@ -140,7 +140,7 @@
     const run = compare && compare.runs ? compare.runs.b : change && change.where ? change.where.run : null;
     const excluded = placementExcluded(run);
     return sheet("drawn",
-      leadOf(outcomesOf("after"), success, mine, because),
+      leadOf(PL.countedOf(comparison, scenario, pairs || [], "after").map((p) => p.after.outcome), success, mine, because),
       // above the funnel, whose every row says that the baseline is not given
       noBaseline ? h("p", { class: "soft", "data-piece": "trace-baseline" }, noBaseline.text) : null,
       h("div", { class: "scroll" }, h("table", { class: "funnel", "data-piece": "funnel" },

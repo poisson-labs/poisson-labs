@@ -585,3 +585,8 @@ things read the list:
   format does not name it fails.
 - **The stand-in cloud** (`cloud.py`) takes a record that holds it, and names it in its own format. It
   refused one until now.
+
+**Version 1.3.10 (2026-12-29) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.7.0 and poisson-prove 0.7.6,
+the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.6) and
+`trace.version` (0.7.0). No other key or value moved.

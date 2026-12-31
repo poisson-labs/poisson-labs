@@ -790,11 +790,18 @@ def test_d_55_a_cut_string_says_so(dash: Dash, standin: Standin) -> None:
     assert re.search(r"cut|truncated", d.text_of(d.part(page, "truncated")))
 
 
-def test_d_55_they_part_here_marks_o39s_first_difference(dash: Dash, standin: Standin) -> None:
-    """D.55: "They part here" marks the step O39's `pair.first_difference` names, and the
-    Transcript says the text stays on this machine."""
+def test_d_55_they_part_here_marks_the_first_step_where_the_sides_part(dash: Dash, standin: Standin) -> None:
+    """D.55: "They part here" marks the first step where the two sides part, and the Transcript
+    says the text stays on this machine. In the recorded pair the baseline's `find_order` ended in
+    an error and the change's did not: that is one step before the first whose names differ, which
+    is the one O39's `pair.first_difference` names."""
     row, _ = timing_key(standin)
-    first = d.row_doc(standin, SWAP_RUN, row)["pair"]["first_difference"]
+    after = d.row_doc(standin, SWAP_RUN, row)
+    before = standin.get(f"/runs/{after['pair']['run']}/rows/{after['pair']['row']}")
+    first = [step["name"] for step in after["steps"]].index("find_order")
+    ends = [next(span["status"] for span in doc["spans"] if span["name"] == "find_order") for doc in (before, after)]
+    assert ends[0] == "error" != ends[1] and before["steps"][first]["name"] == "find_order", ends
+    assert after["pair"]["first_difference"] == first + 1
     page = dash.open(ROUTES["P8"], ready="P8")
     transcript = d.part(page, "transcript")
     mark = d.part(page, "they-part")

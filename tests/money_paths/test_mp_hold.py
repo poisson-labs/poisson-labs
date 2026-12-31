@@ -92,6 +92,13 @@ class Count:
         self.n += 1
 
 
+def called(stopped: Count) -> None:
+    """Wait for the cap stop, which the gateway calls once its answer is sent, and then for as long
+    as a second call would take to come."""
+    s.until(lambda: stopped.n)
+    time.sleep(0.3)
+
+
 # ---------------------------------------------------------------- the hold of a call with no output limit
 
 def test_a_call_with_no_output_limit_is_held_at_the_models_maximum_output(bench: Any) -> None:
@@ -190,7 +197,7 @@ def test_a_call_that_still_does_not_fit_with_nothing_in_flight_is_the_cap_stop(b
     answers = at_once(wire, [{"max_tokens": 4_000}, {"max_tokens": 4_000}])
     assert sorted(a.status for a in answers) == [200, 402], [(a.status, a.body[:120]) for a in answers]
     assert len(provider_calls(bench)) == 1
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1
     assert Decimal(session.spent_usd) <= Decimal("0.01")
     refused = session.refused_call
@@ -245,7 +252,7 @@ def test_a_call_whose_worst_case_passes_the_whole_cap_is_never_sent(bench: Any) 
     assert (refused["namespace"], refused["model"], refused["output_limit"], refused["max_output_tokens"]) == ("agent", LARGE, None, 128000)
     assert Decimal(refused["held_usd"]) == worst(LARGE, body_of("no limit", LARGE), 128000) > Decimal("0.50")
     assert Decimal(refused["left_usd"]) == Decimal("0.50") and refused["waited"] is False
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1
     assert wire.close().json["capped"] is True
 
@@ -269,7 +276,7 @@ def test_calls_that_reach_the_cap_stop_at_it_and_never_pass_it(bench: Any) -> No
     assert tally <= cap, f"the tally {tally} passed the cap"
     assert s.money_sum([line["cost_usd"] for line in bench.ledger()]) == tally
     assert len(bench.ledger()) == statuses.count(200) == len(provider_calls(bench))
-    time.sleep(0.3)
+    called(stopped)
     assert stopped.n == 1
 
 

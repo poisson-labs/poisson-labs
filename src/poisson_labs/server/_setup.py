@@ -130,7 +130,7 @@ _KEY_VALUE = re.compile(r"(?<![A-Za-z0-9])sk-(?:ant-|proj-)?[A-Za-z0-9_-]{6,}")
 _ABSOLUTE = re.compile(r"^(?:/|~/|[A-Za-z]:[\\/])")
 _COMMIT = re.compile(r"(?<![0-9A-Fa-f])[0-9a-f]{40}(?![0-9A-Fa-f])")
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})")
-_CONFIRM = re.compile(r"#[ \t]*confirm[ \t]*$", re.M)
+_CONFIRM = re.compile(r"#[ \t]*confirm[ \t]*\r?$", re.M)
 _CAP_LINE = re.compile(r"^\s*usd\s*=\s*([^#\s]+)")
 
 

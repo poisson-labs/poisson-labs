@@ -91,8 +91,9 @@ NOT_HERE = "no poisson.toml here"
 NO_SERVER = "poisson: the lab's local server could not be reached. run poisson up, then try again."
 TABLE_BLOCK = {"scenarios": "scenarios", "axes": "scenarios", "outcomes": "outcomes", "rule": "outcomes", "cap": "cap"}
 _HEADER = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
-_MARKER = re.compile(r"[ \t]*# confirm[ \t]*$", re.M)
-_CAP = re.compile(r"^\[cap\][ \t]*\r?\n", re.M)
+_MARKER = re.compile(r"[ \t]*# confirm[ \t]*(?=\r?$)", re.M)
+#: The amount on the line of `[cap] usd`.
+_AMOUNT = re.compile(r"^([^=]*=[ \t]*)[^\s#]+")
 #: The older cap line inside `[sweep]`, which is no cap.
 _SWEEP_CAP = re.compile(r"^\s*cap_usd\s*=")
 
@@ -276,11 +277,21 @@ def with_cap(text: str, cap: str) -> str:
     """The text with `[cap] usd` set to the cap typed. A `cap_usd` line in `[sweep]`, an older
     form, which is no cap and which the loader refuses, is taken out: the cap now stands in
     `[cap] usd` alone."""
+    from poisson_labs.setup import _toml_text as toml_text
+
     text = _without_sweep_cap(text)
-    found = _CAP.search(text)
-    if found is None:
-        return text.rstrip("\n") + f"\n\n[cap]\nusd = {cap}\n"
-    return text[: found.end()] + f"usd = {cap}\n" + text[found.end():]
+    end = toml_text.line_end(text)
+    lines, tables = toml_text.scan(text)
+    found = toml_text.find(tables, "cap", array=False)
+    if not found:
+        return text.rstrip("\r\n") + f"{end}{end}[cap]{end}usd = {cap}{end}"
+    held = found[0].keys.get("usd")
+    if held is not None:
+        lines[held[0]] = _AMOUNT.sub(lambda one: one.group(1) + cap, lines[held[0]], count=1)
+        return "".join(lines)
+    at = found[0].start
+    header = lines[at] if lines[at].endswith("\n") else lines[at] + end
+    return "".join([*lines[:at], header, f"usd = {cap}{end}", *lines[at + 1:]])
 
 
 def _without_sweep_cap(text: str) -> str:
@@ -299,13 +310,59 @@ def split_blocks(text: str) -> dict[str, list[str]]:
     """The lines of a setup file, each under the block its table belongs to. Lines
     before the first table are block 1's."""
     out: dict[str, list[str]] = {name: [] for name in BLOCKS}
-    current = "system"
-    for one in text.splitlines():
+    for name, one in _by_block(text.splitlines()):
+        out[name].append(one)
+    return out
+
+
+def _by_block(lines: Sequence[str]) -> list[tuple[str, str]]:
+    """Each line with the block it is under."""
+    out, current = [], "system"
+    for one in lines:
         header = _HEADER.match(one)
         if header:
             current = TABLE_BLOCK.get(header.group(1).strip().split(".")[0].strip('"'), "system")
-        out[current].append(one)
+        out.append((current, one))
     return out
+
+
+def put_back(text: str, name: str, edited_block: str) -> str:
+    """The file with one of its blocks as the person left it in the editor. A line they did not
+    change keeps its place and its line end, and every line of another block is as it was. A block
+    that stands in several places of the file is put together at the first where its lines would
+    else come under another block's table; one the file does not have goes at its end."""
+    from poisson_labs.setup import _toml_text as toml_text
+
+    end = toml_text.line_end(text)
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += end
+    mine = [n for n, (block, _) in enumerate(_by_block(lines)) if block == name]
+    old, new = [lines[n].rstrip("\r\n") for n in mine], edited_block.splitlines()
+    if old == new or not (mine or any(one.strip() for one in new)):
+        return text
+    if not mine:
+        return "".join([*lines, *(one + end for one in new)])
+    others = {block: held for block, held in split_blocks(text).items() if block != name}
+    put: dict[int, list[str]] = {n: [lines[n]] for n in range(len(lines))}
+    for kind, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if kind == "equal":
+            continue
+        fresh = [one + end for one in new[j1:j2]]
+        for n in mine[i1:i2]:
+            put[n] = []
+        if i1 < i2:
+            put[mine[i1]] = fresh
+        elif i1:
+            put[mine[i1 - 1]] = [*put[mine[i1 - 1]], *fresh]
+        else:
+            put[mine[0]] = [*fresh, *put[mine[0]]]
+    placed = "".join(one for n in range(len(lines)) for one in put[n])
+    if split_blocks(placed) == {**others, name: new} or mine == list(range(mine[0], mine[-1] + 1)):
+        return placed
+    held = set(mine)
+    return "".join([*(one for n, one in enumerate(lines[:mine[0]]) if n not in held), *(one + end for one in new),
+                    *(one for n, one in enumerate(lines) if n > mine[0] and n not in held)])
 
 
 def _read_as_the_server_does(text: str) -> Setup:
@@ -699,7 +756,7 @@ def init(folder: str) -> int:
                 if choice == "e":
                     new = edited("\n".join(parts[name_]) + "\n")
                     if new is not None:
-                        text = text.replace("\n".join(parts[name_]), new.rstrip("\n"), 1)
+                        text = put_back(text, name_, new)
                         parts = split_blocks(text)
                         _show_block(index, name_, parts[name_], None)
                     continue
@@ -750,6 +807,12 @@ SAYS_ITS_NEXT = ("over_cap", "cap_under_hold", "capture_missing", "key_missing",
 #: What a plan waits for whose next step is another program's command: the plan made is the one to
 #: approve after it.
 AFTER_IT = ("capture_missing",)
+#: The reasons `poisson approve` can still start the plan made after: it asks for the file, the cap
+#: and the servers itself, and looks at the plan again once a key or a package is there.
+STILL_APPROVED = ("setup_unaccepted", "no_cap", "hosts_unagreed", "key_missing", "capture_missing")
+#: The next step where the plan names none and is held back for anything else: that plan stays held
+#: back whatever is put right, so another one is made.
+PUT_RIGHT = "put that right, then poisson, then /plan smoke"
 
 
 #: The end of `poisson init` where the file it wrote is not committed: a change is measured from a
@@ -769,15 +832,18 @@ def _first_conversation(lab: lab_client.Lab, plan: dict[str, Any], folder: str) 
     """After `poisson init` writes the file: the plan for one conversation is asked about here,
     at the terminal the four blocks were accepted at. Only `y` starts it; its line is followed
     to its end, and the dashboard is then opened once on the system's changes, through a
-    one-time code that goes to the browser alone. A plan that is not ready says why and asks
-    nothing; one not started stays, to be approved later."""
+    one-time code that goes to the browser alone. A plan that is not ready says why and what to
+    do next, and asks nothing; one not started stays, to be approved later."""
     later = f"next  poisson approve {plan['name']}"
     if not plan.get("ready"):
         held = plan.get("not_ready") or {}
         _say(f"not ready  {held.get('sentence') or ''}")
         step = held.get("next") if isinstance(held.get("next"), str) and held["next"] else None
-        _say(f"next       {in_chat(step)}" if step is not None else later)
-        if held.get("reason") in AFTER_IT:
+        if step is None and held.get("reason") in STILL_APPROVED:
+            _say(later)
+        else:
+            _say(f"next       {in_chat(step or PUT_RIGHT)}")
+        if step is not None and held.get("reason") in AFTER_IT:
             _say(f"then       poisson approve {plan['name']}")
         return 0
     sys.stdout.write(RUN_IT)
@@ -1462,6 +1528,8 @@ def approve(name: str, cap: str | None = None) -> int:
                 _say(f"next       {in_chat(step)}")
                 if held_back.get("reason") in AFTER_IT:
                     _say(f"then       poisson approve {plan['name']}")
+            elif not held_back.get("next") and held_back.get("reason") not in STILL_APPROVED:
+                _say(f"next       {PUT_RIGHT}")
             return 1
         if not terminal:
             _say(SCRIPT_MODE)
@@ -1556,6 +1624,8 @@ def _found(lab: lab_client.Lab, job: dict[str, Any]) -> tuple[list[str], list[st
     kind, name, system = result.get("kind"), result.get("name"), job.get("system")
     if not isinstance(name, str) or not isinstance(system, str):
         return None
+    if kind == "recording":
+        return [], _next(f"/pin {name}")    # one conversation, recorded for a pinned test
     api = client.Through(lab)
     parts: list[tuple[str | None, str | None, list[str]]] = []
     try:

@@ -201,7 +201,7 @@ def test_fp_22_the_export_is_there_only_while_the_job_runs(worlds: Any) -> None:
     world = worlds(control=SLOW_OLD)
     job = started(world)
     export = world.job_folder(job["name"]) / "old"
-    until(export.is_dir, 30)
+    until((export / "agent" / "app.py").is_file, 30)      # its folder is there before the files are unpacked in it
     assert (export / "agent" / "app.py").is_file() and not (export / ".git").exists()
     stop_when_running(world, job["name"], "old")
     assert not export.exists()
