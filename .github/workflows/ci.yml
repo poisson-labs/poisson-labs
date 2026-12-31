@@ -112,7 +112,6 @@ env:
 
 jobs:
   tests:
-    if: false  # temporary: this branch reads one test of the image lane, and the rest does not run
     name: ${{ matrix.folder }} (Python ${{ matrix.python }})${{ matrix.deps != 'tested' && format(', {0}', matrix.deps) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -394,20 +393,13 @@ jobs:
 
   team-image-lane:
     needs: [team-images]
-    name: team image lane (Python ${{ matrix.python }}, copy ${{ matrix.copy }})
+    name: team image lane (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        # Temporary: one test, eight times on 3.13 and four times on 3.11, all at once.
-        python: ["3.13", "3.11"]
-        copy: [1, 2, 3, 4, 5, 6, 7, 8]
-        exclude:
-          - {python: "3.11", copy: 5}
-          - {python: "3.11", copy: 6}
-          - {python: "3.11", copy: 7}
-          - {python: "3.11", copy: 8}
+        python: ${{ fromJSON((github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')) && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
     env:
       PYTHON: ${{ matrix.python }}
       VENV: ${{ github.workspace }}/../venv
@@ -466,30 +458,15 @@ jobs:
             DOCKER_HOST=unix:///var/run/docker.sock docker start poisson-team-engine
           POISSON_SANDBOX_MAKER: ${{ github.workspace }}/examples/downstream-sandbox/make_sandbox.py
         run: |
-          mkdir -p "$RUNNER_TEMP/junit" "$RUNNER_TEMP/trace"
-          docker version > "$RUNNER_TEMP/trace/docker-version.txt"
-          nohup docker events --format '{{json .}}' > "$RUNNER_TEMP/trace/events.txt" 2> "$RUNNER_TEMP/trace/events.err" &
-          F14_TRACE="$RUNNER_TEMP/trace" PYTHONPATH="$GITHUB_WORKSPACE/src" "$VENV/bin/python" -m pytest -q -p no:cacheprovider -rfEs --tb=short \
-            -o faulthandler_timeout=900 -o tmp_path_retention_policy=all -m "image_lane and not waits" \
-            --junitxml="$RUNNER_TEMP/junit/team-image-lane-$PYTHON.xml" tests/f14_team/test_f14_contract.py
-      - name: What each call to the container did, beside the reason of a test that differs
-        if: always()
-        run: |
-          DOCKER_HOST=unix:///var/run/docker.sock docker logs --timestamps "$ENGINE" > "$RUNNER_TEMP/trace/engine.txt" 2>&1 || true
-          python .github/lanes/lane_reason.py "$RUNNER_TEMP/trace" /tmp
-      - name: Keep every call's record
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: trace-${{ matrix.python }}-${{ matrix.copy }}
-          path: ${{ runner.temp }}/trace
-          retention-days: 7
-          if-no-files-found: warn
+          mkdir -p "$RUNNER_TEMP/junit"
+          PYTHONPATH="$GITHUB_WORKSPACE/src" "$VENV/bin/python" -m pytest -q -p no:cacheprovider -rfEs --tb=short \
+            -o faulthandler_timeout=900 -m "image_lane and not waits" \
+            --junitxml="$RUNNER_TEMP/junit/team-image-lane-$PYTHON.xml" tests/f14_team
       - name: Keep the lane's test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-team-image-lane-${{ matrix.python }}-${{ matrix.copy }}
+          name: junit-team-image-lane-${{ matrix.python }}
           path: ${{ runner.temp }}/junit/*.xml
           retention-days: 7
           if-no-files-found: warn

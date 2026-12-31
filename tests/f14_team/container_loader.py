@@ -28,10 +28,8 @@ from __future__ import annotations
 import json
 import os
 import socket
-import re
 import subprocess
 import threading
-import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -39,60 +37,8 @@ HERE = Path(__file__).resolve().parent
 CONTRACT = HERE.parents[0] / "contract"
 LAB_PYTHON = "/opt/poisson/lab/bin/python"
 
-#: Temporary: the folder each call's record goes to, one file a test's container.
-TRACE = os.environ.get("F14_TRACE")
-#: Temporary: how long a call may have no answer, in seconds, before the container is looked into.
-LOOK_AFTER = 5.0
-
-#: Temporary: what the container holds while a call has no answer. For each process, what it runs, what it
-#: waits in and how much it has read and written; the sockets of the container's loopback. Then the lab's
-#: process is asked for its threads' stacks, on its standard error.
-LOOK = r"""
-import os, signal
-for pid in sorted((p for p in os.listdir("/proc") if p.isdigit()), key=int):
-    try:
-        what = open(f"/proc/{pid}/cmdline").read().replace("\0", " ").split("\n")[0][:90]
-        kind = "look" if int(pid) == os.getpid() else "lab" if pid == "1" else "relay" if "create_connection" in open(f"/proc/{pid}/cmdline").read() else "other"
-        stat = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
-        io = dict(l.split(": ") for l in open(f"/proc/{pid}/io").read().split("\n") if l)
-        wait = open(f"/proc/{pid}/wchan").read()
-        print(pid, kind, "state", stat[0], "started", stat[19], "wchan", wait, "rchar", io["rchar"], "wchar", io["wchar"], what if kind == "other" else "")
-    except (OSError, KeyError, ValueError) as e:
-        print(pid, "not read:", e)
-print("uptime", open("/proc/uptime").read().split()[0])
-print(open("/proc/net/tcp").read())
-os.kill(1, signal.SIGUSR1)
-"""
-
-
-class Trace:
-    """Temporary: one container's calls, a JSON line for each thing that happened."""
-
-    def __init__(self, port: int) -> None:
-        test = os.environ.get("PYTEST_CURRENT_TEST", "no test").split("::")[-1].split(" ")[0]
-        self.test, self.lock, self.calls = test, threading.Lock(), 0
-        self.stem = Path(TRACE) / f"{re.sub(r'[^A-Za-z0-9_]', '_', test)[:100]}-{port}" if TRACE else None
-
-    def say(self, what: str, **more: Any) -> None:
-        if self.stem is None:
-            return
-        line = json.dumps({"at": round(time.time(), 4), "what": what, "test": self.test, **more})
-        with self.lock, open(f"{self.stem}.jsonl", "a", encoding="utf-8") as f:
-            f.write(line + "\n")
-
-    def number(self) -> int:
-        with self.lock:
-            self.calls += 1
-            return self.calls
-
-    def errors(self, name: str) -> Any:
-        return open(f"{self.stem}.{name}.err", "w+b") if self.stem is not None else subprocess.DEVNULL
-
-
 AGENT = r"""
 import json, os, sys, threading
-import faulthandler, signal
-faulthandler.register(signal.SIGUSR1, all_threads=True)
 sys.path.insert(0, sys.argv[1])
 import local_server
 fixture, work, environ, port = sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), int(sys.argv[5])
@@ -158,8 +104,8 @@ def _free_port() -> int:
 class Relay:
     """127.0.0.1:port on this machine, carried into the container's loopback."""
 
-    def __init__(self, container: str, port: int, trace: Trace | None = None) -> None:
-        self.container, self.port, self.trace = container, port, trace or Trace(port)
+    def __init__(self, container: str, port: int) -> None:
+        self.container, self.port = container, port
         self.server = socket.socket()
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind(("127.0.0.1", port))
@@ -175,37 +121,9 @@ class Relay:
                 return
             threading.Thread(target=self._carry, args=(conn,), daemon=True).start()
 
-    def _look(self, call: int, answered: threading.Event) -> None:
-        """Temporary: look into the container once, when a call has had no answer for a while."""
-        if answered.wait(LOOK_AFTER):
-            return
-        began = time.time()
-        try:
-            seen = subprocess.run(["docker", "exec", self.container, LAB_PYTHON, "-c", LOOK], stdin=subprocess.DEVNULL,
-                                  capture_output=True, text=True, timeout=20)
-            self.trace.say("looked", call=call, took=round(time.time() - began, 3), exit=seen.returncode, out=seen.stdout[-6000:], err=seen.stderr[-2000:])
-        except Exception as e:  # noqa: BLE001 - what the look itself met is part of the record
-            self.trace.say("looked", call=call, took=round(time.time() - began, 3), error=repr(e)[:500])
-
     def _carry(self, conn: socket.socket) -> None:
-        began, call = time.time(), self.trace.number()
-        part: dict[str, Any] = {"in": 0, "out": 0}
-        answered = threading.Event()
-
-        def after() -> float:
-            return round(time.time() - began, 4)
-
-        self.trace.say("began", call=call)
-        errors = self.trace.errors(str(call))
-        try:
-            proc = subprocess.Popen(["docker", "exec", "-i", self.container, LAB_PYTHON, "-c", RELAY, str(self.port)],
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
-        except Exception as e:
-            self.trace.say("not started", call=call, error=repr(e)[:500])
-            raise
-        part["started"] = after()
-        if self.trace.stem is not None:
-            threading.Thread(target=self._look, args=(call, answered), daemon=True).start()
+        proc = subprocess.Popen(["docker", "exec", "-i", self.container, LAB_PYTHON, "-c", RELAY, str(self.port)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
         def back() -> None:
             assert proc.stdout is not None
@@ -213,16 +131,10 @@ class Relay:
                 while True:
                     data = proc.stdout.read1(65536)
                     if not data:
-                        part["out_ended"] = after()
                         break
-                    if not part["out"]:
-                        part["first_out"], part["answer"] = after(), data.split(b"\r\n", 1)[0][:60].decode("latin-1")
-                        answered.set()
-                    part["out"] += len(data)
                     conn.sendall(data)
-                    part["last_out"] = after()
-            except OSError as e:
-                part["out_error"] = repr(e)
+            except OSError:
+                pass
             finally:
                 try:
                     conn.shutdown(socket.SHUT_WR)
@@ -236,34 +148,18 @@ class Relay:
             while True:
                 data = conn.recv(65536)
                 if not data:
-                    part["in_ended"] = after()
                     break
-                if not part["in"]:
-                    part["first_in"], part["asked"] = after(), data.split(b"\r\n", 1)[0][:160].decode("latin-1")
-                part["in"] += len(data)
                 proc.stdin.write(data)
                 proc.stdin.flush()
-                part["last_in"] = after()
-        except OSError as e:
-            part["in_error"] = repr(e)
+        except OSError:
+            pass
         finally:
             try:
                 proc.stdin.close()
-            except OSError as e:
-                part["close_error"] = repr(e)
+            except OSError:
+                pass
             t.join(60)
-            part["reader_ended"], part["joined"] = not t.is_alive(), after()
-            try:
-                proc.wait(30)
-            finally:
-                answered.set()
-                part["exit"], part["ended"] = proc.returncode, after()
-                if self.trace.stem is not None:
-                    errors.seek(0)
-                    part["stderr"] = errors.read()[-3000:].decode("utf-8", "replace")
-                    errors.close()
-                    os.unlink(errors.name)
-                self.trace.say("ended", call=call, **part)
+            proc.wait(30)
             conn.close()
 
     def close(self) -> None:
@@ -284,8 +180,6 @@ class ContainerBackend:
         image = _image()
         self.port = _free_port()
         self.name = f"f14-loader-{os.getpid()}-{self.port}"
-        self.trace = Trace(self.port)
-        self.trace.say("container asked for", container=self.name)
         user = f"{os.getuid()}:{os.getgid()}"
         mounts = []
         # The run's temporary folder: the plugin gives each test its own folder (`tmp_path`) holding
@@ -297,16 +191,14 @@ class ContainerBackend:
                                       "--read-only", "--tmpfs", "/tmp", "--user", user, "-e", "HOME=/tmp", *mounts,
                                       "--entrypoint", LAB_PYTHON, image, "-c", AGENT, str(CONTRACT.resolve()), str(Path(fixture).resolve()),
                                       str(Path(work).resolve()), json.dumps(dict(environ)), str(self.port)],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.trace.errors("lab") if TRACE else None, text=True)
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         first = self._read()
-        self.trace.say("container answered", container=self.name)
         if not isinstance(first, dict) or "address" not in first:
             raise RuntimeError(f"the container's backend did not start: {first}")
         self.address, self.token, self.limits = first["address"], first["token"], first["limits"]
         self.written, self.tokens = first["written"], first["tokens"]
         self.root = Path(first["root"])
-        self.relay = Relay(self.name, self.port, self.trace)
-        self.trace.say("relay listens", container=self.name)
+        self.relay = Relay(self.name, self.port)
         self._lock = threading.Lock()
 
     def _read(self) -> Any:
@@ -370,9 +262,7 @@ class ContainerBackend:
         self.relay.close()
         try:
             self.proc.wait(60)
-            self.trace.say("container ended", container=self.name, exit=self.proc.returncode)
         except subprocess.TimeoutExpired:
-            self.trace.say("container did not end", container=self.name)
             subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
 
 
