@@ -384,9 +384,15 @@ class Setup:
 
     @property
     def cloud(self) -> dict[str, Any]:
-        send, names, key_env = self.get("cloud", "send"), self.get("cloud", "tool_names"), self.get("cloud", "key_env")
-        return {"send": send if isinstance(send, bool) else False,
-                "tool_names": names if names in ("clear", "keyed") else "clear",
+        send = self.get("cloud", "send")
+        return {"send": send if isinstance(send, bool) else False, **self.names_form}
+
+    @property
+    def names_form(self) -> dict[str, Any]:
+        """How a record writes a tool's name, and the variable its key is in. Whether anything is
+        sent is not read."""
+        names, key_env = self.get("cloud", "tool_names"), self.get("cloud", "key_env")
+        return {"tool_names": names if names in ("clear", "keyed") else "clear",
                 "key_env": key_env if isinstance(key_env, str) and _VARIABLE.match(key_env) else None}
 
     def problems(self, own_name: str | None = None, *, folder_files: list[str] | None = None) -> list[dict[str, Any]]:
@@ -455,6 +461,12 @@ class Setup:
             if placed is not None:
                 found.append(placed)
         return found
+
+    def key_variables(self) -> set[str]:
+        """Every variable this file says a key is read from: the model client's, the one tool names
+        are keyed with, and each `[[hosts]]` row's. Never a key."""
+        named = [self.model_key, self.get("model", "key_env"), self.names_form["key_env"], *(row.get("env") for row in self.host_rows())]
+        return {name for name in named if isinstance(name, str) and name}
 
     def provider_key_variables(self) -> set[str]:
         """Every variable a model provider's key is read from in this file: the two providers'

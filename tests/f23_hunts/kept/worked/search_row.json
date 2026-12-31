@@ -1,0 +1,24 @@
+{
+  "row": "row_556vbz7srzezn3ezfh0yqt0qsx",
+  "config_hash": "0b4083bc38289c8b",
+  "config": {"scenario": "refund-4822"},
+  "replicate_index": 0,
+  "seed": 2998795775,
+  "outcome": "failed",
+  "t": 0.00046562496572732925,
+  "horizon": 120.0,
+  "tools_called": ["lookup_order"],
+  "span_kinds": null,
+  "rule": null,
+  "error_type": null,
+  "cost_usd": null,
+  "calls": [{"tool": "lookup_order", "status": "unknown", "duration_bucket": "unknown"}],
+  "tokens": null,
+  "condition": {
+    "name": "tool:lookup_order#1=rate_limited",
+    "changes": [{"surface": "tool", "tool": "lookup_order", "fault": "rate_limited", "call": "#1", "applied": true, "applied_call": 1}]
+  },
+  "failure": {"kind": "failed", "signals": {"gave_up": 1, "retry_storm": 0, "over_budget": 0}},
+  "selection": {"strategy": "screen", "probability": 1.0, "probability_kind": "fixed_order"},
+  "mix": {"answer": "in_mix", "weight": "1", "total": "10"}
+}

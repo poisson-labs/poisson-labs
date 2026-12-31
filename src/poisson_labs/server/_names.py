@@ -303,8 +303,8 @@ class Names:
     given the whole record."""
 
     def __init__(self, setup: setups.Setup, *folders: Path) -> None:
-        cloud = setup.cloud
-        self.keyed = cloud["tool_names"] == "keyed"
+        form = setup.names_form
+        self.keyed = form["tool_names"] == "keyed"
         self.word = "keyed" if self.keyed else "clear"
         self.clean = Cleaner(*folders).clean
         self._key: bytes | None = None
@@ -316,9 +316,9 @@ class Names:
         self._written: dict[str, str] = {}
         self._patterns: tuple[re.Pattern[str] | None, re.Pattern[str] | None] | None = None
         if self.keyed:
-            value = os.environ.get(cloud["key_env"] or "")
+            value = os.environ.get(form["key_env"] or "")
             if not value:
-                raise wire.Refuse("refused", "no_names_key", name=cloud["key_env"] or "key_env")
+                raise wire.Refuse("refused", "no_names_key", name=form["key_env"] or "key_env")
             self._key = value.encode("utf-8")
             self._learn_setup(setup.table or {})
 

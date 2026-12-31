@@ -216,6 +216,8 @@ output, a scenario's input, a path on the machine, a key, or the name of whoever
 Two of its fields carry a tool's own document whole, Trace's for where a run's conversations
 end and Prove's for a comparison; Trace's names each step by the name your code gives it. The
 local server serves the same format as a page at `/api/v1/results/format.html`.
+`poisson results write --hunt NAME --to FOLDER` writes the record of each run of one Break hunt
+into a folder, one file a run, and sends nothing.
 
 `poisson mcp install --for claude-code` writes your coding agent's config file in the project
 (`.mcp.json` for Claude Code) and nothing else. With `--here`, `--repo` or `--accept` it also
