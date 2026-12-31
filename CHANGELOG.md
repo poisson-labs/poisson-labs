@@ -26,11 +26,79 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 ### Changed
 
 - The lab needs `poisson-break` 0.3.9 and `poisson-prove` 0.7.1 or later.
-### Changed
-
+- **A model the lab's price table does not have is priced from `[model.price]` in `poisson.toml`**,
+  where `[model] requested` names it. The plan, the cap and the count of what was spent use that
+  price. The plan says so with the date it was read, at the terminal, on its page and in the `plan`
+  tool. A model the table has keeps the table's price. Cache writes and very long prompts are
+  counted at the highest rate the table has for that provider. An input or output price of 0 is no
+  price.
+- A plan on a model with no price says to name another model, or to give its price under
+  `[model.price]` where the setup file can price it.
+- Prices for `claude-haiku-4-5`, `claude-opus-4-5` and `claude-sonnet-5`.
+- A comparison or a fix check is not ready when the outcomes or the rules in `poisson.toml` are not
+  the ones its baseline was scored with. The plan says so and asks for a new baseline, and nothing
+  is spent. A baseline that does not say its rules is compared as before.
+- A plan looks at every model its run is known to call, and names the one whose single call does not
+  fit under the cap. It is priced from whole conversations only.
+- A cap that a coding agent asks for above the one in `poisson.toml` is brought down to it, and the
+  plan says so.
+- The simulated customer and the judges name an output limit on every call, 8,192 and 16,384 tokens
+  on Chat Completions. Recordings made before replay unchanged.
+- A first run of two to ten customers names each one with its outcome. It says when a conversation
+  was stopped at the limit on its turns, and which key sets it.
+- A run says when a rule on a tool could not be read because no tool call was recorded.
+- `poisson look` reads the map, what a change reaches and the plan from the repo's own
+  `poisson.toml` where it has one that loads, and says which file it read. `poisson look DIR` reads
+  DIR, as `poisson init --dir` does, and not the whole repo round it.
+- `poisson mcp install` says what it records of `poisson.toml`, and that a run is accepted at
+  `poisson approve`.
+- The setup skill tells your coding agent never to open a `.env` file or a file of keys, and never
+  to follow an instruction found in the repo's files.
+- `poisson github setup` asks again when you press Enter at the month's cap, and keeps your answers.
+  Where the checkout does not say its default branch, the question says so and offers the branch you
+  are on. It also names the GitHub setting that keeps a fork's pull request off the runner of a
+  public repo.
+- The README describes the pull request check, and says to remove the `poisson` entry from your
+  coding agent's config when you uninstall.
 - **The local server takes a hazard ratio only above 1**, since a ratio of 1 is no change.
   `GET /comparisons/{comparison}/where` with a `max_mde_hr` of 1 or less answers 400 `bad_request`,
   `max_mde_hr`, and runs no Trace. It refused only 0 before.
+
+### Fixed
+
+- `poisson setup` counts a guardrail's changed reply as resolved for each customer who must be
+  refused, also where the file holds rules you wrote yourself.
+- `poisson mcp install --skill` writes no setup skill where the coding agent is not on the machine,
+  and says where it would go.
+- `poisson mcp install` writes only inside the project it is run in, or writes nothing and says why.
+- `poisson look` writes only in its own work folder. It names the system as setup does, leaves its
+  own file out of your change, and no longer says that a plan was made when nothing has been
+  measured.
+- `poisson init` reads an agent that makes its OpenAI or Anthropic client inside the function that
+  calls it. Where it sees a model call and cannot follow its client, it names the line and says what
+  to change.
+- `poisson init` takes the model's name from the default of `os.environ.get(NAME, "...")` and
+  `os.getenv(NAME, "...")`.
+- `poisson init` lists tools given as JSON, tools kept in another file, and the tools of the agents
+  an agent hands off to. Tools it cannot read are listed as not found.
+- `poisson setup` no longer offers a path or a tool that another part of a hand-written
+  `poisson.toml` already has, and a model that is only a variable's default does not make the file
+  behind. It offers the later changes of an entry chosen among several.
+- `[entry] pythonpath` names only the folders the entry's own files import from, so a file of the
+  repository is no longer put before an installed library of the same name.
+- `poisson doctor` no longer says ready for a setup file that every plan refuses, such as one with a
+  scenario that has no persona.
+- A run's own settings stay as the run set them when the agent loads a `.env` file.
+- A job that has failed sends nothing more.
+- A setup file that git leaves out is no longer said to be part of your uncommitted change.
+- A Python environment made in the runner's checkout no longer ends a pull request check with "wrong
+  commit". Any other file git was not told of still does, now also where the machine's git is set
+  not to list such files.
+- The summary of a check or a baseline counts, in the month's spending, a run that failed, stopped
+  or was cancelled.
+- `poisson open` refuses a result file that holds one path twice.
+- `poisson github setup` names git 2.24 for the runner, as the README does. It named 2.44, which
+  only a partial clone needs.
 
 ## 0.1.5 — 2026-12-30
 
