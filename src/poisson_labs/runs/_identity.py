@@ -266,6 +266,23 @@ class Reading:
         """Whether an edit to this file is another version."""
         return path in self._contents
 
+    def not_covered(self, symbol: str) -> str | None:
+        """The first file Python runs to import a function, `module:name`, that this version does not
+        cover: the `__init__.py` of a package above the module, or the module's own file, looked for
+        in the system's folder and counted from the top. The place it would be at, where it is in no
+        file that git lists. `None` where the version covers every one."""
+        parts = symbol.partition(":")[0].split(".")
+        way: list[str] = []
+        for deep in range(1, len(parts) + 1):
+            try:
+                way = self._files.module(".".join(parts[:deep]), [self._place])
+            except Astray as astray:
+                return str(astray)
+            for path in way:
+                if not self.covers(path):
+                    return path
+        return None if way else _join(self._place, "/".join(parts) + ".py")
+
     def accounted(self, path: str) -> bool:
         """Whether a run may open this file and keep its version: the version covers it, the run
         is measured with it, it is the setup file, or our own tools write it."""

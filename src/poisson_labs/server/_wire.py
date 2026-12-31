@@ -319,6 +319,10 @@ SENTENCES: dict[tuple[str, str | None], str] = {
     ("not_found", "content_not_in_file"): "The result file this conversation was read from holds no text.",
     ("not_in_this_version", None): "This is not a call this version of the lab serves.",
     ("refused", None): "The lab refused this.",
+    ("refused", "hunt_setting"): ("This hunt varies one of the agent's settings, and a setting's value can be a prompt. "
+                                  "The lab makes no record of such a hunt."),
+    ("refused", "hunt_damaged"): ("A file of this hunt is missing or cannot be read, or one of its runs is there twice. "
+                                  "The lab makes no record of it."),
     ("refused", "expired"): "This plan is more than 24 hours old. Make it again.",
     ("refused", "setup_changed"): "poisson.toml changed after this plan was made, so it is not the plan you approved. Plan again.",
     ("refused", "over_cap"): "This plan's estimate is over its cap.",

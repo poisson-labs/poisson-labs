@@ -56,6 +56,7 @@ poisson demo [--work FOLDER] [--no-open]
 poisson pin verify NAME [--path DIR]
 poisson results preview NAME
 poisson results format
+poisson results write
 poisson mcp [--dir FOLDER] [--setup FILE]
 poisson mcp install --for claude-code | codex | cursor | generic
                     [--here NAME] [--repo NAME=FOLDER ...] [--accept] [--repair] [--skill] [--dir FOLDER]
@@ -79,7 +80,8 @@ poisson prove | trace | tasks | break | graph ...
                 whether it tells the two apart.
   results       preview NAME prints the result record of one comparison, baseline or run: what
                 the lab would send for it if sending were on, built on this machine and sent
-                nowhere. format prints what that record holds.
+                nowhere. format prints what that record holds. write puts the record of each run
+                of one Break hunt into a folder, each a file: poisson results --help says how.
   mcp           serves the lab's tools to a coding agent. A coding agent starts it.
   mcp install   adds the lab's tools to a coding agent for this repo: downstream, systems, verdict,
                 where_runs_die, evidence, setup, plan, job, fix_check, pin and pins.
@@ -108,7 +110,7 @@ USAGE = {
     "github": "poisson github setup | poisson github run",
     "open": "poisson open FILE",
     "pin": "poisson pin verify NAME [--path DIR]",
-    "results": "poisson results preview NAME | poisson results format",
+    "results": "poisson results preview NAME | poisson results format | poisson results write --hunt NAME --to FOLDER",
 }
 HELPS = {
     "version": f"""{USAGE["version"]}
@@ -179,6 +181,11 @@ results were on. The lab's local server builds it on this machine and never send
   format         prints the record's format: every field, what it is and where it comes from, and
                  what is never in it. It needs no server. The server serves the same text at
                  /api/v1/results/format and, as a page, at /api/v1/results/format.html.
+  write          writes the record of each run of one Break hunt into a folder, one file each, as
+                 the server builds it. Run it in the system's folder. Nothing is sent.
+    --hunt NAME    the hunt, by the name Break gave it
+    --to FOLDER    the folder, made if it is not there. A file that is there and holds something
+                   else is left, and then nothing is written.
 """,
     "down": f"""{USAGE["down"]}
 
@@ -559,6 +566,40 @@ def _version(as_json: bool) -> int:
 # --- a tool's word --------------------------------------------------------------------------------
 
 
+#: Break's commands that run the agent and keep the runs, and what Break reads the version from.
+HUNT_VERBS = ("hunt", "confirm", "recheck", "rate")
+VERSION_VARIABLE = "POISSON_AGENT_VERSION"
+
+
+def _hand_version(rest: Sequence[str]) -> None:
+    """Before Break runs the agent, in a folder that holds both setup files: put the folder's agent
+    version in the environment Break starts in, for Break to write on each run it makes. With none
+    to hand over, one line on stderr says why. The hunt goes on whatever happens here."""
+    # Each of Break's options that may stand before its verb is a word by itself.
+    verb = next((word for word in rest if not word.startswith("-")), None)
+    # With any of these three it prints and runs nothing.
+    if verb not in HUNT_VERBS or any(word in rest for word in ("-h", "--help", "--version")):
+        return
+    if not all(os.path.isfile(name) for name in (SETUP_NAME, "break.toml")):
+        return
+    os.environ.pop(VERSION_VARIABLE, None)
+    try:
+        from pathlib import Path
+
+        from poisson_labs.server import _versions
+
+        digest, line = _versions.for_hunt(Path.cwd(), rest)
+    except Exception:  # noqa: BLE001 - trouble of the lab's own is no reason to stop a hunt
+        digest, line = None, "This hunt's runs will have no agent version."
+    if digest is not None:
+        os.environ[VERSION_VARIABLE] = digest
+        return
+    try:
+        sys.stderr.write(f"{line}\n")
+    except (OSError, ValueError):
+        pass
+
+
 def _through(word: str, rest: Sequence[str]) -> int:
     """`poisson prove ARGS…` is `poisson-prove ARGS…`: this process is replaced by the tool's own
     script from this environment's script folder, never one found on PATH, with every word
@@ -570,6 +611,8 @@ def _through(word: str, rest: Sequence[str]) -> int:
     script = os.path.join(sysconfig.get_path("scripts"), name)
     there = os.path.lexists(script)
     if there:
+        if word == "break":
+            _hand_version(rest)
         try:
             sys.stdout.flush()
             sys.stderr.flush()
