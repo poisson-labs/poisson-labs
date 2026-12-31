@@ -31,11 +31,12 @@
 
   function setupIds(setup) { return ((((setup || {}).parsed || {}).scenarios || {}).ids) || []; }
 
-  /** The outcomes of a `diff/1` that have figures, in the order Prove lists them. */
+  /** The outcomes of a `diff/1` that have figures, in the order Prove lists them. A key that starts
+   * with `_` is one only where Prove lists it. */
   function eventsOf(prove) {
     const held = (prove && prove.by_event) || {};
-    const names = Object.keys(held).filter((name) => !name.startsWith("_") && held[name] && typeof held[name] === "object");
-    return [...new Set([...((prove && prove.events) || []).filter((name) => names.includes(name)), ...names])];
+    const names = Object.keys(held).filter((name) => held[name] && typeof held[name] === "object");
+    return [...new Set([...((prove && prove.events) || []).filter((name) => names.includes(name)), ...names.filter((name) => !name.startsWith("_"))])];
   }
 
   /** The outcome the setup declared as its success: the one whose figures Prove gives the `kind`
