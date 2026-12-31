@@ -118,7 +118,6 @@ OLD_SIZE = " --old-size {repeats}"
 NEXT_WHERE_RUN = "/where {scenario} --run {run}"
 # The reference form's next steps name the MCP server's tools, and hold references, never names.
 NEXT_PIN_REF = "pin, from {fix}, scenario {scenario}, seed {seed}"
-NEXT_PLAN_PIN_REF = "plan, kind pin, for {fix}"
 NEXT_PLAN_FIX_REF = "plan, kind fix, failing_from {selecting}, max_mde {max_mde}"
 OLD_SIZE_REF = ", old_replicates {repeats}"
 
