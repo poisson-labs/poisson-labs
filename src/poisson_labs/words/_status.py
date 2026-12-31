@@ -212,7 +212,7 @@ def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
     word first, how many scenarios moved and on which outcome where it is not the comparison's own,
     the first of them in a bracket, the conversations lost to errors, and how many scenarios were
     not run. `check` is the comparison's check: where it fails because no conversation of a side
-    ended in a declared outcome, or for a reason this version does not know, the line says so, and
+    ended in a declared outcome, or fails where every one of a side ended in `app_error`, or for a reason this version does not know, the line says so, and
     where that is every scenario of a side it is said in place of what moved.
     Where nothing moved, or the run was too small to tell, the limit is part of the answer
     and is said, rounded up as `limit_sentence` gives it, where it is a number; with no limit to state and unchanged
@@ -239,7 +239,11 @@ def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
         return None
     limit = number(held.panel.get("max_mde_unchanged"))
 
-    why = gate(check)
+    why = gate(check, prove)
+    if why.stopped:
+        k = _not_run(comparison)
+        return (f"{word}: every conversation {' and '.join(why.stopped)} the change ended in app_error; "
+                + things(held.scenarios, "scenario", "scenarios") + (f"; {fmt('count', k)} not run" if k else ""))
     if why.whole:
         k = _not_run(comparison)
         return (f"{word}: no conversation {' or '.join(why.whole)} the change ended in an outcome poisson.toml declares; "

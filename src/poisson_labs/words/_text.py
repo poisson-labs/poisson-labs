@@ -124,6 +124,7 @@ CHECK_BECAUSE = "Prove's check fails because"
 CHECK_ALSO = "It also fails because"
 CHECK_NO_RESULT = "{names} gave no result"
 CHECK_NO_ANSWERS = "no conversation{of} {side} ended in an outcome poisson.toml declares"
+CHECK_ALL_STOPPED = "every conversation {side} ended in {event}, which is the agent stopping with an error"
 CHECK_NO_PAIRS = "{names} had nothing to compare"
 HOW_THEY_ENDED = "{run} holds how each one ended."
 #: Where all that Prove's check fails for is scenarios this change's run left out.

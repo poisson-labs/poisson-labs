@@ -187,3 +187,37 @@ def test_no_line_holds_a_word_the_lab_does_not_say(case: str, names: bool) -> No
     for said in [*checked(comparison, check, names=names), line(comparison, check)]:
         assert not re.search(r"\b(episodes?|nodes?|the graph|passed|failed|ship|block|safe|unsafe|pass|should|must|recommend|"
                              r"revert|merge|deploy|chance|random|luck|noise|fluke)\b", said), said
+
+
+# --- a side in which the agent always stopped with an error ---------------------------------------
+
+
+def all_stopped(*runs: str, listed: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The document of a side with no answers, as the lab's own runs give it: a call the provider
+    refused stops the agent, and the conversation ends in `app_error`, which is a failure."""
+    comparison, check = read("0.7.7", "no_answers", listed)
+    comparison, check = copy.deepcopy(comparison), copy.deepcopy(check)
+    check["check"]["failed_for"] = ["change"]
+    del check["check"]["no_answers"]
+    for cell in comparison["prove"]["by_event"]["app_error"]["cells"]:
+        for run in runs:
+            cell[f"events_{run}"] = cell[f"n_{run}"]
+    return comparison, check
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_side_that_always_stopped_with_an_error_is_not_said_to_fail_the_rule(listed: bool) -> None:
+    comparison, check = all_stopped("b", listed=listed)
+    assert checked(comparison, check) == ["Prove's check fails because every conversation after the edit ended in app_error, which is the agent "
+                                          "stopping with an error. Run desk-arm-3 holds how each one ended."]
+    assert line(comparison, check) == "trade: every conversation after the change ended in app_error; 4 scenarios"
+    assert state(comparison, check) == "failure"
+    [said] = checked(comparison, check, names=False)
+    assert "app_error" not in said and "desk-arm-3" not in said
+
+
+def test_one_conversation_that_answered_is_enough_to_read_the_change() -> None:
+    comparison, check = all_stopped("b")
+    comparison["prove"]["by_event"]["app_error"]["cells"][0]["events_b"] -= 1
+    assert checked(comparison, check) == [t.CHECK_FAILS]
+    assert line(comparison, check) == t.lab().status_line(comparison)
