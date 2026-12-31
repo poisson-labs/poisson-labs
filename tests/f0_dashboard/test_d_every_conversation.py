@@ -50,6 +50,12 @@ def crowd_pairs(standin: Standin, scenario: str) -> int:
     return len([p for p in held if p["scenario"] == scenario and p["after"]])
 
 
+def compared(standin: Standin, scenario: str) -> list[dict]:
+    """The latest change's pairs of a scenario with a result on both sides, which are the ones counted."""
+    held = standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
+    return [p for p in held if p["scenario"] == scenario and all(p[side] and p[side]["outcome"] for side in ("before", "after"))]
+
+
 def counted(rows: list[dict], good: str) -> str:
     return f"{len([r for r in rows if r['outcome'] == good])} of {len(rows)}"
 
@@ -98,20 +104,24 @@ def test_every_scenario_has_its_count_on_the_scenarios_page(dash: Dash, standin:
     crowd_pairs(standin, OTHER)
     page = dash.open(ROUTES["P6"], ready="P6")
     good, rows = success(standin), d.rows_of(standin, BASE)
+    assert len(compared(standin, OTHER)) > MORE
     for scenario in sorted({r["scenario"] for r in rows}):
         cells = page.locator(f'tr[data-row="{scenario}"] td')
         mine = [r for r in rows if r["scenario"] == scenario]
-        assert "not run" not in d.text_of(cells.nth(1)), scenario
-        assert d.text_of(cells.nth(3)).startswith(counted(mine, good)), (scenario, d.text_of(cells.nth(3)))
+        assert cells.nth(1).locator("[data-cell]").count() == len(mine), scenario
+        # Beside a change's count, the baseline's is of the pairs the change was compared by.
+        beside = [p["before"] for p in compared(standin, scenario)] or mine
+        assert d.text_of(cells.nth(3)).startswith(f"{counted(beside, good)} "), (scenario, d.text_of(cells.nth(3)))
 
 
 def test_the_latest_change_is_counted_whole_on_the_scenarios_page(dash: Dash, standin: Standin) -> None:
-    many = crowd_pairs(standin, OTHER)
+    crowd_pairs(standin, OTHER)
     page = dash.open(ROUTES["P6"], ready="P6")
-    pairs = standin.lists[f"/comparisons/{SWAP}/rows"]["items"]
-    for scenario, of in ((OTHER, many), (SCENARIO, len([p for p in pairs if p["scenario"] == SCENARIO and p["after"]]))):
+    good = success(standin)
+    assert len(compared(standin, OTHER)) > MORE
+    for scenario in (OTHER, SCENARIO):
         said = d.text_of(page.locator(f'tr[data-row="{scenario}"] td').nth(3))
-        assert f"of {of}" in said.split("→")[1], (scenario, said)
+        assert said.split("→")[1].strip() == f"{counted([p['after'] for p in compared(standin, scenario)], good)} {good}", (scenario, said)
 
 
 def test_a_scenarios_own_page_counts_every_conversation_of_it(dash: Dash, standin: Standin) -> None:
