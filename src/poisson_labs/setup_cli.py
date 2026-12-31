@@ -1097,6 +1097,10 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith(CAP_HELD_START):
             out.append(f"           cap       {said}")
+    # The price the setup file gives, for a run whose calls are priced from it.
+    for said in plan.get("says") or []:
+        if isinstance(said, str) and said.startswith(FILE_PRICE_START):
+            out.append(f"           price     {said}")
     for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
@@ -1264,6 +1268,8 @@ UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in
 SAME_CODE_START = "The baseline ran this same code: "
 #: How a plan's line starts when a coding agent asked for a cap above the setup file's.
 CAP_HELD_START = "The cap asked for, "
+#: How a plan's line starts when the setup file gives the price of the system's model.
+FILE_PRICE_START = "The price of the system's model is poisson.toml's, "
 AGREED_LINE = re.compile(r": agreed \d{4}-\d{2}-\d{2}\.$")
 ENV_FILE_LINE = re.compile(r" is read from \.env, line \d+\.$")
 #: A plan held back for a `[[hosts]]` row no person has agreed to: what is shown, and the one

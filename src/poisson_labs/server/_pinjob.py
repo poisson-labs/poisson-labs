@@ -540,7 +540,8 @@ def make_plan(lab: Any, req: Any, slug: str, folder: Path, spec: dict[str, Any])
         agent = [runs.side_models(folder, None)[0]]
         held_under = calls.cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, stamp), name,
                                           runs.request_sizes(lab, slug, agent, stamp),
-                                          holds.others(lab, slug, [(folder, None)], stamp, [scenario], customer=kind != "production"))
+                                          holds.others(lab, slug, [(folder, None)], stamp, [scenario], customer=kind != "production"),
+                                          rows=runs.price_rows(folder))
         if held_under is not None:
             not_ready, told = "cap_under_hold", held_under
 

@@ -546,7 +546,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             agents = [runs.side_models(into / side)[0] for side in SIDES]
             held_under = calls.cap_under_hold(asked["cap_usd"], estimate, agents, runs.named_limits(lab, slug, agents, made_at), name,
                                               runs.request_sizes(lab, slug, agents, made_at),
-                                              holds.others(lab, slug, [(into / side, None) for side in SIDES], made_at, scenarios))
+                                              holds.others(lab, slug, [(into / side, None) for side in SIDES], made_at, scenarios),
+                                              rows=runs.price_rows(into / SIDES[0]))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
         elif not_ready is None:

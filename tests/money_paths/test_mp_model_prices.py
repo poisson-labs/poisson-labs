@@ -71,4 +71,4 @@ def test_a_plan_on_a_model_with_no_price_says_what_to_do(worlds: Any) -> None:
     assert plan["ready"] is False and told["reason"] == "cannot_price" and told["names"] == [system.UNPRICED_MODEL], told
     version = importlib.import_module("poisson_labs.server._runs").lab_version()
     assert told["sentence"] == (f"The price table (version {version}) holds no price for {system.UNPRICED_MODEL}, so a run could not be held "
-                                "to its cap. Name another model."), told["sentence"]
+                                "to its cap. Name another model, or give its price under [model.price] in poisson.toml."), told["sentence"]

@@ -83,6 +83,14 @@ def row(plan: Any) -> str | None:
     # latest among them. A block that names none is dated by the plan's own model.
     held = block.get("costliest")
     called = [held.get(key) for key in ("agent_model", "user_model", "judge_model")] if isinstance(held, Mapping) else []
+    own = held.get("file_price") if isinstance(held, Mapping) else None
+    if isinstance(own, Mapping):
+        # A call was priced from the setup file: its price is the file's, with the file's own date.
+        beside = own.get("beside")
+        dates = [one for one in (as_of(beside) if beside else None,) if one is not None]
+        read_on = own.get("read_on")
+        return MEASURED_ROW.format(n=block.get("conversations"), date=date, as_of=" and of ".join(
+            [*dates, f"poisson.toml, {f'read {read_on}' if read_on else 'no date given'}"]))
     priced_at = as_of([one for one in called if isinstance(one, str)] or (calls.get("model") if isinstance(calls, Mapping) else None))
     if priced_at is None:
         return None
