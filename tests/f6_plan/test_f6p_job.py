@@ -23,7 +23,9 @@ NAME = f"{b.SYSTEM}-compare-3"
 PERSON = "Pct Planted-Person"
 #: `job`'s own calls, and the two further reads its result needs (a named plan, a comparison).
 JOB_CALLS = {"O25", "O26", "O27", "O22", "O33"}
-FINDING_CALLS = {"O1", "O2", "O6", *JOB_CALLS}
+#: A finished change's answer also reads the system's changes, for what its scenarios were before.
+EARLIER = "O32"
+FINDING_CALLS = {"O1", "O2", "O6", *JOB_CALLS, EARLIER}
 
 
 def done(lab: Lab, **prove: Any) -> dict[str, Any]:
@@ -118,7 +120,8 @@ def test_f6_115_no_sentence_of_a_job_result_holds_a_name(labs: Any) -> None:
 
 def test_f6_56_job_sends_only_its_own_reads(labs: Any) -> None:
     """F6.56: `job` sends only O25, O26 and O27, and the two reads its result needs,
-    O22 and O33. Every one is a GET from the `mcp` client, and none carries an `Idempotency-Key`."""
+    O22 and O33. A finished change also asks for the system's changes, once an answer, and no job
+    that is still going, failed or stopped does. Every one is a GET from the `mcp` client, and none carries an `Idempotency-Key`."""
     for _, made in every_result(labs):
         assert made is not None
     lab = labs()
@@ -131,6 +134,18 @@ def test_f6_56_job_sends_only_its_own_reads(labs: Any) -> None:
     for seen in lab.backend.requests:
         assert seen.method == "GET" and seen.headers["x-poisson-client"] == "mcp"
         assert "idempotency-key" not in seen.headers
+    lab = labs()
+    done(lab)
+    lab.ask(("job", {"job": NAME}))
+    assert lab.backend.asked.count(EARLIER) == 1
+    for status in ("queued", "running", "failed", "stopped"):
+        lab = labs()
+        if status == "stopped":
+            capped(lab)
+        else:
+            lab.backend.add_job(b.job_record(NAME, status=status))
+        lab.ask(("job", {"job": NAME}))
+        assert "O26" in lab.backend.asked and EARLIER not in lab.backend.asked, status
 
 
 def test_f6_56_a_plan_with_no_job_is_waiting_with_how_to_approve_it(lab: Lab) -> None:
