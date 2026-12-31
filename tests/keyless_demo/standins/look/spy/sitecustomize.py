@@ -16,7 +16,8 @@ every Python it starts, and changes nothing the look does unless a test asks:
 - `KD_LOOK_DROP={"on": pattern, "from": n, "times": k}`: of the look's own requests whose
   `METHOD path` matches, the n-th and the k - 1 after it get no answer: the connection is reset.
 - `KD_LOOK_UNREAD={"on": pattern, "from": n, "times": k}`: the same requests reach the server, and
-  the look reads a 503 in place of each answer.
+  the look reads a 503 in place of each answer. With `"once": path`, they are counted from when
+  there is a file at that path.
 
 Every request written down carries the time it was about to be sent (`at`, `time.time()`).
 
@@ -126,7 +127,7 @@ if _UNREAD:
 
     def _getunread(self, *a, **k):
         reply = _given(self, *a, **k)
-        if re.search(_UNREAD["on"], getattr(self, "_kd_asked", "")):
+        if re.search(_UNREAD["on"], getattr(self, "_kd_asked", "")) and os.path.exists(_UNREAD.get("once", os.sep)):
             _unread[0] += 1
             if _UNREAD["from"] <= _unread[0] < _UNREAD["from"] + _UNREAD["times"]:
                 reply.read()

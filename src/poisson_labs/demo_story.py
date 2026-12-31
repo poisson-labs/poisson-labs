@@ -33,6 +33,9 @@ NARROWEST = 60
 #: The record of what one whole run printed, kept beside the demo's own record in its folder.
 SCREEN_RECORD = (".poisson", "lab", "demo-screen.json")
 SCREEN_SCHEMA = "poisson.lab.demo-screen/1"
+#: What the lab's server says of a job that goes on, and of one that is over.
+GOING_ON = ("queued", "running")
+JOB_ENDS = ("done", "stopped", "failed")
 
 # --- the fixed text -------------------------------------------------------------------------------
 
@@ -295,6 +298,15 @@ def answered(reply: Any) -> dict[str, Any]:
         return dict(reply.body)
     given = isinstance(reply.body, dict) and isinstance(reply.body.get("sentence"), str)
     raise Unread(*([reply.sentence()] if given else []))
+
+
+def job_now(lab: Any, name: str) -> dict[str, Any]:
+    """A job as it stands: waiting, running, or at one of its ends. `Unread` for anything else, so
+    that a job is never taken to have ended because it could not be asked about."""
+    job = answered(lab.get(f"/jobs/{quote(name, safe='')}", timeout=60.0))
+    if job.get("status") not in (*GOING_ON, *JOB_ENDS):
+        raise Unread()
+    return job
 
 
 def all_items(lab: Any, path: str) -> list[dict[str, Any]]:
@@ -818,12 +830,9 @@ class Story:
         job = str(started.body["name"])
         self.host.running(job)
         total = _count(plan.get("episodes"))
-        body: dict[str, Any] = {}
-        while True:
-            held = lab.get(f"/jobs/{quote(job, safe='')}", timeout=60.0)
-            body = held.body if held.ok and isinstance(held.body, dict) else {}
-            if body.get("status") not in ("queued", "running"):
-                break
+        # Until an end is read the job keeps its name with the host: that is what stops it when the
+        # command ends first.
+        while (body := job_now(lab, job))["status"] in GOING_ON:
             at = body.get("progress") if isinstance(body.get("progress"), dict) else {}
             done = _count(at.get("episodes_done")) or 0
             total = _count(at.get("episodes_total")) or total

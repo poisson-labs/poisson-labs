@@ -1,14 +1,16 @@
 """A read of the lab's server that failed is never taken for "there is none".
 
-The demo asks which comparisons there are and whose each one is. An error in place of an answer says
-nothing of either: the command says that the server did not answer and what to do, starts nothing,
-and shows no other result as the demo's.
+The demo asks which comparisons there are, whose each one is, and how the job in hand stands. An
+error in place of an answer says nothing of any of them: the command says that the server did not
+answer and what to do, starts nothing, shows no other result as the demo's, and still stops the run
+it had started.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import kd_look as lk
@@ -78,6 +80,48 @@ def test_a_list_that_could_not_be_read_whole_is_not_a_list(pages: list[tuple[int
 
 def test_a_list_with_nothing_in_it_is_still_none() -> None:
     assert own(Server(systems=[comparisons()])) == (None, False)
+
+
+@pytest.mark.parametrize("bad", [FAILED, (404, {"error": "not_found"}), (200, None), (200, {"name": "AA"})],
+                         ids=["503", "404", "no document", "no status"])
+def test_the_jobs_name_is_kept_until_its_end_is_read(bad: tuple[int, Any], tmp_path: Any) -> None:
+    """The name is what the run is stopped by when the command ends."""
+    from poisson_labs import demo_story as story
+    from poisson_labs.server.client import Reply
+
+    server = Server(**{"jobs": [(200, {"status": "running", "progress": {}}), bad]})
+    plan = {"name": "AA", "ready": True, "kind": "baseline", "estimate_usd": "0", "keys": [], "says": [], "episodes": 4}
+    server.post = lambda path, body=None, **_: Reply(202, {"name": "AA"}) if path.endswith("/start") else Reply(201, plan)  # type: ignore[attr-defined]
+    server.decided_by = lambda: {}  # type: ignore[attr-defined]
+    held: list[str | None] = []
+    host = SimpleNamespace(running=held.append, DID_NOT_FINISH="it did not finish")
+    tale = object.__new__(story.Story)
+    tale.screen, tale.lab, tale.host, tale.name, tale.folder = story.Screen(False), server, host, "desk", tmp_path
+    tale._asked = lambda *a: True  # type: ignore[method-assign]
+    with pytest.raises(story.Stop) as stopped:
+        tale.run("baseline", 3)
+    assert held[-1] == "AA" and "it did not finish" not in stopped.value.lines
+
+
+@pytest.mark.server
+@pytest.mark.chat
+def test_a_run_whose_status_could_not_be_read_is_stopped_as_the_demo_ends(staying: Any) -> None:  # noqa: F811
+    """On a server that was up before and goes on after: the run would otherwise go on with it."""
+    looker = staying()
+    env = up(looker, looker.port)
+    (looker.standin / "f11.json").write_text(json.dumps({"delay_ms": 4000}), encoding="utf-8")
+    # The plan asks Prove once with nothing played. The second time is the run itself.
+    unread = json.dumps({"on": r"^GET /api/v1/jobs/", "from": 1, "times": 1, "once": str(looker.control / "arrived-2")})
+    cwd = looker.tmp / "projects"
+    cwd.mkdir()
+    done = looker.run("--demo", cwd=cwd, env={**env, **env_of(looker), "KD_LOOK_UNREAD": unread})
+    flat = " ".join(done.text.split())
+    assert done.code == 1 and SILENT in flat and cli.UNEXPECTED not in flat, done.text[-1500:]
+    stops = [r["path"] for r in looker.requests() if r["look"] and r["method"] == "POST" and r["path"].endswith("/stop")]
+    assert len(stops) == 1, "the run was not stopped by its name"
+    s.until(lambda: not any(lk.alive(p) for p in looker.pids()), 8)
+    assert not [p for p in looker.pids() if lk.alive(p)], "the run went on after the command ended"
+    assert lk.port_listens(looker.port) and len(looker.sweeps(dry=False)) == 1
 
 
 @pytest.mark.server

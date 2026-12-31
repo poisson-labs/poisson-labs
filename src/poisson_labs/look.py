@@ -589,12 +589,13 @@ class _Look:
 
     def _job(self, name: str, *, progress: bool = False) -> dict[str, Any]:
         """A job, waited for to its end. With `progress`, one line is redrawn in place as it runs."""
+        from poisson_labs import demo_story as story
+
         drawn = None
         try:
             while True:
-                held = self.lab.get(f"/jobs/{quote(name, safe='')}", timeout=60.0)
-                body = held.body if held.ok and isinstance(held.body, dict) else {}
-                status = body.get("status")
+                body = story.job_now(self.lab, name)
+                status = body["status"]
                 if progress and status in ("queued", "running"):
                     at = body.get("progress") if isinstance(body.get("progress"), dict) else {}
                     done, total = at.get("episodes_done"), at.get("episodes_total")
@@ -604,9 +605,11 @@ class _Look:
                         sys.stdout.write(("\r" if drawn is not None else "") + line)
                         sys.stdout.flush()
                         drawn = line
-                if status not in ("queued", "running"):
+                if status in story.JOB_ENDS:
                     return body
                 time.sleep(0.2)
+        except story.Unread as unread:
+            raise _Refused(*unread.lines, SILENT) from None
         finally:
             if drawn is not None:
                 _say()
