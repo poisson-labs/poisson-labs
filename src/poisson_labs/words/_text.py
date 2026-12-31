@@ -126,6 +126,8 @@ CHECK_NO_RESULT = "{names} gave no result"
 CHECK_NO_ANSWERS = "no conversation{of} {side} ended in an outcome poisson.toml declares"
 CHECK_NO_PAIRS = "{names} had nothing to compare"
 HOW_THEY_ENDED = "{run} holds how each one ended."
+#: Where all that Prove's check fails for is scenarios this change's run left out.
+CHECK_HOLDS_ON_THOSE_RUN = "Prove's check against this repo's fail_on does not fail on the scenarios that were run."
 CHECK_NOT_KNOWN = "Prove's check fails for a reason this version of the lab does not know: {reasons}."
 NOT_MEASURED = "No change has been measured against the baseline on this machine yet."
 NO_BASELINE = "There is no baseline yet, so there is no change to measure against one."

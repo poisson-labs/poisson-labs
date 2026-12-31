@@ -125,6 +125,29 @@ def test_a_prove_that_does_not_say_it_reads_as_its_word_does(version: str) -> No
     assert line(comparison, check) == t.lab().status_line(comparison) == "trade: 4 worse and 4 safer on unresolved of 4 scenarios"
 
 
+# --- scenarios that were not run ------------------------------------------------------------------
+
+
+def test_scenarios_left_out_of_the_run_make_no_check_fail() -> None:
+    comparison, check = read("0.7.7", "not_run", True)
+    comparison["tested"]["not_run"] = ["cancel", "seat_change"]
+    assert check["check"]["passed"] is False and check["check"]["failed_for"] == ["no_outcome"]
+    assert state(comparison, check) == "success"
+    assert line(comparison, check).startswith("no significant change: 2 scenarios; ") and line(comparison, check).endswith("; 2 not run")
+    assert checked(comparison, check) == ["Prove's check against this repo's fail_on does not fail on the scenarios that were run."]
+    assert checked(*read("0.7.7", "not_run")) == []
+    assert state({**comparison, "verdict": "too small to tell"}, check) == "pending"
+
+
+def test_a_scenario_that_was_run_and_gave_no_result_still_fails_beside_one_left_out() -> None:
+    comparison, check = read("0.7.7", "not_run", True)
+    check = copy.deepcopy(check)
+    lost = next(one for one in check["check"]["coverage"] if one["config"]["scenario"] == "cancel")
+    lost.update(rows_b=31, no_outcome_b=31, cause="no_outcome_b")
+    assert state(comparison, check) == "failure"
+    assert checked(comparison, check) == ["Prove's check fails because cancel gave no result."]
+
+
 # --- the other reasons ----------------------------------------------------------------------------
 
 

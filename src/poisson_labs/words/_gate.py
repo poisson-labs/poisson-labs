@@ -48,6 +48,11 @@ class Gate:
         return bool(self.silent or self.no_answers)
 
     @property
+    def only_left_out(self) -> bool:
+        """Whether all it fails for is scenarios that were not run, and nothing about those that were."""
+        return self.reasons == (NO_RESULT,) and bool(self.left_out) and not self.silent
+
+    @property
     def beyond_the_rule(self) -> bool:
         """Whether it fails for something that is not a change and not a scenario left out."""
         return self.no_figures or NO_PAIRS in self.reasons or bool(self.not_known)
@@ -93,6 +98,8 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
     whether or not one is listed, since they are about no rule. Where a side has no answers, a
     scenario of that side that reads as worse is not said to fail the rule."""
     listed, one = bool(items(get(check, "fail_on"))), gate(check)
+    if one.only_left_out:
+        return (text.CHECK_HOLDS_ON_THOSE_RUN, True) if listed else None
     if one.passed is None:
         return None
     if one.passed:

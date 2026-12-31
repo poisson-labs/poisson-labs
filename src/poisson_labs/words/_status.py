@@ -198,11 +198,13 @@ def check_state(comparison: Mapping[str, Any], check: Any) -> str:
     """GitHub's state for a comparison with a verdict: `failure` where Prove's check fails and
     `success` where it does not. `pending` where Prove gave no check, and where the run was too
     small to tell; but one whose check fails because conversations gave nothing to read, a
-    scenario with no result or a side with no answers, is `failure` whatever the run's size."""
+    scenario with no result or a side with no answers, is `failure` whatever the run's size. A
+    check that was asked for fewer scenarios than the baseline has is read on those: the ones left
+    out are counted in the line as not run, and make no check fail."""
     held = gate(check)
     if held.passed is None or (get(comparison, "verdict") == "too small to tell" and not held.no_figures):
         return "pending"
-    return "success" if held.passed else "failure"
+    return "success" if held.passed or held.only_left_out else "failure"
 
 
 def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
