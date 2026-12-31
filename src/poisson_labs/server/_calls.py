@@ -1766,7 +1766,8 @@ def action_sweep_running(lab: labs.Lab, slug: str, sha: str | None) -> bool:
 
 def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     from_action = req.client == runner.ACTION
-    data = req.fields(("by", "month_cap_usd") if from_action else ("by",))
+    data = req.fields(("by", "month_cap_usd", "pr") if from_action else ("by",))
+    pull = None if data.get("pr") is None else results.pull_request(data["pr"])
     month_cap = data.get("month_cap_usd")
     if month_cap is not None and not wire.is_money(month_cap):
         raise wire.Refuse("bad_request", "bad_value")
@@ -1822,7 +1823,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     job = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))
     job.update(system=slug, kind=record["kind"], status="queued",
                started={"by": job["by"], "client": req.client, "trigger": "ci" if req.client == "action" else "manual",
-                        "plan": name, "at": stamp},
+                        "plan": name, "at": stamp, **({} if pull is None else {"pr": pull})},
                started_at=None, ended_at=None,
                progress={"episodes_done": 0, "episodes_total": record.get("episodes"), "spent_usd": None,
                          "cap_usd": record["cap_usd"], "failed_not_agent": 0, "eta_s": None},

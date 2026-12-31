@@ -302,6 +302,15 @@ class Run:
             except (OSError, ValueError):
                 pass
 
+    def pull_request(self) -> dict[str, Any] | None:
+        """What a check's job is told of its pull request, for its result record: six keys, and
+        `None` for a baseline."""
+        e = self.event
+        if e.kind != "check" or e.number is None:
+            return None
+        return {"number": e.number, "branch": e.branch or None, "commit": e.head or None, "base_branch": e.base_ref or None,
+                "base_commit": e.base_sha or None, "url": f"{self.server_url.rstrip('/')}/{self.repo}/pull/{e.number}"}
+
     def pr_record(self) -> dict[str, Any] | None:
         """The result file's `pr`: the pull request's number, branch and commits, and the merge
         base."""
@@ -529,6 +538,10 @@ class Run:
         # below, which say which cap it was: the workflow's own or what is left of the month's.
         if plan.get("ready") is not True and told.get("reason") != "over_cap":
             sentence = told.get("line") if told.get("reason") == "prove_refused" and isinstance(told.get("line"), str) else told.get("sentence")
+            if e.kind == "check" and scored.of_scoring(sentence):
+                # No verdict stands on two ways of scoring, and nothing is wrong with the change.
+                self.end(system, Ending("scoring_changed", "pending", words.status_note("scoring_changed"), refusal=sentence))
+                return
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return
         estimate = _money(plan.get("estimate_usd"))
@@ -538,10 +551,6 @@ class Run:
         if estimate > run_left:
             self.end(system, Ending("over_cap", "pending", _not_run(
                 "over_cap", measuring_spent, estimate=plan["estimate_usd"], left=run_left, cap=settings.cap_text)))
-            if e.kind == "check" and scored.of_scoring(sentence):
-                # No verdict stands on two ways of scoring, and nothing is wrong with the change.
-                self.end(system, Ending("scoring_changed", "pending", words.status_note("scoring_changed"), refusal=sentence))
-                return
             return
         if estimate > left:
             self.over_month(system, plan["estimate_usd"], left, measuring_spent)
@@ -556,7 +565,9 @@ class Run:
         key = f"poisson-github-{system.slug}-{self.run_id}-{self.attempt}"
         # The server holds the month's cap too: it counts what is running at its cap, under its
         # own lock, so two checks started together cannot both fit the same month.
-        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {"month_cap_usd": settings.month_text}, key=key)
+        pull = self.pull_request()
+        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start",
+                           {"month_cap_usd": settings.month_text, **({} if pull is None else {"pr": pull})}, key=key)
         if not started.ok and started.reason() == "over_month_cap":
             self.over_month(system, plan["estimate_usd"], left, measuring_spent)
             return
