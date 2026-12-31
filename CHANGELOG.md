@@ -66,8 +66,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 
 ### Fixed
 
-- `poisson setup` counts a guardrail's changed reply as resolved for each customer who must be
-  refused, also where the file holds rules you wrote yourself.
+- `poisson setup` offers a guardrail's changed reply also in a `poisson.toml` you have accepted, and
+  counts it as resolved for each customer who must be refused, also where the file holds rules you
+  wrote yourself.
 - `poisson mcp install --skill` writes no setup skill where the coding agent is not on the machine,
   and says where it would go.
 - `poisson mcp install` writes only inside the project it is run in, or writes nothing and says why.
