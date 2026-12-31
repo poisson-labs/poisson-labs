@@ -183,7 +183,8 @@ def test_FT6b_tenants_never_mix_by_name_and_by_list(api, fx, backend, contract_d
         record = api.get(f"/comparisons/{q(name)}").must_be(200).json
         for key in (name, record["id"]):
             other.get(f"/comparisons/{q(key)}").must_be_error(404, "not_found")
-            other.get(f"/results/{q(key)}/preview").must_be_error(404, "not_found")
+            if "O43" in served:  # a backend may give a comparison and no preview of its record
+                other.get(f"/results/{q(key)}/preview").must_be_error(404, "not_found")
     for call in calls.LISTS:
         if call.state in ("runner",) or "{job}" in call.path or "{run}" in call.path or "{comparison}" in call.path:
             continue

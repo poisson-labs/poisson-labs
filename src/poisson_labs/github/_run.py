@@ -353,8 +353,7 @@ class Run:
             return self.all_end(self.process_systems(), Ending("settings_not_read", "pending", words.status_note("settings_not_read")))
         systems = self.named(self.settings.systems)
         head = g.text(self.root, "rev-parse", "HEAD")
-        porcelain = g.git(self.root, "status", "--porcelain")
-        if head != e.head or not porcelain.ok or porcelain.out.strip():
+        if head != e.head or not g.as_committed(self.root, [system.path for system in systems]):
             return self.all_end(systems, Ending("wrong_commit", "error", words.status_note("wrong_commit")))
         try:
             self.lab = labs.connect()
@@ -570,9 +569,6 @@ class Run:
         if job is None:
             return
         progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
-        this = _money(progress.get("spent_usd"))
-        report["month"] = {"spent": spent + (this if this is not None else (_money(progress.get("cap_usd")) or Decimal(0))),
-                           "cap": settings.month_text}
         status = job.get("status")
         if status == "failed":
             log, _ = lab.items(f"/jobs/{labs.q(job.get('name') or '')}/log")
@@ -647,8 +643,7 @@ class Run:
             else:
                 self.end(system, Ending("stopped", "pending", words.status_note("stopped", done=done or 0, conversations=total or 0)))
             return None
-        held = _money(progress.get("spent_usd"))
-        return held if held is not None else (_money(progress.get("cap_usd")) or Decimal(0))
+        return self.count(system, job)
 
     def baseline_line(self, system: System, held: Any) -> str:
         """The words layer's line for a baseline, or "" with no count. Why the baseline has no
@@ -661,12 +656,26 @@ class Run:
 
     # ---- watching the job
 
+    def count(self, system: System, job: Mapping[str, Any]) -> Decimal:
+        """Put a job of this run in the summary's month, on top of what the month held before it,
+        and give what it counts: what it spent, or its cap while it may yet spend and where its
+        record has no spend."""
+        assert self.settings is not None
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        held = _money(progress.get("spent_usd")) if job.get("status") in ENDED else None
+        counted = held if held is not None else (_money(progress.get("cap_usd")) or Decimal(0))
+        system.report["month"] = {"spent": self.month_spent + counted, "cap": self.settings.month_text}
+        return counted
+
     def watch(self, system: System, job: dict[str, Any]) -> dict[str, Any] | None:
+        """Follow a job to its end, counted in the month at each look, so that every way the step
+        ends says what the job spent. `None` when the runner cancelled the step."""
         lab = self.lab
         assert lab is not None
         name = job.get("name") or ""
         first = True
         while True:
+            self.count(system, job)
             if self.interrupted.is_set():
                 self.cancelled(system, name)
                 return None
@@ -680,6 +689,7 @@ class Run:
             if reply.ok and isinstance(reply.json, dict):
                 job = reply.json
                 if job.get("status") in ENDED:
+                    self.count(system, job)
                     return job
 
     def over_month(self, system: System, estimate: Any, left: Decimal, measuring_spent: Decimal | None = None) -> None:
@@ -715,6 +725,8 @@ class Run:
     def cancelled(self, system: System, name: str) -> None:
         """The runner cancelled the step. The job is stopped; what finished is kept."""
         job = self.stop(name)
+        if job:
+            self.count(system, job)
         progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
         reason = "stopped"
         if self.event.name == "pull_request" and self.event.number is not None:

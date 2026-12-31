@@ -27,8 +27,10 @@ from typing import Any
 from poisson_labs.downstream import not_seen_of
 from poisson_labs.fix import _plan as sizing
 from poisson_labs.runs import _spec as specs
+from poisson_labs.server import _caps as caps
 from poisson_labs.server import _files as files
 from poisson_labs.server import _lab as labs
+from poisson_labs.server import _holds as holds
 from poisson_labs.server import _runs as runs
 from poisson_labs.server import _setup as setups
 from poisson_labs.server import _tools as tools
@@ -240,9 +242,11 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
     doc = specs.read(folder / files.SETUP_NAME) or {}
     # The cap as sent, else the file's. A cap that is sent and is no amount is refused; with none
     # sent and none in the file the plan is made with no cap, and is not ready for that.
+    # A coding agent's is held to the file's.
     cap = setup.cap_usd if spec.get("cap_usd") is None else spec["cap_usd"]
     if cap is not None and not wire.is_money(cap):
         raise wire.Refuse("bad_request", "cap_usd")
+    cap, cap_from, held_to = caps.settle(req.client, spec.get("cap_usd"), setup.cap_usd)
     if setup.table is not None and any(s not in setup.scenarios for s in given or []):
         raise wire.Refuse("bad_request", "unknown_scenario")
 
@@ -376,7 +380,8 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
             # A live side under a cap that cannot hold one call stops before its first call.
             agents = [runs.side_models(folder, arms[side])[0] for side in SIDES if arms[side]["kind"] != "local"]
             held_under = calls.cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, stamp), name,
-                                              runs.request_sizes(lab, slug, agents, stamp))
+                                              runs.request_sizes(lab, slug, agents, stamp),
+                                              holds.others(lab, slug, [(folder, arms[side]) for side in SIDES], stamp, scenarios))
             if held_under is not None:
                 held_back(held_under.pop("reason"), held_under.pop("sentence"), held_under.pop("next"), **held_under)
 
@@ -400,13 +405,12 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         approve_with={"command": f"poisson approve {name}", "url": f"{lab.origin()}/{slug}/runs/{name}"},
         expires_at=labs.expires(stamp), made_by=req.client, replaced_by=None, job=None, ran=ran,
         made_by_name=made_by_name, setup_behind=behind, same_conversations=None,
-        sides=sides, measure=measure, **({"says": lines} if (lines := calls.live_lines(lab, folder, setup, keys)) else {}),
+        sides=sides, measure=measure, **({"says": lines} if (lines := [*held_to, *calls.live_lines(lab, folder, setup, keys)]) else {}),
         not_seen=not_seen,
         experiment={"arms": arms, "scenarios": list(scenarios), "max_mde": max_mde, "question": question, "replicates": replicates,
                     "commits": commits},
     )
     # Where the cap came from, so a revise drops a cap that was the file's once the file says less.
-    cap_from = "request" if spec.get("cap_usd") is not None else "file"
     lab.plans[name] = {"plan": record, "idempotency_key": req.key, "body_sha256": req.digest, "call": req.call, "cap_from": cap_from}
     lab.save_plan(name)
     if req.key is not None:

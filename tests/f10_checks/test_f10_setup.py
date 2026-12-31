@@ -156,17 +156,16 @@ def test_pr_3_a_hosted_label_is_matched_whole(repo: Path) -> None:
 
 # ---------------------------------------------------------------- PR.4
 
-def test_pr_4_the_month_cap_has_no_default_an_empty_answer_ends_setup(repo: Path) -> None:
-    """PR.4: the month cap's question shows no default, and an empty answer ends setup with
-    nothing written and the question asked once.
+def test_pr_4_the_month_cap_has_no_default_an_empty_answer_is_asked_again(repo: Path) -> None:
+    """PR.4: the month cap's question shows no default, and an empty answer is not taken for one:
+    setup asks again, and writes the amount that is typed.
 
     The test's driver (`f10_support.setup`) takes only a line in a question's shape for a
     question, so setup's refusal line, which names the month, is not read as a second month
     question."""
-    asked = s.setup(repo, {"month": ""})
-    assert under_github(repo) == []
-    assert "write" not in asked.order, "setup went on to its question with no month cap"
-    assert asked.order.count("month") == 1
+    asked = s.setup(repo, {"month": ["", "40.00"]})
+    assert asked.order.count("month") == 2, f"an empty answer was taken as a month cap: {asked.order}"
+    assert t.settings_of(written(repo))["POISSON_MONTH_CAP_USD"] == ["40.00"]
     assert not re.search(r"\[\s*\$?\d", asked.text_of("month").splitlines()[-1]), "the month cap's question shows a default"
 
 

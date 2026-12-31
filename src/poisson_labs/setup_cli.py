@@ -1095,6 +1095,9 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     if any(host.get("for") == "tool" for host in hosts):
         out.append("           cap       The cap counts model calls; your agent's own tool hosts are not counted.")
     for said in plan.get("says") or []:
+        if isinstance(said, str) and said.startswith(CAP_HELD_START):
+            out.append(f"           cap       {said}")
+    for said in plan.get("says") or []:
         if isinstance(said, str) and said.startswith("The agent's processes are given "):
             out.append(f"           agent     {said}")
     # The size of a baseline nobody chose one for.
@@ -1259,6 +1262,8 @@ SIZED_END = " conversations for each scenario, the number Prove asks for to see 
 UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
 #: How a comparison's line starts when its baseline already ran the tree's uncommitted edits.
 SAME_CODE_START = "The baseline ran this same code: "
+#: How a plan's line starts when a coding agent asked for a cap above the setup file's.
+CAP_HELD_START = "The cap asked for, "
 AGREED_LINE = re.compile(r": agreed \d{4}-\d{2}-\d{2}\.$")
 ENV_FILE_LINE = re.compile(r" is read from \.env, line \d+\.$")
 #: A plan held back for a `[[hosts]]` row no person has agreed to: what is shown, and the one

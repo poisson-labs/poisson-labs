@@ -349,6 +349,12 @@ class ProofBackend(NewCalls, FakeBackend):
             return [self._shuffled(v) for v in value]
         return value
 
+    @staticmethod
+    def delete_planted(call: calls.Call, what: str) -> bool:
+        """A plant of the call that deletes a task set (`set_delete_…`), or of the one that deletes a run (`run_delete_…`)."""
+        word = {"C39": "set", "C40": "run"}.get(call.id)
+        return word is not None and call.method == "DELETE" and planted(f"{word}_delete_{what}")
+
     def _error(self, status: int, error: str, sentence: str, reason: str | None = None, next: str | None = None):
         return status, "application/json", {"schema": "poisson.api.error/1", "error": error, "reason": reason,
                                             "sentence": sentence, "next": next}
@@ -376,6 +382,8 @@ class ProofBackend(NewCalls, FakeBackend):
             return self._feature("consent" if call.id == "C20" else "projects")
         if call.id == "C39" and planted("task_sets_answered_at_home"):
             return 200, "application/json", self._list("task_set", [])
+        if self.delete_planted(call, "answered_at_home"):
+            return 202, "application/json", {"schema": "poisson.api.deletion/1", "state": "asked"}
         if not self.is_served(call) and call.state not in ("live",):
             return self._error(404, "not_in_this_version", "This backend's version does not serve that call.")
         client = h.get("x-poisson-client")
@@ -593,6 +601,8 @@ class ProofBackend(NewCalls, FakeBackend):
             listed = [c for c in listed if c["id"] not in {f"C{n}" for n in range(25, 42)}]
         if planted("two_runs_beside_unlisted"):  # one call of C40's four
             listed = [c for c in listed if not c["path"].endswith("/beside/{other}")]
+        unlisted = {c.key for c in calls.ALL if self.delete_planted(c, "unlisted")}  # a set's `DELETE`, or a run's
+        listed = [c for c in listed if (c["id"], c["method"], c["path"]) not in unlisted]
         if planted("task_sets_said_served"):
             for entry in listed:
                 entry["served"] = entry["served"] or entry["id"] == "C39"
@@ -1597,7 +1607,7 @@ class ProofBackend(NewCalls, FakeBackend):
         compare, ratio = fx.manifest["trace"]["compare"].get(c["name"]), s.query.get("max_mde_hr")
         doc = None
         if ratio is not None and compare and not planted("no_trace_tools"):  # Trace's compare only when asked
-            self._commands.append(["poisson-trace", "compare", c["before"], c["after"], "--json", "--max-mde-hr", ratio])
+            self._commands.append(["poisson-trace", "compare", c["before"], c["after"], "--json", "--max-mde-hr", "1.5" if planted("ratio_always_1_5") else ratio])
             doc = json.loads(fx.bytes(compare))
         # 1.2.14: why `compare` is null, beside it; null beside Trace's document.
         not_read = None if doc is not None else {"reason": "not_asked" if ratio is None else "trace_refused", "found": None}

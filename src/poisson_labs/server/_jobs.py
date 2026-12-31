@@ -28,6 +28,7 @@ from typing import Any
 
 from . import _approved as approved
 from . import _edits as edits
+from . import _ended as endings
 from . import _files as files
 from . import _imports as imports
 from . import _measured as measured
@@ -352,6 +353,14 @@ def key_values_in_reach(setup: Any, folder: Path) -> list[str]:
     return sorted({value for value in held if value}, key=len, reverse=True)
 
 
+def refuse_calls(session: Any) -> None:
+    """Have a job's gateway answer no further call, whatever process of the run asks. A session
+    that cannot be stopped is left as it is."""
+    refuse = getattr(session, "stop", None)
+    if callable(refuse):
+        refuse()
+
+
 class Worker:
     """The one place jobs run."""
 
@@ -405,11 +414,8 @@ class Worker:
             child = self.child if self.now == name else None
             followed = self.spending.get(name) if self.now == name else None
         if followed is not None:
-            # The stop ends the job's spending now, not when Prove has wound down: the gateway
-            # answers no further call, whatever process of the run asks.
-            refuse = getattr(followed[0], "stop", None)
-            if callable(refuse):
-                refuse()
+            # The stop ends the job's spending now, not when Prove has wound down.
+            refuse_calls(followed[0])
         if child is not None:
             self._interrupt(child)
 
@@ -520,15 +526,15 @@ class Worker:
     def follow(self, name: str, session: Any, before: Any = None) -> None:
         """Read a running job's spend from its gateway as the sweep goes: what the job had spent
         before this sweep (`before`, else what its progress says), and the gateway's tally
-        since. A job that was already asked to stop has its gateway stopped here, before any
-        call can pass it."""
+        since. A job that was already asked to stop, or has failed, has its gateway stopped here,
+        before any call can pass it. At the cap each gateway holds its own."""
         if before is None:
             before = wire.money(self.lab.jobs[name]["job"]["progress"].get("spent_usd"))
         with self.wake:
             self.spending[name] = (session, Decimal(str(before)) if before is not None else Decimal(0))
-            stopped = self.stopping.get(name) == "person"
-        if stopped and callable(getattr(session, "stop", None)):
-            session.stop()
+            stopped = self.stopping.get(name) not in (None, "cap")
+        if stopped:
+            refuse_calls(session)
 
     def live_spend(self, name: str) -> str | None:
         """The running job's spend so far, or `None` when it is not followed. It is read with
@@ -837,11 +843,16 @@ class Worker:
             self._interrupt(child)
 
     def _on_fault(self, name: str, reason: str, model: Any) -> None:
-        """A call the gateway could not price: the job is interrupted and fails."""
+        """A call the gateway could not price, or a first conversation with no step of the agent
+        captured: the job is interrupted and fails. Its spending ends now, as at a person's
+        stop: a conversation in flight is cut, and what was finished is kept."""
         with self.wake:
             self.stopping.setdefault(name, reason)
             self.unpriced.setdefault(name, str(model))
             child = self.child if self.now == name else None
+            followed = self.spending.get(name) if self.now == name else None
+        if followed is not None:
+            refuse_calls(followed[0])
         if child is not None:
             self._interrupt(child)
 
@@ -1101,6 +1112,10 @@ class Worker:
             if ended is not None:
                 fields["result"]["sentence"] = ended
                 line = f"{line} {ended}"
+            if each := endings.one_by_one(rows, doc):
+                fields["result"]["each"] = each
+                for one in each:
+                    lab.log(name, one)
         elif kind == "compare" and (status == "done" or fields.get("stop_reason") == "cap") and run_id is not None:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,
@@ -1130,7 +1145,10 @@ class Worker:
             # it ends, and holds the sentence for whoever shows its result.
             line = f"{line} {limited}"
         if status == "done":
-            fields["result"].update(notes(held if kind != "smoke" else {}, limited))
+            unread = endings.unread_rules(rows, doc, None if baseline is None else lambda: stores.rows(store, str(baseline["runs"][0]["prove_run"])))
+            if unread is not None:
+                lab.log(name, unread)
+            fields["result"].update(notes(held if kind != "smoke" else {}, limited, unread))
         fields["ended_at"] = lab.stamp()
         if status in ("done", "stopped"):
             # What became of the runs file is the end of the job's last line, so a file that was
@@ -1377,11 +1395,12 @@ def call_limit(rows: list[dict[str, Any]] | None) -> str | None:
     return said if isinstance(said, str) else None
 
 
-def notes(held: dict[str, Any], limited: str | None) -> dict[str, str]:
+def notes(held: dict[str, Any], limited: str | None, unread: str | None = None) -> dict[str, str]:
     """What a finished job's result says beside itself, in the words layer's own sentences:
-    `call_limit`, that a conversation was stopped at the limit on its model calls, and
+    `call_limit`, that a conversation was stopped at the limit on its model calls,
+    `rule_unread`, that a rule on a tool could not be read (`_ended.unread_rules`), and
     `any_answer`, that the runs of `held` were made while any answer at all was a success."""
-    said = {"call_limit": limited} if limited is not None else {}
+    said = {name: one for name, one in (("call_limit", limited), ("rule_unread", unread)) if one is not None}
     if any(isinstance(run, dict) and run.get("any_answer") is True for run in held.get("runs") or []):
         said["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
     return said

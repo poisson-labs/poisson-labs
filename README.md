@@ -107,6 +107,48 @@ this machine and prints a link to its dashboard, where Start on a plan's page st
 `poisson approve NAME` shows a plan and starts it only on a `y` you type. `poisson doctor` says what is installed and whether the folder is
 ready; `poisson --help` lists every command.
 
+## Checking a pull request
+
+The lab can run your agent on each pull request, on a machine of your own, and say on the pull
+request whether the change made it better or worse. In the folder that holds `poisson.toml`:
+
+    poisson github setup
+
+It asks for your runner's labels, the most one check may spend and the most they may all spend in a
+month. Then it shows the workflow file, and writes `.github/workflows/poisson.yml` on a `y` you type.
+You commit it.
+
+On each pull request the workflow runs `poisson github run`. It runs the scenarios on the pull
+request's code, compares them with your baseline, and leaves three things: a commit status with the
+verdict, a summary on the workflow run's page, and a result file. A check that would cost more than
+a cap is not started.
+
+**The runner** is a self-hosted one, never GitHub's. It needs:
+
+- the labels in the file, and a home folder that stays from one job to the next: the baseline and
+  the month's spending are kept there.
+- `poisson` on its PATH, and git 2.24 or later.
+- what your agent needs to run: its packages, its services and its model keys.
+
+**The first baseline** is what a check compares with. Once the file is on your default branch:
+
+    gh workflow run poisson.yml -f run=baseline
+
+or, on GitHub, Actions, Poisson, Run workflow.
+
+**A red status does not stop a merge by itself.** Your repo's branch rule does. The status to name
+there is `poisson / NAME`, with the name your `poisson.toml` gives the system.
+
+**If the repo is public,** go to Settings, Actions, General and choose "Require approval for all
+external contributors". Without it, a pull request from a fork can run steps of its own on your
+runner. Read what a pull request changes before you approve its run: the check runs its code. GitHub
+advises against self-hosted runners on public repos at all.
+
+To look into a check, download its result file from the workflow run's Artifacts and open it in the
+dashboard on your own machine:
+
+    poisson open poisson-result.zip
+
 ## One install brings the tools
 
 The one install brings the five Poisson tools and the demo's recorded run, so nothing else
@@ -186,7 +228,8 @@ writes the lab's own record of the checkout under `.poisson/lab/` beside `poisso
 ## What it needs
 
 - Python 3.11, 3.12 or 3.13.
-- git 2.24 or later, for questions about uncommitted changes and pull requests.
+- git 2.24 or later, for questions about uncommitted changes and pull requests, and for the
+  pull request check.
 - A full clone, for a pull request question.
 - git 2.44 or later, if the clone is a partial clone.
 
@@ -238,6 +281,10 @@ remove that too, delete what you find of these:
   the runs it has compared, and each tool's log of an error.
 - `.poisson/` and `prove-runs/` are in each repo you set up, beside `poisson.toml`: the lab's
   record of the checkout, and the runs.
+- The `poisson` entry that `poisson mcp install` added to your coding agent's config, in the same
+  repo: `.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.codex/config.toml` for Codex.
+  Take out that entry and leave the rest. While it is there, the coding agent starts a command that
+  is gone.
 
 A key you pasted at the first run is in the macOS keychain under its variable's name. A model you
 let the chat pull is Ollama's. The tools the install brought stay until each is uninstalled by its

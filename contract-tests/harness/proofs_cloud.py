@@ -110,7 +110,7 @@ LOCAL = [
     Proof(F, "LT17", "address_call_402", "a call made only at a cloud address answers 402 at home", "added"),
     Proof(F, "LT17", "address_calls_said_served", "`GET /contract` says C25 is served at home", "added"),
     Proof(F, "LT17", "address_calls_unlisted", "`GET /contract` lists none of C25 to C41", "added"),
-    Proof(F, "LT17", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's four calls", "added"),
+    Proof(F, "LT17", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's five calls", "added"),
     Proof(F, "LT17", "task_sets_said_served", "`GET /contract` says C39 is served at home", "added"),
     Proof(F, "LT17", "task_sets_answered_at_home", "C39 answers 200 at home, listed as not served", "added"),
 ]
@@ -143,5 +143,34 @@ PROOFS += [
     Proof(F, "FT128", "serves_task_runs", "C39, C40 and C41 are served, C41 to anyone", "kept", **RECORDS),
     P("FT124", "serves_task_runs,task_runs_take_a_token", "C40 is answered to a member's token"),
     P("FT128", "serves_task_runs,task_format_needs_the_client_headers", "C41 with neither client header answers 400"),
-    P("FT128", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's four calls"),
+    P("FT128", "two_runs_beside_unlisted", "`GET /contract` leaves out one of C40's five calls"),
+]
+
+READS = {"loader": "proof_cloud:reads"}
+PROOFS += [
+    # ---- deleting a set or a run: two more calls of C39 and C40, each served or not whatever its id's others are.
+    # The older side of these rows is the package at 1.3.10
+    Proof(F, "OT3", "set_delete_unlisted", "`GET /contract` leaves out C39's `DELETE`", "wrong"),
+    Proof(F, "OT3", "run_delete_unlisted", "`GET /contract` leaves out C40's `DELETE`", "wrong"),
+    Proof(F, "LT17", "set_delete_unlisted", "`GET /contract` leaves out C39's `DELETE`", "wrong"),
+    Proof(F, "LT17", "run_delete_unlisted", "`GET /contract` leaves out C40's `DELETE`", "wrong"),
+    Proof(F, "LT17", "set_delete_answered_at_home", "C39's `DELETE` answers 202 at home, listed as not served", "wrong"),
+    Proof(F, "LT17", "run_delete_answered_at_home", "C40's `DELETE` answers 202 at home, listed as not served", "wrong"),
+    Proof(F, "FT128", "set_delete_unlisted", "`GET /contract` leaves out C39's `DELETE`", "wrong", **RECORDS),
+    Proof(F, "FT128", "run_delete_unlisted", "`GET /contract` leaves out C40's `DELETE`", "wrong", **RECORDS),
+    Proof(F, "FT124", "serves_task_runs,set_delete_takes_a_token", "C39's `DELETE` is answered to a member's token", "wrong", **RECORDS),
+    Proof(F, "FT124", "serves_task_runs,run_delete_takes_a_token", "C40's `DELETE` is answered to a member's token", "wrong", **RECORDS),
+    Proof(F, "FT124", "serves_task_runs,deletes_not_served_yet", "C39 and C40 are served but for their `DELETE`", "kept", **RECORDS),
+    Proof(F, "FT128", "serves_task_runs,deletes_not_served_yet", "C39 and C40 are served but for their `DELETE`", "kept", **RECORDS),
+    # ---- a path OT5 asks for is one no version lists
+    Proof(F, "OT5", "serves_deleting_a_system", "C36's `DELETE /systems/{system}` is served, and answers a token 403", "right", **RECORDS),
+    Proof(F, "OT5", "serves_task_runs", "C39 and C40 are served, their `DELETE` with them, and answer a token 403", "kept", **RECORDS),
+    # ---- the preview is asked for where it is served, and a record is still nobody else's
+    Proof(F, "FT6b", "", "a backend that gives a comparison and serves no preview", "right", **READS),
+    Proof(F, "FT6b", "serves_the_preview", "a backend that serves the preview too, of one's own records", "kept", **READS),
+    Proof(F, "FT6b", "serves_the_preview,preview_shows_every_tenants", "the preview gives one tenant's record to another", "check", **READS),
+    Proof(F, "FT6b", "comparison_shows_every_tenants", "O33 gives one tenant's comparison to another, no preview served", "check", **READS),
+    Proof(F, "FT6b", "held_shows_every_tenants", "C35 gives one tenant's record to another's admin", "check", **READS),
+    # ---- Trace is given the ratio that was asked for, at home
+    Proof(F, "OT105", "ratio_always_1_5", "O37 gives Trace a ratio of 1.5 whatever it is asked", "check"),
 ]

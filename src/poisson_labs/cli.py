@@ -677,6 +677,7 @@ NEXT = {
     "unreadable": "poisson.toml could not be read as TOML. put it right, then run poisson doctor again",
     "no_name": "poisson.toml has no [system].name. add one, then run poisson doctor again",
     "refused": "poisson.toml cannot be loaded for a run: {problem} put it right, then run poisson doctor again",
+    "does_not_run": "{does_not_run} put it right, then run poisson doctor again",
     "elsewhere": (
         "another folder is already a system under this poisson.toml's [system] name, so nothing is read or planned "
         "from here. give this folder's poisson.toml a [system] name of its own and run poisson up in it, or work in "
@@ -724,6 +725,19 @@ def _run_refusal(data: bytes, name: str, folder: str) -> dict[str, Any] | None:
         if isinstance(sentence, str) and sentence:
             return {"line": line if isinstance(line, int) and not isinstance(line, bool) else None, "sentence": sentence}
     return None
+
+
+def _does_not_run(data: bytes, folder: str) -> str | None:
+    """What a plan says of a setup file that passes the check and that no run can use, or `None`. A
+    look that cannot be made says nothing."""
+    try:
+        from pathlib import Path
+
+        from poisson_labs.server import _stands as stands
+
+        return stands.held_back(Path(folder), data)
+    except Exception:  # noqa: BLE001 - doctor still answers without the look
+        return None
 
 
 def _run_lacks(whole: Mapping[str, Any], system: str, folder: str, server: Mapping[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
@@ -975,7 +989,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         setup = None if found is None else os.fspath(found)
 
     state, system, above, data = "not_found", None, 0, None
-    refusal, elsewhere = None, False
+    refusal, does_not_run, elsewhere = None, None, False
     capture: dict[str, Any] | None = None
     keys: list[str] = []
     server = _server()
@@ -999,8 +1013,9 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
             # for every plan, so the folder is not ready with it.
             if _run_setup(whole):
                 refusal = _run_refusal(data, system, os.path.dirname(setup))
-                state = "found" if refusal is None else "refused"
-                if refusal is None:
+                does_not_run = _does_not_run(data, os.path.dirname(setup)) if refusal is None else None
+                state = "found" if refusal is None and does_not_run is None else "refused"
+                if state == "found":
                     capture, keys = _run_lacks(whole, system, os.path.dirname(setup), server)
             elsewhere = _elsewhere(system, os.path.dirname(setup))
 
@@ -1048,7 +1063,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         failed
         or (state if state not in ("found", "refused") else None)
         or (None if system is not None else "no_name")
-        or ("refused" if state == "refused" else None)
+        or (None if state != "refused" else "refused" if does_not_run is None else "does_not_run")
         or ("elsewhere" if elsewhere else None)
         or (record if isinstance(record, str) else None)
         or ("agent" if broken else None)
@@ -1094,6 +1109,7 @@ def _facts(start: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "accepted_on": None if at is None else at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "broken_agents": broken,
         "refusal": refusal,
+        "does_not_run": does_not_run,
         "elsewhere": elsewhere,
         "lab_unreadable": not lab.readable,
         "tools": {name: tools[name].value for name in _tools.TOOLS},
@@ -1153,6 +1169,8 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
         line("poisson.toml", f"{where}, could not be read as TOML")
     elif doc["system"] is None:
         line("poisson.toml", f"{where} · no [system].name")
+    elif more["does_not_run"] is not None:
+        line("poisson.toml", f"{where} · system {doc['system']} · it does not run as it stands")
     elif state == "refused":
         line("poisson.toml", f"{where} · system {doc['system']} · a run cannot load it: {_problem(more['refusal'])}")
     else:
@@ -1200,7 +1218,8 @@ def _screen(doc: Mapping[str, Any], more: Mapping[str, Any]) -> str:
         if more["in_the_way"] == "installed":
             lines.append("not ready  " + more["step"])
         else:
-            lines.append("not ready  " + NEXT[more["in_the_way"]].format(file=file, problem=_problem(more["refusal"]), **more["commands"]))
+            lines.append("not ready  " + NEXT[more["in_the_way"]].format(file=file, problem=_problem(more["refusal"]),
+                                                                                         does_not_run=more["does_not_run"], **more["commands"]))
     return "\n".join(lines) + "\n"
 
 

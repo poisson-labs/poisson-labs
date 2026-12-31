@@ -35,6 +35,12 @@ def served(document: dict) -> set[str]:
     return {c["id"] for c in document.get("calls", []) if c.get("served") is True}
 
 
+def served_calls(document: dict) -> set[tuple[str, str, str]]:
+    """Each call `GET /contract` says is served, as `Call.key` names it. An id can have several calls and a backend
+    may serve some of them, so a test that makes every call of an id asks this and not `served`."""
+    return {(c["id"], c["method"], c["path"]) for c in document.get("calls", []) if c.get("served") is True}
+
+
 def no_checkout(document: dict) -> bool:
     """The backend holds result records and no repository (`limits.checkout` false); one that does not say has a checkout."""
     return (document.get("limits") or {}).get("checkout", True) is False

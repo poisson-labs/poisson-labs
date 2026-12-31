@@ -328,7 +328,7 @@ def _measuring(doc: Mapping[str, Any], place: str, files: Files, contents: Mappi
     try:
         ways = {module: files.module(module, _folders(doc, place)) for module in _judges(doc)}
         judged = frozenset(path for way in ways.values() for path in way)
-        held = {**files.contents(judged - contents.keys()), **contents}
+        held = {**(files.contents(more) if (more := judged - contents.keys()) else {}), **contents}
         rules = digest({**measuring_tables(doc), "judges": [[module, *(map(held.get, reversed(way)) if way else [None])] for module, way in ways.items()]})
     except Unread:
         pass
@@ -390,6 +390,23 @@ def _read(checkout: Checkout, here: str | None, store: Path, source: Source, set
                    contents, own, cases | ends | judged)
 
 
+def rules(folder: Path, *, source: Source = None, setup_file: Path | None = None, pin: bool = False) -> str | None:
+    """The digest of the rules a run of this folder is measured with, also for a folder whose agent
+    has no version. The date a run is pinned to is no rule and is left out, unless `pin` asks for the
+    digest as a `Reading` has it. `None` for a setup or a judge's file that cannot be read."""
+    try:
+        doc = tomllib.loads(disk.regular(setup_file or folder / SETUP_NAME).decode("utf-8"))
+        if not pin:
+            doc.pop("pin", None)
+        if not _judges(doc):                    # no file of the folder has a part in them
+            return _measuring(doc, "", Files(None), {}, ())[0]
+        checkout = Checkout.of(folder)
+        files = sources.files_in(folder) if checkout is None else sources.files_of(checkout, source)
+        return _measuring(doc, "" if checkout is None else checkout.place, files, {}, ())[0]
+    except (Unread, OSError, ValueError, RecursionError):
+        return None
+
+
 def lists_any(checkout: Checkout, reading: Reading, paths: Iterable[str]) -> bool:
     """Whether git lists one of these files in the person's checkout, where a run of a commit's
     copy has none of its files: the setup file and what our own tools write are not counted."""
@@ -416,4 +433,4 @@ def is_home(reading: Reading, checkout: Checkout, commit: str, *, here: str | No
 
 
 __all__ = ["CODE_KINDS", "FILES_NOT_READ", "NOT_A_CHECKOUT", "REPO_UNKNOWN", "SCHEMA", "SETUP_NAME", "SETUP_UNREADABLE", "Checkout", "Commit", "Export",
-           "Reading", "Source", "Unread", "agents_tables", "digest", "file_digest", "identity", "is_home", "lists_any", "measuring_tables", "read", "repo_of"]
+           "Reading", "Source", "Unread", "agents_tables", "digest", "file_digest", "identity", "is_home", "lists_any", "measuring_tables", "read", "repo_of", "rules"]

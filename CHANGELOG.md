@@ -26,6 +26,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 ### Changed
 
 - The lab needs `poisson-break` 0.3.9 and `poisson-prove` 0.7.1 or later.
+### Changed
+
+- **The local server takes a hazard ratio only above 1**, since a ratio of 1 is no change.
+  `GET /comparisons/{comparison}/where` with a `max_mde_hr` of 1 or less answers 400 `bad_request`,
+  `max_mde_hr`, and runs no Trace. It refused only 0 before.
 
 ## 0.1.5 — 2026-12-30
 

@@ -41,7 +41,10 @@ from . import _map as maps
 from . import _measured as measured
 from . import _result as results
 from . import _runner as runner
+from . import _caps as caps
+from . import _holds as holds
 from . import _runs as runs
+from . import _scoring as scoring
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
@@ -996,12 +999,10 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
     # The cap as sent, else the file's: `[cap] usd` as typed; `[sweep] cap_usd` is no cap.
     # A cap that is sent is an amount, or the request is refused. With none sent and none in the
     # file the plan has no cap: it is still built and priced, and it is not ready, `no_cap`.
-    cap: str | None = setup.cap_usd
-    cap_from = "request" if "cap_usd" in spec else "file"
-    if "cap_usd" in spec:
-        cap = spec["cap_usd"]
-        if not wire.is_money(cap):
-            raise wire.Refuse("bad_request", "cap_usd")
+    # A coding agent's is held to the file's.
+    if "cap_usd" in spec and not wire.is_money(spec["cap_usd"]):
+        raise wire.Refuse("bad_request", "cap_usd")
+    cap, cap_from, held_to = caps.settle(req.client, spec.get("cap_usd"), setup.cap_usd)
     setup_state, setup_sentence = setup_held_back(lab, slug, folder, setup, cap)
     # A scenario the setup does not declare: no plan, of any kind. A
     # file that cannot be read declares none, and says nothing about the scenarios asked for:
@@ -1136,6 +1137,9 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
+        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, client=req.client)) is not None:
+            # Both sides are scored one way, or a difference could come from the scoring.
+            not_ready, told = scored["reason"], scored
         elif dry.reason is not None:
             not_ready, told = dry.reason, {"reason": dry.reason, "sentence": dry.sentence, "next": None, **dry.data}
         elif measure is not None and kind != "smoke" and (cannot_read := runs.tool_missing()) is not None:
@@ -1165,12 +1169,14 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             # Only a priced plan has an estimate to hold against its cap, so this is looked at last.
             not_ready, told = "over_cap", {"reason": "over_cap", "sentence": over_cap_sentence(estimate, cap),
                                            "next": f"poisson approve {name} --cap <amount>", "names": None}
-        elif not found.replay and not (has_arm and arm["kind"] == "local"):
+        elif not found.replay:
             # A live run under a cap that cannot hold one call's worst case stops before its
             # first call: said here, before anyone approves the plan.
-            agent = [runs.side_models(folder, arm if has_arm else None)[0]]
+            local = has_arm and arm["kind"] == "local"        # the agent's calls then hold nothing
+            agent = [] if local else [runs.side_models(folder, arm if has_arm else None)[0]]
             held_under = cap_under_hold(cap, estimate, agent, runs.named_limits(lab, slug, agent, made_at), name,
-                                        runs.request_sizes(lab, slug, agent, made_at))
+                                        runs.request_sizes(lab, slug, agent, made_at),
+                                        holds.others(lab, slug, [(folder, arm if has_arm else None)], made_at, covers))
             if held_under is not None:
                 not_ready, told = "cap_under_hold", held_under
 
@@ -1215,7 +1221,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         # listed; a run on recorded replies calls none. A plan that calls a host of the agent's
         # own says the cap does not count it.
         hosts = setup.plan_hosts() if found is not None and not found.replay else []
-        says = list(found.says) if found is not None else []
+        says = [*held_to, *(found.says if found is not None else [])]
         size_line = runs.sized_line(sized, sweep) if sized is not None else None
         if size_line is not None:
             says.append(size_line)
@@ -1302,7 +1308,8 @@ HOLD_LIMIT = ("The cap ${cap} cannot hold one call to {model}: the agent's calls
               "Nothing was started.")
 
 
-def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str, requests: Any = None) -> dict[str, Any] | None:
+def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str, requests: Any = None,
+                   others: Any = ()) -> dict[str, Any] | None:
     """Why a live plan whose cap cannot hold one call is not ready, or `None` when it can.
 
     The job's gateway holds each call's worst case against the cap before it sends it: every
@@ -1313,10 +1320,12 @@ def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str,
     known to name (`runs.named_limits`), and `requests` the most input each one's finished
     calls are known to have been held at (`runs.request_sizes`). With no limit known a call is
     counted at the model's maximum; with no request known, at a request of
-    `REQUEST_ALLOWANCE_BYTES`, so the hold is one a first call fits under. The first
-    model whose one call does not fit is named, with what is held for it and a cap that would
-    fit: the hold and the plan's estimate, to the cent above. A model with no price row, or
-    whose row gives no maximum, holds nothing here: the plan cannot know its hold."""
+    `REQUEST_ALLOWANCE_BYTES`, so the hold is one a first call fits under. `others` are the
+    run's other known calls (`_holds.others`): the customer's, the judges' and those the agent
+    makes to other models. Of the calls that do not fit, the one held at the most is named, with
+    what is held for it and a cap that would fit them all: the hold and the plan's estimate, to
+    the cent above. A model with no price row, or whose row gives no maximum, holds nothing
+    here: the plan cannot know its hold."""
     prices = importlib.import_module("poisson_labs.tape._prices")
     try:
         held_to = Decimal(str(cap))
@@ -1326,19 +1335,20 @@ def cap_under_hold(cap: Any, estimate: Any, models: Any, limits: Any, name: str,
     if cap is None or not held_to.is_finite():
         return None
     cent = Decimal("0.01")
-    for model in dict.fromkeys(one for one in models or () if isinstance(one, str) and one):
-        row = prices.price_row(model)
-        limit = (limits or {}).get(model)
-        tokens = limit if limit is not None else prices.max_output(row)
-        hold = prices.plan_hold(model, limit, (requests or {}).get(model))
-        if hold is None or held_to >= hold:
-            continue
-        fits = (hold + (planned if planned.is_finite() and planned > 0 else Decimal(0))).quantize(cent, rounding="ROUND_CEILING")
-        shown = f"${hold.quantize(cent, rounding='ROUND_CEILING')}"
-        sentence = (HOLD_LIMIT if limit is not None else HOLD_NO_LIMIT).format(cap=cap, model=model, hold=shown, tokens=tokens, fits=fits)
-        return {"reason": "cap_under_hold", "sentence": sentence, "next": f"poisson approve {name} --cap <amount>", "names": [model],
-                "held_usd": prices.money(hold), "fits_usd": str(fits), "output_limit": limit}
-    return None
+    agents = dict.fromkeys(one for one in models or () if isinstance(one, str) and one)
+    calls = [holds.Call("agent", model, (limits or {}).get(model), (requests or {}).get(model)) for model in agents]
+    held = [(prices.plan_hold(call.model, call.limit, call.request), call) for call in (*calls, *others)]
+    over = [(hold, call) for hold, call in held if hold is not None and held_to < hold]
+    if not over:
+        return None
+    hold, call = max(over, key=lambda one: one[0])       # among equals, the first
+    fits = (hold + (planned if planned.is_finite() and planned > 0 else Decimal(0))).quantize(cent, rounding="ROUND_CEILING")
+    shown = f"${hold.quantize(cent, rounding='ROUND_CEILING')}"
+    said = holds.HOLD_HARNESS if call.namespace != "agent" else HOLD_LIMIT if call.limit is not None else HOLD_NO_LIMIT
+    tokens = call.limit if call.limit is not None else prices.max_output(prices.price_row(call.model))
+    sentence = said.format(cap=cap, model=call.model, hold=shown, tokens=tokens, fits=fits, whose=holds.WHOSE.get(call.namespace))
+    return {"reason": "cap_under_hold", "sentence": sentence, "next": f"poisson approve {name} --cap <amount>", "names": [call.model],
+            "held_usd": prices.money(hold), "fits_usd": str(fits), "output_limit": call.limit}
 
 
 def not_ready_next(reason: str, name: str) -> str | None:
@@ -1580,6 +1590,8 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
+    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), client=client)) is not None:
+        return scored
     if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read
     if kind not in (PIN, DEMO_RECORDING) and (capture := once("capture", lambda: runs.capture_missing(setup.table))) is not None:
@@ -1593,8 +1605,10 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return None
     agents = [(plan.get("calls") or {}).get("model")] if kind == DEMO_RECORDING else \
         [runs.side_models(folder, arm)[0] for arm in arms or [None] if not (isinstance(arm, dict) and arm.get("kind") in ("local", "replay"))]
+    beside = holds.others(lab, slug, [(folder, arm if isinstance(arm, dict) else None) for arm in arms or [None]], plan["created_at"],
+                          plan.get("covers"), customer=not (plan.get("pin_of") or {}).get("production"))
     return cap_under_hold(cap, estimate, agents, runs.named_limits(lab, slug, agents, plan["created_at"]), name,
-                          runs.request_sizes(lab, slug, agents, plan["created_at"]))
+                          runs.request_sizes(lab, slug, agents, plan["created_at"]), beside)
 
 
 def looked_again(lab: labs.Lab, plan: dict[str, Any], folder: Path | None, client: str | None, seen: dict[Any, Any] | None = None) -> dict[str, Any]:
@@ -1674,15 +1688,21 @@ def o23(lab: labs.Lab, req: Request, plan: str) -> Any:
         # A pin plan is made again from its own `pin_of`, on the recording it named: a plan
         # that replays at $0 stays a replay when it is revised, and never becomes a live run.
         spec = {key: spec.get(key) for key in ("kind", "where", "cap_usd", "made_by_name", "pin_of", "recording")}
-    if spec.get("cap_usd") is None or old.get("cap_from") == "file":
-        # The plan had no cap, or its cap was the file's: the new one takes the file's as it
-        # stands now, so a cap lowered in the file is never outlived by the one a plan carried.
+    if caps.outlived(old.get("cap_from"), spec.get("cap_usd"), lab.setup_of(folder).cap_usd):
+        # The plan had no cap, its cap was the file's, or a coding agent asked for more than the
+        # file now says: the new one takes the file's as it stands now, so a cap lowered in the
+        # file is never outlived by the one a plan carried.
         spec.pop("cap_usd", None)
+    agents = old.get("cap_from") == caps.AGENT and "cap_usd" in spec and "cap_usd" not in data
     if old.get("all") is False and "scenarios" not in data:
         # The smaller comparison made again is the smaller one, unless the request says otherwise.
         spec["all"] = False
     spec.update(data)
     new = plan_from_file(lab, req, slug, folder, spec)
+    if agents:
+        # The cap carried over is still the coding agent's, whoever asked for the plan again.
+        lab.plans[new["name"]]["cap_from"] = caps.AGENT
+        lab.save_plan(new["name"])
     old["plan"]["replaced_by"] = new["name"]
     lab.save_plan(old["plan"]["name"])
     return 201, plan_answered(new, folder)
@@ -2153,12 +2173,12 @@ def o36(lab: labs.Lab, req: Request, run: str) -> Any:
 
 
 def hazard_ratio(req: Request) -> str | None:
-    """`max_mde_hr`: the hazard ratio worth catching, a
-    decimal above 0 as text. It is passed to Trace as given."""
+    """`max_mde_hr`: the hazard ratio worth catching, a decimal above 1 as text, since a
+    ratio of 1 is no change. It is passed to Trace as given."""
     value = req.one("max_mde_hr")
     if value is None:
         return None
-    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) or Decimal(value) <= 0:
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) or Decimal(value) <= 1:
         raise wire.Refuse("bad_request", "max_mde_hr")
     return value
 

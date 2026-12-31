@@ -1,5 +1,6 @@
-"""`poisson github setup`: five questions, the workflow file shown as a diff, and the one file
-written on a typed `y`.
+"""`poisson github setup`: its questions, the workflow file shown as a diff, and the one file
+written on a typed `y`. It asks for the labels, the two caps and the baseline on a push, and, only
+where it cannot tell or there is something to ask of, the default branch and the model's keys.
 
 It needs a folder with a `poisson.toml` inside a git checkout, and nothing else: no server, no
 key, no model, no network, no GitHub remote and no Poisson account. It makes no call of any kind
@@ -31,12 +32,18 @@ WRITE_IT = "Write it? [y/N] "
 ALREADY = "already set up: {path} is what setup would write. Nothing was written."
 CAP_LINES = "One check or one baseline may spend at most ${cap}. All of them together at most ${month} a calendar month."
 BRANCH_RULE = "Whether a red status stops a merge is your repo's branch rule. The status to name there is `poisson / {slug}`."
+#: The setting by the name GitHub gives it, under "Approval for running fork pull request workflows
+#: from contributors". GitHub's default holds back a first contribution only.
+FORKS = (
+    "If this repo is public: in Settings, Actions, General, choose \"Require approval for all external contributors\"."
+    " Without it, a pull request from a fork can run steps of its own on your runner."
+)
 RUNNER_NEEDS = (
     "A runner needs four things:",
     "  1. A self-hosted runner registered to this repo or its organization, with the labels in the file, whose home folder"
     " persists between jobs: the lab's home (~/.poisson/lab/) holds the baseline, the store and the month's count.",
     "  2. poisson on the runner's PATH (pip install poisson-labs, Python 3.11 or later), with Prove and Trace beside it,"
-    " and git 2.44 or later.",
+    " and git 2.24 or later (git 2.44 or later, if you make the checkout a partial clone).",
     "  3. Whatever the system itself needs to run: its dependencies, its services, and its model keys in the runner's"
     " environment or in this repo's secrets as the file maps them.",
     "  4. The network it already uses, and GitHub's API. Nothing listens beyond loopback.",
@@ -122,7 +129,7 @@ def _key_names(doc: dict[str, Any]) -> list[str]:
     return names
 
 
-# --- the five questions -----------------------------------------------------------------------------
+# --- the questions ----------------------------------------------------------------------------------
 
 
 def _labels() -> tuple[str, ...]:
@@ -162,8 +169,8 @@ def _month(cap: str) -> str:
     while True:
         typed = _ask("The most all of them may spend in a calendar month on this runner, in dollars: ")
         if not typed:
-            _say()
-            raise Stop(1, "The month's cap has no default. Nothing was written.")
+            _say("The month's cap has no default. Type an amount in dollars, like 40.00.")
+            continue
         held = workflow.money(typed)
         if held is None:
             _say("That is not an amount in dollars, like 40.00.")
@@ -173,6 +180,15 @@ def _month(cap: str) -> str:
             _say(f"The month's cap is at least the cap of one check, ${cap}.")
         else:
             return typed
+
+
+def _branch(current: str | None) -> str:
+    """The default branch, where the checkout does not say it: Enter takes the branch it is on."""
+    offered = f" [{current}]" if current else ""
+    while True:
+        typed = _ask(f"This checkout does not say which branch is the default one. Which is it?{offered} ")
+        if typed or current:
+            return typed or str(current)
 
 
 def _push(branch: str) -> bool:
@@ -251,9 +267,8 @@ def _main(args: list[str]) -> int:
     labels = _labels()
     cap = _cap(_cap_text(raw))
     month = _month(cap)
-    if branch is None:
-        while not branch:
-            branch = _ask("Which branch is this repo's default branch? ")
+    if not branch:
+        branch = _branch(_git(root, "symbolic-ref", "--quiet", "--short", "HEAD"))
     push = _push(branch)
     secrets = _keys(_key_names(doc))
     systems = listed if listed is not None and here in listed else (here,)
@@ -305,6 +320,7 @@ def _show_and_write(target: Path, root: Path, existing: str | None, new: str, sl
     if secrets:
         _say(f"Add these to this repo's secrets, under these names: {', '.join(secrets)}. No value is in the file.")
     _say(BRANCH_RULE.format(slug=slug))
+    _say(FORKS)
     # The last line asks nothing and names nothing a question names, so whatever reads the
     # terminal after the y cannot take it for another question.
     _say("Nothing else was written, and nothing was committed.")

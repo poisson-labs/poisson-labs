@@ -71,7 +71,7 @@ def test_where_names_each_failure_of_the_setup_as_an_event(lab: Lab) -> None:
 def test_compare_and_both_sides_name_the_failures(lab: Lab) -> None:
     """O37 names them on each side's `where` and on `compare`."""
     as_it_is(lab)
-    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "0.8"}).must_be(200).json
+    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "1.5"}).must_be(200).json
     wheres, compares = trace(lab, "where"), trace(lab, "compare")
     assert len(wheres) == 2 and len(compares) == 1
     assert all(value_of(c, "--event") == FAILURES for c in wheres + compares), wheres + compares
@@ -90,7 +90,7 @@ def test_a_failure_no_conversation_of_the_run_ended_with_is_not_named(labs: Any)
     assert value_of(trace(lab, "where")[-1], "--event") == ["escalated"]
     assert reply["where"] is not None and "wrong_refund" not in reply["ran"]
     # A comparison names what either run carries, as Trace's compare takes it.
-    both_sides = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "0.8"}).must_be(200).json
+    both_sides = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "1.5"}).must_be(200).json
     assert value_of(trace(lab, "compare")[-1], "--event") == FAILURES
     by_run = {c[c.index("where") + 1]: value_of(c, "--event") for c in trace(lab, "where")[1:]}
     assert sorted(by_run.values(), key=len) == [["escalated"], FAILURES], by_run
@@ -128,7 +128,7 @@ def test_a_comparison_with_failures_on_one_side_only_is_still_compared(labs: Any
     compare is asked with the events the failing side carries."""
     lab = labs(mutate=outcome(AFTER, None, "resolved"))
     as_it_is(lab)
-    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "0.8"}).must_be(200).json
+    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "1.5"}).must_be(200).json
     assert reply["after"]["captured"] is True and reply["after"]["where"] is None and reply["after"]["steps"]
     assert reply["before"]["where"] is not None
     assert len(trace(lab, "where")) == 1 and len(trace(lab, "compare")) == 1
@@ -139,7 +139,7 @@ def test_a_comparison_with_failures_on_one_side_only_is_still_compared(labs: Any
 def test_a_comparison_with_no_failure_on_either_side_runs_no_trace(labs: Any) -> None:
     lab = labs(mutate=both(outcome(AFTER, None, "resolved"), outcome(BEFORE, None, "resolved")))
     as_it_is(lab)
-    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "0.8"}).must_be(200).json
+    reply = lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "1.5"}).must_be(200).json
     assert lab.ran("poisson-trace") == []
     assert reply["compare"] is None and reply["ran"] is None
     assert all(reply[side]["captured"] is True and reply[side]["where"] is None and reply[side]["steps"] for side in ("before", "after"))

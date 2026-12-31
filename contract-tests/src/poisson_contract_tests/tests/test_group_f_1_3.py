@@ -336,7 +336,7 @@ def test_FT124_no_token_makes_a_session_only_call(api, fx, backend, contract_doc
               "text": C.entry(before[1], "pooled_statistics")["text_on"]["id"]}
     bodies = {("C20", "PUT"): pooled, ("C22.3", "POST"): {"name": C.OTHER_SYSTEM, "system": C.OTHER_SYSTEM, "by": admin.member}}
     member = C.connect(api, backend)["cli_token"]
-    asked = [c for c in calls.SESSION_ONLY if c.id in C.served(contract_document)]
+    asked = [c for c in calls.SESSION_ONLY if c.key in C.served_calls(contract_document)]
     assert {("C20", "GET"), ("C20", "PUT"), ("C22.1", "GET"), ("C22.3", "POST")} <= {(c.id, c.method) for c in asked}
     for token, word in ((member, "cli"), (loader_token(backend, "machine"), "action"), ("not-a-token-of-any-tenant", "cli")):
         for client in (word, "dashboard"):

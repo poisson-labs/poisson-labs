@@ -31,6 +31,7 @@ from poisson_labs.runs import _spec as specs
 from poisson_labs.runs import _store as stores
 from poisson_labs.server import _approved as approved
 from poisson_labs.server import _edits as edits
+from poisson_labs.server import _ended as endings
 from poisson_labs.server import _files as files
 from poisson_labs.server import _jobs as jobs
 from poisson_labs.server import _measured as measured
@@ -172,6 +173,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     spent_all = Decimal(0)
     ran: dict[str, dict[str, Any]] = {}
     limits: list[str] = []            # what a side's conversations stopped at their limit say
+    unread: list[str | None] = []     # and what each says of a rule on a tool that it could not read
 
     def sweep(side: str, code: Path, exported: str | None, picked: list[str] | None, cap_text: str) -> Ending | None:
         """One side's sweep, from its sweep file to its sealed tapes: on the commit `exported`, or
@@ -314,6 +316,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
         if (limited := jobs.call_limit(rows)) is not None:
             lab.log(name, limited)
             limits.append(limited)
+        unread.append(endings.unread_rules(rows, doc))
         # The side's tapes are sealed through the recorder, from the side's own Prove rows.
         if record and run_id is not None:
             seal(worker, name, recorder, tapes, store, str(run_id), rows)
@@ -421,7 +424,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     from poisson_labs.server import _fixes
 
     return ended(("done", {"result": {"kind": plans.KIND, "id": _fixes.record_id("fix", held), "name": name,
-                                      **jobs.notes(held, limits[0] if limits else None)}}, "The fix check finished."))
+                                      **jobs.notes(held, limits[0] if limits else None, endings.of_both(unread))}}, "The fix check finished."))
 
 
 def session_close(session: Any) -> None:

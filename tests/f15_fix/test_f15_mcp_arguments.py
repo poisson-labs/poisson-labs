@@ -156,3 +156,13 @@ def test_every_sentence_of_the_lab_that_holds_a_flag_is_one_the_tools_put_in_the
     for text in sentences_with_a_flag().values():
         if text.startswith("/"):
             assert mcp_plan.in_arguments("compare", None, "said", text)[1] != text, text
+
+
+def test_a_coding_agents_cap_above_the_files_is_brought_down_in_a_fix_plan(world: Any) -> None:
+    """A fix plan too is held to the cap in poisson.toml, and says so. A person's is not."""
+    file = world.planned(cap_usd=None)["cap_usd"]
+    asked = {"kind": "fix", "failing_from": SELECTING, "max_mde": "0.10", "cap_usd": "5000.00"}
+    held = world.api.with_(client="mcp").post(f"/systems/{world.s}/plans", asked).must_be(201).json
+    assert held["cap_usd"] == file and held["says"][0].startswith("The cap asked for, $5000.00, is above the $"), held.get("says")
+    typed = world.api.post(f"/systems/{world.s}/plans", asked).must_be(201).json
+    assert typed["cap_usd"] == "5000.00" and "The cap asked for" not in str(typed.get("says")), typed.get("says")

@@ -89,9 +89,18 @@ def call_limit(job: Mapping[str, Any]) -> str | None:
 
 
 def notes(job: Mapping[str, Any]) -> list[str]:
-    """What a finished job says of its results beside the result: that conversations were stopped at
-    the limit on their model calls, and that the results only tell an answer from no answer."""
-    return [said for said in (call_limit(job), _said(job, "any_answer")) if said is not None]
+    """What a finished job says of its results beside the result: how a first run's conversations
+    ended, one by one, that conversations were stopped at the limit on their model calls, that a rule
+    on a tool could not be read, and that the results only tell an answer from no answer."""
+    return [said for said in (*of_its_run(job), _said(job, "any_answer")) if said is not None]
+
+
+def of_its_run(job: Mapping[str, Any]) -> list[str]:
+    """The notes that no answer about the run's results gives again."""
+    result = job.get("result")
+    each = result.get("each") if isinstance(result, Mapping) else None
+    one_by_one = [clean(one) for one in each if isinstance(one, str)] if isinstance(each, list) else []
+    return [*one_by_one, *(said for said in (call_limit(job), _said(job, "rule_unread")) if said is not None)]
 
 
 def _said(job: Mapping[str, Any], key: str) -> str | None:
@@ -274,9 +283,7 @@ class Runs:
             ran = self._ran(lab, job)
             if ran:
                 items += rows("ran", [ran])
-            limited = call_limit(job)
-            if limited is not None:
-                items.append(Item(prefix=" " * 12, text=limited))
+            items += [Item(prefix=" " * 12, text=one) for one in of_its_run(job)]
         failures = failures_line(job.get("progress"))
         if failures is not None:
             items.append(Item(prefix=" " * 12, text=failures))
