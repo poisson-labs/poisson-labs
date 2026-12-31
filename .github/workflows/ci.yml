@@ -112,6 +112,7 @@ env:
 
 jobs:
   tests:
+    if: false  # temporary: this branch reads one test of the image lane, and the rest does not run
     name: ${{ matrix.folder }} (Python ${{ matrix.python }})${{ matrix.deps != 'tested' && format(', {0}', matrix.deps) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -393,13 +394,20 @@ jobs:
 
   team-image-lane:
     needs: [team-images]
-    name: team image lane (Python ${{ matrix.python }})
+    name: team image lane (Python ${{ matrix.python }}, ${{ matrix.images }} images, copy ${{ matrix.copy }})
+    permissions:
+      contents: read
+      actions: read  # temporary: the images another run stored
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON((github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-')) && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
+        # Temporary: one test twelve times at once, six on the images stored by the run of the tag
+        # v0.1.5 and six on the images this run builds.
+        python: ["3.13"]
+        images: [stored, built]
+        copy: [1, 2, 3, 4, 5, 6]
     env:
       PYTHON: ${{ matrix.python }}
       VENV: ${{ github.workspace }}/../venv
@@ -414,9 +422,17 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.images == 'built'
         with:
           name: team-images
           path: ${{ runner.temp }}/images
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.images == 'stored'
+        with:
+          name: team-images
+          path: ${{ runner.temp }}/images
+          run-id: "52856833125"
+          github-token: ${{ github.token }}
       - name: QEMU, for the arm64 image
         run: |
           sh .github/lanes/retry.sh 3 sudo apt-get update -q
@@ -461,12 +477,28 @@ jobs:
           mkdir -p "$RUNNER_TEMP/junit"
           PYTHONPATH="$GITHUB_WORKSPACE/src" "$VENV/bin/python" -m pytest -q -p no:cacheprovider -rfEs --tb=short \
             -o faulthandler_timeout=900 -m "image_lane and not waits" \
-            --junitxml="$RUNNER_TEMP/junit/team-image-lane-$PYTHON.xml" tests/f14_team
+            --junitxml="$RUNNER_TEMP/junit/team-image-lane-$PYTHON.xml" tests/f14_team -k tc25
+      - name: What the engine and the machine said, read after the test
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/after"
+          DOCKER_HOST=unix:///var/run/docker.sock docker logs --timestamps "$ENGINE" > "$RUNNER_TEMP/after/engine.txt" 2>&1 || true
+          sudo dmesg --time-format iso > "$RUNNER_TEMP/after/machine.txt" 2>&1 || true
+          cp /tmp/pytest-of-*/pytest-*/*/*.xml "$RUNNER_TEMP/after/" || true
+          free -m; df -h /; grep -v 'level=info' "$RUNNER_TEMP/after/engine.txt" | tail -60; tail -40 "$RUNNER_TEMP/after/machine.txt"
+      - name: Keep what they said
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: after-${{ matrix.images }}-${{ matrix.copy }}
+          path: ${{ runner.temp }}/after
+          retention-days: 7
+          if-no-files-found: warn
       - name: Keep the lane's test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-team-image-lane-${{ matrix.python }}
+          name: junit-team-image-lane-${{ matrix.python }}-${{ matrix.images }}-${{ matrix.copy }}
           path: ${{ runner.temp }}/junit/*.xml
           retention-days: 7
           if-no-files-found: warn
