@@ -66,7 +66,7 @@ def served(lab: Lab) -> dict[str, Any]:
     """The where call of a run and of a comparison, and the preview of a comparison, of the
     baseline and of a run: each reply."""
     calls = {"a run's where": f"/runs/{q(lab.captured)}/where",
-             "a comparison's where": f"/comparisons/{SWAP}/where?max_mde_hr=0.8",
+             "a comparison's where": f"/comparisons/{SWAP}/where?max_mde_hr=1.5",
              "a comparison's preview": f"/results/{SWAP}/preview",
              "the baseline's preview": f"/results/{q(lab.fx.baseline['name'])}/preview",
              "a run's preview": f"/results/{q(lab.captured)}/preview"}

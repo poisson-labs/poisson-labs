@@ -201,13 +201,16 @@ WEB_APP = (
     _c("C37", "GET", "/retention", "address", session=True, since="1.3"),
     _c("C37", "PUT", "/retention", "address", session=True, since="1.3"),
     _c("C38", "GET", "/notices", "address", lists=True, session=True, since="1.3"),
-    # A system's task sets, and the runs of them. `task_runs` is the feature word of both.
+    # A system's task sets, and the runs of them. `task_runs` is the feature word of both. A backend may serve
+    # an id's other calls and not its `DELETE`: `served` is said of each call, never of an id.
     _c("C39", "GET", "/systems/{system}/task-sets", "address", lists=True, session=True, feature="task_runs", since="1.3"),
     _c("C39", "POST", "/systems/{system}/task-sets", "address", session=True, feature="task_runs", since="1.3"),
     _c("C39", "GET", "/systems/{system}/task-sets/{set}", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C39", "DELETE", "/systems/{system}/task-sets/{set}", "address", session=True, feature="task_runs", since="1.3"),
     _c("C40", "POST", "/systems/{system}/task-runs", "address", session=True, feature="task_runs", since="1.3"),
     _c("C40", "GET", "/systems/{system}/task-sets/{set}/runs", "address", lists=True, session=True, feature="task_runs", since="1.3"),
     _c("C40", "GET", "/systems/{system}/task-runs/{run}", "address", session=True, feature="task_runs", since="1.3"),
+    _c("C40", "DELETE", "/systems/{system}/task-runs/{run}", "address", session=True, feature="task_runs", since="1.3"),
     _c("C40", "GET", "/systems/{system}/task-runs/{run}/beside/{other}", "address", session=True, feature="task_runs", since="1.3"),
     # The published format of a run's summary: read with no token, no session and neither client header, as O46 is.
     _c("C41", "GET", "/task-runs/format", "address", token=False, headers=False, type="text/markdown", since="1.3"),

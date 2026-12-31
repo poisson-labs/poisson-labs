@@ -26,8 +26,10 @@ import pytest
 import stub_backend
 from poisson_contract_tests import CONTRACT, calls, catalogue, task_summary
 from poisson_contract_tests import fixture as fixture_module
+from poisson_contract_tests.cloud import route
 from poisson_contract_tests.loader import check_backend, check_loader, need, resolve
 from poisson_contract_tests.plugin import TEST_INSTALL
+from poisson_contract_tests.tests.test_group_o_1 import outside_the_table
 from poisson_contract_tests.wire import ID, PROJECT_NAME, Api, loads_exact, same_document
 
 HERE = Path(__file__).resolve().parent
@@ -134,10 +136,12 @@ def test_the_call_table_says_what_each_call_needs():
         "C38": [("GET", "/notices", True, "application/json")],
         "C39": [("GET", "/systems/{system}/task-sets", True, "application/json"),
                 ("POST", "/systems/{system}/task-sets", False, "application/json"),
-                ("GET", "/systems/{system}/task-sets/{set}", False, "application/json")],
+                ("GET", "/systems/{system}/task-sets/{set}", False, "application/json"),
+                ("DELETE", "/systems/{system}/task-sets/{set}", False, "application/json")],
         "C40": [("POST", "/systems/{system}/task-runs", False, "application/json"),
                 ("GET", "/systems/{system}/task-sets/{set}/runs", True, "application/json"),
                 ("GET", "/systems/{system}/task-runs/{run}", False, "application/json"),
+                ("DELETE", "/systems/{system}/task-runs/{run}", False, "application/json"),
                 ("GET", "/systems/{system}/task-runs/{run}/beside/{other}", False, "application/json")],
         "C41": [("GET", "/task-runs/format", False, "text/markdown"), ("GET", "/task-runs/format.html", False, "text/html")],
     }
@@ -145,6 +149,17 @@ def test_the_call_table_says_what_each_call_needs():
     assert all(c.session and c.token and c.headers for c in calls.SESSION_ONLY)
     assert {c.id for c in calls.ALL if not c.headers} == {"O46", "C41"} and not any(c.token or c.session for c in calls.by_id("C41"))
     assert {c.id for c in calls.ALL if c.feature == "task_runs"} == {"C39", "C40"} and "task_runs" not in calls.FEATURES
+
+
+def test_ot5_asks_for_no_call_the_contract_lists():
+    """A cloud backend answers a token 403 `not_allowed` on a listed session's call, so OT5 would fail the backend that
+    serves one it asks for. The look is by the whole list: a call added later that is one of OT5's paths fails here."""
+    asked = outside_the_table("cs-agents")
+    assert {what: call.key for what in asked if (call := route(*what)) is not None} == {}
+    assert len(set(asked)) == len(asked) == 12 and {method for method, _ in asked} == {"GET", "POST", "PUT", "DELETE"}
+    found = {what: route(*what) for what in (("DELETE", "/systems/cs-agents"), ("DELETE", "/systems/cs-agents/task-runs/no-such-run"),
+                                             ("DELETE", "/systems/cs-agents/task-sets/no-such-set"))}
+    assert [call and call.id for call in found.values()] == ["C36", "C40", "C39"]  # the look finds a listed call
 
 
 def test_the_example_of_a_runs_summary_is_the_bytes_its_digest_names():

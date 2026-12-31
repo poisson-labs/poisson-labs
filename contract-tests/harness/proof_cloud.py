@@ -30,6 +30,16 @@ def planted(name: str) -> bool:
     return name in os.environ.get("PCT_PLANT", "").split(",")
 
 
+#: C36's call that deletes a system, as `Call.key` names it.
+DELETE_A_SYSTEM = ("C36", "DELETE", "/systems/{system}")
+#: The two calls that delete a set or a run, by the word their plants start with.
+DELETES = {("C39", "DELETE"): "set", ("C40", "DELETE"): "run"}
+
+
+def delete_planted(call: calls.Call, what: str) -> bool:
+    return (call.id, call.method) in DELETES and planted(f"{DELETES[call.id, call.method]}_delete_{what}")
+
+
 def _wrong(usual: Any) -> Any:
     """The stand-in cloud's own handler, with what a plant changes below the answer: a header, or when the body is read."""
 
@@ -94,6 +104,8 @@ class WrongCloud(Cloud):
 
     def is_served(self, call: calls.Call) -> bool:
         if call.id in ("C39", "C40", "C41") and planted("serves_task_runs"):
+            return not ((call.id, call.method) in DELETES and planted("deletes_not_served_yet"))
+        if call.key == DELETE_A_SYSTEM and planted("serves_deleting_a_system"):
             return True
         return (super().is_served(call) and not (planted("serves_results_alone") and call.id not in ("O1", "O2", "O3", "O46", "C1", "C2"))
                 and not (planted("signs_out_and_not_in") and call.id in ("C25", "C26")) and not (planted("serves_c2_and_not_c1") and call.id == "C1"))
@@ -117,6 +129,8 @@ class WrongCloud(Cloud):
                 listed["served"] = listed["served"] or listed["id"] == "C30"
         if planted("two_runs_beside_unlisted"):
             answer.body["calls"] = [listed for listed in answer.body["calls"] if not listed["path"].endswith("/beside/{other}")]
+        unlisted = {c.key for c in calls.ALL if delete_planted(c, "unlisted")}
+        answer.body["calls"] = [c for c in answer.body["calls"] if (c["id"], c["method"], c["path"]) not in unlisted]
         return answer
 
     def _O3(self, request: Request, caller: Caller) -> Answer:
@@ -173,12 +187,14 @@ class WrongCloud(Cloud):
             return None
         if call.id == "C40" and request.token is not None and planted("task_runs_take_a_token"):
             return self.token_caller(call, request)
-        return self.session_caller(call, request) if call.id in ("C39", "C40") else super().who(call, request)
+        if request.token is not None and delete_planted(call, "takes_a_token"):
+            return self.token_caller(call, request)
+        return self.session_caller(call, request) if call.id in ("C39", "C40") or call.key == DELETE_A_SYSTEM else super().who(call, request)
 
     def _C39(self, request: Request, caller: Caller) -> Answer:
         return error(404, "not_found", sentence="No system of that name.")
 
-    _C40 = _C39
+    _C40 = _C36 = _C39
 
     def _C41(self, request: Request, caller: None) -> Answer:
         if request.path.endswith(".html"):
@@ -427,6 +443,46 @@ class TokensCloud(WrongCloud):
         return Answer(201, dict(made))
 
 
+class ReadsCloud(WrongCloud):
+    """The stand-in cloud, reading back what it holds: C35's list and a record as held, a comparison of a held
+    record (O33), and with `serves_the_preview` that record under O43 (FT6b)."""
+
+    READS = (("C35", "GET", "/results"), ("C35", "GET", "/results/{record}/held"), ("O33", "GET", "/comparisons/{comparison}"))
+
+    def is_served(self, call: calls.Call) -> bool:
+        return super().is_served(call) or call.key in self.READS or call.id == "O43" and planted("serves_the_preview")
+
+    def who(self, call: calls.Call, request: Request) -> Caller | None:
+        return self.session_caller(call, request) if call.id == "C35" else super().who(call, request)
+
+    def held_as(self, request: Request, caller: Caller, everyones: bool) -> cloud_module.Held:
+        """The caller's held record that the path's second part names: by its own id, its comparison's name or its id."""
+        asked = request.path.split("/")[2]
+        for project in self.projects if everyones else self.of(caller.tenant):
+            for held in project.held.values():
+                if asked in (held.id, self.comparison_of(held)["id"], self.comparison_of(held)["name"]):
+                    return held
+        raise Refuse(error(404, "not_found", sentence="There is no record of that name."))
+
+    @staticmethod
+    def comparison_of(held: cloud_module.Held) -> dict:
+        return {"schema": "poisson.api.comparison/1", "id": held.id.replace("res_", "cmp_"), "name": json.loads(held.raw)["name"]}
+
+    def _C35(self, request: Request, caller: Caller) -> Answer:
+        if request.path != "/results":
+            return Answer(200, self.held_as(request, caller, planted("held_shows_every_tenants")).raw, type="application/octet-stream")
+        items = [{"id": h.id, "tenant": caller.tenant.id, "sha256": h.sha256, "received_at": h.received_at}
+                 for p in self.of(caller.tenant) for h in p.held.values()]
+        return Answer(200, {"schema": "poisson.api.list/1", "tenant": caller.tenant.id, "kind": "result", "items": items,
+                            "limit": 50, "next_cursor": None, "more_on_cloud": None})
+
+    def _O33(self, request: Request, caller: Caller) -> Answer:
+        return Answer(200, self.comparison_of(self.held_as(request, caller, planted("comparison_shows_every_tenants"))))
+
+    def _O43(self, request: Request, caller: Caller) -> Answer:
+        return Answer(200, self.held_as(request, caller, planted("preview_shows_every_tenants")).raw)
+
+
 class CloudBackend:
     kind = "full"
     cloud_class = WrongCloud
@@ -495,5 +551,14 @@ class TokensLoader(CloudLoader):
     backend_class = TokensBackend
 
 
+class ReadsBackend(CloudBackend):
+    cloud_class = ReadsCloud
+
+
+class ReadsLoader(CloudLoader):
+    backend_class = ReadsBackend
+
+
 records = CloudLoader()
 tokens = TokensLoader()
+reads = ReadsLoader()

@@ -720,7 +720,7 @@ def test_fix_9_a_trace_read_for_one_scenario_of_many_is_read_through_traces_filt
 def test_fix_9_traces_comparison_of_one_scenario_carries_the_filter(lab: Lab) -> None:
     """Asked at a hazard ratio, Trace's compare reads that scenario's conversations alone on
     both sides, and its document says so."""
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
     held = both["compare"]["scenario"]
     assert held["name"] == ONE and held["a"]["rows"] == reached(both["before"]["steps"]) and held["b"]["rows"] == reached(both["after"]["steps"])
     (compare,) = [c for c in trace_commands(lab) if c[0] == "compare"]
@@ -738,8 +738,8 @@ def test_fix_9_a_run_that_holds_the_scenario_alone_is_read_whole(labs: Any) -> N
     whole = lab.api.get(f"/runs/{q(run)}/where").must_be(200).json
     asked = lab.api.get(f"/runs/{q(run)}/where", query={"scenario": ONE}).must_be(200).json
     assert asked == whole and asked["where"] is not None and asked["steps"]
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
-    assert both == lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "0.8"}).must_be(200).json and both["compare"] is not None
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
+    assert both == lab.api.get(f"/comparisons/{SWAP}/where", query={"max_mde_hr": "1.5"}).must_be(200).json and both["compare"] is not None
     ran = trace_commands(lab)
     assert sorted(c[0] for c in ran).count("compare") == 2 and len(ran) == 8
     assert not [c for c in ran if "--config" in c or [a for a in c if "scenario" in a]], ran
@@ -749,7 +749,7 @@ def test_fix_9_one_side_of_a_comparison_holding_other_scenarios_is_read_through_
     """The changed run holds the scenario alone and is read whole; the baseline holds others and
     is read through Trace's filter; Trace's compare, which reads both, carries the filter."""
     lab = labs(mutate=only(ONE, "cs-agents-arm-12"))
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
     assert both["before"]["where"]["scenario"]["name"] == ONE and "scenario" not in both["after"]["where"]
     assert both["compare"]["scenario"]["name"] == ONE
     ran = trace_commands(lab)
@@ -812,7 +812,7 @@ def test_fix_9_timings_of_another_scenarios_conversation_are_not_passed_under_th
     other = next(row for row in rows if row["scenario"] != ONE)
     names = [f"{row['config_hash']}:{row['replicate']}" for row in (mine, other)]
     assert asked_with(lab, f"/runs/{q(run)}/where", ONE, names).status == 200
-    assert asked_with(lab, f"/comparisons/{SWAP}/where", ONE, names, "0.8").status == 200
+    assert asked_with(lab, f"/comparisons/{SWAP}/where", ONE, names, "1.5").status == 200
     ran = trace_commands(lab)
     assert len(ran) == 4 and all(scenario_of(c) == ONE for c in ran)
     for command in ran:
@@ -852,7 +852,7 @@ def test_fix_9_a_scenario_trace_refuses_is_not_found_and_never_tool_failed(lab: 
     refusing_scenarios(lab, ("where",))
     run = lab.captured
     lab.api.get(f"/runs/{q(run)}/where", query={"scenario": ONE}).must_be_error(404, "not_found")
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
     for side in ("before", "after"):
         assert both[side]["captured"] is True and both[side]["where"] is None and reached(both[side]["steps"]) > 0
     # the whole run is still read
@@ -863,7 +863,7 @@ def test_fix_9_a_comparison_trace_cannot_make_for_one_scenario_leaves_no_compare
     """Trace's compare refuses two subsets it cannot compare (no failure it can place, no cell in
     common) with exit code 1. The answer then holds each side's own reading and no comparison."""
     refusing_scenarios(lab, ("compare",))
-    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "0.8"}).must_be(200).json
+    both = lab.api.get(f"/comparisons/{SWAP}/where", query={"scenario": ONE, "max_mde_hr": "1.5"}).must_be(200).json
     assert both["compare"] is None
     for side in ("before", "after"):
         assert both[side]["where"]["scenario"]["name"] == ONE

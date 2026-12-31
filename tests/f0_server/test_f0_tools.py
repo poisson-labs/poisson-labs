@@ -77,7 +77,7 @@ def test_f0_32_trace_and_git_run_in_the_systems_folder_too(lab: Lab) -> None:
 
     O37 is asked with `max_mde_hr`, without which contract 1.2 runs no compare."""
     lab.api.get(f"/runs/{q(lab.captured)}/where").must_be(200)
-    lab.api.get(f"/comparisons/{q(lab.swap['name'])}/where", query={"max_mde_hr": "0.8"}).must_be(200)
+    lab.api.get(f"/comparisons/{q(lab.swap['name'])}/where", query={"max_mde_hr": "1.5"}).must_be(200)
     records = [r for r in lab.tools.records() if r["tool"] == "poisson-trace"]
     assert {"where", "compare"} <= set(verbs([r["argv"] for r in records]))
     for record in records:

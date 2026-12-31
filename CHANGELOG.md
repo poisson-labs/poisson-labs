@@ -4,6 +4,14 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **The local server takes a hazard ratio only above 1**, since a ratio of 1 is no change.
+  `GET /comparisons/{comparison}/where` with a `max_mde_hr` of 1 or less answers 400 `bad_request`,
+  `max_mde_hr`, and runs no Trace. It refused only 0 before.
+
 ## 0.1.5 — 2026-12-30
 
 A release about the answer and about the first day. The answer to a change starts with what got

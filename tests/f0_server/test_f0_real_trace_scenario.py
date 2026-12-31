@@ -98,7 +98,7 @@ def test_the_where_and_compare_lines_built_for_one_scenario_are_taken_by_the_rea
     tool exits 0, and its document names the scenario and counts its rows of the run's."""
     rows = {BASE_ID: fixture_rows(BASE), ARM_ID: fixture_rows(ARM)}
     seen = set()
-    for command in built(lab, {"scenario": ONE, "max_mde_hr": "0.8"}):
+    for command in built(lab, {"scenario": ONE, "max_mde_hr": "1.5"}):
         done = real(on_real_store(command))
         assert done.returncode == 0, f"poisson-trace {' '.join(command)} exited {done.returncode}: {done.stderr}"
         doc = json.loads(done.stdout)

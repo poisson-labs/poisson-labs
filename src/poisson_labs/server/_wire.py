@@ -305,7 +305,7 @@ SENTENCES: dict[tuple[str, str | None], str] = {
     ("bad_request", "unknown_part"): "Poisson words a comparison's verdict, and no other part of a record.",
     ("bad_request", "made_by_name"): "made_by_name is the name of the program that made the plan, 1 to 100 characters.",
     ("bad_request", "max_mde"): "max_mde is the size of change to catch, a decimal fraction above 0 and at most 1 written as text.",
-    ("bad_request", "max_mde_hr"): "max_mde_hr is the hazard ratio worth catching, a decimal number above 0 written as text.",
+    ("bad_request", "max_mde_hr"): "max_mde_hr is the hazard ratio worth catching, a decimal number above 1 written as text.",
     ("unknown_field", None): "The request holds a field this version does not know.",
     ("no_token", None): "This call needs the server's token.",
     ("bad_token", None): "The token is not this server's.",

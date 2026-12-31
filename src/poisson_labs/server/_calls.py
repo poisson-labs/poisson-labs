@@ -2150,12 +2150,12 @@ def o36(lab: labs.Lab, req: Request, run: str) -> Any:
 
 
 def hazard_ratio(req: Request) -> str | None:
-    """`max_mde_hr`: the hazard ratio worth catching, a
-    decimal above 0 as text. It is passed to Trace as given."""
+    """`max_mde_hr`: the hazard ratio worth catching, a decimal above 1 as text, since a
+    ratio of 1 is no change. It is passed to Trace as given."""
     value = req.one("max_mde_hr")
     if value is None:
         return None
-    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) or Decimal(value) <= 0:
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", value) or Decimal(value) <= 1:
         raise wire.Refuse("bad_request", "max_mde_hr")
     return value
 

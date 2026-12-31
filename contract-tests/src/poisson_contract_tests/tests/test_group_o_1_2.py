@@ -31,8 +31,8 @@ PROPOSAL_KEYS = {"schema", "system", "text", "blocks", "recordable", "keys", "re
 TIMINGS_MOST = 20
 #: Trace's rule for a span id as written (O39; `poisson_trace.steps.written_id`).
 LONGEST_ID = 80
-#: A ratio for `max_mde_hr`, as text.
-HAZARD_RATIO = "0.8"
+#: A ratio for `max_mde_hr`, as text: above 1, which is no change, and not 1.5, the example in Trace's own help.
+HAZARD_RATIO = "1.7"
 #: A scenario no setup of the fixture declares.
 NO_SUCH_SCENARIO = "no-such-scenario"
 #: An experiment plan's body: side `b` the model swap's model, side `a` the working tree.

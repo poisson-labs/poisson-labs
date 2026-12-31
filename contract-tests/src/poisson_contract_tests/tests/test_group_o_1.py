@@ -209,6 +209,9 @@ def test_OT3_contract_document_lists_every_call(api):
         assert id in listed, f"GET /contract does not list {id}, which 1.2 adds"
     for id in calls.IDS_1_3:
         assert id in listed, f"GET /contract does not list {id}, which 1.3 adds"
+        paths = {(e["method"], e["path"]) for e in listed[id]}
+        for call in calls.by_id(id):  # an id's calls are served one by one, so each has its own entry
+            assert (call.method, call.path) in paths, f"GET /contract does not list {id}'s {call.method} {call.path}"
     assert set(body["limits"]) == {"tenants", "tokens", "checkout"}, body["limits"]
     assert isinstance(body["limits"]["checkout"], bool), body["limits"]
     for value in (body["limits"]["tenants"], body["limits"]["tokens"]):
@@ -232,14 +235,19 @@ def test_OT4_every_body_has_schema_first(api, fx, backend, contract_document):
         api.get(path, query={"surprise": "1"}, token=None).must_be_error(400, "unknown_field")
 
 
+def outside_the_table(s: str) -> tuple[tuple[str, str], ...]:
+    """What OT5 asks for, by method and path, `s` the system's name as a path holds it. None may be a call the
+    contract lists, whether or not a backend serves it: a cloud backend answers a token on a listed session's call
+    403 `not_allowed`, not 404."""
+    return (("GET", "/no-such-call"), ("DELETE", "/no-such-call"), ("GET", "/index"), ("POST", "/sync"), ("GET", "/events"),
+            ("GET", f"/systems/{s}/no-such-part"), ("POST", f"/systems/{s}/no-such-part"), ("DELETE", f"/systems/{s}/no-such-part"),
+            ("GET", "/task-runs"), ("POST", "/task-runs/format"), ("GET", f"/systems/{s}/task-runs"),
+            ("PUT", f"/systems/{s}/task-sets/no-such-set"))
+
+
 def test_OT5_unknown_path_is_not_in_this_version(api, fx):
     """A path outside the contract's call table, by any method, answers 404 `not_in_this_version`."""
-    s = q(fx.system)
-    for method, path in (("GET", "/no-such-call"), ("GET", "/index"), ("POST", "/sync"), ("GET", "/events"),
-                         ("GET", f"/systems/{s}/no-such-part"), ("POST", f"/systems/{s}/no-such-part"),
-                         ("DELETE", f"/systems/{s}"),
-                         ("GET", "/task-runs"), ("POST", "/task-runs/format"), ("GET", f"/systems/{s}/task-runs"),
-                         ("PUT", f"/systems/{s}/task-sets/no-such-set"), ("DELETE", f"/systems/{s}/task-runs/no-such-run")):
+    for method, path in outside_the_table(q(fx.system)):
         kw = {"json_body": {}} if method == "POST" else {}
         api.call(method, path, **kw).must_be_error(404, "not_in_this_version")
 
@@ -927,7 +935,7 @@ def test_OT46_where_carries_trace_document_unchanged(api, fx):
         assert any(same_document(d, fx.where(run)) for d in found), f"O36 does not hold {run}'s where document unchanged"
         assert any(d["cannot_say"] == fx.where(run)["cannot_say"] and [k for k in d if str(k).startswith("_")] for d in found)
     # O37 carries Trace's compare only when asked with `max_mde_hr`.
-    both = api.get(f"/comparisons/{q(cmp_['name'])}/where", query={"max_mde_hr": "0.8"}).must_be(200).exact
+    both = api.get(f"/comparisons/{q(cmp_['name'])}/where", query={"max_mde_hr": "1.5"}).must_be(200).exact
     assert _carries(both["before"], fx.where(cmp_["before"])), "O37's `before` does not hold the where document unchanged"
     assert _carries(both["after"], fx.where(cmp_["after"])), "O37's `after` does not hold the where document unchanged"
     assert _carries(both, fx.trace_compare(cmp_["name"])), "O37 does not hold the compare document unchanged"
