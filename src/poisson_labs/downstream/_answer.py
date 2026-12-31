@@ -27,6 +27,7 @@ from . import _sentences as text
 from ._objects import ASKS, ENVIRONMENT, MIN_RUNS, Answered, Question, Refused
 from ._record import (
     bad_request,
+    checkout_top,
     is_repo_name,
     lab_refusal,
     read_at,
@@ -118,6 +119,12 @@ def find_setup(
         return Path(_given_setup(folder, setup))
     found = _found_setup(folder)
     return None if found is None else Path(found)
+
+
+def _in_checkout(setup: str) -> str:
+    """The setup file's path from the top of the checkout that holds it, as git writes one."""
+    held = os.path.join(os.path.realpath(os.path.dirname(setup)), os.path.basename(setup))
+    return os.path.relpath(held, checkout_top(setup)).replace(os.sep, "/")
 
 
 # --- the question -------------------------------------------------------------------------------
@@ -398,7 +405,7 @@ def answer(
     return Answered(
         envelope=envelope,
         receipt=result.receipt,
-        words=words_of(doc, setup_changed=setup_changed),
+        words=words_of(doc, setup_changed=setup_changed, setup_file=_in_checkout(found)),
         lists=lists_of(doc),
         ran=ran,
     )

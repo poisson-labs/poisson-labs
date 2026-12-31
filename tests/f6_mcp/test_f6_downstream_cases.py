@@ -68,7 +68,7 @@ def test_f6b_accept_over_a_record_that_cannot_be_read_keeps_nothing_and_says_so(
     assert held["repos"] == {}
     assert held["accepted_at"] is not None and held["setup_sha256"] is not None
     assert f"    {KEPT_NOTHING}" in "\n".join(ran.lines) or any(KEPT_NOTHING in line for line in ran.lines)
-    assert "    took poisson.toml as accepted as it stands." in ran.lines
+    assert "    recorded poisson.toml as it stands, for the change map and poisson doctor. a run is accepted at poisson approve." in ran.lines
 
 
 def test_f6b_a_record_a_newer_version_wrote_is_never_replaced(box: Box) -> None:

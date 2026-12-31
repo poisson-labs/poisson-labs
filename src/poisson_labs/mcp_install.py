@@ -74,6 +74,8 @@ CLIENTS: dict[str, Client] = {
     "codex": Client("codex", "Codex", (".codex", "config.toml"), "codex", ".codex", ("mcp",), toml=True),
 }
 GENERIC = "generic"
+#: Where the downstream layer keeps the record of a checkout, beside its setup file.
+RECORD_FOLDER = (".poisson", "lab")
 FOR_WORDS = (*CLIENTS, GENERIC)
 
 # --- what it says --------------------------------------------------------------------------------
@@ -88,8 +90,12 @@ NO_NAME = (
     "    this checkout has no repo name yet. "
     "add --here NAME to ask about files and uncommitted changes."
 )
-TOOK = "    took poisson.toml as accepted as it stands."
-CHANGED = "    poisson.toml has changed since you accepted it. run poisson mcp install --accept."
+#: Recording the file accepts no run: a run waits for a person at `poisson approve`.
+TOOK = (
+    "    recorded poisson.toml as it stands, for the change map and poisson doctor. "
+    "a run is accepted at poisson approve."
+)
+CHANGED = "    poisson.toml has changed since it was recorded. run poisson mcp install --accept."
 UNCOMMITTED = "    {file} is new and uncommitted. commit it, or it counts as a change to this repo."
 APPROVE = "    claude code will ask you to approve the server the first time."
 TRUST = "    codex reads {file} only once you trust this project in codex."
@@ -110,6 +116,14 @@ WOULD_REPLACE = (
     "are given again."
 )
 
+#: Said when the skill or the record of the checkout would not be inside the project.
+LEADS_OUT = "{path} leads out of this project, so nothing was written."
+#: Said when the only repo above the folder is the home folder, kept in git.
+HOME_ABOVE = (
+    "this folder is in no repo of its own, and the repo above it is your home folder, so nothing was written. "
+    "run git init here, then run this again."
+)
+
 USAGE = (
     "poisson mcp install --for claude-code | codex | cursor | generic "
     "[--here NAME] [--repo NAME=FOLDER ...] [--accept] [--repair] [--skill] [--dir FOLDER]"
@@ -127,7 +141,8 @@ evidence, setup, plan, job, fix_check, pin and pins. None of them can start a ru
                       May be left out when --here, --repo or --accept is given.
   --here NAME         the repo this checkout is, by the name poisson.toml gives it.
   --repo NAME=FOLDER  where another repo poisson.toml names is on this machine. May be repeated.
-  --accept            take poisson.toml as accepted as it stands now.
+  --accept            record poisson.toml as it stands now, for the change map and poisson
+                      doctor. a run is accepted at poisson approve.
   --repair            replace a "poisson" entry that differs from the one install writes,
                       or a setup skill that differs from the one install writes.
   --skill             also write the setup skill, which teaches your coding agent to write and
@@ -220,6 +235,15 @@ def project_top(start: str) -> str:
         if above == at:
             return start
         at = above
+
+
+def _is_home(folder: str) -> bool:
+    """Whether a folder is the home folder of whoever runs this."""
+    home = os.path.expanduser("~")
+    try:
+        return os.path.isabs(home) and os.path.samefile(folder, home)
+    except OSError:
+        return False
 
 
 def _inside(top: str, path: str) -> bool:
@@ -451,6 +475,13 @@ def _plan(client: Client, top: str, entry: dict[str, Any], repair: bool) -> _Pla
     return _plan_json(client, path, entry, repair)
 
 
+def _stays_inside(top: str, parts: Sequence[str], *, below: str | None = None) -> None:
+    """Refuse a path of the lab's own that is not inside the project. Nothing is written."""
+    path = setup_skill.outside(top, parts, below=below)
+    if path is not None:
+        raise _Refusal(LEADS_OUT.format(path=path))
+
+
 class _Appeared(OSError):
     """A file is there now where install was to make a new one."""
 
@@ -615,6 +646,9 @@ def _run(asked: _Asked) -> int:
     if not os.path.isdir(start):
         raise _WrongLine("the folder given by --dir is not a folder that exists")
     top = project_top(start)
+    if _is_home(top) and not _is_home(start):
+        # A home folder kept in git is the project only of a command run in it.
+        raise _Refusal(HOME_ABOVE)
     found = f7.find_setup(project=start, setup=None)
     setup = None if found is None else os.fspath(found)
     records = asked.here is not None or bool(asked.repos) or asked.accept
@@ -637,10 +671,13 @@ def _run(asked: _Asked) -> int:
             if below != SETUP_NAME and not below.startswith(os.pardir):
                 args += ["--setup", below.replace(os.sep, "/")]
     entry = entry_for(args)
+    # The setup skill, decided here so a refusal leaves everything as it was: first that it is
+    # inside the project, before any file on its path is read.
+    if asked.skill and asked.client in setup_skill.PATHS:
+        _stays_inside(top, setup_skill.PATHS[asked.client])
     if client is not None and client_is_here(client):
         plan = _plan(client, top, entry, asked.repair)
 
-    # The setup skill, decided here so a refusal leaves everything as it was.
     skill_state: str | None = None
     if asked.skill and asked.client in setup_skill.PATHS:
         skill_state = setup_skill.state(top, asked.client)
@@ -662,8 +699,10 @@ def _run(asked: _Asked) -> int:
                     sys.stderr.write(WOULD_REPLACE + "\n")
                 return code
             replaced, record = True, None
-        # The first install in a checkout takes the setup file as accepted as it stands.
+        # The first install in a checkout records the setup file as it stands.
         accept = accept or record is None or record.accepted_at is None
+        if accept or records:
+            _stays_inside(top, RECORD_FOLDER, below=os.path.dirname(setup))
 
     # 2. The lab's record, which the downstream layer writes.
     if setup is not None and (accept or records):

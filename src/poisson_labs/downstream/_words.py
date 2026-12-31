@@ -126,7 +126,27 @@ def _days(seen: Mapping[str, Any]) -> str:
 # --- the lines ----------------------------------------------------------------------------------
 
 
-def _lines(doc: Mapping[str, Any], *, setup_changed: bool) -> list[Line]:
+def _in_the_change(doc: Mapping[str, Any], setup_file: str | None) -> bool:
+    """Whether the setup file can be among the files a working tree's change is made of. git lists
+    each: one on no part of the map is in the document by its path, and one on a part is not named
+    there, so a part whose paths may hold it leaves the question open. A file git was told to
+    leave out is in no change, whatever the commit's tables were. `setup_file` is its path in its
+    checkout, `None` where that is not known."""
+    asked, given = doc["asked"], doc["walk"]["input"]
+    if asked["ask"] != "working_tree" or setup_file is None or asked["home"] is None:
+        return True
+    listed = given["unmatched_paths"]
+    if listed is None or f"{asked['home']}:{setup_file}" in listed:
+        return True
+    return any(
+        setup_file == path or setup_file.startswith(path.rstrip("/") + "/") or any(ch in path for ch in "*?[")
+        for node in doc["map"]["nodes"]
+        if node.get("repo") == asked["home"]
+        for path in node.get("paths") or ()
+    )
+
+
+def _lines(doc: Mapping[str, Any], *, setup_changed: bool, setup_file: str | None = None) -> list[Line]:
     asked, counts, layer, walk = doc["asked"], doc["counts"], doc["layer"], doc["walk"]
     reads_git = asked["ask"] in _READS_GIT
     out: list[Line] = []
@@ -198,7 +218,7 @@ def _lines(doc: Mapping[str, Any], *, setup_changed: bool) -> list[Line]:
         say("since_home_only")
     if asked["ask"] == "pull_request" and asked["base_from"] == "default":
         say("base_default")
-    if walk["input"]["declaration_changed"]:
+    if walk["input"]["declaration_changed"] and _in_the_change(doc, setup_file):
         say("declaration_changed", one=asked["declaration_from"] != "head")
     accepted = asked["as_of"] != STAND_IN
     if accepted and setup_changed:
@@ -208,9 +228,9 @@ def _lines(doc: Mapping[str, Any], *, setup_changed: bool) -> list[Line]:
     return out
 
 
-def words_of(doc: Mapping[str, Any], *, setup_changed: bool) -> Words:
+def words_of(doc: Mapping[str, Any], *, setup_changed: bool, setup_file: str | None = None) -> Words:
     """The headline and the lines for one of poisson-graph's documents."""
-    lines = _lines(doc, setup_changed=setup_changed)
+    lines = _lines(doc, setup_changed=setup_changed, setup_file=setup_file)
     return Words(
         whole=not any(line.about in text.NOT_WHOLE for line in lines),
         headline=_headline(doc),
