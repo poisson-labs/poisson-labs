@@ -11,6 +11,9 @@ A scenario is back only where the run shows it: Prove marks it worse on no outco
 outcome that the earlier change made worse it is nearer to the baseline than to that change, with
 each of its conversations that gave no result counted against it. Halfway is not back. Where the run
 does not show it, or was too small to tell, it is not clearly back.
+
+A scenario that a comparison does find worse, and that the change before it left further still from
+the baseline, has come part of the way back: what it was there is said beside its line.
 """
 
 from __future__ import annotations
@@ -52,12 +55,22 @@ def could_be_back(comparison: Any) -> bool:
     return held is not None and held.compared > 0 and not held.of("worse")
 
 
+def asks_of_earlier(comparison: Any) -> bool:
+    """Whether the changes before a comparison have more to say of it: what is back where nothing
+    got worse, and else what a scenario that did was before."""
+    held = _found(comparison)
+    return held is not None and held.compared > 0
+
+
 def open_in(comparison: Any, earlier: Sequence[Any]) -> bool:
     """Whether the `earlier` changes asked so far leave open how a scenario of the comparison stood:
     none of them made it worse, and none shows it as good as the baseline."""
     held = _found(comparison)
     if held is None:
         return False
+    if held.of("worse"):
+        ran = {name for one in earlier if _same_baseline(comparison, one) for name in _scenarios(_found(one))}
+        return not set(_worse(held)) <= ran
     waiting = _scenarios(held)
     for one in earlier:
         then = _found(one)
@@ -93,6 +106,34 @@ def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
             if now is not None:
                 out[scenario] = now
     return tuple(out[scenario] for scenario in _order(held) if scenario in out)
+
+
+def part_back(comparison: Any, earlier: Iterable[Any], write: Names) -> dict[str, Line]:
+    """For each scenario the comparison found worse, by its name, the line that says it was worse
+    still in the newest earlier change that ran it. A scenario that was not has none."""
+    held = _found(comparison)
+    if held is None:
+        return {}
+    waiting = {one.scenario: one for one in held.of("worse")}
+    out: dict[str, Line] = {}
+    for one in earlier:
+        then = _found(one)
+        if then is None or not _same_baseline(comparison, one):
+            continue
+        for scenario in _scenarios(then) & set(waiting):
+            mover = waiting.pop(scenario)
+            was = next((move for move in _worse(then).get(scenario, ()) if move.event == mover.event), None)
+            now, before = figures(mover.cell), None if was is None else figures(was.cell)
+            if now is None or before is None:
+                continue
+            base, here, there = (Fraction(n, of) for n, of in (now[:2], now[2:], before[2:]))
+            if abs(there - base) > abs(here - base):
+                number = change_number(string(get(one, "name")))
+                out[scenario] = Line(tool=text.PROVE, about="part_back", text=text.PART_BACK.format(
+                    scenario=write.scenario(scenario), lower="lower" if there < here else "higher", event=write.outcome(mover.event),
+                    then=fmt("count", before[2]), then_of=fmt("count", before[3]),
+                    change=text.AN_EARLIER_CHANGE if number is None else text.CHANGE.format(number=number)))
+    return out
 
 
 def after_fix(comparison: Any, broke: Any) -> tuple[Again, ...]:

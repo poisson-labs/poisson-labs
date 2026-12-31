@@ -191,7 +191,7 @@ def found(prove: Any) -> Found:
         panel = panels_of(prove)[leads]
     none_shared = tuple(scenario_of(cell) or "" for cell in cells_of(panel) if apart(cell))
     return Found(event=event, panel=panel, compared=len(cells_of(panel)) - len(none_shared), moves=moves,
-                 unclear=tuple(one for one in unclear if moves or event is not None if one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared,
+                 unclear=tuple(one for one in unclear if (moves or event is not None) and one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared,
                  events=tuple(name for name, _ in ordered))
 
 

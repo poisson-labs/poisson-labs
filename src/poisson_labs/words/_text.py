@@ -84,6 +84,8 @@ NOT_WORSE = "{scenario} is not worse here: {event} {now} of {of}, against the ba
 #: Where Prove marks the scenario worse and does not count it, or the run was too small to tell.
 NOT_CLEARLY_BACK = "{scenario} is not clearly back: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
 STILL_WORSE = "{scenario} is still worse: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
+#: After the line of a scenario that got worse, where the change before it left it further from the baseline.
+PART_BACK = "{scenario} was {lower} still in {change}: {event} {then} of {then_of}."
 AN_EARLIER_CHANGE = "an earlier change"
 #: Files edited since the change was measured, after the answer's first line. The reference form
 #: counts them: a file's name is the repo's.
