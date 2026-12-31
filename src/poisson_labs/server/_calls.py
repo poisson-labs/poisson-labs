@@ -702,6 +702,7 @@ def waiting_approve(lab: labs.Lab, slug: str) -> str | None:
 def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
     data = req.fields(("by", "setup_sha256", "must_be_refused"))
     slug, folder = lab.system(system)
+    by = by_name(data)                                   # read here: a name it cannot use is refused before a write
     # An accept may name the file the change was shown against, by the digest of its bytes. A
     # file that has changed since is refused before anything is written, as the setup PUT
     # refuses it.
@@ -750,7 +751,7 @@ def o14(lab: labs.Lab, req: Request, system: str, change: str) -> Any:
     lab.move_basis(folder, [held["key"]])
     if held.get("skipped"):
         setups.write_skipped(folder, [e for e in setups.read_skipped(folder) if e.get("change") != held["id"]])
-    held = {**held, "by": lab.by(by_name(data))}
+    held = {**held, "by": lab.by(by)}
     return 200, lab.change_record(held, status="accepted")
 
 
