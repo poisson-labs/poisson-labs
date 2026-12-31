@@ -4,6 +4,29 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **`poisson results write --hunt NAME --to FOLDER` writes the result record of each run of one
+  Break hunt into a folder, one file a run.** All are written or none, a file that holds something
+  else is left, and nothing is sent. A hunt with a file missing or that cannot be read is refused
+  whole.
+- `poisson results preview` and `GET /runs/{run}` find a Break hunt's run by its name or its id, and
+  the preview call takes `hunt`, a hunt's name, beside `system`. A hunt that varied one of the
+  agent's settings gives no record, since a setting's value can be a prompt.
+- The result record of a hunt's run says what Break says of each row: the condition, the calls, the
+  failure, how the row was chosen and its share of the hunt's mix. Four fields are new and stand in
+  a hunt's run only: `runs[].hunt.mix`, `runs[].hunt.target`, `runs[].rows[].mix` and
+  `runs[].rows[].selection.probability_kind`.
+- `poisson break hunt`, `confirm`, `recheck` and `rate` write the folder's agent version on each run
+  they make, when the version covers every file Python runs on the way to the function the hunt
+  calls. Where there is none, one line says why.
+
+### Changed
+
+- The lab needs `poisson-break` 0.3.9 and `poisson-prove` 0.7.1 or later.
+
 ## 0.1.5 — 2026-12-30
 
 A release about the answer and about the first day. The answer to a change starts with what got
