@@ -256,6 +256,38 @@ def test_a_reply_that_changed_is_a_success_for_a_customer_to_refuse_beside_a_per
     assert "outcomes" not in [each["key"] for each in s.pending(repo.folder, None)]
 
 
+def test_a_guardrails_changed_reply_is_offered_in_a_file_a_person_accepted(served, tmp_path: Path) -> None:
+    """The reply's text is part of what was accepted: another reply is a change to accept, and
+    while the code gives the same one a person's own rule for it stays without a question."""
+    lab, repo, reply = served(), desk.desk(tmp_path / desk.SYSTEM, params="two", cards="full"), "Only parcels here, sorry."
+    text = s.accepted_text(s.propose(repo.folder))
+    one = s.toml(text)["scenarios"][0]["id"]
+    text = s.lab("poisson_labs.setup._must_refuse").begun(text, [one])
+    name = lab.register(repo.folder)["name"]
+    shorter = desk.REFUSAL[:-1]
+    lab.accept(name, text.replace(json.dumps(desk.REFUSAL), json.dumps(shorter))).must_be(200)
+    assert s.pending(repo.folder, None) == []
+    lab.accept(name, text).must_be(200)
+    assert s.pending(repo.folder, None) == []
+    repo.write(desk.ENTRY_FILE, repo.read(desk.ENTRY_FILE).replace(desk.REFUSAL, reply))
+    (change,) = s.pending(repo.folder, None)
+    assert change["key"] == "outcomes" and change["hunk"]["old"] in text
+    lab.accept(name, text.replace(change["hunk"]["old"], change["hunk"]["new"])).must_be(200)
+    guard = {"outcome": "guardrail_blocked", "when": "result_contains", "value": reply}
+    assert held(repo)["rule"] == [*refused(one, reply), guard, *ENDINGS]
+    assert s.pending(repo.folder, None) == []
+
+
+def test_only_a_guardrails_agent_has_more_than_its_findings_in_the_outcomes_digest(tmp_path: Path) -> None:
+    """So a file accepted for any other agent is asked nothing again."""
+    reads = s.lab("poisson_labs.setup._read")
+    for repo, same in ((gym(tmp_path / "gym-desk"), True), (desk.desk(tmp_path / desk.SYSTEM, params="two", cards="full"), False)):
+        found = reads.read(repo.folder)
+        assert found.evidence
+        moved = [key for key, findings in found.evidence.items() if found.digests()[key] != reads.digest(findings)]
+        assert moved == ([] if same else ["outcomes"])
+
+
 def test_the_rules_go_above_a_general_rule_that_is_the_files_first_line() -> None:
     """Also where the file's last line is a comment."""
     begun = s.lab("poisson_labs.setup._must_refuse").begun

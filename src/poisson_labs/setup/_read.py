@@ -187,7 +187,14 @@ class Read:
         return self.entry is not None and self.entry_kind == "conversation"
 
     def digests(self) -> dict[str, str]:
-        return {key: digest(found) for key, found in sorted(self.evidence.items())}
+        """Each decision key's digest. The outcomes' one holds the text of each guardrail's reply
+        too, which the finding only cites: a rule tells the reply by its text, so another text is
+        another rule. An agent with no guardrail has the digest of its findings alone."""
+        held = {key: digest(found) for key, found in sorted(self.evidence.items())}
+        replies = sorted(one["value"] for one in (self.outcomes or {}).get("rules", ()) if one["outcome"] == GUARDRAIL_BLOCKED)
+        if replies and "outcomes" in held:
+            held["outcomes"] = hashlib.sha256(json.dumps([held["outcomes"], replies]).encode("utf-8")).hexdigest()
+        return held
 
 
 def read(folder: str | os.PathLike[str], *, entry: str | None = None) -> Read:
