@@ -2,9 +2,10 @@
 
 One rule for the chat, the terminal, the page and the tool. The scenarios are those a comparison ran
 and did not find worse; each is looked for in the changes before it that were measured against the
-same baseline run, newest first, and the first of them that ran it answers: if it was worse there,
-it is back. After a fix check the question is asked of one change alone, the one the fix is for, and
-the answer can also be that a scenario is still worse.
+same baseline run, newest first, and the first of them that says how it stood answers: if it was
+worse there, it is back. One in which it was not clearly back does not say, and the change that made
+it worse is looked for behind it. After a fix check the question is asked of one change alone, the
+one the fix is for, and the answer can also be that a scenario is still worse.
 
 A scenario is back only where the run shows it: Prove marks it worse on no outcome, and on every
 outcome that the earlier change made worse it is nearer to the baseline than to that change, with
@@ -52,12 +53,17 @@ def could_be_back(comparison: Any) -> bool:
 
 
 def open_in(comparison: Any, earlier: Sequence[Any]) -> bool:
-    """Whether a scenario of the comparison is in none of the `earlier` changes asked so far."""
+    """Whether the `earlier` changes asked so far leave open how a scenario of the comparison stood:
+    none of them made it worse, and none shows it as good as the baseline."""
     held = _found(comparison)
     if held is None:
         return False
-    ran = {name for one in earlier if _same_baseline(comparison, one) for name in _scenarios(_found(one))}
-    return not _scenarios(held) <= ran
+    waiting = _scenarios(held)
+    for one in earlier:
+        then = _found(one)
+        if then is not None and _same_baseline(comparison, one):
+            waiting -= set(_worse(then)) | {name for name in _scenarios(then) & waiting if _as_good(one, then, name)}
+    return bool(waiting)
 
 
 def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
@@ -66,7 +72,8 @@ def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
     held = _found(comparison)
     if held is None or not could_be_back(comparison):
         return ()
-    waiting = set(_scenarios(held))
+    waiting = _scenarios(held)
+    between: dict[str, list[tuple[Any, Found]]] = {}
     out: dict[str, Again] = {}
     for one in earlier:
         then = _found(one)
@@ -74,11 +81,17 @@ def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
             continue
         worse = _worse(then)
         for scenario in _scenarios(then) & waiting:
+            if scenario not in worse:
+                between.setdefault(scenario, []).append((one, then))
+                continue
             waiting.discard(scenario)
-            if scenario in worse:
-                said = _by_the_run(comparison, held, one, worse[scenario])
-                if said is not None:
-                    out[scenario] = said
+            # Each change since that ran it has to have left it short of back, or it was back by then.
+            since = (_by_the_run(later, by, one, worse[scenario]) for later, by in between.get(scenario, ()))
+            if any(said is None or said.state != NOT_CLEAR for said in since):
+                continue
+            now = _by_the_run(comparison, held, one, worse[scenario])
+            if now is not None:
+                out[scenario] = now
     return tuple(out[scenario] for scenario in _order(held) if scenario in out)
 
 
@@ -138,6 +151,26 @@ def _unclear(comparison: Any, held: Found) -> set[str]:
         return _scenarios(held)
     cells = [cell for panel in panels_of(get(comparison, "prove")).values() for cell in cells_of(panel)]
     return {name for name in (scenario_of(cell) for cell in cells if get(cell, "verdict") == "worse") if name is not None}
+
+
+def _as_good(comparison: Any, held: Found, scenario: str) -> bool:
+    """Whether a comparison shows a scenario as good as the baseline on every outcome, so that it is
+    back whichever change made it worse. An outcome with no count, or that is neither a success nor
+    a failure, does not show it."""
+    if scenario in _unclear(comparison, held):
+        return False
+    lost = next((one.after for one in held.lost if one.scenario == scenario), 0)
+    for panel in panels_of(get(comparison, "prove")).values():
+        kind, cell = get(panel, "kind"), cell_for(panel, scenario)
+        if cell is None:
+            continue
+        base, base_of, now, of = (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b"))
+        if kind not in ("success", "failure") or base is None or now is None or not base_of or not of:
+            return False
+        ahead = Fraction(now + (lost if kind == "failure" else 0), of + lost) - Fraction(base, base_of)
+        if (ahead < 0) if kind == "success" else (ahead > 0):
+            return False
+    return True
 
 
 def _worse(held: Found) -> dict[str, tuple[Mover, ...]]:

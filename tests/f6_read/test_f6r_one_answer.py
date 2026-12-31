@@ -97,6 +97,15 @@ def test_a_scenario_that_is_back_is_named(tmp_path: Path) -> None:
     assert list(named(asked(tmp_path, say(before, "worse"), quiet())).values()) == ["refund"]
 
 
+def test_a_scenario_mended_in_two_steps_is_back(tmp_path: Path) -> None:
+    broke, half = quiet("desk-compare-1"), quiet("desk-compare-2")
+    lay(broke, "resolved", "refund", 109, 79, "worse", counts=True)
+    lay(half, "resolved", "refund", 109, 85)
+    doc = asked(tmp_path, say(broke, "worse"), half, quiet("desk-compare-3"))
+    assert "is back: resolved 109 of 182, as many as the baseline. It was 79 of 182 in change #1." in s.answer_text(doc["answer"])
+    assert list(named(doc).values()) == ["refund"]
+
+
 # --- what the list says of each scenario ------------------------------------------------------------
 
 
