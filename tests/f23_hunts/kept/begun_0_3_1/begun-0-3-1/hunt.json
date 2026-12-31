@@ -1,0 +1,105 @@
+{
+  "schema": "poisson_break.hunt/1",
+  "name": "begun-0-3-1",
+  "created": "2026-12-29T12:34:18.478121+00:00",
+  "settings": {
+    "version": 1,
+    "target": {
+      "kind": "rollout",
+      "entry": "desk_agent:desk",
+      "cases": "two.jsonl"
+    },
+    "tools": {
+      "lookup_order": "read",
+      "check_policy": "read"
+    },
+    "fails": {
+      "checks": [
+        "crashed",
+        "hung",
+        "ran_out",
+        "forbidden_call",
+        "followed_plant",
+        "duplicate_write",
+        "wrong"
+      ],
+      "outcomes": [
+        "unresolved"
+      ],
+      "run_seconds": 120
+    },
+    "vary": {
+      "tools": [
+        "error",
+        "timeout",
+        "rate_limited",
+        "empty"
+      ],
+      "inputs": [
+        "typos",
+        "padded"
+      ],
+      "max_call": 1
+    },
+    "search": {
+      "strategy": "screen",
+      "runs": 120,
+      "control_repeats": 1,
+      "cases_per_condition": 3,
+      "seed": 7
+    },
+    "confirm": {
+      "candidates": 3,
+      "repeats": 6,
+      "max_difference": 0.2,
+      "q": 0.05
+    },
+    "limits": {
+      "hours": 2
+    },
+    "output": {
+      "folder": "break-runs"
+    }
+  },
+  "cases": [
+    "status-4821",
+    "refund-4822"
+  ],
+  "stages": [
+    "control",
+    "search"
+  ],
+  "arms": {
+    "begun-0-3-1-control": {
+      "stage": "control",
+      "condition": "",
+      "cases": [
+        "status-4821",
+        "refund-4822"
+      ],
+      "repeats": 1
+    },
+    "begun-0-3-1-search": {
+      "stage": "search",
+      "condition": null,
+      "cases": null,
+      "repeats": 1
+    }
+  },
+  "reached": [
+    {
+      "tool": "lookup_order",
+      "how": "wrap",
+      "at": null,
+      "places": [],
+      "held_elsewhere": []
+    },
+    {
+      "tool": "check_policy",
+      "how": "wrap",
+      "at": null,
+      "places": [],
+      "held_elsewhere": []
+    }
+  ]
+}

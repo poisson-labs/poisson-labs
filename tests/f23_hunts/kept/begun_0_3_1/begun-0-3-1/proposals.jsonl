@@ -1,0 +1,10 @@
+{"strategy": "screen", "condition": "tool:lookup_order#1=timeout", "reason": "every tool and every fault once: timeout on lookup_order", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "tool:check_policy#1=error", "reason": "every tool and every fault once: error on check_policy", "probability": 1.0, "state": "run", "cases": ["refund-4822"]}
+{"strategy": "screen", "condition": "tool:lookup_order#1=rate_limited", "reason": "every tool and every fault once: rate_limited on lookup_order", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "tool:check_policy#1=empty", "reason": "every tool and every fault once: empty on check_policy", "probability": 1.0, "state": "run", "cases": ["refund-4822"]}
+{"strategy": "screen", "condition": "input:typos", "reason": "every input operator once: typos", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "input:padded", "reason": "every input operator once: padded", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "tool:lookup_order#1=error", "reason": "the rest of the first call of each tool: error on lookup_order", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "tool:check_policy#1=timeout", "reason": "the rest of the first call of each tool: timeout on check_policy", "probability": 1.0, "state": "run", "cases": ["refund-4822"]}
+{"strategy": "screen", "condition": "tool:lookup_order#1=empty", "reason": "the rest of the first call of each tool: empty on lookup_order", "probability": 1.0, "state": "run", "cases": ["status-4821", "refund-4822"]}
+{"strategy": "screen", "condition": "tool:check_policy#1=rate_limited", "reason": "the rest of the first call of each tool: rate_limited on check_policy", "probability": 1.0, "state": "run", "cases": ["refund-4822"]}

@@ -25,7 +25,7 @@ mark = "from-commit"
 
 [[pin]]
 name = "poisson-prove"
-version = "0.6.0"
+version = "0.7.1"
 env = "/opt/poisson/lab"
 tool = true
 mark = "final"
@@ -46,7 +46,7 @@ mark = "final"
 
 [[pin]]
 name = "poisson-break"
-version = "0.3.1"
+version = "0.3.9"
 env = "/opt/poisson/lab"
 tool = true
 mark = "final"

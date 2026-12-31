@@ -21,6 +21,7 @@ import hashlib
 import json
 import re
 import tomllib
+from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -88,10 +89,14 @@ def no_agent_version() -> wire.Refuse:
 
 
 def digest_of(identity: Any) -> str:
-    """The hex SHA-256 of an identity document's canonical JSON: keys sorted, separators `,` and
-    `:`, UTF-8 with non-ASCII written as itself, array order kept."""
-    text = json.dumps(wire.plain(identity), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """The hex SHA-256 of an identity document's canonical JSON."""
+    return hashlib.sha256(canonical(identity)).hexdigest()
+
+
+def canonical(identity: Any) -> bytes:
+    """An identity document's canonical JSON: keys sorted, separators `,` and `:`, UTF-8 with
+    non-ASCII written as itself, array order kept."""
+    return json.dumps(wire.plain(identity), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def id_of(digest: str) -> str:
@@ -500,9 +505,13 @@ def of_run(lab: Any, slug: str, entry: Any, tags: list[dict[str, Any]] | None = 
     if read is None:
         reason = entry.get("not_versioned") if isinstance(entry, dict) else None
         return None, reason if reason in NOT_VERSIONED else "not_recorded"
-    digest = read[0]
+    return named(lab, slug, read[0], tags), None
+
+
+def named(lab: Any, slug: str, digest: str, tags: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """An agent version as a run's answer names it, from its digest."""
     held = read_tags(lab, slug) if tags is None else tags
-    return {"id": id_of(digest), "short": digest[:SHORT], "tags": [t["tag"] for t in held if t["digest"] == digest]}, None
+    return {"id": id_of(digest), "short": digest[:SHORT], "tags": [t["tag"] for t in held if t["digest"] == digest]}
 
 
 def digest_of_run(lab: Any, slug: str, record: dict[str, Any]) -> str | None:
@@ -516,6 +525,47 @@ def files_behind(entry: Any, reason: str | None) -> dict[str, Any] | None:
     """The files behind a run's reason, `{count, first}`, for the two reasons that have any."""
     said = entry.get("not_versioned_files") if isinstance(entry, dict) and reason in ("files_not_named", "version_changed") else None
     return said if isinstance(said, dict) else None
+
+
+# --- a Break hunt's version -----------------------------------------------------------------------
+
+NO_HUNT_VERSION = "This hunt's runs will have no agent version."
+TARGET_NOT_NAMED = "This hunt's runs will have no agent version: poisson.toml does not name {file}, which holds the function the hunt calls."
+
+
+def for_hunt(folder: Path, words: Sequence[str]) -> tuple[str | None, str | None]:
+    """The digest of the folder's agent version, for Break to write on the runs of the command these
+    words are, with its identity document kept once under the lab's home; or `None` and the line that
+    says why there is none. The version is of the folder's files, so it is handed over only when it
+    covers every file that Python runs on the way to a function the command calls, and never where
+    such a function is not named. Raises whatever stops the lab's own part."""
+    from poisson_labs.runs import _hunts as hunts
+    from poisson_labs.runs import _identity as identities
+    from poisson_labs.runs import _sources as sources
+
+    from . import _measured as measured
+
+    reading = identities.read(sources.Checkout.of(folder), **measured.checkout_of(folder))
+    if reading.document is None:
+        return None, f"{NO_HUNT_VERSION} {SENTENCES[str(reading.reason)]}"
+    target = hunts.settings(folder).get("target")
+    called = [target.get("entry") if isinstance(target, dict) else None]
+    called += [word.partition("=")[2] if "=" in word else following for word, following in zip(words, [*words[1:], None], strict=True)
+               if word == "--old" or word.startswith("--old=")]
+    for symbol in called:
+        if not isinstance(symbol, str) or not all(symbol.partition(":")):
+            return None, NO_HUNT_VERSION
+        file = reading.not_covered(symbol)
+        if file is not None:
+            return None, TARGET_NOT_NAMED.format(file=file)
+    data = canonical(reading.document)
+    digest, home = hashlib.sha256(data).hexdigest(), files.home_folder()
+    kept = home / "versions" / f"{digest}.json"
+    if files.read_text(kept) != data.decode("utf-8"):
+        files.make_home(home)
+        kept.parent.mkdir(mode=0o700, exist_ok=True)
+        files.write_atomic(kept, data)
+    return digest, None
 
 
 # --- the calls: agent versions --------------------------------------------------------------------

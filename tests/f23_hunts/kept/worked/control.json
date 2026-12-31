@@ -1,0 +1,111 @@
+{
+  "schema": "poisson.api.result/1",
+  "id": "res_31ymvzafjb9ec33fp5sad7wn21",
+  "kind": "run",
+  "name": "order-desk-hunt-ef24925bbc0c",
+  "install": "ins_6qn88jct6cenpkcq463nabk866",
+  "created_at": "2026-12-28T20:37:30Z",
+  "tool_names": "clear",
+  "versions": {"lab": "0.1.4", "prove": "0.7.5", "trace": "0.6.2", "runtime": null, "change_library": "0.2.5"},
+  "system": {
+    "slug": "order-desk",
+    "framework": null,
+    "commit": null,
+    "branch": null,
+    "dirty": null,
+    "id": "order-desk-1a2b",
+    "version": null,
+    "parent": null,
+    "version_source": null
+  },
+  "job": null,
+  "pr": null,
+  "runs": [
+    {
+      "name": "order-desk-hunt-ef24925bbc0c",
+      "role": null,
+      "mode": null,
+      "model": null,
+      "pinned_date": null,
+      "started_by": null,
+      "agent_version": "40520fd7253f896659ca56fe1fc212072636f950549256b75bd025aab70f0bee",
+      "hunt": {
+        "stage": "control",
+        "target": "desk_agent:desk",
+        "mix": {"id": "8d3919c40a52793e850d2d9f0ee6cd3e893e9908b0a26424961a9d0ebe9ef92c", "kind": "default"}
+      },
+      "manifest": {
+        "t_unit": "seconds",
+        "status": "complete",
+        "poisson_prove_version": null,
+        "axis_types": null,
+        "declared": {"outcomes": ["ok", "failed"], "steps": [], "gates": []}
+      },
+      "tally": {"rows": 2, "with_outcome": 2, "no_outcome": 0, "timed_out": 0, "infra": 0, "other": 0},
+      "capture": {"active": false, "reason": null, "instrument": ["openai"], "instrumented": null},
+      "rows": [
+        {
+          "row": "row_5fgx3gtv5y2e4xb3zsgy2snate",
+          "config_hash": "3b33b42312460987",
+          "config": {"scenario": "status-4821"},
+          "replicate_index": 0,
+          "seed": 683640408,
+          "outcome": "ok",
+          "t": 0.0005802500527352095,
+          "horizon": 120.0,
+          "tools_called": ["lookup_order"],
+          "span_kinds": null,
+          "rule": null,
+          "error_type": null,
+          "cost_usd": null,
+          "calls": [{"tool": "lookup_order", "status": "unknown", "duration_bucket": "unknown"}],
+          "tokens": null,
+          "condition": {"name": "", "changes": []},
+          "failure": {"kind": null, "signals": {"gave_up": 0, "retry_storm": 0, "over_budget": 0}},
+          "selection": {"strategy": "screen", "probability": 1, "probability_kind": "not_drawn"},
+          "mix": {"answer": "not_in_mix", "weight": null, "total": null}
+        },
+        {
+          "row": "row_7fr19zx04q3a0t4q437vz3gka8",
+          "config_hash": "731a6a022fac4a5d",
+          "config": {"scenario": "refund-4822"},
+          "replicate_index": 0,
+          "seed": 93746801,
+          "outcome": "ok",
+          "t": 0.00023666699416935444,
+          "horizon": 120.0,
+          "tools_called": ["lookup_order", "check_policy"],
+          "span_kinds": null,
+          "rule": null,
+          "error_type": null,
+          "cost_usd": null,
+          "calls": [
+            {"tool": "lookup_order", "status": "unknown", "duration_bucket": "unknown"},
+            {"tool": "check_policy", "status": "unknown", "duration_bucket": "unknown"}
+          ],
+          "tokens": null,
+          "condition": {"name": "", "changes": []},
+          "failure": {"kind": null, "signals": {"gave_up": 0, "retry_storm": 0, "over_budget": 0}},
+          "selection": {"strategy": "screen", "probability": 1, "probability_kind": "not_drawn"},
+          "mix": {"answer": "not_in_mix", "weight": null, "total": null}
+        }
+      ],
+      "where": null,
+      "where_not_read": {"reason": "not_captured", "found": null}
+    }
+  ],
+  "comparison": null,
+  "setup": {
+    "schema": null,
+    "entry": {"kind": "call", "input_kind": null, "result_kind": null},
+    "model": {"client": "openai", "requested": "gpt-4.1-mini"},
+    "capture": {"instrument": ["openai"]},
+    "outcomes": {"success": "ok", "failure": ["failed"], "default": null},
+    "rules": [],
+    "axes": null,
+    "sweep": {"t_unit": "seconds", "horizon": 60, "replicates": 1},
+    "scenario_ids": ["status-4821"]
+  },
+  "receipt": null,
+  "consent": []
+}

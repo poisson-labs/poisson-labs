@@ -139,12 +139,13 @@ def test_every_field_a_preview_holds_at_its_top_is_named_by_the_format_the_comma
 def test_a_wrong_line_is_one_line_with_the_usage_and_exit_2(capsys: pytest.CaptureFixture[str], words: list[str]) -> None:
     code, out, err = run(capsys, *words)
     assert (code, out) == (2, "")
-    assert err == "poisson results: preview NAME, or format. usage: poisson results preview NAME | poisson results format\n"
+    assert err == ("poisson results: preview NAME, format, or write --hunt NAME --to FOLDER. "
+                   "usage: poisson results preview NAME | poisson results format | poisson results write --hunt NAME --to FOLDER\n")
 
 
 def test_the_help_names_both_and_says_nothing_is_sent(capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = run(capsys, "results", "--help")
-    assert code == 0 and out.startswith("poisson results preview NAME | poisson results format\n")
+    assert code == 0 and out.startswith("poisson results preview NAME | poisson results format | poisson results write --hunt NAME --to FOLDER\n")
     assert "Nothing is sent" in out and "/api/v1/results/format.html" in out
     code, whole, _ = run(capsys, "--help")
     assert "poisson results preview NAME\n" in whole and "poisson results format\n" in whole
