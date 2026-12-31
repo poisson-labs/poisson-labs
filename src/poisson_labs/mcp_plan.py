@@ -29,6 +29,7 @@ from typing import Any
 from urllib.parse import quote
 
 from poisson_labs import __version__, client, mcp_read, reads, words
+from poisson_labs import _scored as scored
 from poisson_labs.words import _measure as measures
 from poisson_labs.words._plan import (
     APPROVAL,
@@ -228,7 +229,8 @@ def in_arguments(kind: Any, reason: Any, sentence: Any, step: Any) -> tuple[Any,
         if sized is not None and isinstance(sentence, str):
             sentence += BASELINE_SIZE_IS_THE_PERSONS.format(replicates=sized.group(1))
         step = _as_a_call(step)
-    return sentence, step
+    # The outcomes a sentence names are in the reason's `names`.
+    return scored.unnamed(sentence) if isinstance(sentence, str) else sentence, step
 
 
 def _as_a_call(step: str) -> str | None:
@@ -1212,8 +1214,10 @@ def _job_result(api: client.Api, job: Mapping[str, Any], asked: Mapping[str, Any
     log = _log(api, str(job["name"])) if asked.get("log") is True else None
     named = {"progress": dict(progress) if progress is not None else None, "started": _started(job), "stop_reason": job.get("stop_reason"),
              "finding": finding, "poll_after_s": POLL if status in ("queued", "running") else None, "log": log}
-    for about in ("call_limit", "any_answer"):
+    for about in ("call_limit", "rule_unread", "any_answer"):
         said = _get(job.get("result"), about)
+        if about == "rule_unread" and said:
+            said = scored.UNREAD_UNNAMED            # the tool's name is in the job's own document
         if isinstance(said, str) and said and not any(line["about"] == about for line in lines):
             lines = [*lines, _line(about, said)]
     answer = _answer(headline or DONE_RUN, lines, word=word, open=_page(api, job.get("system"), job.get("name")))

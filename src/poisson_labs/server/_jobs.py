@@ -28,6 +28,7 @@ from typing import Any
 
 from . import _approved as approved
 from . import _edits as edits
+from . import _ended as endings
 from . import _files as files
 from . import _imports as imports
 from . import _measured as measured
@@ -1101,6 +1102,10 @@ class Worker:
             if ended is not None:
                 fields["result"]["sentence"] = ended
                 line = f"{line} {ended}"
+            if each := endings.one_by_one(rows, doc):
+                fields["result"]["each"] = each
+                for one in each:
+                    lab.log(name, one)
         elif kind == "compare" and (status == "done" or fields.get("stop_reason") == "cap") and run_id is not None:
             assert baseline is not None
             comparison = {"name": name, "before": baseline["runs"][0]["name"], "after": run_name,
@@ -1130,7 +1135,10 @@ class Worker:
             # it ends, and holds the sentence for whoever shows its result.
             line = f"{line} {limited}"
         if status == "done":
-            fields["result"].update(notes(held if kind != "smoke" else {}, limited))
+            unread = endings.unread_rules(rows, doc, None if baseline is None else lambda: stores.rows(store, str(baseline["runs"][0]["prove_run"])))
+            if unread is not None:
+                lab.log(name, unread)
+            fields["result"].update(notes(held if kind != "smoke" else {}, limited, unread))
         fields["ended_at"] = lab.stamp()
         if status in ("done", "stopped"):
             # What became of the runs file is the end of the job's last line, so a file that was
@@ -1377,11 +1385,12 @@ def call_limit(rows: list[dict[str, Any]] | None) -> str | None:
     return said if isinstance(said, str) else None
 
 
-def notes(held: dict[str, Any], limited: str | None) -> dict[str, str]:
+def notes(held: dict[str, Any], limited: str | None, unread: str | None = None) -> dict[str, str]:
     """What a finished job's result says beside itself, in the words layer's own sentences:
-    `call_limit`, that a conversation was stopped at the limit on its model calls, and
+    `call_limit`, that a conversation was stopped at the limit on its model calls,
+    `rule_unread`, that a rule on a tool could not be read (`_ended.unread_rules`), and
     `any_answer`, that the runs of `held` were made while any answer at all was a success."""
-    said = {"call_limit": limited} if limited is not None else {}
+    said = {name: one for name, one in (("call_limit", limited), ("rule_unread", unread)) if one is not None}
     if any(isinstance(run, dict) and run.get("any_answer") is True for run in held.get("runs") or []):
         said["any_answer"] = importlib.import_module("poisson_labs.words").ANY_ANSWER
     return said

@@ -6,6 +6,8 @@
     pinned_date    the one date its conversations ran on
     repos          where each other repository the setup declares stood: `{commit, tree}` by its
                    name, for each that is here and is a checkout
+    rules          the digest of the rules its conversations were scored with (`_scoring.py`), left
+                   out for a judge's file that changed while it ran
     repeats        for each conversation asked of the run, by its id, how many repeats finished in
                    its emptiest cell: the cells are every combination of the other axes' values
     agent_version  which agent ran: `{digest, identity, measured_with, declared, at_commit}`, or
@@ -26,8 +28,9 @@ import itertools
 import json
 import shutil
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +39,7 @@ from poisson_labs.runs import _identity as identities
 from poisson_labs.runs import _sources as sources
 
 from . import _files as files
+from . import _scoring as scoring
 from . import _setup as setups
 from . import _tools as tools
 from . import _wire as wire
@@ -61,6 +65,8 @@ class Start:
     commit: dict[str, Any] | None
     said: dict[str, Any]
     version: Version
+    #: The rules it is scored with, read again as it ends.
+    rules: Callable[[], str | None] = lambda: None
 
 
 def at_start(folder: Path, setup_file: Path, *, exported: str | None, pinned: str | None, job: Path, side: str, spec: Path,
@@ -77,11 +83,12 @@ def at_start(folder: Path, setup_file: Path, *, exported: str | None, pinned: st
     else:
         commit = tools.commit(folder)
         tree = tools.tree_digest(folder) if commit is not None else None
-    said = {"tree": tree, "setup_sha256": identities.file_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder),
+    rules = partial(scoring.digest, folder, setup_file, commit=exported, export=export if exported is not None else None)
+    said = {"rules": rules(), "tree": tree, "setup_sha256": identities.file_digest(setup_file), "pinned_date": pinned, "repos": other_repos(folder),
             "any_answer": any_answer(setup_file) or None}
     version = Version.at_start(folder, setup_file, commit=commit, export=export if exported is not None else None, model=model, spec=spec,
                                watch=job / f"{WATCH}{side}")
-    return Start(commit, {key: value for key, value in said.items() if value is not None}, version)
+    return Start(commit, {key: value for key, value in said.items() if value is not None}, version, rules)
 
 
 def any_answer(setup_file: Path) -> bool:
@@ -285,7 +292,8 @@ def at_end(start: Start, rows: Iterable[Mapping[str, Any]] | None, spec: Path) -
     the run was started on. The agent's files are read again, so no lock is held for it."""
     held = None if rows is None else list(rows)
     counts = repeats(held, spec)
-    return End(start.commit, {**start.said, **({} if counts is None else {"repeats": counts}), **start.version.at_end(held)})
+    said = {key: value for key, value in start.said.items() if key != "rules" or value == start.rules()}
+    return End(start.commit, {**said, **({} if counts is None else {"repeats": counts}), **start.version.at_end(held)})
 
 
 def kept(end: End, *, name: str, role: str, prove_run: str, core_sha256: str | None, arm: Any, spent_usd: str | None) -> dict[str, Any]:

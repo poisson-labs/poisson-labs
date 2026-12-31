@@ -33,6 +33,7 @@ from poisson_labs.runs import _store as stores
 from poisson_labs.server import _files as files
 from poisson_labs.server import _lab as labs
 from poisson_labs.server import _runs as runs
+from poisson_labs.server import _scoring as scoring
 from poisson_labs.server import _tools as tools
 from poisson_labs.server import _wire as wire
 from poisson_labs.server import engines
@@ -612,6 +613,9 @@ def make_plan(lab: labs.Lab, req: Any, slug: str, folder: Path, spec: dict[str, 
         held_back("hosts_unagreed", asked["sentence"], asked["next"], names=asked["names"], hosts=asked["hosts"])
     elif where == "own_cloud":
         held_back("where_not_here")
+    elif (scored := scoring.held_back(lab, folder, baseline, client=req.client)) is not None:
+        # The new side is compared with the baseline, so both are scored one way.
+        held_back(scored["reason"], scored["sentence"], scored["next"], names=scored["names"])
 
     # 6 to 9. Each side's measure, Prove's dry run of each side, its size, and the estimate.
     sides: dict[str, Any] | None = None
