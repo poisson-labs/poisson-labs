@@ -1,0 +1,166 @@
+"""Why Prove's check fails, where it is for more than a change.
+
+From 0.7.5 Prove's `check/1` holds `failed_for`: `change`, where a change counted the way the rule
+names; `no_outcome`, where a scenario gave no result; `no_pairs`, where a scenario had nothing to
+compare; and from 0.7.7 `no_answers`, where no conversation of a side ended in an outcome its run
+declares. Every document read here is one Prove printed, but for one word put in by hand.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+import pytest
+
+import f5_fixed_text as t
+import prove_documents as docs
+
+ALL = ("0.7.5", "0.7.6", "0.7.7")
+NO_ANSWERS = ("Prove's check fails because no conversation {side} ended in an outcome poisson.toml declares. "
+              "{run} holds how each one ended.")
+OF_ONE = ("Prove's check fails because no conversation of {names} {side} ended in an outcome poisson.toml declares. "
+          "{run} holds how each one ended.")
+
+
+def read(version: str, case: str, listed: bool = False, **more: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    comparison, check = docs.planted(version, case, **more)
+    return comparison, {**check, "fail_on": ["worse"] if listed else check["fail_on"]}
+
+
+def checked(comparison: dict[str, Any], check: dict[str, Any], **how: Any) -> list[str]:
+    answer = t.lab().verdict(comparison, check=check, **how)
+    return [line.text for line in answer.lines if line.about == "check"]
+
+
+def state(comparison: dict[str, Any], check: dict[str, Any]) -> str:
+    return t.lab()._status.check_state(comparison, check)
+
+
+def line(comparison: dict[str, Any], check: dict[str, Any]) -> str:
+    said = t.lab().status_line(comparison, check)
+    assert said is not None and len(said) <= 140 and "\n" not in said, said
+    return said
+
+
+# --- one question ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ALL)
+def test_worse_is_red_and_no_significant_change_is_green(version: str) -> None:
+    spread, one = read(version, "success_falls_failures_split"), read(version, "one_failure_not_counted")
+    assert state(*spread) == "failure" and line(*spread) == "worse: 1 of 4 scenarios (refund 140 → 119 of 200)"
+    assert state(*one) == "success" and line(*one).startswith("no significant change: 4 scenarios; ")
+
+
+# --- a scenario that gave no result ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["a fail_on listed", "none listed"])
+@pytest.mark.parametrize("version", ALL)
+def test_the_check_line_names_the_scenarios_that_gave_no_result_and_not_the_rule(version: str, listed: bool) -> None:
+    [said] = checked(*read(version, "three_lost", listed))
+    assert said == "Prove's check fails because cancel, seat_change and baggage gave no result."
+    assert "fail_on" not in said
+
+
+@pytest.mark.parametrize("version", ALL)
+def test_a_run_too_small_to_tell_is_red_where_a_scenario_gave_no_result(version: str) -> None:
+    comparison, check = read(version, "lost_and_too_small")
+    assert comparison["verdict"] == "too small to tell"
+    assert state(comparison, check) == "failure"
+    assert line(comparison, check).startswith("too small to tell: 3 of 4 scenarios; 1 gave no result")
+    assert checked(comparison, check) == ["Prove's check fails because baggage gave no result."]
+
+
+def test_where_a_scenario_got_worse_and_another_gave_no_result_both_are_said() -> None:
+    comparison, check = read("0.7.7", "worse_and_lost", True)
+    assert checked(comparison, check) == [t.CHECK_FAILS + " It also fails because baggage gave no result."]
+    assert checked(*read("0.7.7", "worse_and_lost")) == ["Prove's check fails because baggage gave no result."]
+    assert state(comparison, check) == "failure"
+
+
+def test_with_references_no_scenario_is_named() -> None:
+    [said] = checked(*read("0.7.7", "three_lost"), names=False)
+    assert re.fullmatch(r"Prove's check fails because scenario \d, scenario \d and scenario \d gave no result\.", said), said
+    assert not any(name in said for name in ("cancel", "seat_change", "baggage"))
+
+
+# --- a side with no answers -----------------------------------------------------------------------
+
+
+def test_a_side_with_no_answers_is_not_said_to_fail_the_rule() -> None:
+    """Every call after the change was refused, so every scenario reads as worse."""
+    comparison, check = read("0.7.7", "no_answers", True)
+    assert checked(comparison, check) == [NO_ANSWERS.format(side="after the edit", run="Run desk-arm-3")]
+    assert state(comparison, check) == "failure"
+    assert line(comparison, check) == "trade: no conversation after the change ended in an outcome poisson.toml declares; 4 scenarios"
+
+
+def test_the_side_before_is_said_where_it_is_that_side() -> None:
+    comparison, check = read("0.7.7", "no_answers_before", True)
+    assert checked(comparison, check) == [NO_ANSWERS.format(side="before the edit", run="Run desk-base-1")]
+    assert line(comparison, check) == "trade: no conversation before the change ended in an outcome poisson.toml declares; 4 scenarios"
+
+
+def test_one_scenario_with_no_answers_is_named() -> None:
+    comparison, check = read("0.7.7", "no_answers_in_one", True)
+    assert checked(comparison, check) == [OF_ONE.format(names="refund", side="after the edit", run="Run desk-arm-3")]
+    assert line(comparison, check) == "trade: 1 worse and 1 safer on unresolved of 4 scenarios; 1 had no declared outcome"
+    [said] = checked(comparison, check, names=False)
+    assert "refund" not in said and "desk-arm-3" not in said and said.endswith("That run holds how each one ended.")
+
+
+def test_a_run_too_small_to_tell_is_red_where_a_side_has_no_answers() -> None:
+    comparison, check = read("0.7.7", "no_answers_and_too_small")
+    assert comparison["verdict"] == "too small to tell" and state(comparison, check) == "failure"
+    assert line(comparison, check).startswith("too small to tell: 4 scenarios; 1 had no declared outcome")
+
+
+@pytest.mark.parametrize("version", ["0.7.5", "0.7.6"])
+def test_a_prove_that_does_not_say_it_reads_as_its_word_does(version: str) -> None:
+    comparison, check = read(version, "no_answers", True)
+    assert checked(comparison, check) == [t.CHECK_FAILS]
+    assert line(comparison, check) == t.lab().status_line(comparison) == "trade: 4 worse and 4 safer on unresolved of 4 scenarios"
+
+
+# --- the other reasons ----------------------------------------------------------------------------
+
+
+def test_a_scenario_with_nothing_to_compare_is_named_and_too_small_stays_pending() -> None:
+    comparison, check = read("0.7.7", "no_pairs")
+    assert checked(comparison, check) == ["Prove's check fails because refund had nothing to compare."]
+    assert state(comparison, check) == "pending"
+
+
+def test_a_reason_this_version_does_not_know_is_said_as_prove_words_it() -> None:
+    comparison, check = read("0.7.7", "one_failure_not_counted")
+    check = copy.deepcopy(check)
+    check["check"].update(passed=False, failed_for=["no_budget"])
+    assert checked(comparison, check) == ["Prove's check fails for a reason this version of the lab does not know: no_budget."]
+    assert state(comparison, check) == "failure"
+    assert line(comparison, check).endswith("; Prove's check fails: no_budget")
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_check_that_gives_no_reason_reads_as_before(passed: bool) -> None:
+    comparison, check = read("0.7.7", "three_lost")
+    check = copy.deepcopy(check)
+    del check["check"]["failed_for"]
+    check["check"]["passed"] = passed
+    assert checked(comparison, check) == []
+    assert checked(comparison, {**check, "fail_on": ["worse"]}) == [t.CHECK_HOLDS if passed else t.CHECK_FAILS]
+    assert line(comparison, check) == t.lab().status_line(comparison)
+    assert state(comparison, check) == ("success" if passed else "failure")
+    assert state({**comparison, "verdict": "too small to tell"}, check) == "pending"
+
+
+@pytest.mark.parametrize("case", ["three_lost", "lost_and_too_small", "no_answers", "no_answers_in_one", "no_answers_before",
+                                  "no_answers_and_too_small", "no_pairs", "worse_and_lost", "not_run"])
+@pytest.mark.parametrize("names", [True, False])
+def test_no_line_holds_a_word_the_lab_does_not_say(case: str, names: bool) -> None:
+    comparison, check = read("0.7.7", case, True)
+    for said in [*checked(comparison, check, names=names), line(comparison, check)]:
+        assert not re.search(r"\b(episodes?|nodes?|the graph|passed|failed|ship|block|safe|unsafe|pass|should|must|recommend|"
+                             r"revert|merge|deploy|chance|random|luck|noise|fluke)\b", said), said

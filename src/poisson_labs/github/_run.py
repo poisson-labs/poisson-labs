@@ -913,17 +913,12 @@ class Run:
             self.end(system, Ending("not_paired", "pending", words.status_note("not_paired")))
             return
         report["same"] = tested.get("conversations")
-        line = words.status_line(comparison)
+        line = words.status_line(comparison, check_doc)
         if not line:
             sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else None
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return
-        passed = held_check.get("passed") if isinstance(held_check, dict) else None
-        if comparison.get("verdict") == "too small to tell" or not isinstance(passed, bool):
-            state = "pending"
-        else:
-            state = "success" if passed else "failure"
-        self.end(system, Ending(None, state, line))
+        self.end(system, Ending(None, words._status.check_state(comparison, check_doc), line))
 
 
 def _without_repos(raw: bytes) -> bytes:

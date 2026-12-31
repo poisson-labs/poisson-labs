@@ -669,6 +669,8 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     left_out = _get(comparison, "prove", "left_out") if read_out else None
     fail_on = check.get("fail_on")
     passed = _get(check, "check", "passed")
+    gate = words.gate(check)
+    listed = isinstance(fail_on, list) and bool(fail_on)
     recent = []
     for one in made.listed[:RECENT]:
         word = one.get("verdict")
@@ -682,8 +684,10 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
         "runs": {side: _run_item(_get(comparison, "runs", side)) for side in ("before", "after")},
         "change": {"name": name, "number": words.change_number(name), "label": comparison.get("label"), "files": comparison.get("files")},
         # `fail_on` is the repo's list. With none, Prove's `check/1` holds a word of its own there,
-        # and no rule of anybody's is given.
-        "check": {"fail_on": fail_on, "fails": (not passed) if isinstance(passed, bool) else None} if isinstance(fail_on, list) and fail_on else None,
+        # and no rule of anybody's is given. A check that fails for more than a change, as where a
+        # scenario gave no result, is given with Prove's reasons whether or not one is listed.
+        "check": {"fail_on": fail_on if listed else None, "fails": (not passed) if isinstance(passed, bool) else None,
+                  **({"failed_for": list(gate.reasons)} if gate.reasons else {})} if listed or gate.beyond_the_rule else None,
         "recent": _capped(recent),
     }
     # The document: the comparison as received, then its check as `check` beside it.

@@ -198,7 +198,7 @@ def summary(report: Mapping[str, Any]) -> str:
     ending = report.get("ending") or {}
     comparison = report.get("comparison") or {}
     reason = ending.get("reason")
-    told = verdict(comparison) if reason is None and comparison else None
+    told = verdict(comparison, check=report.get("check") or None) if reason is None and comparison else None
     names = _names_of(comparison) if comparison else []
 
     # --- the first block: the verdict's fixed lines, or the ending's own line and its next step

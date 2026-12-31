@@ -17,6 +17,7 @@ from typing import Any
 from . import _text as text
 from ._clean import clean
 from ._found import Mover, found, join
+from ._gate import gate
 from ._lines import unchanged_without_limit
 from ._numbers import fmt, points_up
 from ._read import count, get, reads
@@ -192,11 +193,25 @@ def _not_run(comparison: Mapping[str, Any]) -> int:
     return count(held) or 0
 
 
-def status_line(comparison: Mapping[str, Any]) -> str | None:
+def check_state(comparison: Mapping[str, Any], check: Any) -> str:
+    """GitHub's state for a comparison with a verdict: `failure` where Prove's check fails and
+    `success` where it does not. `pending` where Prove gave no check, and where the run was too
+    small to tell; but one whose check fails because conversations gave nothing to read, a
+    scenario with no result or a side with no answers, is `failure` whatever the run's size."""
+    held = gate(check)
+    if held.passed is None or (get(comparison, "verdict") == "too small to tell" and not held.no_figures):
+        return "pending"
+    return "success" if held.passed else "failure"
+
+
+def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
     """The line for a comparison (the comparison document, Prove's `diff/1` inside it): Prove's
     word first, how many scenarios moved and on which outcome where it is not the comparison's own,
     the first of them in a bracket, the conversations lost to errors, and how many scenarios were
-    not run. Where nothing moved, or the run was too small to tell, the limit is part of the answer
+    not run. `check` is the comparison's check: where it fails because no conversation of a side
+    ended in a declared outcome, or for a reason this version does not know, the line says so, and
+    where that is every scenario of a side it is said in place of what moved.
+    Where nothing moved, or the run was too small to tell, the limit is part of the answer
     and is said, rounded up as `limit_sentence` gives it, where it is a number; with no limit to state and unchanged
     scenarios that have none, their count is.
 
@@ -221,8 +236,14 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
         return None
     limit = number(held.panel.get("max_mde_unchanged"))
 
+    why = gate(check)
+    if why.whole:
+        k = _not_run(comparison)
+        return (f"{word}: no conversation {' or '.join(why.whole)} the change ended in an outcome poisson.toml declares; "
+                + things(held.scenarios, "scenario", "scenarios") + (f"; {fmt('count', k)} not run" if k else ""))
     lost = sum(one.before + one.after for one in held.lost if not one.gone)
     tail = f"; {fmt('count', len(held.gone))} gave no result" if held.gone else ""
+    tail += f"; {fmt('count', len(why.no_answers))} had no declared outcome" if why.no_answers else ""
     tail += f"; {fmt('count', lost)} {'conversation' if lost == 1 else 'conversations'} lost to errors" if lost else ""
     if word in text.SAYS_ITS_LIMIT:
         without, _ = unchanged_without_limit(held.panel)
@@ -232,6 +253,8 @@ def status_line(comparison: Mapping[str, Any]) -> str | None:
             tail += f"; no limit: {fmt('count', without)} unchanged {'scenario has' if without == 1 else 'scenarios have'} none"
     k = _not_run(comparison)
     tail += (f"; {fmt('count', k)} not run" if k else "") + undeclared
+    if why.not_known:
+        tail += f"; Prove's check fails: {' '.join(clean(why.not_known[0]).split())[:24]}"
     all_ = things(held.scenarios, "scenario", "scenarios")
 
     def named(event: str, cap: int | None) -> str:
