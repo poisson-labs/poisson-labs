@@ -740,7 +740,7 @@ def request_sizes(lab: Any, slug: str, models: Any, made_at: str) -> dict[str, i
 #: would include them, and a comparison made after it would not show them as a change.
 UNCOMMITTED_START = "It runs your working tree, which has uncommitted changes in "
 UNCOMMITTED_LINE = (UNCOMMITTED_START + "{files}: {names}. They become part of the baseline, so a comparison made later will not "
-                    "show them as a change. To take the baseline on the last commit, commit them or set them aside, then plan again.")
+                    "show them as a change. To take the baseline on the last commit, set them aside, then plan again.")
 #: How many changed files the line names before it counts the rest.
 UNCOMMITTED_NAMED = 8
 #: What a comparison's plan says when the working tree still holds the uncommitted edits its

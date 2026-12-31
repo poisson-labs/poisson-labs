@@ -48,6 +48,17 @@ def test_a_baseline_plan_names_the_uncommitted_files(world: Any) -> None:
     assert edit_lines(world.planned(kind="smoke", scenarios=ONE)) == []
 
 
+def test_the_way_to_a_baseline_on_the_last_commit_is_to_set_the_edits_aside(world: Any) -> None:
+    """Committing them puts them on the last commit, and the baseline then holds them all the same."""
+    from poisson_labs import mcp_plan
+
+    edit(world)
+    plan = world.planned(kind="baseline", scenarios=ONE)
+    (said,), (told,) = edit_lines(plan), [one for one in mcp_plan.plan_sentences(plan) if "uncommitted" in one]
+    assert said.endswith("To take the baseline on the last commit, set them aside, then plan again."), said
+    assert told.endswith("to take the baseline on the last commit, they set the changes aside, and the plan is made again."), told
+
+
 def test_the_approve_screen_and_the_plan_tool_say_the_edits(world: Any) -> None:
     from poisson_labs import mcp_plan, setup_cli
 

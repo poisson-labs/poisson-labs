@@ -776,7 +776,7 @@ def _recorded(plan: Mapping[str, Any]) -> bool:
 
 UNCOMMITTED = ("It runs the working tree, which has uncommitted changes in {files}; plan.says names them. They become part of "
                "the baseline, so a comparison made later will not show them as a change. Tell the person before they approve: "
-               "to take the baseline on the last commit, they commit the changes or set them aside, and the plan is made again.")
+               "to take the baseline on the last commit, they set the changes aside, and the plan is made again.")
 SAME_CODE_START = "The baseline ran this same code: "
 #: How a plan's line starts when a coding agent asked for a cap above the setup file's.
 CAP_HELD_START = "The cap asked for, "
