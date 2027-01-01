@@ -84,6 +84,8 @@ NOT_WORSE = "{scenario} is not worse here: {event} {now} of {of}, against the ba
 #: Where Prove marks the scenario worse and does not count it, or the run was too small to tell.
 NOT_CLEARLY_BACK = "{scenario} is not clearly back: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
 STILL_WORSE = "{scenario} is still worse: {event} {now} of {of}, against the baseline's {baseline}. It was {then} of {then_of} in {change}."
+#: After the line of a scenario that got worse, where the change before it left it further from the baseline.
+PART_BACK = "{scenario} was {lower} still in {change}: {event} {then} of {then_of}."
 AN_EARLIER_CHANGE = "an earlier change"
 #: Files edited since the change was measured, after the answer's first line. The reference form
 #: counts them: a file's name is the repo's.
@@ -169,6 +171,8 @@ NOT_ASKED = "Trace was not asked whether they end at different steps; that needs
 #: the one scenario and gave no comparison.
 TRACE_NOT_COMPARED = "Trace could not compare where this scenario's conversations end on the two sides."
 TRACE_DIFFERENT = "Trace: where they end is different; runs die {direction} in the change than in the baseline (log-rank, p = {p})."
+TRACE_DIFFERENT_LEVEL = ("Trace: where they end is different; the baseline has as many failures as Trace expected, so the counts do not say which way "
+                         "(log-rank, p = {p}).")
 TRACE_NO_DIFFERENCE = "Trace: no significant difference in where they end (p = {p}); it could not have detected a hazard ratio below {hr}."
 TRACE_TOO_SMALL = "Trace: too small to tell where they end; it could not have detected a hazard ratio below {hr}, and {asked} was asked for."
 #: The same for a comparison that says what decided it (`comparison.decided_by`): Trace's test did, or

@@ -347,7 +347,7 @@ def test_a_row_with_two_counts_and_no_verdict_says_the_lab_does_not_call_it(real
         assert "no significant change" in said and "The lab does not call a change it cannot tell from chance." in said, said
         assert "Before · the baseline" in said and "After · this change" in said, said
     head = d.words(d.part(page, "every-conversation").locator(".sh").inner_text())
-    assert "pale where it resolved, orange where it did not, hollow where it was not run" in head, head
+    assert "pale where it resolved, orange where it did not, grey where it ended in an error, hollow where it was not run" in head, head
     # The words are the squares' own colours: a resolved square is not drawn in the colour of one that did not resolve.
     cells = page.locator(f'[data-piece="every-conversation"] tr[data-row="{quiet[0]["config"]["scenario"]}"] [data-cell]')
     colours = {cells.nth(i).get_attribute("data-outcome"): d.colour(cells.nth(i), "background-color") for i in range(cells.count())}

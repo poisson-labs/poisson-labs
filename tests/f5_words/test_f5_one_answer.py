@@ -304,6 +304,91 @@ def test_a_scenario_is_back_where_it_is_nearer_to_the_baseline_than_to_the_chang
     assert back(held, broke((base, then))) == f"refund {said}"
 
 
+def step(n: int, now: int, *, base: int = 109, word: str = "no significant change") -> dict[str, Any]:
+    """Change `n`, in which `now` of `refund`'s 182 conversations resolved and nothing is marked."""
+    held = quiet(f"desk-compare-{n}")
+    lay(held, "resolved", "refund", base, now)
+    return say(held, word)
+
+
+BACK_FROM_1 = "refund is back: resolved 109 of 182, as many as the baseline. It was 79 of 182 in change #1."
+
+
+def test_a_scenario_mended_in_two_steps_is_back_from_the_change_that_broke_it() -> None:
+    """79 of 182 in change 1, 85 in change 2, which is not clearly back, and all of them in change 3."""
+    assert lines(t.lab().change(step(2, 85), earlier=[broke()]), "again") == [
+        "refund is not clearly back: resolved 85 of 182, against the baseline's 109. It was 79 of 182 in change #1."]
+    assert lines(t.lab().change(step(3, 109), earlier=[step(2, 85), broke()]), "again") == [BACK_FROM_1]
+
+
+def test_a_change_too_small_to_tell_does_not_answer_for_a_scenario() -> None:
+    small = step(2, 109, word="too small to tell")
+    assert lines(t.lab().change(step(3, 109), earlier=[small, broke()]), "again") == [BACK_FROM_1]
+
+
+def test_a_scenario_still_halfway_is_said_against_the_change_that_broke_it() -> None:
+    assert lines(t.lab().change(step(4, 86), earlier=[step(3, 85), step(2, 84), broke()]), "again") == [
+        "refund is not clearly back: resolved 86 of 182, against the baseline's 109. It was 79 of 182 in change #1."]
+
+
+@pytest.mark.parametrize("steps", [[109], [100], [109, 85], [85, 109]], ids=str)
+def test_a_scenario_that_was_back_before_is_not_said_to_be_back_again(steps: list[int]) -> None:
+    """`steps` are the changes since it broke, newest first. In one of them it was back."""
+    since = [step(len(steps) + 1 - n, now) for n, now in enumerate(steps)]
+    assert lines(t.lab().change(step(len(steps) + 2, 109), earlier=[*since, broke()]), "again") == []
+
+
+def read_back(comparison: dict[str, Any], *earlier: dict[str, Any]) -> list[str]:
+    """The changes that are asked for, newest first, to say whether a scenario is back."""
+    from poisson_labs import reads
+
+    asked: list[str] = []
+    held = {one["name"]: one for one in earlier}
+
+    def read(name: str) -> dict[str, Any]:
+        asked.append(name)
+        return held[name]
+
+    listed = [{"name": one["name"], "verdict": one["verdict"]} for one in (comparison, *earlier)]
+    assert list(reads.earlier_changes(comparison, listed, read)) == [held[name] for name in asked]
+    return [name.rpartition("-")[2] for name in asked]
+
+
+def test_the_change_behind_a_halfway_one_is_asked_for_and_none_behind_one_that_says() -> None:
+    assert read_back(step(4, 109), step(3, 85), step(2, 84), broke()) == ["3", "2", "1"]
+    assert read_back(step(4, 109), step(3, 109), step(2, 84), broke()) == ["3"], "as good as the baseline there"
+    assert read_back(step(3, 109), step(2, 85)) == [], "no change made anything worse"
+
+
+def fell_to(n: int, now: int) -> dict[str, Any]:
+    """Change `n`, which left `now` of `refund`'s 182 conversations resolved and is counted worse."""
+    held = quiet(f"desk-compare-{n}")
+    lay(held, "resolved", "refund", 109, now, "worse", counts=True)
+    return say(held, "worse")
+
+
+def test_a_scenario_that_is_worse_and_was_worse_still_says_what_it_was() -> None:
+    """After half a repair the counts against the baseline are a fall."""
+    said = lines(t.lab().change(fell_to(2, 60), earlier=[fell_to(1, 0)]), "verdict", "moved", "part_back", "again")
+    assert said == ["1 of 4 scenarios got worse: refund", "refund: resolved fell from 109 of 182 to 60 of 182. How sure: fairly sure.",
+                    "refund was lower still in change #1: resolved 0 of 182."]
+
+
+@pytest.mark.parametrize("before", [[fell_to(1, 60)], [fell_to(1, 80)], [step(1, 109)], [step(2, 109), fell_to(1, 0)], []],
+                         ids=["the same", "nearer", "not worse", "back between", "none"])
+def test_a_scenario_that_was_no_further_from_the_baseline_says_nothing_of_it(before: list[dict[str, Any]]) -> None:
+    assert lines(t.lab().change(fell_to(3, 60), earlier=before), "part_back") == []
+
+
+def test_after_a_worse_change_only_the_newest_that_ran_the_scenario_is_asked_for() -> None:
+    assert read_back(fell_to(4, 60), fell_to(3, 0), fell_to(2, 0), broke()) == ["3"]
+    elsewhere = fell_to(3, 0)
+    for cells in elsewhere["prove"]["by_event"].values():
+        cells["cells"] = [cell for cell in cells["cells"] if cell["config"]["scenario"] != "refund"]
+    assert read_back(fell_to(4, 60), elsewhere, fell_to(2, 0), broke()) == ["3", "2"], "it did not run there"
+    assert read_back(fell_to(2, 60), step(1, 109)) == [], "no change before it made anything worse"
+
+
 def test_conversations_lost_to_errors_count_against_a_scenario() -> None:
     """83 of 182 resolved and 40 gave no result, against 109 before and 79 in the change that broke
     it. Of the conversations that both sides have, 83 of 142 resolved, more than the baseline's 69."""

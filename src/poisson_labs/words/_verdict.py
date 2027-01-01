@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from . import _text as text
-from ._again import again
+from ._again import again, part_back
 from ._again import lines as again_lines
 from ._clean import clean, slot
 from ._found import OF_A_CHANGE, OF_AN_EDIT, Found, facts, few, found, lines_of, with_limit
@@ -249,6 +249,7 @@ def change(
     after = f' after "{slot(label)}"' if label and names else ""
     lines = again_lines(again(comparison, earlier), write)
     lines += lines_of(word, prove, held, write, sides, names=names, than=after, cap=MOVED_CAP)
+    lines += part_back(comparison, earlier, write).values()
     if since and lines:
         lines[0] = dataclasses.replace(lines[0], text=since_line(lines[0].text, since, names))
     # What was not compared stands with what was found, so the one is never read without the other.

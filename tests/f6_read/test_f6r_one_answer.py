@@ -97,6 +97,15 @@ def test_a_scenario_that_is_back_is_named(tmp_path: Path) -> None:
     assert list(named(asked(tmp_path, say(before, "worse"), quiet())).values()) == ["refund"]
 
 
+def test_a_scenario_mended_in_two_steps_is_back(tmp_path: Path) -> None:
+    broke, half = quiet("desk-compare-1"), quiet("desk-compare-2")
+    lay(broke, "resolved", "refund", 109, 79, "worse", counts=True)
+    lay(half, "resolved", "refund", 109, 85)
+    doc = asked(tmp_path, say(broke, "worse"), half, quiet("desk-compare-3"))
+    assert "is back: resolved 109 of 182, as many as the baseline. It was 79 of 182 in change #1." in s.answer_text(doc["answer"])
+    assert list(named(doc).values()) == ["refund"]
+
+
 # --- what the list says of each scenario ------------------------------------------------------------
 
 
@@ -132,9 +141,14 @@ def test_the_list_gives_the_counts_the_answer_gives(tmp_path: Path) -> None:
     assert moves(doc)["refund"][0] == {"verdict": "safer", "outcome": "resolved", "before": {"events": 69, "n": 142}, "after": {"events": 83, "n": 142}}
 
 
-def test_where_the_items_say_it_already_nothing_is_said_twice(tmp_path: Path) -> None:
+def test_the_list_says_what_is_counted_where_the_items_own_words_say_the_same(tmp_path: Path) -> None:
     """One mark, which is counted, on the outcome of the list, and the item's counts are the answer's."""
     held = quiet()
     lay(held, "resolved", "refund", 109, 60, "worse", counts=True)
-    items = asked(tmp_path, say(held, "worse"))["lists"]["scenarios"]["items"]
-    assert not any("counted" in one for one in items)
+    assert moves(asked(tmp_path, say(held, "worse"))) == {
+        "refund": [{"verdict": "worse", "outcome": "resolved", "before": {"events": 109, "n": 182}, "after": {"events": 60, "n": 182}}],
+        "cancel": [], "seat_change": [], "baggage": []}
+
+
+def test_the_list_says_that_nothing_is_counted_where_nothing_moved(tmp_path: Path) -> None:
+    assert moves(asked(tmp_path, quiet())) == {"refund": [], "cancel": [], "seat_change": [], "baggage": []}

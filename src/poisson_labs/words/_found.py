@@ -12,7 +12,7 @@ conversations of one seed that gave an outcome on both sides. So the figures sai
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from . import _text as text
@@ -102,7 +102,8 @@ class Found:
     said. `moves` holds each scenario's moves that count, the comparison's own outcome
     first and then the others in Prove's order. `unclear` are the scenarios with a move on that
     outcome that does not count, and no other. `lost` are the scenarios with conversations that
-    gave no outcome."""
+    gave no outcome. A comparison of `app_error` alone, which is no outcome the setup declares, has no
+    `event`: where a scenario moved on it, the figures are of `app_error`."""
 
     event: str | None
     panel: Mapping[str, Any]
@@ -169,6 +170,7 @@ def found(prove: Any) -> Found:
     ordered = ([] if event is None else [(event, panel)]) + [(name, one) for name, one in panels_of(prove).items() if name != event]
     # Runs that declare no outcome a success or a failure are compared on each, and none leads.
     declared = any(get(one, "kind") in ("success", "failure") for _, one in ordered)
+    leads = text.APP_ERROR if event is None else event
     held: dict[str, list[Mover]] = {}
     unclear: list[Mover] = []
     for name, one in ordered:
@@ -181,13 +183,15 @@ def found(prove: Any) -> Found:
                 # An outcome that is neither a success nor a failure tells nothing got worse.
                 if name == event or mover.way in _KINDED or not declared:
                     held.setdefault(scenario, []).append(mover)
-            elif name == event and went(cell) is not None:
+            elif name == leads and went(cell) is not None:
                 unclear.append(mover)
     order = list(dict.fromkeys(scenario_of(cell) for _, one in ordered for cell in cells_of(one)))
     moves = {scenario: tuple(held[scenario]) for scenario in order if scenario in held}
+    if event is None and moves:
+        panel = panels_of(prove)[leads]
     none_shared = tuple(scenario_of(cell) or "" for cell in cells_of(panel) if apart(cell))
     return Found(event=event, panel=panel, compared=len(cells_of(panel)) - len(none_shared), moves=moves,
-                 unclear=tuple(one for one in unclear if one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared,
+                 unclear=tuple(one for one in unclear if (moves or event is not None) and one.scenario not in moves), lost=tuple(_lost(prove)), apart=none_shared,
                  events=tuple(name for name, _ in ordered))
 
 
@@ -313,11 +317,11 @@ def unclear_lines(held: Found, write: Names) -> list[str]:
     """The scenarios whose move Prove marks and does not count, a line for each way. The outcome
     `also` fell, or rose, where a move on it that counts went the same way."""
     out = []
-    told = {went(one.cell) for one in held.told if one.event == held.event}
     for way in dict.fromkeys(one.way for one in held.unclear):
         mine = [one for one in held.unclear if one.way == way]
-        verb = went(mine[0].cell)
-        out.append(text.UNCLEAR.format(event=write.outcome(str(held.event)), also="also " if verb in told else "", verb=verb, names=_named(mine, write), way=way))
+        event, verb = mine[0].event, went(mine[0].cell)
+        told = {went(one.cell) for one in held.told if one.event == event}
+        out.append(text.UNCLEAR.format(event=write.outcome(event), also="also " if verb in told else "", verb=verb, names=_named(mine, write), way=way))
     return out
 
 
@@ -334,9 +338,6 @@ def lines_of(word: str, prove: Any, held: Found, write: Names, sides: Sides, *, 
     Where nothing got worse, the scenarios with no result come first. The limit is not here: each
     answer places it."""
     lines: list[Line] = []
-    if held.event is None:
-        # Only `app_error` is compared: the line on what is declared says that nothing is counted.
-        held = replace(held, moves={})
 
     def add(said: str | None, about: str) -> None:
         if said is not None:
@@ -355,7 +356,7 @@ def lines_of(word: str, prove: Any, held: Found, write: Names, sides: Sides, *, 
     if worse:
         add(gone_line(held, write, sides), "gone")
     if first is None or word not in text.NAMES_ITS_EVENT:
-        add(undeclared_line(prove, write), "no_success")
+        add(undeclared_line(prove, write, moved=bool(held.moves)), "no_success")
     movers = held.movers
     shown = {one.scenario for one in movers[:cap]}
     for one in held.told:
