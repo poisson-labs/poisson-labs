@@ -93,14 +93,15 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     classes as `openai.Client`, `openai.AsyncClient`, `anthropic.Client` and
     `anthropic.AsyncClient`, and to any of them under the name the file imports it by, at its
     top or inside a function, whose `base_url` keyword is not the address a run gives it
-    (`address_word`) or which is built with `**` arguments and no `base_url` of its own, as
+    (`Scopes.address`) or which is built with `**` arguments and no `base_url` of its own, as
     `(<path from the folder>:<line>, why, variable)`, the line its address is read at, in the
     order met. Python files are parsed with `ast` and nothing is run; hidden folders, caches,
     virtual environments and packages are skipped, a file that does not parse is skipped, and
     at most `LOOK_LIMIT` files are parsed."""
     import ast
 
-    from poisson_labs.setup._python import client_address, file_names
+    from poisson_labs.setup._python import file_names
+    from poisson_labs.setup._scopes import Scopes, client_address
 
     root = Path(os.path.abspath(folder))
     found: list[tuple[str, str, str]] = []
@@ -120,13 +121,11 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
             except (OSError, ValueError, SyntaxError, RecursionError):
                 continue
             rel = path.relative_to(root).as_posix()
-            names = file_names(tree, nested=True)
+            dotted, scopes = file_names(tree, nested=True), Scopes(tree)
             here: list[tuple[int, str, str]] = []
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                variable = _client_variable(node.func, names[0])
-                why, line = client_address(node, variable, *names) if variable else (None, None)
+            for node, place in scopes.calls:
+                variable = _client_variable(node.func, dotted)
+                why, line = client_address(node, variable, scopes, place) if variable else (None, None)
                 if why is not None and line is not None and variable is not None:
                     here.append((line, why, variable))
             found.extend((f"{rel}:{line}", why, variable) for line, why, variable in sorted(here))

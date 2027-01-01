@@ -38,6 +38,12 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
+from ._scopes import ADDRESS_WORDS, ENV_GETS, Bind, Scopes, client_address
+from ._scopes import dotted_parts as _dotted
+from ._scopes import keyword as _keyword
+from ._scopes import string as _string
+from ._scopes import unpacks as _unpacks
+
 #: The table of client shapes. `client` is the class a module builds a client from, under every
 #: name its package exports it by (`openai.Client` is `openai.OpenAI`); `calls` the
 #: method paths on it that start one conversation; `runner` and `agent` the Agents SDK's;
@@ -94,7 +100,7 @@ SDK = BY_SHAPE["openai_agents"]
 class Client:
     """A model client a module builds at its top, or a function for its own calls. `why` is `None` when the client takes
     its address from the variable a run sets to the gateway, else the word that says why not
-    (`address_word`); `address_line` is the line its address is read at, and `variable` the
+    (`ADDRESS_WORDS`); `address_line` is the line its address is read at, and `variable` the
     variable it should read."""
 
     var: str
@@ -319,102 +325,17 @@ def path_name(rel: str) -> str:
     return ".".join(parts)
 
 
-def _dotted(node: ast.AST) -> list[str] | None:
-    """`a.b.c` as `["a", "b", "c"]`, for names and attributes only."""
-    out: list[str] = []
-    while isinstance(node, ast.Attribute):
-        out.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        out.append(node.id)
-        return out[::-1]
-    return None
-
-
-def _keyword(call: ast.Call, name: str | None) -> ast.keyword | None:
-    if name is None:
-        return None
-    return next((k for k in call.keywords if k.arg == name), None)
-
-
-def _string(node: ast.AST | None) -> str | None:
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
-
-
 def _names(node: ast.AST | None) -> list[str]:
     if isinstance(node, (ast.List, ast.Tuple)):
         return [e.id for e in node.elts if isinstance(e, ast.Name)]
     return []
 
 
-#: The calls that read one environment variable, by their full dotted names.
-ENV_GETS = ("os.getenv", "os.environ.get")
-#: Why a client's address keeps it from being recorded, in the order one is named before another.
-ADDRESS_WORDS = ("fixed_address", "unset_address")
-
-
-def address_word(value: ast.AST | None, variable: str, dotted: Callable[[ast.AST], str | None],
-                 bound: Callable[[str], ast.AST | None]) -> str | None:
-    """Whether a client given `value` as its address argument calls the address a run gives it.
-
-    A run sets one variable to the gateway's address (`variable`: `OPENAI_BASE_URL` for the
-    OpenAI client, `ANTHROPIC_BASE_URL` for the Anthropic client). The answer is `None` when the
-    client reads it: no argument, `None`, or a bare read of that variable (`os.environ[...]`,
-    `os.environ.get(...)`, `os.getenv(...)`), with or without a fallback after it, since a
-    fallback is never what runs once the variable is set. Otherwise it is `"fixed_address"`
-    for an address written in the code (a text, or a name bound to one), and `"unset_address"`
-    for anything else: another variable, a fallback that comes first, an attribute, a call, a
-    formatted text. The run does not set those, so the client would call wherever they say.
-    `dotted` gives a name's full dotted name through the file's imports; `bound` the value a
-    name is bound to at the file's top, or `None`."""
-    if isinstance(value, ast.Name):
-        held = bound(value.id)
-        if held is None or isinstance(held, ast.Name):
-            return "unset_address"
-        value = held
-    if value is None or (isinstance(value, ast.Constant) and value.value is None):
-        return None
-    if _string(value) is not None:
-        return "fixed_address"
-    first = value.values[0] if isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or) else value
-    return None if _reads_variable(first, variable, dotted) else "unset_address"
-
-
-def _reads_variable(node: ast.AST, variable: str, dotted: Callable[[ast.AST], str | None]) -> bool:
-    if isinstance(node, ast.Subscript):
-        return dotted(node.value) == "os.environ" and _string(node.slice) == variable
-    if isinstance(node, ast.Call) and node.args and dotted(node.func) in ENV_GETS:
-        return _string(node.args[0]) == variable
-    return False
-
-
-def _unpacks(call: ast.Call) -> ast.keyword | None:
-    """The first `**` argument of a call, whose keys are not read."""
-    return next((k for k in call.keywords if k.arg is None), None)
-
-
-def client_address(call: ast.Call, variable: str, dotted: Callable[[ast.AST], str | None],
-                   bound: Callable[[str], ast.AST | None], address: str = "base_url") -> tuple[str | None, int | None]:
-    """Whether a client built by `call` calls the address a run gives it, and the line that
-    says so: `address_word` of its `address` argument, at that argument's line. A client built
-    with `**` arguments and no `address` argument of its own may be given any address by them,
-    so it is `"unset_address"`, at the line of what is unpacked. `(None, None)` for a client
-    given neither."""
-    given = _keyword(call, address)
-    if given is not None:
-        return address_word(given.value, variable, dotted, bound), given.value.lineno
-    unpacked = _unpacks(call)
-    if unpacked is not None:
-        return "unset_address", unpacked.value.lineno
-    return None, None
-
-
-def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
-    """For a parsed file: a node's full dotted name through the file's own imports, and the
-    value a name is last bound to at the file's top. With `nested`, an import made inside a
-    function or a class names what it imports too, where the file's top imports no such name."""
+def file_names(tree: ast.Module, nested: bool = False) -> Callable[[ast.AST], str | None]:
+    """For a parsed file: a node's full dotted name through the file's own imports. With `nested`,
+    an import made inside a function or a class names what it imports too, where the file's top
+    imports no such name."""
     imports: dict[str, str] = {}
-    values: dict[str, ast.AST] = {}
     for node in tree.body:
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -422,10 +343,6 @@ def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AS
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             for alias in node.names:
                 imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if len(targets) == 1 and isinstance(targets[0], ast.Name):
-                values[targets[0].id] = node.value
     if nested:
         top = set(map(id, tree.body))
         for node in ast.walk(tree):
@@ -444,7 +361,7 @@ def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AS
             return None
         return ".".join([imports.get(parts[0], parts[0]), *parts[1:]])
 
-    return dotted, values.get
+    return dotted
 
 
 class _File:
@@ -461,6 +378,7 @@ class _File:
         self.env_names: list[str] = []
         self.binds: list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.NamedExpr] = []
         self._owned: dict[int, list[ast.AST]] = {}
+        self._scopes: Scopes | None = None
         for node in ast.walk(self.tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
                 self.binds.append(node)
@@ -476,6 +394,13 @@ class _File:
             elif isinstance(node, ast.Subscript) and _dotted(node.value) == ["os", "environ"]:
                 name = _string(node.slice)
                 self.env_names += [name] if name is not None else []
+
+    @property
+    def scopes(self) -> Scopes:
+        """What each name of the file is bound to where it is used, read when it is first asked for."""
+        if self._scopes is None:
+            self._scopes = Scopes(self.tree)
+        return self._scopes
 
     def own(self, node: ast.AST) -> list[ast.AST]:
         """The nodes of a function's body, without those of the functions and classes inside it."""
@@ -814,33 +739,19 @@ class _Reader:
         source, attr = module.imports.get(parts[0], (parts[0], None))
         return ".".join([source, *([attr] if attr is not None else []), *parts[1:]])
 
-    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int, local: Local | None = None) -> Client:
+    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int) -> Client:
         """A client built by `call`, with whether its address is the one a run gives it
-        (`address_word`, on the variable of its row of the table of shapes)."""
-        variable = BY_SHAPE[shape]["address_env"]
-        why, at = client_address(call, variable, *self._names(module, local), address=BY_SHAPE[shape]["address"])
+        (`Scopes.address`, on the variable of its row of the table of shapes)."""
+        variable, scopes = BY_SHAPE[shape]["address_env"], self.files[module.rel].scopes
+
+        def imported(bind: Bind) -> str | None:
+            """The address a name holds at the top of the repo's module it is imported from."""
+            other = self.module(self.import_target(module, bind.node)) if isinstance(bind.node, ast.ImportFrom) else None
+            held = self.files[other.rel].scopes if other is not None else None
+            return held.address(ast.Name(id=bind.name or ""), variable, held.end) if held is not None else "unset_address"
+
+        why, at = client_address(call, variable, scopes, scopes.places[id(call)], imported, BY_SHAPE[shape]["address"])
         return Client(var, shape, line, why, module.rel, at if at is not None else line, variable)
-
-    def _names(self, module: Module, local: Local | None = None) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
-        """A module's dotted names through its imports, and the value a name is bound to at its
-        top, or at the top of the repo's module it is imported from. In a function, what the
-        function imports is imported, and a name it binds itself is bound to nothing."""
-        dotted, own = file_names(module.tree)
-        if local is not None and local.imports:
-            def dotted(node: ast.AST) -> str | None:
-                return self._full(module, node)
-
-        def bound(name: str) -> ast.AST | None:
-            if local is not None and name in local.values:
-                return None
-            value = own(name)
-            held = module.imports.get(name)
-            if value is None and held is not None and held[1] is not None:
-                other = self.module(held[0])
-                value = file_names(other.tree)[1](held[1]) if other is not None else None
-            return value
-
-        return dotted, bound
 
     @staticmethod
     def _value(module: Module, node: ast.expr) -> tuple[str, list[tuple[str, int]]] | None:
@@ -964,7 +875,7 @@ class _Reader:
         made = [root] if isinstance(root, ast.Call) else local.values.get(name, [])
         shapes = [self.client_shape(module, one) if isinstance(one, ast.Call) else None for one in made]
         if shapes and shapes[0] is not None and len(set(shapes)) == 1:
-            clients = [self._client(module, name, one, shapes[0], one.lineno, local) for one in made if isinstance(one, ast.Call)]
+            clients = [self._client(module, name, one, shapes[0], one.lineno) for one in made if isinstance(one, ast.Call)]
             return min(clients, key=lambda one: ADDRESS_WORDS.index(one.why) if one.why is not None else len(ADDRESS_WORDS))
         return self.client_named(module, name) if name else None
 
