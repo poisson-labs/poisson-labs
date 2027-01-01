@@ -18,38 +18,9 @@ from typing import Any
 NAME = "poisson-labs"
 
 
-#: The most Python files the recorder's own look parses.
+#: The most Python files the recorder's own look takes.
 LOOK_LIMIT = 2_000
 _SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages", "venv", "env"})
-#: The clients the recorder's own look knows by their own names, wherever they are imported
-#: from, each with the variable a run sets to the gateway: the OpenAI and Anthropic clients, and
-#: the Agents SDK's provider, which builds an OpenAI client.
-_CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL", "OpenAIProvider": "OPENAI_BASE_URL",
-            "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
-
-
-def _client_variable(func: Any, scopes: Any, place: Any) -> str | None:
-    """The variable a run sets for the client a call builds, or `None` when the call builds no
-    client the look knows. The called name is read through the imports that hold at `place`, in
-    the function it stands in first, so a client
-    imported under another name is the client it is, and the names a package also exports its
-    client by (`openai.Client`, `anthropic.AsyncClient`) are that package's client and no other
-    package's `Client`. A name the imports do not explain is matched as written."""
-    import ast
-
-    from poisson_labs.setup._python import SHAPES
-
-    full = scopes.full(func, place)
-    if isinstance(full, str) and "." in full:
-        module, _, name = full.rpartition(".")
-        for row in SHAPES:
-            if "client" in row and module.split(".")[0] == row["module"] and name in row["client"]:
-                return str(row["address_env"])
-        if name in _CLIENTS:
-            return _CLIENTS[name]
-        return None
-    called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-    return _CLIENTS.get(called) if isinstance(called, str) else None
 
 
 def _read(folder: str | os.PathLike[str]) -> dict[str, Any]:
@@ -90,47 +61,40 @@ def _read_with_variable(folder: str | os.PathLike[str]) -> tuple[dict[str, Any],
 def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     """The recorder's own look over the whole folder, for every client the setup read does not
     follow (one built inside a function, passed straight to another call, or given to the Agents
-    SDK as its default client or provider): every call to `OpenAI`, `AsyncOpenAI`,
-    `OpenAIProvider`, `Anthropic` or `AsyncAnthropic` (a bare name or an attribute), to the same
-    classes as `openai.Client`, `openai.AsyncClient`, `anthropic.Client` and
-    `anthropic.AsyncClient`, and to any of them under the name the file imports it by, at its
-    top or inside a function, whose `base_url` keyword is not the address a run gives it
-    (`Scopes.address`) or which is built with `**` arguments and no `base_url` of its own, as
-    `(<path from the folder>:<line>, why, variable)`, the line its address is read at, in the
-    order met. Python files are parsed with `ast` and nothing is run; hidden folders, caches,
-    virtual environments and packages are skipped, a file that does not parse is skipped, and
-    at most `LOOK_LIMIT` files are parsed."""
+    SDK as its default client or provider): every OpenAI and Anthropic client and every
+    `OpenAIProvider`, under any name the code reaches it by, whose address is not the one a run
+    gives it (`poisson_labs.tape._clients`), as `(<path from the
+    folder>:<line>, why, variable)`, the line its address is read at, in the order met. The
+    Python files that can reach a client are parsed with `ast` and nothing is run; hidden folders,
+    caches, virtual environments and packages are skipped, a file that does not parse is skipped, and at
+    most `LOOK_LIMIT` files are looked at."""
     import ast
 
-    from poisson_labs.setup._scopes import Scopes, client_address
+    from ._clients import Clients, near
 
     root = Path(os.path.abspath(folder))
-    found: list[tuple[str, str, str]] = []
-    parsed = 0
+    texts: dict[str, str] = {}
+    met = 0
     for top, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIPPED
                          and not os.path.exists(os.path.join(top, d, "pyvenv.cfg")))
         for name in sorted(files):
-            if not name.endswith(".py"):
+            if not name.endswith(".py") or met >= LOOK_LIMIT:
                 continue
-            if parsed >= LOOK_LIMIT:
-                return found
-            parsed += 1
+            met += 1
             path = Path(top) / name
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, SyntaxError, RecursionError):
+                texts[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
                 continue
-            rel = path.relative_to(root).as_posix()
-            scopes = Scopes(tree)
-            here: list[tuple[int, str, str]] = []
-            for node, place in scopes.calls:
-                variable = _client_variable(node.func, scopes, place)
-                why, line = client_address(node, variable, scopes, place) if variable else (None, None)
-                if why is not None and line is not None and variable is not None:
-                    here.append((line, why, variable))
-            found.extend((f"{rel}:{line}", why, variable) for line, why, variable in sorted(here))
-    return found
+    trees: dict[str, ast.Module] = {}
+    for rel in near(texts):
+        try:
+            trees[rel] = ast.parse(texts[rel])
+        except (ValueError, SyntaxError, RecursionError):
+            continue
+    clients = Clients(trees)
+    return list(dict.fromkeys((f"{one.rel}:{one.line}", one.why, one.variable) for rel in trees for one in clients.found(rel)))
 
 
 def _fixed_clients(folder: str | os.PathLike[str]) -> list[str]:
