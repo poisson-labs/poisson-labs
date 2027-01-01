@@ -1224,8 +1224,10 @@ class _Host:
                 and demos.as_laid(folder, found) and demos.drop_compiled(folder))
 
     def edit(self, folder: Path) -> dict[str, Any] | None:
-        """The demo's edit, when the folder holds it: its label and its file."""
+        """The demo's edit, when the folder holds it: its label and its file. `Unread` when the
+        server was asked and gave no answer: that says nothing of the edit."""
         from poisson_labs import demo as demos
+        from poisson_labs import demo_story as story
 
         if self.look.kept is not None:
             # The folder is at hand, and its own record says whether the edit was made: what
@@ -1234,8 +1236,7 @@ class _Host:
             if found is not None and held.get("change_applied_at") and demos.side_of(folder, found) == "change":
                 return {"label": found.label, "file": found.file}
             return None
-        shown = self.lab.get(f"/systems/{self.name}")
-        said = (shown.body.get("demo") or {}) if shown.ok and isinstance(shown.body, dict) else {}
+        said = story.answered(self.lab.get(f"/systems/{self.name}")).get("demo") or {}
         return said["edited"] if isinstance(said.get("edited"), dict) else None
 
     def can_edit(self, folder: Path) -> bool:
