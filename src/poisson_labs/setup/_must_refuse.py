@@ -213,9 +213,43 @@ def begun(text: str, ids: Sequence[str]) -> str | None:
     new = [one for one in ids if one not in known]
     if not new:
         return text
+    replies, own = replies_in(held["rule"]), next(n for n, rule in enumerate(held["rule"]) if "scenarios" not in rule)
     lines, tables = toml_text.scan(text)
-    at = next(table.start for table, rule in zip([one for one in tables if one.path == "rule"], held["rule"]) if "scenarios" not in rule)
+    if "rule" in tables[0].keys:
+        return _listed(text, lines, tables[0].keys["rule"], rules(new, replies), own)
+    at = [table.start for table in tables if table.path == "rule"][own]
     while at > 0 and lines[at - 1].lstrip().startswith("#"):
         at -= 1                                        # a comment over that rule stays over it
-    rows = "\n".join(one.text() for one in sections(new, replies_in(held["rule"]))) + "\n"
-    return toml_text.text_of(lines, 0, at) + toml_text.ended_as(text, rows) + toml_text.text_of(lines, at, len(lines))
+    added = "\n".join(one.text() for one in sections(new, replies)) + "\n"
+    return toml_text.text_of(lines, 0, at) + toml_text.ended_as(text, added) + toml_text.text_of(lines, at, len(lines))
+
+
+#: What a list of tables is read by: a comment, a text in any of TOML's four marks, and what opens
+#: and closes a table or a list.
+_IN_LIST = re.compile(r"""#[^\r\n]*|\"{3}(?:\\.|[^\\])*?\"{3,5}|'{3}.*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|[\[\]{}]""", re.DOTALL)
+
+
+def _listed(text: str, lines: list[str], span: tuple[int, int], rows: Sequence[Mapping[str, Any]], own: int) -> str:
+    """The file with these rules put before the rule numbered `own` of `rule = [{...}, ...]`: on
+    lines of their own where that rule starts one, above its comment, and beside it otherwise."""
+    head, value = toml_text.text_of(lines, 0, span[0]), toml_text.text_of(lines, *span)
+    depth, starts, comments = 0, [], set()
+    for found in _IN_LIST.finditer(value, value.index("=") + 1):
+        if found.group() in ("[", "{"):
+            starts += [found.start()] if depth == 1 else []
+            depth += 1
+        elif found.group() in ("]", "}"):
+            depth -= 1
+        elif found.group().startswith("#"):
+            comments.add(found.start())
+    at = starts[own]
+    line = value.rfind("\n", 0, at) + 1
+    indent = value[line:at]
+    if line and not indent.strip():
+        at = line
+        while (above := value.rfind("\n", 0, at - 1) + 1) and above + len(value[above:at]) - len(value[above:at].lstrip()) in comments:
+            at = above
+        added = "".join(f"{indent}{render.value(one)},\n" for one in rows)
+    else:
+        added = "".join(f"{render.value(one)}, " for one in rows)
+    return head + value[:at] + toml_text.ended_as(text, added) + value[at:] + toml_text.text_of(lines, span[1], len(lines))

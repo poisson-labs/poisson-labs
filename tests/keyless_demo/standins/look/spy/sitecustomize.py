@@ -15,6 +15,9 @@ every Python it starts, and changes nothing the look does unless a test asks:
   top-level keys set, as if the server had returned them. The server itself is not touched.
 - `KD_LOOK_DROP={"on": pattern, "from": n, "times": k}`: of the look's own requests whose
   `METHOD path` matches, the n-th and the k - 1 after it get no answer: the connection is reset.
+- `KD_LOOK_UNREAD={"on": pattern, "from": n, "times": k}`: the same requests reach the server, and
+  the look reads a 503 in place of each answer. With `"once": path`, they are counted from when
+  there is a file at that path.
 
 Every request written down carries the time it was about to be sent (`at`, `time.time()`).
 
@@ -47,6 +50,7 @@ _HOLD = os.environ.get("KD_LOOK_HOLD") if _LOOK else None
 _CONTROL = os.environ.get("KD_LOOK_CONTROL")
 _ALTER = os.environ.get("KD_LOOK_ALTER") if _LOOK else None
 _DROP = json.loads(os.environ.get("KD_LOOK_DROP") or "null") if _LOOK else None
+_UNREAD = json.loads(os.environ.get("KD_LOOK_UNREAD") or "null") if _LOOK else None
 
 
 def _note(path, doc):
@@ -57,7 +61,7 @@ def _note(path, doc):
         pass
 
 
-if _REQUESTS or _FAIL_ON or _HOLD or _ALTER or _DROP:
+if _REQUESTS or _FAIL_ON or _HOLD or _ALTER or _DROP or _UNREAD:
     import http.client
     import re
     import time
@@ -116,6 +120,22 @@ if _ALTER:
         return reply
 
     http.client.HTTPConnection.getresponse = _getresponse
+
+if _UNREAD:
+    _given = http.client.HTTPConnection.getresponse
+    _unread = [0]
+
+    def _getunread(self, *a, **k):
+        reply = _given(self, *a, **k)
+        if re.search(_UNREAD["on"], getattr(self, "_kd_asked", "")) and os.path.exists(_UNREAD.get("once", os.sep)):
+            _unread[0] += 1
+            if _UNREAD["from"] <= _unread[0] < _UNREAD["from"] + _UNREAD["times"]:
+                reply.read()
+                reply.status = 503
+                reply.read = lambda *a, **k: b""
+        return reply
+
+    http.client.HTTPConnection.getresponse = _getunread
 
 if _STDIN:
     class _Watched:

@@ -965,7 +965,7 @@ def _without_repos(raw: bytes) -> bytes:
 
 def _check_command(check: Any, compared: Any) -> str | None:
     """Prove's `check` as the job ran it, from the `check/1` document it kept: the two runs, one
-    `--event` for each event the gate was asked about, then `--json`. Prove refuses `check`
+    `--event=NAME` for each event the gate was asked about, then `--json`. Prove refuses `check`
     with no `--event`, so a document that names none gives no line. The runs are the document's
     own `runs` (Prove 0.6.0 prints them); an earlier document has none, and they are read from
     the comparison's `diff` command, which is over the same two runs."""
@@ -985,7 +985,7 @@ def _check_command(check: Any, compared: Any) -> str | None:
         if len(said) < 4 or said[0] != "poisson-prove" or said[1] != "diff" or said[2].startswith("-") or said[3].startswith("-"):
             return None
         a, b = said[2], said[3]
-    return shlex.join(["poisson-prove", "check", a, b, *(word for event in events for word in ("--event", event)), "--json"])
+    return shlex.join(["poisson-prove", "check", a, b, *(f"--event={event}" for event in events), "--json"])
 
 
 def _int(value: str) -> int | str:

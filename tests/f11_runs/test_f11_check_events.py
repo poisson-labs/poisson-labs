@@ -27,7 +27,8 @@ COMPARED = [*DECLARED, "resolved"]
 
 
 def events_of(argv: list[str]) -> list[str]:
-    return [argv[at + 1] for at, word in enumerate(argv) if word == "--event" and at + 1 < len(argv)]
+    assert "--event" not in argv, "a name on its own is read as an option when it begins with a dash"
+    return [word.removeprefix("--event=") for word in argv if word.startswith("--event=")]
 
 
 @pytest.mark.unit

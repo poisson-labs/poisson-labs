@@ -198,8 +198,7 @@ def fix_ran(lab: labs.Lab, slug: str, held: dict[str, Any], fix: dict[str, Any])
         return None
     store = tools.store_of(folder)
     words = ["fix-check", old, new, "--store", store]
-    for event in events:
-        words += ["--event", event]
+    words += [f"--event={event}" for event in events]
     words += ["--failing-from", names[selecting], "--max-mde", fix["max_mde"], "--json"]
     lines = [tools.shown(tools.TRACE, words, folder)]
     baseline = (fix.get("baseline") or {}).get("name") if isinstance(fix.get("baseline"), dict) else None
