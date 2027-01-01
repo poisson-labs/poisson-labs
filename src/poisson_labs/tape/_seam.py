@@ -28,9 +28,10 @@ _CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL", "Open
             "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
 
 
-def _client_variable(func: Any, dotted: Any) -> str | None:
+def _client_variable(func: Any, scopes: Any, place: Any) -> str | None:
     """The variable a run sets for the client a call builds, or `None` when the call builds no
-    client the look knows. The called name is read through the file's imports first, so a client
+    client the look knows. The called name is read through the imports that hold at `place`, in
+    the function it stands in first, so a client
     imported under another name is the client it is, and the names a package also exports its
     client by (`openai.Client`, `anthropic.AsyncClient`) are that package's client and no other
     package's `Client`. A name the imports do not explain is matched as written."""
@@ -38,7 +39,7 @@ def _client_variable(func: Any, dotted: Any) -> str | None:
 
     from poisson_labs.setup._python import SHAPES
 
-    full = dotted(func)
+    full = scopes.full(func, place)
     if isinstance(full, str) and "." in full:
         module, _, name = full.rpartition(".")
         for row in SHAPES:
@@ -46,6 +47,7 @@ def _client_variable(func: Any, dotted: Any) -> str | None:
                 return str(row["address_env"])
         if name in _CLIENTS:
             return _CLIENTS[name]
+        return None
     called = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
     return _CLIENTS.get(called) if isinstance(called, str) else None
 
@@ -100,7 +102,6 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     at most `LOOK_LIMIT` files are parsed."""
     import ast
 
-    from poisson_labs.setup._python import file_names
     from poisson_labs.setup._scopes import Scopes, client_address
 
     root = Path(os.path.abspath(folder))
@@ -121,10 +122,10 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
             except (OSError, ValueError, SyntaxError, RecursionError):
                 continue
             rel = path.relative_to(root).as_posix()
-            dotted, scopes = file_names(tree, nested=True), Scopes(tree)
+            scopes = Scopes(tree)
             here: list[tuple[int, str, str]] = []
             for node, place in scopes.calls:
-                variable = _client_variable(node.func, dotted)
+                variable = _client_variable(node.func, scopes, place)
                 why, line = client_address(node, variable, scopes, place) if variable else (None, None)
                 if why is not None and line is not None and variable is not None:
                     here.append((line, why, variable))

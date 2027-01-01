@@ -331,39 +331,6 @@ def _names(node: ast.AST | None) -> list[str]:
     return []
 
 
-def file_names(tree: ast.Module, nested: bool = False) -> Callable[[ast.AST], str | None]:
-    """For a parsed file: a node's full dotted name through the file's own imports. With `nested`,
-    an import made inside a function or a class names what it imports too, where the file's top
-    imports no such name."""
-    imports: dict[str, str] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imports[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            for alias in node.names:
-                imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-    if nested:
-        top = set(map(id, tree.body))
-        for node in ast.walk(tree):
-            if id(node) in top:
-                continue
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imports.setdefault(alias.asname or alias.name.split(".")[0], alias.name if alias.asname else alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                for alias in node.names:
-                    imports.setdefault(alias.asname or alias.name, f"{node.module}.{alias.name}")
-
-    def dotted(node: ast.AST) -> str | None:
-        parts = _dotted(node)
-        if not parts:
-            return None
-        return ".".join([imports.get(parts[0], parts[0]), *parts[1:]])
-
-    return dotted
-
-
 class _File:
     """One file as it is parsed, with what is read of it alone, whatever its name: every import in
     it, the environment variables it reads and the lines that bind a name or an attribute. Its tree
