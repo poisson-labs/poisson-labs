@@ -32,14 +32,16 @@ from ._refs import (
     Names,
     allowed,
     apart,
+    axes_of,
     cells_of,
     change_number,
     change_route,
     event_of,
     items,
+    name_of,
     number,
     rates,
-    scenario_of,
+    rows_of,
     string,
     things,
     undeclared_line,
@@ -307,11 +309,11 @@ def _next(word: str, held: Found, write: Names, names: bool, since: bool) -> tup
     nothing moved, the next edit."""
     if since:
         return (text.NEXT_COMPARE if names else text.NEXT_COMPARE_REF), None
-    ends = next((one.scenario for one in (*held.of("worse"), *held.movers, *held.gone)), None)
+    ends = next(iter((*held.of("worse"), *held.movers, *held.gone)), None)
     if ends is None and word == "too small to tell" and held.lost:
-        ends = max(held.lost, key=lambda one: one.before + one.after).scenario
+        ends = max(held.lost, key=lambda one: one.before + one.after)
     if ends is not None:
-        return (text.NEXT_WHERE.format(scenario=clean(ends)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(ends))), None
+        return (text.NEXT_WHERE.format(scenario=clean(ends.scenario)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(ends.name))), None
     if word == "too small to tell":
         return (text.NEXT_BASELINE if names else text.NEXT_BASELINE_REF), None
     if word == "no significant change":
@@ -481,8 +483,9 @@ def figures_behind(word: Any, prove: Any, runs: Sequence[str | None], write: Nam
     numbers: list[tuple[str, str]] = []
     bounds: list[tuple[str, str]] = []
     held_names: list[Any] = []
+    axes = axes_of(rows_of(prove))
     for cell in cells_of(panel):
-        scenario = scenario_of(cell)
+        scenario = name_of(cell, axes)
         figures = [*rates(cell), *(number(get(cell, key)) for key in ("q", "p", "ci_lo", "ci_hi"))]
         level = _level(get(cell, "ci_level"))
         if scenario is None or level is None or apart(cell) or any(one is None for one in figures):
@@ -510,7 +513,7 @@ def figures_behind(word: Any, prove: Any, runs: Sequence[str | None], write: Nam
     lines = () if undeclared is None else (Line(text=undeclared, tool=text.PROVE, about="no_success"),)
     # What the run can miss, where the verdict leaves it to be asked for.
     limit = get(panel, "max_mde_unchanged")
-    said_limit = panel_limit(panel, of=of) if limit is not None and word not in text.SAYS_ITS_LIMIT else None
+    said_limit = panel_limit(panel, of=of, axes=axes) if limit is not None and word not in text.SAYS_ITS_LIMIT else None
     if said_limit is not None:
         lines += (Line(text=said_limit, tool=text.PROVE, about="limit"), *and_with_it)
         bounds.append((points_up(limit), "limit"))

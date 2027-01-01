@@ -1190,7 +1190,8 @@ def _finding(api: client.Api, job: Mapping[str, Any]) -> tuple[dict[str, Any] | 
         _, panel = words.event_of(_get(comparison, "prove"))
         # The limit names a scenario as the verdict's lines refer to it.
         refs = {one.name: one.ref for one in f5.refs if one.kind == "scenario"}
-        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario))
+        limit = words.panel_limit(panel, scenario=lambda scenario: refs.get(scenario, scenario),
+                                  axes=words.axes_of(words.rows_of(_get(comparison, "prove"))))
         sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else _get(result, "sentence")
     if word is not None and _get(comparison, "prove", "seed_identity_match") is False:
         texts.insert(0, {"about": "not_same", "sentence": NOT_SAME, "next": None})

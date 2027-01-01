@@ -23,7 +23,7 @@ from ._found import found, names_in
 from ._lines import panel_limit
 from ._numbers import fmt
 from ._read import count, get
-from ._refs import apart, cells_of, figures, scenario_of
+from ._refs import apart, axes_of, cells_of, config_of, figures, name_of, rows_of
 from ._status import BASELINE_COMMAND
 from ._verdict import verdict
 
@@ -342,10 +342,10 @@ def summary(report: Mapping[str, Any]) -> str:
     if held is not None and held.movers:
         # The outcome is named where a scenario moved on another than the comparison's own.
         if any(one.event != event for one in held.told):
-            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell)) for one in held.told)]
+            rows = [(row[0], code(one.event, cell=True), *row[1:]) for one, row in ((one, _cell_row(one.cell, one.name)) for one in held.told)]
             out.table(("scenario", "outcome", "before", "after", "how sure"), rows)
         else:
-            out.table(("scenario", "before", "after", "how sure"), [_cell_row(one.cell) for one in held.movers])
+            out.table(("scenario", "before", "after", "how sure"), [_cell_row(one.cell, one.name) for one in held.movers])
     elif held is not None:
         out.line("No scenario moved significantly.")
         out.gap()
@@ -355,10 +355,11 @@ def summary(report: Mapping[str, Any]) -> str:
         out.gap()
     out.line(PARTS[3])
     if held is not None:
-        out.table(("scenario", "before", "after"), [_cell_row(cell)[:3] for cell in cells_of(held.panel)
-                                                   if scenario_of(cell) not in held.moves and not apart(cell)])
+        axes = axes_of(rows_of(get(comparison, "prove")))
+        out.table(("scenario", "before", "after"), [_cell_row(cell, name_of(cell, axes))[:3] for cell in cells_of(held.panel)
+                                                   if config_of(cell) not in held.moves and not apart(cell)])
     if held is not None:
-        said_limit = panel_limit(held.panel)
+        said_limit = panel_limit(held.panel, axes=held.axes)
         if said_limit is not None:
             out.line(spanned(said_limit, names))
             out.gap()
@@ -383,7 +384,7 @@ def summary(report: Mapping[str, Any]) -> str:
 _NOT_WHOLE = frozenset({"repo_not_described", "unplaced", "not_looked_at_not_known", "not_looked_at_not_a_checkout", "not_looked_at_other_repo"})
 
 
-def _cell_row(cell: Mapping[str, Any]) -> tuple[str, str, str, str]:
+def _cell_row(cell: Mapping[str, Any], name: str | None) -> tuple[str, str, str, str]:
     held = figures(cell)
     side = ["not known", "not known"] if held is None else [f"{fmt('count', a)} of {fmt('count', n)}" for a, n in (held[:2], held[2:])]
     q = get(cell, "q")
@@ -393,4 +394,4 @@ def _cell_row(cell: Mapping[str, Any]) -> tuple[str, str, str, str]:
         sure = next((label for bound, label in text.HOW_SURE if held < bound), "no label")
     except (TypeError, ValueError):
         pass
-    return code(get(get(cell, "config"), "scenario"), cell=True), side[0], side[1], sure
+    return code(name, cell=True), side[0], side[1], sure

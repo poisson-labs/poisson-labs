@@ -1,5 +1,9 @@
 """Whether a scenario that an earlier change made worse is back, is not clearly back, or is still worse.
 
+Where the sweep varies another axis, such as a locale, each configuration of a scenario is asked of
+on its own, by its whole `config`, and its line says which one it is: the conversations of one say
+nothing of another.
+
 One rule for the chat, the terminal, the page and the tool. The scenarios are those a comparison ran
 and did not find worse; each is looked for in the changes before it that were measured against the
 same baseline run, newest first, and the first of them that says how it stood answers: if it was
@@ -28,7 +32,25 @@ from ._found import Found, Mover, found
 from ._numbers import fmt
 from ._objects import Line
 from ._read import count, get, reads
-from ._refs import COMPARISON, DIFF, Names, apart, cell_for, cells_of, change_number, figures, panels_of, scenario_of, string, went
+from ._refs import (
+    COMPARISON,
+    DIFF,
+    Config,
+    Names,
+    apart,
+    axes_of,
+    cell_for,
+    cells_of,
+    change_number,
+    config_of,
+    figures,
+    name_of,
+    panels_of,
+    rows_of,
+    scenario_of,
+    string,
+    went,
+)
 
 #: What a scenario is by a comparison, in the order its lines are said.
 STILL_WORSE, NOT_CLEAR, BACK = "still worse", "not clearly back", "back"
@@ -37,8 +59,9 @@ _ORDER = (STILL_WORSE, NOT_CLEAR, BACK)
 
 @dataclass(frozen=True)
 class Again:
-    """One scenario: its counts now, the baseline's beside them, and what they were in the change
-    that made it worse. `state` is one of the three words above."""
+    """One configuration of a scenario: its counts now, the baseline's beside them, and what they were
+    in the change that made it worse. `state` is one of the three words above, and `name` what its
+    line calls it."""
 
     scenario: str
     event: str
@@ -46,6 +69,7 @@ class Again:
     now: tuple[int, int, int, int]
     then: tuple[int, int, int, int]
     change: str | None
+    name: str
 
 
 def could_be_back(comparison: Any) -> bool:
@@ -69,13 +93,13 @@ def open_in(comparison: Any, earlier: Sequence[Any]) -> bool:
     if held is None:
         return False
     if held.of("worse"):
-        ran = {name for one in earlier if _same_baseline(comparison, one) for name in _scenarios(_found(one))}
+        ran = {config for one in earlier if _same_baseline(comparison, one) for config in _configs(_found(one))}
         return not set(_worse(held)) <= ran
-    waiting = _scenarios(held)
+    waiting = _configs(held)
     for one in earlier:
         then = _found(one)
         if then is not None and _same_baseline(comparison, one):
-            waiting -= set(_worse(then)) | {name for name in _scenarios(then) & waiting if _as_good(one, then, name)}
+            waiting -= set(_worse(then)) | {config for config in _configs(then) & waiting if _as_good(one, then, config)}
     return bool(waiting)
 
 
@@ -85,52 +109,52 @@ def again(comparison: Any, earlier: Iterable[Any]) -> tuple[Again, ...]:
     held = _found(comparison)
     if held is None or not could_be_back(comparison):
         return ()
-    waiting = _scenarios(held)
-    between: dict[str, list[tuple[Any, Found]]] = {}
-    out: dict[str, Again] = {}
+    waiting = _configs(held)
+    between: dict[Config, list[tuple[Any, Found]]] = {}
+    out: dict[Config, Again] = {}
     for one in earlier:
         then = _found(one)
         if then is None or not _same_baseline(comparison, one):
             continue
         worse = _worse(then)
-        for scenario in _scenarios(then) & waiting:
-            if scenario not in worse:
-                between.setdefault(scenario, []).append((one, then))
+        for config in _configs(then) & waiting:
+            if config not in worse:
+                between.setdefault(config, []).append((one, then))
                 continue
-            waiting.discard(scenario)
+            waiting.discard(config)
             # Each change since that ran it has to have left it short of back, or it was back by then.
-            since = (_by_the_run(later, by, one, worse[scenario]) for later, by in between.get(scenario, ()))
+            since = (_by_the_run(later, by, one, worse[config]) for later, by in between.get(config, ()))
             if any(said is None or said.state != NOT_CLEAR for said in since):
                 continue
-            now = _by_the_run(comparison, held, one, worse[scenario])
+            now = _by_the_run(comparison, held, one, worse[config])
             if now is not None:
-                out[scenario] = now
-    return tuple(out[scenario] for scenario in _order(held) if scenario in out)
+                out[config] = now
+    return tuple(out[config] for config in _order(held) if config in out)
 
 
-def part_back(comparison: Any, earlier: Iterable[Any], write: Names) -> dict[str, Line]:
-    """For each scenario the comparison found worse, by its name, the line that says it was worse
+def part_back(comparison: Any, earlier: Iterable[Any], write: Names) -> dict[Config, Line]:
+    """For each scenario the comparison found worse, by its configuration, the line that says it was worse
     still in the newest earlier change that ran it. A scenario that was not has none."""
     held = _found(comparison)
     if held is None:
         return {}
-    waiting = {one.scenario: one for one in held.of("worse")}
-    out: dict[str, Line] = {}
+    waiting = {config_of(one.cell): one for one in held.of("worse")}
+    out: dict[Config, Line] = {}
     for one in earlier:
         then = _found(one)
         if then is None or not _same_baseline(comparison, one):
             continue
-        for scenario in _scenarios(then) & set(waiting):
-            mover = waiting.pop(scenario)
-            was = next((move for move in _worse(then).get(scenario, ()) if move.event == mover.event), None)
+        for config in _configs(then) & set(waiting):
+            mover = waiting.pop(config)
+            was = next((move for move in _worse(then).get(config, ()) if move.event == mover.event), None)
             now, before = figures(mover.cell), None if was is None else figures(was.cell)
             if now is None or before is None:
                 continue
             base, here, there = (Fraction(n, of) for n, of in (now[:2], now[2:], before[2:]))
             if abs(there - base) > abs(here - base):
                 number = change_number(string(get(one, "name")))
-                out[scenario] = Line(tool=text.PROVE, about="part_back", text=text.PART_BACK.format(
-                    scenario=write.scenario(scenario), lower="lower" if there < here else "higher", event=write.outcome(mover.event),
+                out[config] = Line(tool=text.PROVE, about="part_back", text=text.PART_BACK.format(
+                    scenario=write.scenario(mover.name), lower="lower" if there < here else "higher", event=write.outcome(mover.event),
                     then=fmt("count", before[2]), then_of=fmt("count", before[3]),
                     change=text.AN_EARLIER_CHANGE if number is None else text.CHANGE.format(number=number)))
     return out
@@ -144,12 +168,12 @@ def after_fix(comparison: Any, broke: Any) -> tuple[Again, ...]:
         return ()
     still = _worse(held)
     said = []
-    for scenario, broken in _worse(then).items():
-        if scenario in still:
+    for config, broken in _worse(then).items():
+        if config in still:
             # On an outcome the change made worse, where one of them still is.
-            events = [one.event for one in still[scenario]]
+            events = [one.event for one in still[config]]
             event = next((one.event for one in broken if one.event in events), events[0])
-            said.append(_said(comparison, broke, scenario, event, STILL_WORSE))
+            said.append(_said(comparison, broke, config, event, STILL_WORSE))
         else:
             said.append(_by_the_run(comparison, held, broke, broken))
     return tuple(one for one in said if one is not None)
@@ -175,34 +199,39 @@ def _same_baseline(comparison: Any, other: Any) -> bool:
     return mine is not None and mine == theirs
 
 
-def _order(held: Found | None) -> list[str]:
-    """The scenarios a comparison answers for, in Prove's order. One whose sides have no
+def _order(held: Found | None) -> list[Config]:
+    """The configurations a comparison answers for, in Prove's order. One whose sides have no
     conversation in common is not among them."""
-    return [] if held is None else [name for name in (scenario_of(cell) for cell in cells_of(held.panel) if not apart(cell)) if name]
+    return [] if held is None else [one for one in (config_of(cell) for cell in cells_of(held.panel) if not apart(cell)) if one is not None]
 
 
-def _scenarios(held: Found | None) -> set[str]:
+def _configs(held: Found | None) -> set[Config]:
     return set(_order(held))
 
 
-def _unclear(comparison: Any, held: Found) -> set[str]:
-    """The scenarios this comparison does not show to be back, though none is worse by a mark that
-    counts: those Prove marks worse, on any outcome, and every one where the run was too small."""
+def _unclear(comparison: Any, held: Found) -> set[Config]:
+    """The configurations this comparison does not show to be back, though none is worse by a mark
+    that counts: those Prove marks worse, on any outcome, and every one where the run was too small."""
     if get(comparison, "verdict") == "too small to tell":
-        return _scenarios(held)
+        return _configs(held)
     cells = [cell for panel in panels_of(get(comparison, "prove")).values() for cell in cells_of(panel)]
-    return {name for name in (scenario_of(cell) for cell in cells if get(cell, "verdict") == "worse") if name is not None}
+    return {one for one in (config_of(cell) for cell in cells if get(cell, "verdict") == "worse") if one is not None}
 
 
-def _as_good(comparison: Any, held: Found, scenario: str) -> bool:
-    """Whether a comparison shows a scenario as good as the baseline on every outcome, so that it is
-    back whichever change made it worse. An outcome with no count, or that is neither a success nor
+def _lost(held: Found, config: Config) -> int:
+    """How many of a configuration's conversations gave no outcome after the edit."""
+    return next((one.after for one in held.lost if one.config == config), 0)
+
+
+def _as_good(comparison: Any, held: Found, config: Config) -> bool:
+    """Whether a comparison shows a configuration as good as the baseline on every outcome, so that it
+    is back whichever change made it worse. An outcome with no count, or that is neither a success nor
     a failure, does not show it."""
-    if scenario in _unclear(comparison, held):
+    if config in _unclear(comparison, held):
         return False
-    lost = next((one.after for one in held.lost if one.scenario == scenario), 0)
+    lost = _lost(held, config)
     for panel in panels_of(get(comparison, "prove")).values():
-        kind, cell = get(panel, "kind"), cell_for(panel, scenario)
+        kind, cell = get(panel, "kind"), cell_for(panel, config)
         if cell is None:
             continue
         base, base_of, now, of = (count(get(cell, key)) for key in ("events_a", "n_a", "events_b", "n_b"))
@@ -214,25 +243,28 @@ def _as_good(comparison: Any, held: Found, scenario: str) -> bool:
     return True
 
 
-def _worse(held: Found) -> dict[str, tuple[Mover, ...]]:
-    """Each scenario a comparison found worse, with every outcome it got worse on."""
-    out = {scenario: tuple(one for one in moves if one.way == "worse") for scenario, moves in held.moves.items()}
-    return {scenario: moves for scenario, moves in out.items() if moves}
+def _worse(held: Found) -> dict[Config, tuple[Mover, ...]]:
+    """Each configuration a comparison found worse, with every outcome it got worse on."""
+    out = {config: tuple(one for one in moves if one.way == "worse") for config, moves in held.moves.items()}
+    return {config: moves for config, moves in out.items() if moves}
 
 
-def _cell(comparison: Any, event: str, scenario: str) -> Mapping[str, Any] | None:
-    return cell_for(panels_of(get(comparison, "prove")).get(event), scenario)
+def _cell(comparison: Any, event: str, config: Config) -> Mapping[str, Any] | None:
+    return cell_for(panels_of(get(comparison, "prove")).get(event), config)
 
 
 def _by_the_run(comparison: Any, held: Found, broke: Any, broken: Sequence[Mover]) -> Again | None:
-    """What a scenario that this comparison does not count as worse is, by the outcomes `broken` that
-    the change `broke` made worse. It is said on the first of them, or on the first that is not back."""
-    scenario = broken[0].scenario
-    lost = next((one.after for one in held.lost if one.scenario == scenario), 0)
-    far = next((one for one in broken if not _nearer(_cell(comparison, one.event, scenario), lost, one.cell)), None)
-    clear = far is None and scenario not in _unclear(comparison, held)
+    """What a configuration that this comparison does not count as worse is, by the outcomes `broken`
+    that the change `broke` made worse. It is said on the first of them, or on the first that is not
+    back."""
+    config = config_of(broken[0].cell)
+    if config is None:
+        return None
+    lost = _lost(held, config)
+    far = next((one for one in broken if not _nearer(_cell(comparison, one.event, config), lost, one.cell)), None)
+    clear = far is None and config not in _unclear(comparison, held)
     order = [one.event for one in ((far, *broken) if far is not None else broken)]
-    said = (_said(comparison, broke, scenario, event, BACK if clear else NOT_CLEAR) for event in order)
+    said = (_said(comparison, broke, config, event, BACK if clear else NOT_CLEAR) for event in order)
     return next((one for one in said if one is not None), None)
 
 
@@ -249,11 +281,14 @@ def _nearer(cell: Any, lost: int, then: Any) -> bool:
     return abs(now - base) < abs(now - worse)
 
 
-def _said(comparison: Any, broke: Any, scenario: str, event: str, state: str) -> Again | None:
-    now, then = (figures(_cell(one, event, scenario)) for one in (comparison, broke))
-    if now is None or then is None:
+def _said(comparison: Any, broke: Any, config: Config, event: str, state: str) -> Again | None:
+    cell = _cell(comparison, event, config)
+    now, then = figures(cell), figures(_cell(broke, event, config))
+    scenario = scenario_of(cell)
+    if now is None or then is None or scenario is None:
         return None
-    return Again(scenario, event, state, now, then, string(get(broke, "name")))
+    name = name_of(cell, axes_of(rows_of(get(comparison, "prove")))) or scenario
+    return Again(scenario, event, state, now, then, string(get(broke, "name")), name)
 
 
 def _line(one: Again, write: Names) -> str:
@@ -261,7 +296,7 @@ def _line(one: Again, write: Names) -> str:
     _, _, then, then_of = one.then
     held = change_number(one.change)
     slots = {
-        "scenario": write.scenario(one.scenario), "event": write.outcome(one.event), "now": fmt("count", now), "of": fmt("count", of),
+        "scenario": write.scenario(one.name), "event": write.outcome(one.event), "now": fmt("count", now), "of": fmt("count", of),
         "then": fmt("count", then), "then_of": fmt("count", then_of),
         "baseline": fmt("count", base) if base_of == of else f"{fmt('count', base)} of {fmt('count', base_of)}",
         "change": text.AN_EARLIER_CHANGE if held is None else text.CHANGE.format(number=held),

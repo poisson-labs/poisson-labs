@@ -275,10 +275,10 @@ def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
     def bracket(movers: Sequence[Mover]) -> str:
         first = movers[0]
         counts = figures(first.cell)
-        if counts is None or len(first.scenario) > BRACKET_NAME:
+        if counts is None or len(first.name) > BRACKET_NAME:
             return ""
         a, _, b, n = counts
-        return f" ({' '.join(clean(first.scenario).split())} {fmt('count', a)} → {fmt('count', b)} of {fmt('count', n)})"
+        return f" ({' '.join(clean(first.name).split())} {fmt('count', a)} → {fmt('count', b)} of {fmt('count', n)})"
 
     rates = held.rates(word) if word in text.NAMES_ITS_EVENT else {}
 

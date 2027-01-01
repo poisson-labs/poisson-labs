@@ -82,12 +82,47 @@
       .map((cell) => ({ scenario: cell.config.scenario, word: cell.verdict, event, cell, other: event !== successEvent(prove) })));
   }
 
-  /** The one move a scenario is known by: the one that made it worse, where one did, and else its
-   * first. */
-  function cellMove(comparison, scenario) {
-    const mine = movesOf(comparison).filter((move) => move.scenario === scenario);
-    return mine.find((move) => move.word === "worse") || mine[0] || null;
+  /** The whole configuration of a cell, as text two cells of one configuration share. */
+  function configOf(cell) {
+    return JSON.stringify(Object.entries((cell && cell.config) || {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   }
+
+  /** Every row of a comparison's document that is of one configuration: its cells and its coverage. */
+  function rowsOf(comparison) {
+    const prove = (comparison && !comparison.not_read && comparison.prove) || {};
+    return [...eventsOf(prove).flatMap((event) => prove.by_event[event].cells || []), ...(prove.coverage || [])]
+      .filter((one) => one && one.config && one.config.scenario);
+  }
+
+  /** Which configuration of its scenario a cell is of, as ` (locale fr)`: its value on each axis
+   * beside the scenario that the sweep varied. Empty where the scenario is the only one. The words
+   * layer's `name_of` is the same rule. */
+  function whichOf(comparison, cell) {
+    if (!cell || !cell.config) return "";
+    const rows = rowsOf(comparison);
+    const axes = [...new Set(rows.flatMap((one) => Object.keys(one.config)))].sort()
+      .filter((axis) => axis !== "scenario" && new Set(rows.map((one) => JSON.stringify(one.config[axis]))).size > 1 && axis in cell.config);
+    return axes.length ? ` (${axes.map((axis) => `${axis} ${cell.config[axis]}`).join(", ")})` : "";
+  }
+
+  /** The one move a configuration is known by: the one that made it worse, where one did, and else
+   * its first. */
+  function known(moves) { return moves.find((move) => move.word === "worse") || moves[0] || null; }
+
+  /** The moves of a scenario, one list for each of its configurations that moved. */
+  function movesBy(comparison, scenario) {
+    const held = new Map();
+    for (const move of movesOf(comparison)) {
+      if (move.scenario !== scenario) continue;
+      const key = configOf(move.cell);
+      held.set(key, [...(held.get(key) || []), move]);
+    }
+    return [...held.values()];
+  }
+
+  /** The one move a scenario is known by: of its configurations, the first that got worse, where one
+   * did, and else the first that moved. */
+  function cellMove(comparison, scenario) { return known(movesBy(comparison, scenario).map(known)); }
 
   /** The first scenario a comparison counts as worse, in the order its first line names them. The
    * quoted conversation, the button above it and the table's order are of this one. */
@@ -95,9 +130,9 @@
     const prove = comparison && !comparison.not_read ? comparison.prove : null;
     if (!prove || !prove.by_event) return null;
     const main = eventOf(prove);
-    const order = [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || []).map((cell) => (cell.config || {}).scenario));
-    const moves = order.map((id) => cellMove(comparison, id));
-    return moves.find((move) => move && move.word === "worse") || null;
+    const order = [...new Set([...(main ? [main] : []), ...eventsOf(prove)])].flatMap((event) => (prove.by_event[event].cells || []).map(configOf));
+    const worse = movesOf(comparison).filter((move) => move.word === "worse");
+    return order.map((key) => worse.find((move) => configOf(move.cell) === key)).find(Boolean) || null;
   }
 
   /** The first of a scenario's pairs that shows how it got worse: it ended in the outcome before
@@ -106,8 +141,14 @@
   function pairOf(pairs, move) {
     const fell = !move.other;
     const ends = (one) => !!one && gaveOutcome(one);
-    return pairs.find((p) => p.scenario === move.scenario && ends(p.before) && ends(p.after)
+    return pairs.find((p) => p.scenario === move.scenario && ends(p.before) && ends(p.after) && ofCell(p, move.cell)
       && (p.before.outcome === move.event) === fell && (p.after.outcome === move.event) !== fell) || null;
+  }
+
+  /** Whether a pair is of a cell's configuration. One that does not say which it is of is taken as it. */
+  function ofCell(pair, cell) {
+    const hash = (pair.after || pair.before || {}).config_hash;
+    return !hash || !cell.config_hash || hash === cell.config_hash;
   }
 
   /** Whether a conversation gave an outcome: one that ended in an error gave none. */
@@ -131,18 +172,27 @@
   /** Prove's own word for one scenario of a comparison, where Prove counts it. */
   function cellWord(comparison, scenario) { return (cellMove(comparison, scenario) || {}).word || null; }
 
+  /** Which configuration of a scenario its word is of, as ` (locale fr)`; empty where it has one. */
+  function wordOfWhich(comparison, scenario) { return whichOf(comparison, (cellMove(comparison, scenario) || {}).cell); }
+
   /** What stands beside a scenario's word: the outcome it is about, where that is not the success
    * the counts beside it are of; and, where a move other than its first made it worse, the first
-   * one's word and each outcome it got worse on. */
+   * one's word and each outcome it got worse on. Where the scenario has several configurations it
+   * says which one the word is of, and then the word of each other one that moved. */
   function onOther(comparison, scenario) {
-    const [move, ...more] = movesOf(comparison).filter((one) => one.scenario === scenario);
-    if (!move) return null;
+    const each = movesBy(comparison, scenario);
+    const first = known(each.map(known));
+    if (!first) return null;
+    const [move, ...more] = each.find((moves) => moves.includes(first));
+    const which = whichOf(comparison, move.cell);
     const worse = move.word === "worse" ? [] : more.filter((one) => one.word === "worse");
     return [
       // The badge is `worse`: what the scenario's first outcome did is said beside it.
       worse.length ? h("small", { "data-piece": "also-word" }, ` ${move.word}`) : null,
       move.other ? h("small", { "data-piece": "on-outcome" }, " on ", h("code", {}, move.event)) : null,
       worse.map((one) => h("small", { "data-piece": "worse-on" }, ", worse on ", h("code", {}, one.event))),
+      which ? h("small", { "data-piece": "which" }, which) : null,
+      each.map(known).filter((one) => one !== first).map((one) => h("small", { "data-piece": "which-other" }, `, ${one.word}${whichOf(comparison, one.cell)}`)),
     ];
   }
 
@@ -157,8 +207,7 @@
   /** Whether Prove compared a scenario: it has a cell for the outcome the comparison is about, and
    * conversations that gave an outcome on both sides. */
   function comparedIn(comparison, scenario) {
-    const cell = mainCell(comparison, scenario);
-    return !!cell && !apartCell(cell);
+    return mainCells(comparison, scenario).some((cell) => !apartCell(cell));
   }
 
   function readable(comparison) { return comparison && !comparison.not_read && comparison.prove && comparison.verdict !== null; }
@@ -389,7 +438,7 @@
       const word = cellWord(comparison, id);
       const ran = ranScenario(comparison, id);
       const tone = !ran ? "outline" : word === "safer" ? "safer" : word === "worse" ? "worse" : word ? "moved" : null;
-      return h("i", { "data-tone": tone, title: `${id}: ${!ran ? "not run" : word || "no word from Prove"}` });
+      return h("i", { "data-tone": tone, title: `${id}: ${!ran ? "not run" : word ? `${word}${wordOfWhich(comparison, id)}` : "no word from Prove"}` });
     });
     return h("span", { class: "strip", "data-piece": "strip", role: "img", "aria-label": "One cell for each scenario of the set" }, cells);
   }
@@ -1304,7 +1353,6 @@
   function storyOf(ctx, s, c, pairs, setup, toRow, demo, findings) {
     const prove = c.prove || {};
     const worst = firstWorse(c);
-    const ids = eventsOf(prove).flatMap((name) => (prove.by_event[name].cells || []).map((cell) => (cell.config || {}).scenario)).filter(Boolean);
     /** A line that starts with a scenario's name, with the name as its chip and a change it names as a link. */
     const about = (line, piece, id) => h("p", { class: "paircount", "data-piece": piece, "data-scenario": id },
       h("span", {}, scenarioChip(s, id), line.slice(id.length).split(/(change #\d+)/).map((part) => (/^change #\d+$/.test(part)
@@ -1313,9 +1361,11 @@
     const told = [];
     const after = [];
     let first = null;
+    // A line names its scenario first and, where there are several, which configuration of it.
+    const names = [...new Set(rowsOf(c).map((one) => JSON.stringify([one.config.scenario, `${one.config.scenario}${whichOf(c, one)}`])))].map((one) => JSON.parse(one));
     for (const line of findings) {
-      const id = ids.find((one) => line.startsWith(`${one}: `) || AGAIN.some((words) => line.startsWith(`${one} ${words}`)));
-      if (id && !line.startsWith(`${id}: `)) again.push(about(line, "back", id));
+      const [id, name] = names.find(([, one]) => line.startsWith(`${one}: `) || AGAIN.some((words) => line.startsWith(`${one} ${words}`))) || [];
+      if (id && !line.startsWith(`${name}: `)) again.push(about(line, "back", id));
       else if (id) told.push(about(line, "moved-line", id));
       else if (first === null) first = line;
       else if (OTHERS_LINE.test(line)) after.push(h("p", { class: "restline", "data-piece": "rest-line" }, line));
@@ -1605,12 +1655,29 @@
         h("thead", {}, h("tr", {}, ["Scenario", "Conversations, by seed", "Moved", "Verdict", ""].map((t) => h("th", {}, t)))), body)));
   }
 
-  /** Prove's cell for a scenario on the outcome the comparison is about, or `null`. */
-  function mainCell(c, id) {
+  /** Prove's cells for a scenario on the outcome the comparison is about: one, or one for each
+   * configuration of it. */
+  function mainCells(c, id) {
     const prove = c && !c.not_read ? c.prove : null;
     const event = prove && prove.by_event ? eventOf(prove) : null;
-    if (!event) return null;
-    return (prove.by_event[event].cells || []).find((cell) => cell && cell.config && cell.config.scenario === id) || null;
+    return event ? (prove.by_event[event].cells || []).filter((cell) => cell && cell.config && cell.config.scenario === id) : [];
+  }
+
+  /** The one of those cells that is spoken of where Prove counts no move: the first it marks, else
+   * the first whose counts differ, else the first it compared. `null` where there is none. */
+  function mainCell(c, id) {
+    const cells = mainCells(c, id);
+    const compared = cells.filter((cell) => !apartCell(cell));
+    const differ = (cell) => { const [a, ofA, b, ofB] = countsOf(cell) || []; return a !== undefined && a * ofB !== b * ofA; };
+    return compared.find(movedCell) || compared.find(differ) || compared[0] || cells[0] || null;
+  }
+
+  /** The largest change, `mde_fall` or `mde_rise`, that the run could miss in a scenario, as text:
+   * of its configurations the one with the largest, and which one that is. */
+  function missedIn(c, id, key) {
+    const cells = mainCells(c, id);
+    const cell = cells.find((one) => typeof one[key] !== "number") || cells.reduce((most, one) => (most && most[key] >= one[key] ? most : one), null);
+    return cell ? { cell, which: cells.length > 1 ? whichOf(c, cell) : "" } : null;
   }
 
   /** Beside a scenario Prove counts no move of: "no significant change", and why. Where Prove marks
@@ -1622,10 +1689,10 @@
     const [a, ofA, b, ofB] = countsOf(cell) || [];
     if (movedCell(cell)) {
       const verb = (a === undefined ? cell.direction === "lower" : b * ofA < a * ofB) ? "fell" : "rose";
-      return ["no significant change: ", h("span", { "data-piece": "unclear" }, `${eventOf(c.prove)} ${verb}, but not clearly enough to count as ${cell.verdict}.`)];
+      return ["no significant change: ", h("span", { "data-piece": "unclear" }, `${eventOf(c.prove)} ${verb}, but not clearly enough to count as ${cell.verdict}${whichOf(c, cell)}.`)];
     }
     const differ = a !== undefined && a !== b && ofA === ofB;
-    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${ofA} a side, chance alone moves a count this far`),
+    return ["no significant change", differ ? [": ", h("span", { "data-piece": "reason" }, `at ${ofA} a side${whichOf(c, cell)}, chance alone moves a count this far`),
       h("span", { "data-piece": "not-called" }, ". The lab does not call a change it cannot tell from chance.")] : null];
   }
 
@@ -1690,7 +1757,7 @@
         if (has(cell.mde_power)) powers.add(String(cell.mde_power));
         const id = (cell.config || {}).scenario || "";
         if (scenario && id !== scenario) continue;
-        const mine = (pairs || []).filter((p) => p.scenario === id);
+        const mine = (pairs || []).filter((p) => p.scenario === id && ofCell(p, cell));
         // Under the paired test Prove counts the pairs; otherwise each side's conversations.
         const count = (k) => (has(cell[k]) ? String(cell[k]) : (cell[k + "_note"] || "not given"));
         const counted = paired && has(cell.pairs) ? String(cell.pairs) : `${count("n_a")} and ${count("n_b")}`;
@@ -1710,7 +1777,7 @@
         const rate = (k) => (ofPairs ? figure(cell[`share_${k}`].value) : given(cell, `rate_${k}`));
         const rank = counts === ", counted in the verdict" ? 0 : event === main ? 1 : 2;
         rows.push([rank, h("tr", { "data-counted": rank === 0 ? "true" : null },
-          h("td", {}, h("code", {}, breakable(id))), h("td", {}, h("code", {}, breakable(event))),
+          h("td", {}, h("code", {}, breakable(`${id}${whichOf(c, cell)}`))), h("td", {}, h("code", {}, breakable(event))),
           h("td", {}, counted),
           h("td", { "data-piece": "own-count" }, own),
           h("td", {}, rate("a"), " → ", rate("b")),
@@ -2473,19 +2540,21 @@
     }
     // In the order the conversations are listed, then any scenario Prove holds a cell for and no conversation is listed of.
     const scenarios = [...byScenario.keys(), ...ran.filter((id) => !byScenario.has(id))];
-    const figureCells = after && newest && readable(newest) ? (newest.prove.by_event[eventOf(newest.prove)] || {}).cells || [] : [];
     const all = rows.items || [];
     const resolved = all.filter((x) => x.outcome === success).length;
-    const fig = (cell, k) => typeof cell[k] === "number" ? points(cell[k]) : cell[k + "_note"] || "none detectable";
+    const fig = (id, k) => {
+      const held = after && newest && readable(newest) ? missedIn(newest, id, k) : null;
+      if (!held) return h("span", { class: "mut" }, "not in that comparison");
+      return `${typeof held.cell[k] === "number" ? points(held.cell[k]) : held.cell[k + "_note"] || "none detectable"}${held.which}`;
+    };
     const tbody = h("tbody", {}, scenarios.map((id) => {
       const mine = byScenario.get(id) || [];
-      const one = figureCells.find((c) => c.config && c.config.scenario === id);
       return h("tr", { "data-row": id },
         h("td", {}, scenarioChip(s, id)),
         h("td", {}, mine.length ? PL.runCells(s, mine, success, run.name, "before") : h("span", { class: "mut" }, "none listed")),
         h("td", {}, mine.length ? `${mine.filter((x) => x.outcome === success).length} of ${mine.length} ${success}` : h("span", { class: "mut" }, "not run")),
-        after ? h("td", { class: "wrap" }, one ? fig(one, "mde_fall") : h("span", { class: "mut" }, "not in that comparison")) : null,
-        after ? h("td", { class: "wrap" }, one ? fig(one, "mde_rise") : h("span", { class: "mut" }, "not in that comparison")) : null);
+        after ? h("td", { class: "wrap" }, fig(id, "mde_fall")) : null,
+        after ? h("td", { class: "wrap" }, fig(id, "mde_rise")) : null);
     }));
     const commit = run.commit || {};
     const whole = (((map || {}).map || {}).nodes || []).filter((n) => n.kind !== "scenario" || scenarios.includes(n.name)).map((n) => n.id);
@@ -2564,7 +2633,7 @@
           for (let i = items.length - 1; i >= 0; i -= 1) {
             const p = countedOf(details[i], id, ((pairsOf[i] && pairsOf[i].items) || []).filter((x) => x.scenario === id), "after");
             const w = cellWord(details[i], id);
-            bars.push({ label: `#${numberOf(items[i].name)}`, resolved: p.filter((x) => x.after.outcome === success).length, of: p.length, moved: w ? `${w} in this change` : null });
+            bars.push({ label: `#${numberOf(items[i].name)}`, resolved: p.filter((x) => x.after.outcome === success).length, of: p.length, moved: w ? `${w}${wordOfWhich(details[i], id)} in this change` : null });
           }
           const through = (reachOf.get(id) || []).filter((nid) => nodes.has(nid));
           return h("tr", { "data-row": id },
@@ -2621,7 +2690,7 @@
     // With no mover, the newest change that was read is the one the badge speaks for.
     const cited = mover || (newestRead && comparedIn(newestRead, id) ? newestRead : null);
     const citedWord = mover ? word : "no significant change";
-    const scenarioBadge = cited ? badge(`${citedWord} in #${numberOf(cited.name)}`, toneOf(citedWord))
+    const scenarioBadge = cited ? badge(`${citedWord}${mover ? wordOfWhich(mover, id) : ""} in #${numberOf(cited.name)}`, toneOf(citedWord))
       : newestRead && !ranScenario(newestRead, id) ? badge(`not run in #${numberOf(newestRead.name)}`, "outline") : badge("not compared yet", "outline");
     // The badge names a change's verdict word, so that change's own fixed lines are shown with
     // it, as the server words them. The page words none of its own. Beside "no significant
@@ -2662,11 +2731,12 @@
     const file = cite ? String(cite).replace(/:\d+$/, "") : null;
 
     // the band
-    const cell = chosenDetail ? cellOf(chosenDetail, id) : null;
+    const missed = chosenDetail ? missedIn(chosenDetail, id, "mde_fall") : null;
+    const cell = missed && missed.cell;
     const facts = band([
       ["resolved", "Resolved now", pairs.length ? h("span", {}, resolvedOf(chosenDetail, id, pairs, "after", success), h("small", {}, " · the baseline ", resolvedOf(chosenDetail, id, pairs, "before", success))) : h("span", { class: "mut" }, "not run in this change")],
       ["latest", "The change", chosen ? changeChip(s, chosen.name, true) : h("span", { class: "mut" }, "no change measured")],
-      ["fall", "The smallest fall it could catch", cell && typeof cell.mde_fall === "number" ? points(cell.mde_fall) : cell && cell.mde_fall_note ? cell.mde_fall_note : h("span", { class: "mut" }, "known after a comparison")],
+      ["fall", "The smallest fall it could catch", cell && typeof cell.mde_fall === "number" ? `${points(cell.mde_fall)}${missed.which}` : cell && cell.mde_fall_note ? `${cell.mde_fall_note}${missed.which}` : h("span", { class: "mut" }, "known after a comparison")],
       ["not-resolved", "Did not resolve", counted.length ? `${counted.filter((p) => p.after.outcome !== success).length} of ${counted.length}`
         : h("span", { class: "mut" }, pairs.some((p) => p.after) ? "not counted" : "not run")],
       ["steps", "Steps", captured === true ? "captured" : captured === false ? h("span", { class: "mut" }, "not captured") : h("span", { class: "mut" }, "not known")],
@@ -2766,14 +2836,6 @@
       funnel ? h("div", { class: "sheet" }, h("div", { class: "sh" }, "Where its conversations ended", chosen ? h("small", {}, "in ", chosen.label || chosen.name) : null), h("div", { class: "pad" }, funnel)) : null,
       notResolved);
   });
-
-  /** Prove's cell for one scenario of a comparison, for the outcome it is about. */
-  function cellOf(comparison, scenario) {
-    const prove = comparison && !comparison.not_read ? comparison.prove : null;
-    if (!prove || !prove.by_event) return null;
-    const held = prove.by_event[eventOf(prove)];
-    return ((held && held.cells) || []).find((c) => c.config && c.config.scenario === scenario) || null;
-  }
 
   function p7seed(p) { return p.seed; }
 
