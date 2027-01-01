@@ -13,6 +13,7 @@ import json
 import os
 import re
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -111,9 +112,16 @@ def _cite_order(text: str) -> tuple[str, int]:
 def digest(findings: list[dict[str, Any]]) -> str:
     """A decision key's evidence digest: each finding's `what`, `value` and cited paths,
     sorted, line numbers left out."""
-    held = sorted(json.dumps([f["what"], f["value"], sorted({c.rpartition(":")[0] for c in f["cited"]})], sort_keys=True)
-                  for f in findings)
-    return hashlib.sha256(json.dumps(held).encode("utf-8")).hexdigest()
+    return digest_of(told(f) for f in findings)
+
+
+def told(one: dict[str, Any]) -> str:
+    """A finding as a digest holds it."""
+    return json.dumps([one["what"], one["value"], sorted({c.rpartition(":")[0] for c in one["cited"]})], sort_keys=True)
+
+
+def digest_of(held: Iterable[str]) -> str:
+    return hashlib.sha256(json.dumps(sorted(held)).encode("utf-8")).hexdigest()
 
 
 @dataclass
