@@ -83,3 +83,13 @@ def test_a_small_run_whose_agent_always_stopped_says_so_on_a_status_that_stays_p
     block = first_block(done)
     assert "Every conversation after the edit ended in `app_error`, which is the agent stopping with an error." in block
     assert "holds how each one ended." in block and "check fails" not in block
+
+
+@pytest.mark.parametrize("fail_on", [[], ["any"]], ids=["no fail_on listed", "one listed"])
+def test_a_scenario_left_out_does_not_hide_that_the_agent_always_stopped(scene: s.Scene, fail_on: Any) -> None:
+    done = laid(scene, "0.7.7", "all_stopped_beside_one_left_out", fail_on)
+    assert told(done) == ("pending", f"too small to tell: every conversation after the change ended in app_error; 2 scenarios{NOT_RUN}")
+    block = first_block(done)
+    assert "Every conversation after the edit ended in `app_error`, which is the agent stopping with an error. Run " in block
+    assert " holds how each one ended." in block and "5 scenarios were not run." in block and "check fails" not in block
+    assert ("does not fail on the scenarios that were run." in block) == bool(fail_on)
