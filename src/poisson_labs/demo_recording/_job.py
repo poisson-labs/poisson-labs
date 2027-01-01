@@ -68,7 +68,6 @@ FIRST_NAME = jobs.FIRST_NAME
 NO_AGENT_STEP = jobs.NO_AGENT_STEP
 #: What Prove's own document says of a sweep it stopped at a cap of its own.
 STOPPED_BY_COST = "max_cost"
-FIRST_LOOK = jobs.FIRST_LOOK
 #: The first release of Prove a demo is recorded on, and what a final release's version is.
 PROVE_FLOOR = (0, 5, 0)
 _FINAL = re.compile(r"[0-9]+(\.[0-9]+)*")
@@ -309,19 +308,6 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
         env.pop(jobs.AGENT_MODEL_VARIABLE, None)
         return env
 
-    def watch_the_first(path: Path, ended: threading.Event) -> None:
-        """While a side's sweep runs: once its first conversation is written down, one
-        that called the agent's model and captured no step of the agent interrupts Prove, as a
-        call that cannot be priced does. The rollout itself runs no later conversation, so
-        nothing more is spent while Prove winds down."""
-        while not ended.wait(FIRST_LOOK):
-            lost = jobs.uncaptured(path)
-            if lost is None:
-                continue
-            if lost:
-                worker._on_fault(name, NO_AGENT_STEP, None)
-            return
-
     def read_run(out: bytes, before: set[str], *, counted: bool) -> tuple[dict[str, Any], str | None]:
         """What a sweep printed, and the run it made in the job's store: named by its document,
         else by its own event log, else by the folder it made."""
@@ -391,7 +377,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], block: dict[str, Any], i
             words = plans.sweep_words(dry_run=False, spec=spec, replicates=replicates, max_mde=max_mde, salt=None if pair_with else salt,
                                       pair_with=pair_with, name=f"{name}-{side}")
             lab.log(name, f"Prove's sweep of the {side} side started.")
-            threading.Thread(target=watch_the_first, args=(first, ended), daemon=True).start()
+            threading.Thread(target=worker.watch_the_first, args=(name, first, ended), daemon=True).start()
             code_, out, err, before = child(code, env, words, counted=True)
         finally:
             ended.set()

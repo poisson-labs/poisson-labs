@@ -137,3 +137,35 @@ def test_run_again_with_the_list_unread_starts_nothing_and_the_next_run_shows_th
     assert len([r for r in looker.requests() if r["method"] == "POST" and r["path"].endswith("/start")]) == starts
     again = looker.run("--demo", cwd=first.cwd, env=env_of(looker))
     assert again.code == 0 and "Here is its result again." in " ".join(again.out.split()), again.text[-1500:]
+
+
+@pytest.mark.parametrize("bad", [FAILED, (404, {"error": "not_found"}), (200, None)], ids=["503", "404", "no document"])
+def test_a_throwaway_whose_system_could_not_be_read_is_not_one_with_no_edit(bad: tuple[int, Any], tmp_path: Any) -> None:
+    from poisson_labs import demo_story as story
+    from poisson_labs.look import _Host
+
+    made = {"label": "a shorter prompt", "file": "prompts/system.md"}
+    throwaway: Any = SimpleNamespace(kept=None)
+
+    def edit(answer: tuple[int, Any]) -> Any:
+        return _Host(throwaway, Server(systems=[answer]), "desk").edit(tmp_path)
+
+    assert edit((200, {"demo": {"edited": made}})) == made
+    assert edit((200, {"demo": {"edited": None}})) is None and edit((200, {"demo": None})) is None
+    with pytest.raises(story.Unread):
+        edit(bad)
+
+
+@pytest.mark.server
+@pytest.mark.chat
+def test_a_throwaway_demo_whose_system_could_not_be_read_says_the_server_stopped_answering(lookers: Any) -> None:  # noqa: F811
+    from poisson_labs import demo as demos
+
+    looker = lookers(with_demo=True)
+    cwd = looker.tmp / "projects"
+    cwd.mkdir()
+    unread = json.dumps({"on": r"^GET /api/v1/systems/[^/?]+$", "from": 1, "times": 9})
+    done = looker.run("--demo", "--work", str(looker.tmp / "work"), cwd=cwd, env=looker.env(netoff=True, KD_LOOK_UNREAD=unread))
+    flat = " ".join(done.text.split())
+    assert done.code == 1 and SILENT in flat, done.text[-1500:]
+    assert " ".join(demos.EDIT_NOT_MADE.split()) not in flat, "a read that failed is taken for changes of the person's own"

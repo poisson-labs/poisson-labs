@@ -21,6 +21,8 @@ import os
 import signal
 import subprocess
 import threading
+import time
+from collections.abc import Callable
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -77,6 +79,9 @@ def first_name(side: str) -> str:
     return f"first_conversation.{side}.json"
 #: How often a job looks for that file while its sweep runs, in seconds.
 FIRST_LOOK = 0.1
+#: The longest a job that stops at its first conversation waits for Prove to keep it, in seconds.
+#: The outcome rules are judged after the file is written, and one of them may be slow.
+FIRST_KEPT = 60.0
 
 
 def capture_of(doc: Any) -> tuple[list[str], list[str]]:
@@ -833,14 +838,33 @@ class Worker:
         """While a paid job's sweep runs: once its first conversation is written down, one that
         called the agent's model and captured no step of the agent (`uncaptured`) interrupts
         Prove, as a call that cannot be priced does. The rollout itself runs no later
-        conversation, so nothing more is spent while Prove winds down."""
+        conversation, so nothing more is spent while Prove winds down.
+
+        The file is written while the conversation is still the rollout's, before its outcome is
+        judged and Prove has it to keep. It was paid for, so the spending ends at once and the
+        interrupt waits until Prove's log counts one more conversation than it did before the
+        file was there, until the sweep ends by itself, or for `FIRST_KEPT` seconds."""
+        counted = self._counted()
         while not ended.wait(FIRST_LOOK):
             lost = uncaptured(path)
             if lost is None:
+                counted = self._counted()
                 continue
             if lost:
-                self._on_fault(name, NO_AGENT_STEP, None)
+                self._on_fault(name, NO_AGENT_STEP, None, before_the_interrupt=lambda: self._wait_for_a_row(counted, ended))
             return
+
+    def _counted(self) -> int:
+        """How many conversations Prove's log says the sweep in hand has finished."""
+        return int(self.events(self.run_folder())["done"] or 0)
+
+    def _wait_for_a_row(self, counted: int, ended: threading.Event) -> None:
+        """Until Prove has counted more than `counted` conversations or the sweep has ended, for
+        `FIRST_KEPT` seconds at most."""
+        until = time.monotonic() + FIRST_KEPT
+        while self._counted() <= counted and time.monotonic() < until:
+            if ended.wait(FIRST_LOOK):
+                return
 
     def _on_cap(self, name: str) -> None:
         """The gateway's tally reached the plan's cap: the job interrupts Prove, as a person's
@@ -851,10 +875,11 @@ class Worker:
         if child is not None:
             self._interrupt(child)
 
-    def _on_fault(self, name: str, reason: str, model: Any) -> None:
+    def _on_fault(self, name: str, reason: str, model: Any, before_the_interrupt: Callable[[], None] | None = None) -> None:
         """A call the gateway could not price, or a first conversation with no step of the agent
         captured: the job is interrupted and fails. Its spending ends now, as at a person's
-        stop: a conversation in flight is cut, and what was finished is kept."""
+        stop: a conversation in flight is cut, and what was finished is kept. What has to be
+        waited for before the interrupt is waited for once the spending has ended."""
         with self.wake:
             self.stopping.setdefault(name, reason)
             self.unpriced.setdefault(name, str(model))
@@ -862,6 +887,8 @@ class Worker:
             followed = self.spending.get(name) if self.now == name else None
         if followed is not None:
             refuse_calls(followed[0])
+        if before_the_interrupt is not None:
+            before_the_interrupt()
         if child is not None:
             self._interrupt(child)
 

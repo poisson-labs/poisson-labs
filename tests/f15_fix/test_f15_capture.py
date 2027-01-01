@@ -80,6 +80,19 @@ def test_a_fix_job_whose_first_conversation_captured_nothing_is_stopped(world: A
 
 
 @pytest.mark.server
+def test_a_fix_job_stopped_at_its_first_conversation_keeps_it(world: Any) -> None:
+    """The first conversation is written down before Prove has it to keep: here before the sweep
+    has kept anything. The run that was stopped still holds it."""
+    first_conversation_of(world, 0)
+    _, job = world.run()
+    held = json.loads((world.job_folder(job["name"]) / "job.json").read_text(encoding="utf-8"))
+    assert held["failed"]["reason"] == "no_agent_step", held["failed"]
+    [ran] = held["runs"]
+    kept = [row for row in world.stored(ran["prove_run"]) if row.get("outcome") is not None]
+    assert kept, "the conversation that was paid for is not in the run"
+
+
+@pytest.mark.server
 def test_a_fix_job_whose_first_conversation_captured_a_step_runs_both_sides(world: Any) -> None:
     """The job goes on as before, and each side's sweep is told to write a file of its own."""
     seen = first_conversation_of(world, 3)
