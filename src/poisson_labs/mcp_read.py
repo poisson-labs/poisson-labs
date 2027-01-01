@@ -22,8 +22,9 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import quote
 
@@ -601,28 +602,29 @@ def _run_item(run: Any) -> dict[str, Any] | None:
     return {"name": run.get("name"), "commit": run.get("commit"), "conversations": run.get("episodes")}
 
 
-def _scenario_item(ref: str | None, name: str, cell: Mapping[str, Any], flipped: list[int]) -> dict[str, Any]:
+def _scenario_item(ref: str | None, name: str, cell: Mapping[str, Any], flipped: list[int], config: Any = None) -> dict[str, Any]:
     """One scenario of a comparison, with Prove's figures of it as they stand: all `null` for a
-    scenario that has none, whose `cell` is empty."""
-    return {"ref": ref, "scenario": name, "verdict": cell.get("verdict"),
+    scenario that has none, whose `cell` is empty. `config` is given where the sweep varied another
+    axis too, and the item is then of that one configuration of the scenario."""
+    return {"ref": ref, "scenario": name, **({} if config is None else {"config": config}), "verdict": cell.get("verdict"),
             "before": {"events": cell.get("events_a"), "n": cell.get("n_a")}, "after": {"events": cell.get("events_b"), "n": cell.get("n_b")},
             "how_sure": words.how_sure(cell.get("q")), "q": cell.get("q"),
             "limit": {key: cell.get(key) for key in ("mde", "mde_rise", "mde_fall", "mde_rise_note", "mde_fall_note")},
             "did_not_resolve_on_same_seeds": flipped}
 
 
-def _say_what_counts(items: Sequence[dict[str, Any]], prove: Any) -> None:
+def _say_what_counts(items: Sequence[dict[str, Any]], held: Any, configs: Iterable[Any]) -> None:
     """Puts on each item, as `counted`, the moves Prove counts of its scenario, as the answer says
     them: the word, the outcome and the counts of the conversations Prove compared; empty for a
-    scenario with none."""
-    held = words.found(prove)
+    scenario with none. `configs` are the whole configurations the items are of, in order; the items
+    after them have no figure, and so no move."""
 
     def move(verdict: Any, outcome: Any, counts: tuple[int, int, int, int] | None) -> dict[str, Any]:
         a, n_a, b, n_b = counts or (None, None, None, None)
         return {"verdict": verdict, "outcome": outcome, "before": {"events": a, "n": n_a}, "after": {"events": b, "n": n_b}}
 
-    for item in items:
-        item["counted"] = [move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(item["scenario"], ())]
+    for item, config in zip_longest(items, configs):
+        item["counted"] = [move(one.way, one.event, words.figures(one.cell)) for one in held.moves.get(config, ())]
 
 
 def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
@@ -644,9 +646,14 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
     read_out = f5.word in _VERDICTS
     scenario_refs, outcome_refs = _refs(f5, "scenario"), _refs(f5, "outcome")
     scenarios = []
+    configs: dict[str, Any] = {}
+    prove = comparison.get("prove")
+    held = words.found(prove)
+    # The configuration each name of the answer's stands for, where the sweep varied another axis.
+    called = {words.name_of(one, held.axes): one["config"] for one in words.rows_of(prove) if words.config_of(one) is not None} if held.axes else {}
     if read_out:
-        _, panel = words.event_of(comparison.get("prove"))
-        success = words.success_of(comparison.get("prove"))
+        _, panel = words.event_of(prove)
+        success = words.success_of(prove)
         for cell in panel.get("cells") or () if isinstance(panel.get("cells"), list) else ():
             name = _get(cell, "config", "scenario")
             if not isinstance(cell, Mapping) or not isinstance(name, str):
@@ -654,14 +661,17 @@ def _verdict(asked: _Asked, given: Mapping[str, Any]) -> Result:
             flipped = sorted(
                 one["seed"] for one in made.pair_items
                 if isinstance(one, Mapping) and one.get("scenario") == name and isinstance(one.get("seed"), int)
+                and (not held.axes or _get(one, "after", "config_hash") == cell.get("config_hash"))
                 and success is not None and _get(one, "before", "outcome") == success and isinstance(one.get("after"), Mapping) and _get(one, "after", "outcome") != success)
-            scenarios.append(_scenario_item(scenario_refs.get(name), name, cell, flipped))
+            said = words.name_of(cell, held.axes) or name
+            configs[said] = words.config_of(cell)
+            scenarios.append(_scenario_item(scenario_refs.get(said), name, cell, flipped, called.get(said)))
     # The answer also names scenarios that Prove has no figures of, as one whose conversations all
     # ended in an error: their names are here too.
-    listed = {one["scenario"] for one in scenarios}
-    scenarios += [_scenario_item(ref, scenario, {}, []) for scenario, ref in scenario_refs.items() if scenario not in listed]
+    scenarios += [_scenario_item(ref, called[said]["scenario"] if said in called else said, {}, [], called.get(said))
+                  for said, ref in scenario_refs.items() if said not in configs]
     if read_out:
-        _say_what_counts(scenarios, comparison.get("prove"))
+        _say_what_counts(scenarios, held, configs.values())
     name = comparison.get("name")
     not_run = _get(comparison, "tested", "not_run")
     left_out = _get(comparison, "prove", "left_out") if read_out else None

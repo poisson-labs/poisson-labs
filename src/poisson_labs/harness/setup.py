@@ -298,12 +298,14 @@ TOP_TABLES = (
     "axes",
     "sweep",
 )
-TOP_OPTIONAL = ("conversation", "env", "pin")
+TOP_OPTIONAL = ("conversation", "env", "pin", "check")
 #: Top-level tables the loader accepts and does not read: the lab's other parts read them.
 TOP_IGNORED = ("cloud", "depends", "agent", "audit")
 #: What every file holds at its top level: no folder, no commit.
 TOP_REQUIRED = ("schema", "system", "cap", *TOP_TABLES)
 TOP_KEYS = frozenset((*TOP_REQUIRED, *TOP_OPTIONAL, *TOP_IGNORED))
+#: What a comparison is made to fail on, in the words Prove's `check` takes for its `--fail-on`.
+FAIL_ON = ("worse", "any", "higher", "lower")
 SYSTEM_KEYS = ("name", "id", "version", "parent")
 PRICE_KEYS = ("input", "output", "cached_input", "read_on")
 #: The keys each rule kind requires and may carry, beyond `outcome` and `when`.
@@ -963,6 +965,18 @@ def _sweep(doc: Mapping[str, Any], conversation: Conversation | None) -> SweepSp
     return sweep
 
 
+def _check(doc: Mapping[str, Any]) -> None:
+    """`[check] fail_on`: a list of the one word Prove's check is run under, or of none. The loader
+    keeps nothing of it: the job that runs the check reads the word from the file."""
+    if "check" not in doc:
+        return
+    table = _Table("check", doc["check"])
+    table.only([], ["fail_on"])
+    words = table.strings("fail_on", ())
+    if len(words) > 1 or any(word not in FAIL_ON for word in words):
+        raise refusal("check", "fail_on", f"must be a list of one word: {_choices(FAIL_ON)}")
+
+
 # ---------- the loader, continued ----------
 
 
@@ -1038,6 +1052,7 @@ def load_document(doc: Mapping[str, Any], path: Path, *, repo: Path | None = Non
     pin = _pin(doc)
     axes = _axes(doc, ids)
     sweep = _sweep(doc, conversation)
+    _check(doc)
     return Setup(
         system=system,
         repo=where,

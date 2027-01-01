@@ -10,6 +10,7 @@ and labels are the same characters in both.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal
@@ -207,8 +208,62 @@ def scenario_of(cell: Any) -> str | None:
     return string(get(get(cell, "config"), "scenario"))
 
 
-def cell_for(panel: Any, scenario: str | None) -> Mapping[str, Any] | None:
-    return next((cell for cell in cells_of(panel) if scenario is not None and scenario_of(cell) == scenario), None)
+#: What one configuration is told by: its value on every axis of the sweep, the scenario's among them.
+Config = frozenset[tuple[str, Any]]
+
+
+def config_of(cell: Any) -> Config | None:
+    """The whole configuration a cell is of, or `None` for a cell of no scenario. Two are one where
+    every axis has the same value, in whatever order and however a number was read."""
+    held = get(cell, "config")
+    if scenario_of(cell) is None:
+        return None
+    return frozenset((str(axis), _value(value)) for axis, value in held.items())
+
+
+def _value(value: Any) -> tuple[str, Any]:
+    plain = number(value)
+    return ("text", f"{type(value).__name__} {value}") if plain is None else ("number", Decimal(str(plain)))
+
+
+def cell_for(panel: Any, config: Config | None) -> Mapping[str, Any] | None:
+    """An event's cell of one whole configuration. A scenario's name is not enough to find one: with a
+    second axis, such as a locale, it has a cell for each value."""
+    return next((cell for cell in cells_of(panel) if config is not None and config_of(cell) == config), None)
+
+
+def rows_of(prove: Any) -> list[Mapping[str, Any]]:
+    """Every row of a document of Prove's that is of one configuration: its cells and its coverage."""
+    return [*(cell for panel in panels_of(prove).values() for cell in cells_of(panel)), *mappings(get(prove, "coverage"))]
+
+
+def axes_of(rows: Iterable[Any]) -> tuple[str, ...]:
+    """The axes other than the scenario on which these rows differ: what tells two rows of one
+    scenario apart. None where the scenario is the only one that varies."""
+    held: dict[str, set[Any]] = {}
+    configs = [config for config in (config_of(one) for one in rows) if config is not None]
+    for config in configs:
+        for axis, value in config:
+            held.setdefault(axis, set()).add(value)
+    whole = {axis for axis in held if all(any(name == axis for name, _ in config) for config in configs)}
+    return tuple(sorted(axis for axis, values in held.items() if axis != "scenario" and (len(values) > 1 or axis not in whole)))
+
+
+def name_of(cell: Any, axes: Sequence[str]) -> str | None:
+    """What a line calls a cell: its scenario and, where the sweep varied another axis too, its value
+    there, as `refund (locale fr)`."""
+    scenario, config = scenario_of(cell), get(cell, "config")
+    if scenario is None:
+        return None
+    said = [f"{axis} {_plain(config[axis])}" for axis in axes if axis in config]
+    return f"{scenario} ({', '.join(said)})" if said else scenario
+
+
+def _plain(value: Any) -> str:
+    """An axis's value as the page writes it too: `true`, and `1` for 1.0."""
+    if isinstance(value, bool):
+        return json.dumps(value)
+    return str(int(value)) if number(value) is not None and value == int(value) else str(value)
 
 
 def moved(cell: Any) -> bool:

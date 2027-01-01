@@ -23,7 +23,7 @@ from . import _measure as measures
 from ._again import NOT_CLEAR, Again, after_fix
 from ._again import lines as again_lines
 from ._clean import clean, slot
-from ._found import few, found
+from ._found import Mover, few, found
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Answer, Line, Row
 from ._read import count, get, newer_version, reads
@@ -351,11 +351,11 @@ def _next(fix: Mapping[str, Any], write: _Write, comparison: Any, again: Sequenc
     back, end; a pinned test after a change that resolved more often, from a conversation the fix
     recorded resolving on the new side; the plan revised with
     Trace's number after *too small to tell*; else where the new side's runs end."""
-    worse = [one.scenario for one in found(get(comparison, "prove")).of("worse")] if readable(comparison) else []
-    look = worse or [one.scenario for one in again if one.state == NOT_CLEAR]
+    worse = found(get(comparison, "prove")).of("worse") if readable(comparison) else ()
+    look: Sequence[Mover | Again] = worse or [one for one in again if one.state == NOT_CLEAR]
     if look:
-        first = next((one for one in look if one in items(get(fix, "scenarios"))), look[0])
-        return text.NEXT_WHERE.format(scenario=clean(first)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(first))
+        first = next((one for one in look if one.scenario in items(get(fix, "scenarios"))), look[0])
+        return text.NEXT_WHERE.format(scenario=clean(first.scenario)) if names else text.NEXT_WHERE_REF.format(scenario=write.scenario(first.name))
     word, direction = get(fix, "verdict"), get(fix, "direction")
     name = string(get(fix, "name"))
     selecting = string(get(get(fix, "failing_from"), "name"))

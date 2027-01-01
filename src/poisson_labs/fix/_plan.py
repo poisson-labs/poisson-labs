@@ -189,7 +189,7 @@ def made_worse(lab: labs.Lab, name: str | None) -> list[str]:
     except wire.Refuse:
         return []
     prove = lab.verdict_of(held)["prove"]
-    return [one.scenario for one in found(wire.plain(prove)).of("worse")] if prove is not None else []
+    return list(dict.fromkeys(one.scenario for one in found(wire.plain(prove)).of("worse"))) if prove is not None else []
 
 
 def in_setup_order(names: list[str], setup_order: list[str]) -> list[str]:

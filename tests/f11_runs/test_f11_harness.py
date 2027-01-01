@@ -115,6 +115,30 @@ def test_f11_55_a_file_the_loader_refuses_is_refused_in_its_own_words(tmp_path: 
     assert str(tmp_path) not in str(refused.value) or "cannot be read" in str(refused.value)
 
 
+@pytest.mark.parametrize("word", ["worse", "any", "higher", "lower"])
+def test_f11_a_file_may_list_the_one_word_a_comparison_fails_on(tmp_path: Path, word: str) -> None:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    plain = _load(_file(tmp_path, "plain"), folder)
+    assert _load(_file(tmp_path, "listed", extra=f'[check]\nfail_on = ["{word}"]\n'), folder) == plain
+    assert _load(_file(tmp_path, "empty", extra="[check]\nfail_on = []\n"), folder) == plain
+
+
+@pytest.mark.parametrize("table, why", [
+    ('fail_on = ["worse", "any"]', '[check] fail_on: must be a list of one word: "worse", "any", "higher" or "lower"'),
+    ('fail_on = ["wrong_refund"]', '[check] fail_on: must be a list of one word: "worse", "any", "higher" or "lower"'),
+    ('fail_on = "any"', "[check] fail_on: must be an array of strings"),
+    ('fail_on = [1]', "[check] fail_on: must be an array of strings"),
+    ('failon = ["any"]', '[check] "failon" is not a key; did you mean "fail_on"?'),
+])
+def test_f11_any_other_rule_is_refused_before_a_run(tmp_path: Path, table: str, why: str) -> None:
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    with pytest.raises(s.lab(f"{s.HARNESS}.setup").SetupError) as refused:
+        _load(_file(tmp_path, "refused", extra=f"[check]\n{table}\n"), folder)
+    assert str(refused.value) == why
+
+
 # ---------------------------------------------------------------- F11.53: the rows
 
 def test_f11_53_a_row_records_the_systems_id_and_no_path(bench: Any) -> None:

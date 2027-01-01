@@ -17,7 +17,7 @@ from . import _text as text
 from ._clean import slot
 from ._found import NAMED, Found, Sides, few
 from ._read import count, get
-from ._refs import Names, cells_of, items, mappings, panels_of, scenario_of, string
+from ._refs import Names, axes_of, cells_of, items, mappings, name_of, panels_of, rows_of, string
 
 CHANGE, NO_RESULT, NO_PAIRS, NO_ANSWERS = "change", "no_outcome", "no_pairs", "no_answers"
 KNOWN = (CHANGE, NO_RESULT, NO_PAIRS, NO_ANSWERS)
@@ -27,10 +27,11 @@ KNOWN = (CHANGE, NO_RESULT, NO_PAIRS, NO_ANSWERS)
 class Gate:
     """`passed` is Prove's answer, `None` where there is none, and `reasons` what it gives for a
     check that fails. `silent` are the scenarios that gave no result, and `left_out` those the
-    change's run did not hold at all. `unanswered` are, for each side, the scenarios in which no
-    conversation ended in a declared outcome, and `whole` the sides where that is every one.
-    `stopped` are the sides in which every conversation ended with the agent stopping on an error:
-    a comparison with it says nothing of what the agent would have answered."""
+    change's run did not hold at all, each as a line calls it. `unanswered` are, for each side, the
+    scenarios in which no conversation ended in a declared outcome, and `whole` the sides where that
+    is every one. `stopped` are the sides in which every conversation ended with the agent stopping on
+    an error: a comparison with it says nothing of what the agent would have answered. A run too small
+    for the check to fail has them too."""
 
     passed: bool | None = None
     reasons: tuple[str, ...] = ()
@@ -80,24 +81,35 @@ def gate(check: Any, prove: Any = None) -> Gate:
         return Gate()
     reasons = tuple(one for one in items(get(held, "failed_for")) if isinstance(one, str) and one)
     if passed or not reasons:
-        return Gate(passed=passed)
+        return Gate(passed=passed, stopped=_stopped(prove))
     rows = mappings(get(held, "coverage"))
+    axes = axes_of([*rows, *rows_of(prove)])
+
+    def name(row: Any) -> str | None:
+        return name_of(row, axes)
+
     silent = left_out = ()
     if NO_RESULT in reasons:
-        lost = [one for one in rows if get(one, "comparable") is False and scenario_of(one) is not None]
-        left_out = tuple(str(scenario_of(one)) for one in lost if get(one, "cause") == "only_a" and not count(get(one, "rows_b")))
-        silent = tuple(name for one in lost if (name := str(scenario_of(one))) not in left_out)
+        lost = [one for one in rows if get(one, "comparable") is False and name(one) is not None]
+        left_out = tuple(str(name(one)) for one in lost if get(one, "cause") == "only_a" and not count(get(one, "rows_b")))
+        silent = tuple(said for one in lost if (said := str(name(one))) not in left_out)
     unanswered = {}
     if NO_ANSWERS in reasons:
         mine = mappings(get(held, "no_answers"))
-        unanswered = {side: tuple(str(scenario_of(one)) for one in mine if get(one, "run") == run and scenario_of(one) is not None)
+        unanswered = {side: tuple(str(name(one)) for one in mine if get(one, "run") == run and name(one) is not None)
                       for side, run in (("before", "a"), ("after", "b"))}
     whole = []
     for side, run in (("before", "a"), ("after", "b")):
         ran = [one for one in rows if count(get(one, f"rows_{run}"))]
-        if unanswered.get(side) and all(scenario_of(one) in unanswered[side] or get(one, f"no_outcome_{run}") == get(one, f"rows_{run}") for one in ran):
+        if unanswered.get(side) and all(name(one) in unanswered[side] or get(one, f"no_outcome_{run}") == get(one, f"rows_{run}") for one in ran):
             whole.append(side)
     return Gate(passed, reasons, silent, left_out, unanswered, tuple(whole), _stopped(prove) if CHANGE in reasons else ())
+
+
+def _how_they_ended(comparison: Any, side: str, names: bool) -> str:
+    """Where a side's conversations are read: its run, by name where names are written."""
+    run = string(get(get(get(comparison, "runs"), side), "name")) if names else None
+    return text.HOW_THEY_ENDED.format(run="That run" if run is None else f"Run {slot(run)}")
 
 
 def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *, names: bool) -> tuple[str, bool] | None:
@@ -105,7 +117,8 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
 
     The rule is said only where the setup file lists a `fail_on`: with none, Prove's own document
     holds one word there, which is its own default and nobody's rule. The other reasons are said
-    whether or not one is listed, since they are about no rule. Where a side has no answers, a
+    whether or not one is listed, since they are about no rule. So is a side in which every conversation
+    stopped with an error, where the check passes because the run was too small for it to fail. Where a side has no answers, a
     scenario of that side that reads as worse is not said to fail the rule."""
     listed, one = bool(items(get(check, "fail_on"))), gate(check, get(comparison, "prove"))
     if one.only_left_out:
@@ -113,7 +126,9 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
     if one.passed is None:
         return None
     if one.passed:
-        return (text.CHECK_HOLDS, True) if listed else None
+        dead = [text.ALL_STOPPED.format(side=getattr(sides, side), event=write.outcome(text.APP_ERROR)) for side in one.stopped]
+        dead += [_how_they_ended(comparison, side, names) for side in one.stopped]
+        return (" ".join([*dead, *([text.CHECK_HOLDS] if listed else [])]), listed) if dead or listed else None
     if not one.reasons:
         return (text.CHECK_FAILS, True) if listed else None
 
@@ -121,7 +136,7 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
         # A name past the third is counted: it is neither written nor referred to.
         return few([write.scenario(name) if n < NAMED else "" for n, name in enumerate(scenarios)])
 
-    worse = [mover.scenario for mover in held.of("worse")]
+    worse = [mover.name for mover in held.of("worse")]
     ruled = listed and CHANGE in one.reasons and not one.stopped and not (worse and set(worse) <= set(one.no_answers))
     why: list[str] = []
     after: list[str] = []
@@ -132,12 +147,10 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
             continue
         of = "" if side in one.whole else f" of {named(scenarios)}"
         why.append(text.CHECK_NO_ANSWERS.format(of=of, side=getattr(sides, side)))
-        run = string(get(get(get(comparison, "runs"), side), "name")) if names else None
-        after.append(text.HOW_THEY_ENDED.format(run="That run" if run is None else f"Run {slot(run)}"))
+        after.append(_how_they_ended(comparison, side, names))
     for side in one.stopped:
         why.append(text.CHECK_ALL_STOPPED.format(side=getattr(sides, side), event=write.outcome(text.APP_ERROR)))
-        run = string(get(get(get(comparison, "runs"), side), "name")) if names else None
-        after.append(text.HOW_THEY_ENDED.format(run="That run" if run is None else f"Run {slot(run)}"))
+        after.append(_how_they_ended(comparison, side, names))
     if NO_PAIRS in one.reasons and held.apart:
         why.append(text.CHECK_NO_PAIRS.format(names=named(held.apart)))
     said = [text.CHECK_FAILS] if ruled else []

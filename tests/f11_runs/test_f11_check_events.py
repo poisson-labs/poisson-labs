@@ -128,3 +128,50 @@ def test_f11_the_check_and_the_word_answer_one_question(tmp_path: Path, failures
     asked = s.lab("poisson_labs.server._jobs").check_events({"outcomes": {"success": "resolved", "failure": failures}})
     check = json.loads(prove("check", "before", "after", *asked, "--json", fine=(0, 4)))
     assert check["passed"] is passed and sorted(check["events"]) == sorted(diff["events"]), check["sentence"]
+
+
+# --- the rule a repo lists -------------------------------------------------------------------------
+
+
+def rule_of(argv: list[str]) -> list[str]:
+    return [argv[at + 1] for at, word in enumerate(argv) if word == "--fail-on"]
+
+
+@pytest.mark.server
+@pytest.mark.parametrize("listed, handed", [('["any"]', ["any"]), ('["higher"]', ["higher"]), ("[]", []), (None, [])],
+                         ids=["any", "higher", "an empty list", "no table"])
+def test_f11_a_compare_jobs_check_runs_under_the_rule_the_setup_lists(worlds: Any, listed: str | None, handed: list[str]) -> None:
+    one = ["order-status"]
+    world = worlds(system_options={**SETUP, **({} if listed is None else {"extra": f"[check]\nfail_on = {listed}\n"})})
+    world.baseline(scenarios=one)
+    _, job = world.compare(scenarios=one)
+    assert job["status"] == "done", world.log(job["name"])
+    [check] = world.commands("check")
+    assert rule_of(check) == handed and events_of(check) == COMPARED, check
+
+
+@pytest.mark.prove
+@pytest.mark.parametrize("fail_on, passed", [(None, True), ("worse", True), ("any", False), ("higher", False), ("lower", False)])
+def test_f11_proves_check_reads_the_rule_as_the_lab_hands_it(tmp_path: Path, fail_on: str | None, passed: bool) -> None:
+    """`resolved` rises: nothing got worse, so only a rule that asks for more than Prove's default fails."""
+    (tmp_path / "planned.py").write_text(ROLLOUT, encoding="utf-8")
+    (tmp_path / "plan.json").write_text(json.dumps({"before": {"refund": ended(resolved=5, unresolved=35)},
+                                                    "after": {"refund": ended(resolved=35, unresolved=5)}}), encoding="utf-8")
+    (tmp_path / "prove.toml").write_text(
+        'target = "planned:rollout"\ntarget_id = "desk"\nt_unit = "turns"\nreplicates = 40\n\n[axes.scenario]\ntype = "categorical"\n'
+        'values = ["refund"]\n\n[declare]\noutcomes = ["resolved", "unresolved", "app_error"]\nfailures = ["unresolved", "app_error"]\n'
+        'successes = ["resolved"]\n', encoding="utf-8")
+
+    def prove(*words: str, side: str = "before") -> str:
+        env = {**s.clean_env(), "PYTHONPATH": str(tmp_path), "SIDE": side}
+        ran = subprocess.run([str(Path(sys.executable).parent / "poisson-prove"), *words, "--store", str(tmp_path / "prove-runs")],
+                             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300, check=False)
+        assert ran.returncode in (0, 4), f"poisson-prove {words[0]} ended {ran.returncode}: {ran.stdout[-600:]}{ran.stderr[-600:]}"
+        return ran.stdout
+
+    prove("sweep", "prove.toml", "--yes", "--name", "before", "--max-mde", "1")
+    prove("sweep", "prove.toml", "--yes", "--name", "after", "--max-mde", "1", "--pair-with", "before", side="after")
+    jobs = s.lab("poisson_labs.server._jobs")
+    doc = {"outcomes": {"success": "resolved", "failure": "unresolved"}, **({} if fail_on is None else {"check": {"fail_on": [fail_on]}})}
+    check = json.loads(prove("check", "before", "after", *jobs.check_events(doc), *jobs.check_rule(doc), "--json"))
+    assert (check["passed"], check["fail_on"]) == (passed, fail_on or "worse"), check["sentence"]

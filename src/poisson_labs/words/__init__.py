@@ -41,7 +41,7 @@ from ._more import evidence, systems
 from ._numbers import fmt, points_up
 from ._pinned import pin_check, pin_plan, pinned, production_case, production_list, production_read
 from ._objects import Allowed, Answer, Guarded, Line, Ref, Row, Worded
-from ._refs import change_number, event_of, figures, how_sure, how_sure_label, success_of, went
+from ._refs import axes_of, change_number, config_of, event_of, figures, how_sure, how_sure_label, name_of, rows_of, success_of, went
 from ._gate import gate
 from ._status import status_line, status_note
 from ._summary import summary
@@ -107,6 +107,8 @@ __all__ = [
     "all_errored",
     "call_limit",
     "asks_of_earlier",
+    "axes_of",
+    "config_of",
     "could_be_back",
     "host_refused",
     "refused_call",
@@ -151,12 +153,14 @@ __all__ = [
     "lab_line",
     "let_through",
     "limit_sentence",
+    "name_of",
     "not_measured",
     "older_server_line",
     "open_in",
     "panel_limit",
     "plan",
     "points_up",
+    "rows_of",
     "started_line",
     "stats",
     "status_line",

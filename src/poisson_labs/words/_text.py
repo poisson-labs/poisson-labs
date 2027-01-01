@@ -128,6 +128,7 @@ CHECK_NO_RESULT = "{names} gave no result"
 CHECK_NO_ANSWERS = "no conversation{of} {side} ended in an outcome poisson.toml declares"
 CHECK_ALL_STOPPED = "every conversation {side} ended in {event}, which is the agent stopping with an error"
 CHECK_NO_PAIRS = "{names} had nothing to compare"
+ALL_STOPPED = "Every conversation {side} ended in {event}, which is the agent stopping with an error."
 HOW_THEY_ENDED = "{run} holds how each one ended."
 #: Where all that Prove's check fails for is scenarios this change's run left out.
 CHECK_HOLDS_ON_THOSE_RUN = "Prove's check against this repo's fail_on does not fail on the scenarios that were run."
