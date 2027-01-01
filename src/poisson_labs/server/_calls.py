@@ -2063,12 +2063,13 @@ def o35(lab: labs.Lab, req: Request, comparison: str) -> Any:
     kept = lab.kept(held, "check.json")
     check = None if kept is None else kept[1]
     setup = setups.read(lab.folders()[slug])
-    # The repo's own `fail_on` when its setup lists one; otherwise the word Prove's check ran
-    # under, as Prove prints it: one string (`worse`, `any`, `higher`, `lower`), never a list.
-    fail_on = setup.get("check", "fail_on") if setup is not None else None
-    if not isinstance(fail_on, list):
-        said = wire.plain(check).get("fail_on") if isinstance(check, dict) else None
-        fail_on = said if isinstance(said, str) and said else None
+    # The word Prove's check ran under, as Prove prints it: one string (`worse`, `any`, `higher`,
+    # `lower`). As the repo's own list where its setup lists that word: a check that ran before the
+    # list was written, or under another word, did not ask what the list asks.
+    said = wire.plain(check).get("fail_on") if isinstance(check, dict) else None
+    word = said if isinstance(said, str) and said else None
+    listed = setup.get("check", "fail_on") if setup is not None else None
+    fail_on = listed if word is not None and listed == [word] else word
     return 200, {"schema": "poisson.api.check/1", "check": check, "fail_on": fail_on}
 
 
