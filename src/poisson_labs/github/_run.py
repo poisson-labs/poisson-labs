@@ -120,6 +120,42 @@ def _text(amount: Decimal) -> str:
     return format(amount, "f")
 
 
+def _read(said: Any, last: Mapping[str, Any]) -> dict[str, Any]:
+    """A job as the server's newest answer gives it, with what that answer leaves out kept from
+    `last`: its name, which is the one it was started under, its status, its cap and its counts.
+    What an earlier answer said it had spent is kept too, but never as what an ended job spent: it
+    then stands beside, under `spent_by_then`."""
+    said = said if isinstance(said, dict) else {}
+    held = {**last, **said, "name": last.get("name") or said.get("name")}
+    if not isinstance(said.get("status"), str):
+        held["status"] = last.get("status")
+    before, now = (one if isinstance(one, dict) else {} for one in (last.get("progress"), said.get("progress")))
+    progress = {**before, **{key: value for key, value in now.items() if value is not None}}
+    if _money(now.get("cap_usd")) is None:
+        progress["cap_usd"] = before.get("cap_usd")
+    if _money(now.get("spent_usd")) is None:
+        progress.pop("spent_usd", None)
+        by_then = before.get("spent_usd") or before.get("spent_by_then")
+        if by_then is not None:
+            progress["spent_by_then" if held["status"] in ENDED else "spent_usd"] = by_then
+    return {**held, "progress": progress}
+
+
+def _counted(job: Mapping[str, Any]) -> Decimal:
+    """What a job counts for in the month: what it spent, once it has ended and its record says so.
+    Until then its cap, or what it is known to have spent where that is more."""
+    progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+    spent = _money(progress.get("spent_usd"))
+    if job.get("status") in ENDED and spent is not None:
+        return spent
+    return max(_money(progress.get("cap_usd")) or Decimal(0), spent or Decimal(0), _money(progress.get("spent_by_then")) or Decimal(0))
+
+
+def _spent(progress: Mapping[str, Any]) -> Any:
+    """The spend a stopped job's line gives: its own, or the last one read before it stopped."""
+    return progress.get("spent_usd") or progress.get("spent_by_then") or "0"
+
+
 def result_says(job: Mapping[str, Any], note: str) -> str | None:
     """What a finished job says of its results beside them, for the summary: `call_limit`, that
     conversations were stopped at the limit on their model calls, `rule_unread`, that a rule on a tool
@@ -485,13 +521,10 @@ class Run:
             at = _when(started.get("at"))
             if at is None or (at.year, at.month) != (now.year, now.month):
                 continue
-            progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
-            held = _money(progress.get("spent_usd"))
             # A job that may yet spend counts at its cap. One that has ended counts at what it
             # spent, which the server writes for every job it ends ("0" for one that made no
             # call); a record with no spend at all is counted at its cap, never at nothing.
-            live = job.get("status") in ("queued", "running")
-            spent += held if held is not None and not live else (_money(progress.get("cap_usd")) or Decimal(0))
+            spent += _counted(job)
         self.month_spent = spent
         left = max(Decimal(0), settings.month - spent)
         report["month"] = {"spent": spent, "cap": settings.month_text}
@@ -590,12 +623,13 @@ class Run:
             sentence = started.sentence()
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return
+        queued = self.started(started.json, plan, plan_cap)
         try:
-            job = self.watch(system, started.json)
+            job = self.watch(system, queued)
         except BaseException:
             # Every way this command ends before its job does stops the job: a poll that
             # fails, an error nobody expected, a signal that came as an exception.
-            self.stop(str(started.json.get("name") or ""))
+            self.stop(queued)
             raise
         if job is None:
             return
@@ -610,7 +644,7 @@ class Run:
             done, total = progress.get("episodes_done"), progress.get("episodes_total")
             if job.get("stop_reason") == "cap":
                 self.end(system, Ending("stopped_cap", "pending", words.status_note(
-                    "stopped_cap", done=done or 0, conversations=total or 0, spent=progress.get("spent_usd") or "0",
+                    "stopped_cap", done=done or 0, conversations=total or 0, spent=_spent(progress),
                     cap=progress.get("cap_usd") or plan_cap)))
             else:
                 self.end(system, Ending("stopped", "pending", words.status_note("stopped", done=done or 0, conversations=total or 0)))
@@ -655,7 +689,7 @@ class Run:
             sentence = started.sentence()
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return None
-        job = self.watch(system, started.json)
+        job = self.watch(system, self.started(started.json, plan, plan_cap))
         if job is None:
             return None
         progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
@@ -669,7 +703,7 @@ class Run:
             done, total = progress.get("episodes_done"), progress.get("episodes_total")
             if job.get("stop_reason") == "cap":
                 self.end(system, Ending("stopped_cap", "pending", words.status_note(
-                    "stopped_cap", done=done or 0, conversations=total or 0, spent=progress.get("spent_usd") or "0",
+                    "stopped_cap", done=done or 0, conversations=total or 0, spent=_spent(progress),
                     cap=progress.get("cap_usd") or plan_cap)))
             else:
                 self.end(system, Ending("stopped", "pending", words.status_note("stopped", done=done or 0, conversations=total or 0)))
@@ -687,14 +721,18 @@ class Run:
 
     # ---- watching the job
 
+    @staticmethod
+    def started(said: dict[str, Any], plan: Mapping[str, Any], cap: str) -> dict[str, Any]:
+        """The job a start made, as its answer gives it. A job goes by its plan's name and runs under
+        its plan's cap, so both are known where the answer leaves them out."""
+        name = said.get("name") if isinstance(said.get("name"), str) and said.get("name") else plan.get("name")
+        return _read(said, {"name": name, "status": "queued", "progress": {"cap_usd": cap}})
+
     def count(self, system: System, job: Mapping[str, Any]) -> Decimal:
         """Put a job of this run in the summary's month, on top of what the month held before it,
-        and give what it counts: what it spent, or its cap while it may yet spend and where its
-        record has no spend."""
+        and give what it counts."""
         assert self.settings is not None
-        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
-        held = _money(progress.get("spent_usd")) if job.get("status") in ENDED else None
-        counted = held if held is not None else (_money(progress.get("cap_usd")) or Decimal(0))
+        counted = _counted(job)
         system.report["month"] = {"spent": self.month_spent + counted, "cap": self.settings.month_text}
         return counted
 
@@ -704,20 +742,19 @@ class Run:
         ending posted: the runner cancelled it, or the server no longer answers for the job."""
         lab = self.lab
         assert lab is not None
-        name = job.get("name") or ""
         first, unread = True, 0
         while True:
             self.count(system, job)
             if self.interrupted.is_set():
-                self.cancelled(system, name)
+                self.cancelled(system, job)
                 return None
             if not first:
                 self.interrupted.wait(POLL_SECONDS)
                 if self.interrupted.is_set():
-                    self.cancelled(system, name)
+                    self.cancelled(system, job)
                     return None
             first = False
-            reply = lab.get(f"/jobs/{labs.q(name)}")
+            reply = lab.get(f"/jobs/{labs.q(job.get('name') or '')}")
             held = reply.json if reply.ok else None
             if not isinstance(held, dict) or not isinstance(held.get("status"), str):
                 unread += 1
@@ -726,7 +763,7 @@ class Run:
                     self.lost(system, job, JOB_GONE if reply.status == 404 else f"{JOB_SILENT} It last said: {said}" if said else JOB_SILENT)
                     return None
             else:
-                job, unread = held, 0
+                job, unread = _read(held, job), 0
                 if job.get("status") in ENDED:
                     self.count(system, job)
                     return job
@@ -734,8 +771,7 @@ class Run:
     def lost(self, system: System, job: dict[str, Any], sentence: str) -> None:
         """End a system whose job the server does not answer for. The job is asked to stop, and is
         counted as it was last read."""
-        stopped = self.stop(str(job.get("name") or ""))
-        self.count(system, stopped if stopped.get("status") else job)
+        self.count(system, self.stop(job))
         self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
 
     def over_month(self, system: System, estimate: Any, left: Decimal, measuring_spent: Decimal | None = None) -> None:
@@ -748,32 +784,30 @@ class Run:
         _say(words._summary.month_left(estimate, _text(left), settings.month_text))
         self.end(system, Ending("over_month_cap", "pending", _not_run("over_month_cap", measuring_spent)))
 
-    def stop(self, name: str) -> dict[str, Any]:
+    def stop(self, job: dict[str, Any]) -> dict[str, Any]:
         """Ask the server to stop a job and wait for it to end, for as long as the server's own
-        stop may take: it interrupts the job's tools, waits, and then kills them. The job as it
-        was last read; nothing here raises, since it runs on the way out of an error too."""
+        stop may take: it interrupts the job's tools, waits, and then kills them. `job` as it was
+        last read; nothing here raises, since it runs on the way out of an error too."""
         lab = self.lab
         assert lab is not None
-        job: dict[str, Any] = {}
+        path = f"/jobs/{labs.q(job.get('name') or '')}"
         try:
-            stopped = lab.post(f"/jobs/{labs.q(name)}/stop", {})
-            job = stopped.json if stopped.ok and isinstance(stopped.json, dict) else {}
+            stopped = lab.post(f"{path}/stop", {})
+            job = _read(stopped.json if stopped.ok else None, job)
             deadline = time.monotonic() + STOP_WAIT
             # A server that has no such job has nothing to wait for.
             while stopped.status != 404 and job.get("status") not in ENDED and time.monotonic() < deadline:
                 time.sleep(0.2)
-                got = lab.get(f"/jobs/{labs.q(name)}")
-                if got.ok and isinstance(got.json, dict):
-                    job = got.json
+                got = lab.get(path)
+                job = _read(got.json if got.ok else None, job)
         except (labs.Unreachable, OSError):
             pass
         return job
 
-    def cancelled(self, system: System, name: str) -> None:
+    def cancelled(self, system: System, job: dict[str, Any]) -> None:
         """The runner cancelled the step. The job is stopped; what finished is kept."""
-        job = self.stop(name)
-        if job:
-            self.count(system, job)
+        job = self.stop(job)
+        self.count(system, job)
         progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
         reason = "stopped"
         if self.event.name == "pull_request" and self.event.number is not None:
