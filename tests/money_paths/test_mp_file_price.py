@@ -294,14 +294,34 @@ def test_a_conversation_that_was_cut_off_is_not_a_model_with_no_price(worlds: An
     assert told["reason"] == "not_measured", told
 
 
+#: Where each kind of plan asks whether its cap can hold one call, and the test that tries it with a
+#: model only the setup file prices, under a cap that cannot.
+TRIED = {
+    "demo_recording/_plan.py": ["tests/demo_recording/test_dr_file_price.py::test_a_recording_is_held_to_the_files_price"],
+    "experiment/_plan.py": ["test_an_experiment_is_held_to_the_files_price_and_says_so"],
+    "fix/_plan.py": ["tests/f15_fix/test_f15_file_price.py::test_a_fix_check_is_held_to_the_files_price"],
+    "server/_calls.py": ["test_a_plan_whose_cap_cannot_hold_one_call_at_the_files_price_is_not_ready",
+                         "test_a_kept_plan_looked_at_again_is_held_to_the_files_price"],
+    "server/_pinjob.py": ["tests/f17_pinned/test_f17_file_price.py::test_a_pin_is_held_to_the_files_price"],
+}
+
+
 def test_every_plans_cap_check_is_given_the_files_price() -> None:
     """Each kind of plan asks whether its cap can hold one call: with no price rows given, a model
-    the setup file prices would hold nothing there."""
+    the setup file prices would hold nothing there. Each gives the rows its system's calls are priced
+    at, and has a test that tries it (`TRIED`)."""
     import ast
     from pathlib import Path
 
+    def called(node: ast.AST) -> str | None:
+        return (getattr(node.func, "attr", None) or getattr(node.func, "id", None)) if isinstance(node, ast.Call) else None
+
     source = Path(importlib.import_module("poisson_labs").__file__).parent
-    asked = [(file.relative_to(source).as_posix(), {word.arg for word in node.keywords})
+    asked = [(file.relative_to(source).as_posix(), {word.arg: called(word.value) for word in node.keywords})
              for file in sorted(source.rglob("*.py")) for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
-             if isinstance(node, ast.Call) and (getattr(node.func, "attr", None) or getattr(node.func, "id", None)) == "cap_under_hold"]
-    assert len(asked) == 6 and all("rows" in words for _, words in asked), asked
+             if called(node) == "cap_under_hold"]
+    assert len(asked) == 6 and all(words.get("rows") == "price_rows" for _, words in asked), asked
+    assert sorted(file for file, _ in asked) == sorted(file for file, tests in TRIED.items() for _ in tests)
+    for file, _, name in (one.rpartition("::") for tests in TRIED.values() for one in tests):
+        held = Path(__file__) if not file else Path(__file__).parents[2] / file
+        assert f"def {name}(" in held.read_text(encoding="utf-8"), (file, name)
