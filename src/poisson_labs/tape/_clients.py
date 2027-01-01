@@ -7,8 +7,9 @@ the repo's own modules or by `from openai import *`, bound to a name, written as
 the scope it stands in (`poisson_labs.setup._scopes`), so another package's `Client` is never taken
 for it.
 
-An address is read where the client is given it: as it is built, or in the `__init__` of a class
-built on it. Files are parsed and nothing of them is run.
+An address is read where the client is given it: as it is built, in the `__init__` of a class built
+on it, by `client.with_options(base_url=...)`, and by `client.base_url = ...` or
+`openai.base_url = ...`. Files are parsed and nothing of them is run.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
 from poisson_labs.setup._python import SHAPE_MODULES, SHAPES
-from poisson_labs.setup._scopes import DEPTH, Place, Scope, Scopes, client_address, dotted_parts, keyword, string, unpacks
+from poisson_labs.setup._scopes import DEPTH, Bind, Place, Scope, Scopes, client_address, dotted_parts, keyword, string, unpacks
 
 #: The clients known by their own names, wherever they are imported from, each with the variable a
 #: run sets to the gateway: the OpenAI and Anthropic clients, and the Agents SDK's provider, which
@@ -27,8 +28,12 @@ from poisson_labs.setup._scopes import DEPTH, Place, Scope, Scopes, client_addre
 CLIENTS = {"OpenAI": "OPENAI_BASE_URL", "AsyncOpenAI": "OPENAI_BASE_URL", "OpenAIProvider": "OPENAI_BASE_URL",
            "Anthropic": "ANTHROPIC_BASE_URL", "AsyncAnthropic": "ANTHROPIC_BASE_URL"}
 ADDRESS = "base_url"
+#: The methods of a client that give another like it, with what they are given changed.
+COPIES = ("with_options", "copy")
 #: What another package's `import *` brings under a model client's name.
 OTHERS = {"httpx": ("Client", "AsyncClient")}
+#: The package whose own module is a client, given its address by `openai.base_url = ...`.
+MODULE_CLIENT = {"openai": "OPENAI_BASE_URL"}
 NONE: frozenset[str] = frozenset()
 #: The words every way to a model client starts from, in any case.
 PACKAGES = ("openai", "anthropic")
@@ -173,6 +178,91 @@ class Clients:
                 return held
         return NONE
 
+    # ---- which client an object is
+
+    def _objects(self, rel: str, node: ast.AST | None, place: Place, depth: int = 0) -> frozenset[str] | None:
+        """The variables of the clients an expression may be; `None` where the code does not say."""
+        scopes = self.scopes(rel)
+        if depth > DEPTH or node is None:
+            return None
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in COPIES:
+                return self._objects(rel, node.func.value, place, depth + 1)
+            if _reached(scopes, node, place) is not None:
+                return None
+            held = self._classes(rel, node.func, place, depth + 1)
+            if held:
+                return held
+            found = scopes.find(node.func.id, place) if isinstance(node.func, ast.Name) else None
+            if found is not None and found[1][0].kind == "function":
+                return self._given_back(rel, found[1][0], depth)
+            full = scopes.full(node.func, place)
+            return NONE if full is not None and found is not None and self._module(rel, full.rpartition(".")[0]) is None else None
+        if isinstance(node, ast.Name):
+            found = scopes.find(node.id, place)
+            return None if found is None else _any([self._bound_object(rel, bind, depth) for bind in found[1]])
+        if isinstance(node, ast.Attribute):
+            full = scopes.full(node, place)
+            if full is not None:
+                return self._held_by(rel, full, depth)
+            return self._attribute(rel, node, place, depth)
+        each = _either(node)
+        return _any([self._objects(rel, one, place, depth + 1) for one in each])
+
+    def _bound_object(self, rel: str, bind: Bind, depth: int) -> frozenset[str] | None:
+        if bind.kind == "value":
+            return self._objects(rel, bind.node, bind.place, depth + 1)
+        if bind.kind == "import":
+            return self._held_by(rel, bind.full, depth)
+        if isinstance(bind.node, ast.arg) and bind.node.annotation is not None:
+            return self._said(rel, bind.node.annotation, bind.place, depth)
+        return None
+
+    def _held_by(self, rel: str, full: str, depth: int) -> frozenset[str] | None:
+        """What a name of another of the repo's modules is bound to."""
+        source, _, name = full.rpartition(".")
+        other = self._module(rel, source if source.strip(".") else full[: len(full) - len(name)]) if source or full.startswith(".") else None
+        if other is None:
+            return None
+        found = self.scopes(other).find(name, self.scopes(other).end)
+        return None if found is None else _any([self._bound_object(other, bind, depth + 1) for bind in found[1]])
+
+    def _said(self, rel: str, annotation: ast.AST, place: Place, depth: int) -> frozenset[str]:
+        """The client a type names: `OpenAI`, `"OpenAI"`, `OpenAI | None`, `Optional[OpenAI]`."""
+        text = string(annotation)
+        if text is not None:
+            try:
+                annotation = ast.parse(text, mode="eval").body
+            except (SyntaxError, ValueError, RecursionError):
+                return NONE
+        return NONE.union(*[self._classes(rel, one, place, depth + 1) for one in ast.walk(annotation) if isinstance(one, (ast.Name, ast.Attribute))])
+
+    def _given_back(self, rel: str, bind: Bind, depth: int) -> frozenset[str] | None:
+        """The client a function of the file gives back, by its type or by what it returns."""
+        node = bind.node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return None
+        if node.returns is not None and (held := self._said(rel, node.returns, bind.place, depth)):
+            return held
+        scopes = self.scopes(rel)
+        end = Place(scopes.inner[id(node)], float("inf"))
+        return _any([self._objects(rel, one.value, scopes.places.get(id(one.value), end), depth + 1)
+                     for one in ast.walk(node) if isinstance(one, ast.Return) and one.value is not None])
+
+    def _attribute(self, rel: str, node: ast.Attribute, place: Place, depth: int) -> frozenset[str] | None:
+        """What an object's attribute holds: for `self`, what its own class binds it to; for any
+        other object, what every class of the file that binds it binds it to."""
+        scopes = self.scopes(rel)
+        owner = _own_class(scopes, node.value, place)
+        each = [(value, at) for target, value, at in scopes.sets if target.attr == node.attr
+                and (owner is None or _own_class(scopes, target.value, at) is owner)]
+        for scope in [owner] if owner is not None else [one for one in scopes.inner.values() if isinstance(one.node, ast.ClassDef)]:
+            each += [(bind.node, bind.place) for bind in scope.bound.get(node.attr, []) if bind.kind == "value" and isinstance(bind.node, ast.expr)]
+        held = [self._objects(rel, value, at, depth + 1) for value, at in each]
+        if owner is None and (None in held or len(set(held)) > 1):
+            return None
+        return _any(held)
+
     # ---- where each is given its address
 
     def found(self, rel: str) -> list[Found]:
@@ -181,6 +271,14 @@ class Clients:
         out: list[Found] = []
         for call, place in scopes.calls:
             out += self._call(rel, call, place)
+        for target, value, place in scopes.sets:
+            if target.attr != ADDRESS or any(isinstance(one, ast.Attribute) and one.attr == ADDRESS for one in ast.walk(value)):
+                continue                           # its own address, with something put after it
+            module = MODULE_CLIENT.get(scopes.full(target.value, place) or "")
+            owner = _own_class(scopes, target.value, place)
+            held = frozenset({module}) if module is not None else self._bases(rel, owner) if owner is not None else \
+                self._objects(rel, target.value, place)
+            out += self._told(rel, held or NONE, value, place)
         return sorted(out, key=lambda one: (one.line, one.why, one.variable))
 
     def _told(self, rel: str, variables: Iterable[str], value: ast.AST | None, place: Place) -> Iterator[Found]:
@@ -194,6 +292,13 @@ class Clients:
         scopes, func = self.scopes(rel), call.func
         if isinstance(func, ast.Attribute) and func.attr == "__init__":
             yield from self._own_init(rel, call, place)
+            return
+        given = keyword(call, ADDRESS)
+        if isinstance(func, ast.Attribute) and func.attr in COPIES and given is not None:
+            held = self._objects(rel, func.value, place)
+            if held is None and func.attr == COPIES[0]:
+                held = self._imported(rel)
+            yield from self._told(rel, held or NONE, given.value, place)
             return
         made = _reached(scopes, call, place)
         if made is None:
@@ -211,6 +316,14 @@ class Clients:
             why, line = client_address(call, variable, scopes, place)
             if why is not None and line is not None:
                 yield Found(rel, line, why, variable)
+
+    def _imported(self, rel: str) -> frozenset[str]:
+        """The one model package a file imports, for a client the code does not say the class of."""
+        scopes = self.scopes(rel)
+        roots = {bind.full.split(".")[0] for scope in (scopes.top, *scopes.inner.values()) for binds in scope.bound.values()
+                 for bind in binds if bind.kind == "import"}
+        held = frozenset(str(row["address_env"]) for row in SHAPES if "client" in row and row["module"] in roots)
+        return held if len(held) == 1 else NONE
 
     # ---- a class built on a client
 
@@ -331,6 +444,12 @@ def _written(name: str) -> frozenset[str]:
     return frozenset({CLIENTS[name]}) if name in CLIENTS else NONE
 
 
+def _any(each: list[frozenset[str] | None]) -> frozenset[str] | None:
+    """What any of several says; `None` when none says anything."""
+    known = [one for one in each if one is not None]
+    return NONE.union(*known) if known else None
+
+
 def _either(node: ast.AST | None) -> list[ast.expr]:
     """The expressions one may come to."""
     if isinstance(node, ast.IfExp):
@@ -347,6 +466,20 @@ def _reached(scopes: Scopes, call: ast.Call, place: Place) -> ast.expr | None:
     if full == "getattr" and len(call.args) >= 2 and (name := string(call.args[1])) is not None:
         return ast.copy_location(ast.Attribute(value=call.args[0], attr=name, ctx=ast.Load()), call)
     return call.args[0] if full == "functools.partial" and call.args else None
+
+
+def _own_class(scopes: Scopes, node: ast.AST, place: Place) -> Scope | None:
+    """The class whose method names its own object by `node`: `self`."""
+    if not isinstance(node, ast.Name):
+        return None
+    for scope in scopes.around(place):
+        if node.id in scope.bound:
+            method, above = scope.node, scope.parent
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and above is not None and isinstance(above.node, ast.ClassDef):
+                first = [*method.args.posonlyargs, *method.args.args][:1]
+                return above if first and first[0].arg == node.id else None
+            return None
+    return None
 
 
 def _keywords_of(place: Place) -> str | None:

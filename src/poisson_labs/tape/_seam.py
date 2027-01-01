@@ -63,7 +63,7 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     follow (one built inside a function, passed straight to another call, or given to the Agents
     SDK as its default client or provider): every OpenAI and Anthropic client and every
     `OpenAIProvider`, under any name the code reaches it by, whose address is not the one a run
-    gives it (`poisson_labs.tape._clients`), as `(<path from the
+    gives it, as it is built or after (`poisson_labs.tape._clients`), as `(<path from the
     folder>:<line>, why, variable)`, the line its address is read at, in the order met. The
     Python files that can reach a client are parsed with `ast` and nothing is run; hidden folders,
     caches, virtual environments and packages are skipped, a file that does not parse is skipped, and at
