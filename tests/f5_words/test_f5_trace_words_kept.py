@@ -14,9 +14,8 @@ import f5_documents as d
 import f5_fixed_text as t
 from test_f5_where import _item, _where
 
-#: A comparison as Trace 0.6.2 printed it, kept whole by the shared contract tests.
-KEPT = (Path(__file__).resolve().parents[2] / "contract-tests" / "src" / "poisson_contract_tests" / "fixture" / "trace" / "compare"
-        / "cs-agents-compare-12.json")
+#: A comparison as Trace 0.7.1 printed it, the last release that does not say what decided it.
+KEPT = Path(__file__).resolve().parent / "documents" / "trace" / "0.7.1" / "compare.json"
 
 BY_THE_LIMIT = [
     ({"verdict": "different", "p": 0.004, "observed_a": 8.0, "expected_a": 13.5, "direction": d.EARLIER},
