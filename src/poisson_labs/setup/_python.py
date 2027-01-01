@@ -721,7 +721,7 @@ class _Reader:
 
         def imported(bind: Bind) -> str | None:
             """The address a name holds at the top of the repo's module it is imported from."""
-            other = self.module(self.import_target(module, bind.node)) if isinstance(bind.node, ast.ImportFrom) else None
+            other = self.module(self.import_target(module, bind.code)) if isinstance(bind.code, ast.ImportFrom) else None
             held = self.files[other.rel].scopes if other is not None else None
             return held.address(ast.Name(id=bind.name or ""), variable, held.end) if held is not None else "unset_address"
 

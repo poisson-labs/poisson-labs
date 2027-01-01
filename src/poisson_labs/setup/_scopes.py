@@ -70,7 +70,7 @@ class Arm(NamedTuple):
     """One block of a statement that may not run: the statement, which of its blocks, and where the
     statement stands."""
 
-    node: ast.AST
+    code: ast.AST
     block: str
     at: "Place"
 
@@ -87,19 +87,19 @@ class Place(NamedTuple):
 @dataclass(eq=False)
 class Bind:
     """One binding of a name. `kind` is `value` (an expression), `import`, `class`, `function`,
-    `parameter` or `part` (a loop's name, a part of another value); `node` the expression, the
+    `parameter` or `part` (a loop's name, a part of another value); `code` the expression, the
     `import` line, the definition or the parameter, and `name` what an import takes."""
 
     kind: str
-    node: ast.AST | None
+    code: ast.AST | None
     place: Place
     name: str | None = None
 
     @property
     def full(self) -> str:
         """An import's full dotted name, with a leading dot for each level of a relative one."""
-        if isinstance(self.node, ast.ImportFrom):
-            return "." * self.node.level + ".".join(one for one in (self.node.module, self.name) if one)
+        if isinstance(self.code, ast.ImportFrom):
+            return "." * self.code.level + ".".join(one for one in (self.code.module, self.name) if one)
         return self.name or ""
 
 
@@ -108,7 +108,7 @@ class Scope:
     """A module's top, a function's body, a class's or a comprehension's. `at` is where the last two
     stand, since their code runs there; a function's runs later, when it is called."""
 
-    node: ast.AST
+    code: ast.AST
     parent: Scope | None = None
     at: Place | None = None
     bound: dict[str, list[Bind]] = field(default_factory=dict)
@@ -254,7 +254,7 @@ class Scopes:
 
     def _bind(self, name: str, kind: str, node: ast.AST | None, at: Place, taken: str | None = None) -> None:
         scope = at.scope
-        while isinstance(scope.node, _COMPREHENSIONS) and kind == "value" and scope.parent is not None:
+        while isinstance(scope.code, _COMPREHENSIONS) and kind == "value" and scope.parent is not None:
             at = scope.at or at                    # `:=` in a comprehension binds outside it
             scope = scope.parent
         if name in scope.outer:                    # another scope's name, given a value when this one runs
@@ -292,7 +292,7 @@ class Scopes:
         at: Place | None = place                   # where the code runs; `None` once it runs later
         for scope in self.around(place):
             binds = scope.bound.get(name)
-            if binds and (scope is place.scope or not isinstance(scope.node, ast.ClassDef)):
+            if binds and (scope is place.scope or not isinstance(scope.code, ast.ClassDef)):
                 use = at if at is not None else Place(scope, float("inf"))
                 return scope, self._reaching(binds, use, variable) or binds[::-1]
             at = scope.at if at is not None and scope.at is not None else None
@@ -300,13 +300,13 @@ class Scopes:
 
     def _reaching(self, binds: list[Bind], use: Place, variable: str) -> list[Bind]:
         out: list[Bind] = []
-        around = {(id(arm.node), arm.block) for arm in use.arms}
+        around = {(id(arm.code), arm.block) for arm in use.arms}
         for bind in reversed(binds):
-            arms = [arm for arm in bind.place.arms if (id(arm.node), arm.block) not in around]
+            arms = [arm for arm in bind.place.arms if (id(arm.code), arm.block) not in around]
             later = bind.place.order >= use.order
-            if later and not any(isinstance(arm.node, _LOOPS) and (id(arm.node), arm.block) in around for arm in bind.place.arms):
+            if later and not any(isinstance(arm.code, _LOOPS) and (id(arm.code), arm.block) in around for arm in bind.place.arms):
                 continue
-            if any(isinstance(arm.node, (ast.If, ast.Match)) and any(arm.node is one.node for one in use.arms) for arm in arms):
+            if any(isinstance(arm.code, (ast.If, ast.Match)) and any(arm.code is one.code for one in use.arms) for arm in arms):
                 continue                           # the other branch
             run = [self._runs(arm, variable) for arm in arms]
             if False in run:
@@ -318,7 +318,7 @@ class Scopes:
 
     def _runs(self, arm: Arm, variable: str) -> bool | None:
         """Whether a block runs in a run, which sets `variable`; `None` where that is not known."""
-        node = arm.node
+        node = arm.code
         if isinstance(node, ast.If):
             held = self._truth(node.test, arm.at, variable)
             return held if held is None or arm.block == "body" else not held
@@ -360,7 +360,7 @@ class Scopes:
         if not isinstance(node, ast.Name):
             return self.reads(node, variable, at)
         found = self.find(node.id, at) if variable else None
-        return found is not None and all(one.kind == "value" and self.reads(one.node, variable, one.place) for one in found[1])
+        return found is not None and all(one.kind == "value" and self.reads(one.code, variable, one.place) for one in found[1])
 
     def full(self, node: ast.AST, place: Place) -> str | None:
         """A node's full dotted name through the imports that hold at `place`, as written where the
@@ -377,7 +377,7 @@ class Scopes:
         """The text a name of the file's top is bound to, when that is its only binding in the file
         and nothing adds to it."""
         binds = self.top.bound.get(name, [])
-        return string(binds[0].node) if len(binds) == 1 and name not in self.top.changed else None
+        return string(binds[0].code) if len(binds) == 1 and name not in self.top.changed else None
 
     # ---- a client's address
 
@@ -425,12 +425,12 @@ class Scopes:
         for bind in binds:
             if bind.kind == "import":
                 words.append(imported(bind) if imported is not None else "unset_address")
-            elif bind.kind != "value" or isinstance(bind.node, ast.Name):
+            elif bind.kind != "value" or isinstance(bind.code, ast.Name):
                 words.append("unset_address")
-            elif _trimmed(bind.node) == name:
+            elif _trimmed(bind.code) == name:
                 words.append(self._named(name, variable, bind.place, imported, depth + 1))
             else:
-                words.append(self.address(bind.node, variable, bind.place, imported, depth + 1))
+                words.append(self.address(bind.code, variable, bind.place, imported, depth + 1))
         if scope is self.top:
             return worst(words)
         return None if name in self.top.bound and worst(words) is None else "unset_address"

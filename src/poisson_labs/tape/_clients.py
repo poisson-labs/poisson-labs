@@ -142,9 +142,9 @@ class Clients:
                 continue
             held = NONE
             if bind.kind == "value":
-                held = self._classes(rel, bind.node, bind.place, depth + 1)
-            elif isinstance(bind.node, ast.ClassDef):
-                held = NONE.union(*[self._classes(rel, base, bind.place, depth + 1) for base in bind.node.bases])
+                held = self._classes(rel, bind.code, bind.place, depth + 1)
+            elif isinstance(bind.code, ast.ClassDef):
+                held = NONE.union(*[self._classes(rel, base, bind.place, depth + 1) for base in bind.code.bases])
             out |= held or _written(name)
         return out
 
@@ -211,11 +211,11 @@ class Clients:
 
     def _bound_object(self, rel: str, bind: Bind, depth: int) -> frozenset[str] | None:
         if bind.kind == "value":
-            return self._objects(rel, bind.node, bind.place, depth + 1)
+            return self._objects(rel, bind.code, bind.place, depth + 1)
         if bind.kind == "import":
             return self._held_by(rel, bind.full, depth)
-        if isinstance(bind.node, ast.arg) and bind.node.annotation is not None:
-            return self._said(rel, bind.node.annotation, bind.place, depth)
+        if isinstance(bind.code, ast.arg) and bind.code.annotation is not None:
+            return self._said(rel, bind.code.annotation, bind.place, depth)
         return None
 
     def _held_by(self, rel: str, full: str, depth: int) -> frozenset[str] | None:
@@ -239,7 +239,7 @@ class Clients:
 
     def _given_back(self, rel: str, bind: Bind, depth: int) -> frozenset[str] | None:
         """The client a function of the file gives back, by its type or by what it returns."""
-        node = bind.node
+        node = bind.code
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             return None
         if node.returns is not None and (held := self._said(rel, node.returns, bind.place, depth)):
@@ -256,8 +256,8 @@ class Clients:
         owner = _own_class(scopes, node.value, place)
         each = [(value, at) for target, value, at in scopes.sets if target.attr == node.attr
                 and (owner is None or _own_class(scopes, target.value, at) is owner)]
-        for scope in [owner] if owner is not None else [one for one in scopes.inner.values() if isinstance(one.node, ast.ClassDef)]:
-            each += [(bind.node, bind.place) for bind in scope.bound.get(node.attr, []) if bind.kind == "value" and isinstance(bind.node, ast.expr)]
+        for scope in [owner] if owner is not None else [one for one in scopes.inner.values() if isinstance(one.code, ast.ClassDef)]:
+            each += [(bind.code, bind.place) for bind in scope.bound.get(node.attr, []) if bind.kind == "value" and isinstance(bind.code, ast.expr)]
         held = [self._objects(rel, value, at, depth + 1) for value, at in each]
         if owner is None and (None in held or len(set(held)) > 1):
             return None
@@ -329,9 +329,9 @@ class Clients:
 
     def _bases(self, rel: str, scope: Scope | None) -> frozenset[str]:
         """The clients a class is built on."""
-        if scope is None or not isinstance(scope.node, ast.ClassDef) or scope.at is None:
+        if scope is None or not isinstance(scope.code, ast.ClassDef) or scope.at is None:
             return NONE
-        return NONE.union(*[self._classes(rel, base, scope.at) for base in scope.node.bases])
+        return NONE.union(*[self._classes(rel, base, scope.at) for base in scope.code.bases])
 
     def _own_init(self, rel: str, call: ast.Call, place: Place) -> Iterator[Found]:
         """`super().__init__(base_url=...)` in a class built on a client, where the address is not the
@@ -348,14 +348,14 @@ class Clients:
         if found is not None and found[0] is place.scope:
             for bind in found[1]:                  # what the caller gives is read where a client is made
                 if bind.kind != "parameter":
-                    yield from self._told(rel, variables, bind.node if bind.kind == "value" else given, bind.place)
+                    yield from self._told(rel, variables, bind.code if bind.kind == "value" else given, bind.place)
         elif self._argument(rel, given, place) is None:
             yield from self._told(rel, variables, given, place)
 
     def _inner_init(self, rel: str, call: ast.Call, place: Place) -> tuple[frozenset[str], Scope | None, ast.expr | None]:
         """For a call to an `__init__`: the clients it builds, the class it stands in, and the
         address it gives."""
-        scope = next((one for one in self.scopes(rel).around(place) if isinstance(one.node, ast.ClassDef)), None)
+        scope = next((one for one in self.scopes(rel).around(place) if isinstance(one.code, ast.ClassDef)), None)
         above = call.func.value if isinstance(call.func, ast.Attribute) else None
         if scope is None:
             return NONE, None, None
@@ -367,7 +367,7 @@ class Clients:
     def _argument(self, rel: str, given: ast.expr, place: Place) -> Passed | None:
         """The caller's argument an `__init__` gives on as the address, if it is one."""
         first, *rest = given.values if isinstance(given, ast.BoolOp) and isinstance(given.op, ast.Or) else [given]
-        node = place.scope.node
+        node = place.scope.code
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             return None
         args = node.args
@@ -389,10 +389,10 @@ class Clients:
         argument it gives on, `False` when its own `__init__` leaves the caller no way to, and `None`
         for the client's own way."""
         for other, scope in self._definitions(rel, func, place, depth):
-            init = next((bind.node for bind in scope.bound.get("__init__", []) if bind.kind == "function"), None)
+            init = next((bind.code for bind in scope.bound.get("__init__", []) if bind.kind == "function"), None)
             if init is None:
                 at = scope.at
-                for base in scope.node.bases if isinstance(scope.node, ast.ClassDef) and at is not None else []:
+                for base in scope.code.bases if isinstance(scope.code, ast.ClassDef) and at is not None else []:
                     if at is not None and depth < DEPTH and (held := self._passes(other, base, at, depth + 1)) is not None:
                         return held
                 continue
@@ -416,10 +416,10 @@ class Clients:
             if other is not None and depth < DEPTH:
                 yield from self._definitions(other, ast.Name(id=name), self.scopes(other).end, depth + 1)
         for bind in found[1] if found is not None else []:
-            if isinstance(bind.node, ast.ClassDef):
-                yield rel, scopes.inner[id(bind.node)]
-            elif bind.kind == "value" and isinstance(bind.node, (ast.Name, ast.Attribute)) and depth < DEPTH:
-                yield from self._definitions(rel, bind.node, bind.place, depth + 1)
+            if isinstance(bind.code, ast.ClassDef):
+                yield rel, scopes.inner[id(bind.code)]
+            elif bind.kind == "value" and isinstance(bind.code, (ast.Name, ast.Attribute)) and depth < DEPTH:
+                yield from self._definitions(rel, bind.code, bind.place, depth + 1)
 
     def _by_argument(self, rel: str, call: ast.Call, place: Place, passed: Passed, variable: str) -> Iterator[Found]:
         """A class of the repo's made with the address it gives on, or with none."""
@@ -474,8 +474,8 @@ def _own_class(scopes: Scopes, node: ast.AST, place: Place) -> Scope | None:
         return None
     for scope in scopes.around(place):
         if node.id in scope.bound:
-            method, above = scope.node, scope.parent
-            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and above is not None and isinstance(above.node, ast.ClassDef):
+            method, above = scope.code, scope.parent
+            if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and above is not None and isinstance(above.code, ast.ClassDef):
                 first = [*method.args.posonlyargs, *method.args.args][:1]
                 return above if first and first[0].arg == node.id else None
             return None
@@ -484,7 +484,7 @@ def _own_class(scopes: Scopes, node: ast.AST, place: Place) -> Scope | None:
 
 def _keywords_of(place: Place) -> str | None:
     """The name of the `**` argument of the function a place stands in."""
-    args = getattr(place.scope.node, "args", None)
+    args = getattr(place.scope.code, "args", None)
     return args.kwarg.arg if isinstance(args, ast.arguments) and args.kwarg is not None else None
 
 
