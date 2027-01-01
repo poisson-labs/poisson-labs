@@ -2,8 +2,10 @@
 
 The setup file takes any name. Prove and Trace read a word that begins with a dash as an option of
 their own, so the lab gives an option and its value as one word, `--event=-late`. Each command here
-is made by the lab's own code and read by the real tool's own parser: over a store with no run in
-it, a command that is read gets as far as the store (exit 1), and one that is not ends at once (2).
+is made by the lab's own code. It is held to name every outcome and scenario asked about, and is then read
+by the real tool's own parser: over a store with no run in it, a command that is read gets as far as the
+store (exit 1), and one that is not ends at once (2). Trace and Prove also read a command that leaves a
+name out, so the parser alone does not say that each was asked about.
 """
 
 from __future__ import annotations
@@ -43,13 +45,20 @@ def reached_the_store(done: subprocess.CompletedProcess[str]) -> bool:
     return done.returncode == 1 and "expected one argument" not in done.stderr
 
 
+def given(command: list[str], option: str) -> list[str]:
+    """What a command names under an option, in its order: each as one word with the option."""
+    return [word.removeprefix(f"{option}=") for word in command if word.startswith(f"{option}=")]
+
+
 def rows(*outcomes: str, scenario: str = "-late") -> list[dict[str, Any]]:
     return [{"outcome": outcome, "config": {"scenario": scenario}, "config_hash": "ab12", "replicate_index": n} for n, outcome in enumerate(outcomes)]
 
 
 def test_prove_reads_each_failure_the_check_is_asked_about(folder: Path) -> None:
-    events = jobs.check_events({"outcomes": {"success": "resolved", "failure": NAMES, "default": "lost"}})
-    done = asked("poisson_prove", tools.prove(folder, "check", "run-a", "run-b", *events), folder)
+    command = tools.prove(folder, "check", "run-a", "run-b",
+                          *jobs.check_events({"outcomes": {"success": "resolved", "failure": NAMES, "default": "lost"}}))
+    assert given(command, "--event") == [*NAMES, "app_error", "resolved"], command
+    done = asked("poisson_prove", command, folder)
     assert reached_the_store(done), (done.returncode, done.stderr)
 
 
@@ -58,7 +67,9 @@ def test_trace_reads_each_failure_a_run_carries(folder: Path, verb: str) -> None
     events = calls.trace_events(folder, rows(*NAMES))
     runs = ["run-a"] if verb == "where" else ["run-a", "run-b"]
     more = ["--max-mde-hr", "1.5"] if verb == "compare" else []
-    done = asked("poisson_trace", [verb, *runs, *events, "--json", "--by", "step", *more, "--store", tools.trace_store(folder)], folder)
+    command = [verb, *runs, *events, "--json", "--by", "step", *more, "--store", tools.trace_store(folder)]
+    assert given(command, "--event") == NAMES, command
+    done = asked("poisson_trace", command, folder)
     assert reached_the_store(done), (done.returncode, done.stderr)
 
 
@@ -74,6 +85,7 @@ def test_trace_reads_the_scenario_one_side_is_asked_for(folder: Path, monkeypatc
     run = {"captured": {"steps": True}, "prove": {"run_id": "run-a"}}
     calls.where_side(None, folder, run, "-late", [], own_only=True)       # type: ignore[arg-type]
     (command,) = ran
+    assert given(command, "--scenario") == ["-late"] and given(command, "--event") == ["lost"], command
     done = asked("poisson_trace", command, folder)
     assert reached_the_store(done), (done.returncode, done.stderr)
 
