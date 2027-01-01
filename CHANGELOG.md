@@ -122,8 +122,9 @@ What a comparison says:
 - With two settings that print alike, such as `1` and `"1"`, the `verdict` tool says which one moved.
 - Where no outcome is declared, the answer, the status line and a pull request's summary name the
   scenario whose agent stopped with an error more often.
-- A run in which every conversation stopped with an error says so, also where it is too small to tell.
-  Where every one after the change did, it says so also when the run left a scenario out.
+- Where every conversation of a side stopped with an error, the chat, the `verdict` tool and a pull
+  request's check say so, also where the run is too small to tell. Of the conversations after the
+  change they say it also when the run left a scenario out.
 - A fix check says that no number of conversations reaches the size you asked for only where its limit
   is above that size, or where it has no limit.
 - Every page counts the conversations that gave a result on both sides where Prove compared pairs.
