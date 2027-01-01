@@ -23,8 +23,9 @@ poisson-break 0.3.12, poisson-labs-demo 0.1.1, mcp 2.4.1, openai 3.76.1, anthrop
 
 - **`[model.price]` in `poisson.toml` prices a model the lab's price table does not have**, where
   `[model] requested` names it. The plan, the cap and the count of what was spent use that price. The
-  plan says so with the date it was read, at the terminal, on its page and in the `plan` tool. A model
-  the table has keeps the table's price. Cache writes and very long prompts are counted at the highest
+  plan says so with the date it was read, at the terminal, on its page and in the `plan` tool, and
+  gives the price a cached token is counted at, which is never above the input price. A model the
+  table has keeps the table's price. Cache writes and very long prompts are counted at the highest
   rate the table has for that provider. An input or output price of 0 is no price.
 - **`[check] fail_on` in `poisson.toml` sets what a comparison's check fails on.** It is a list of one
   word, `worse`, `any`, `higher` or `lower`, and Prove's check is run under it.
@@ -51,11 +52,13 @@ What a comparison covers and says:
 
 - **A comparison covers the scenarios its baseline ran.** One you have added to `poisson.toml` since is
   left out and named, in the plan, the answer, the pages and the `plan` tool, and the plan says how to
-  have it compared too. `/plan compare --all` covers every scenario, and asks for a new baseline where
-  there is one the baseline never ran.
+  have it compared too. A comparison that names the others itself is ready just the same.
+  `/plan compare --all` covers every scenario, and asks for a new baseline where there is one the
+  baseline never ran.
 - A comparison or a fix check is not ready when the outcomes or the rules in `poisson.toml` are not
   the ones its baseline was scored with. The plan says so and asks for a new baseline, and nothing
-  is spent. A baseline that does not say its rules can still be compared with.
+  is spent. A rule that names only scenarios a comparison leaves out does not hold it back. A baseline
+  that does not say its rules can still be compared with.
 - A pinned test that goes red because the agent asks something else says that its recording cannot
   tell whether the conversation still resolves. It names `/plan compare` before recording again.
 - With Trace 0.8.0, which says what decided a comparison, the lab gives the range of the failure rate
@@ -116,9 +119,13 @@ What a comparison says:
   before, as in "refund was lower still in change #7: resolved 0 of 190."
 - Where a sweep varies a second thing beside the scenario, such as a locale, each combination is read
   on its own, and the answer names it.
+- With two settings that print alike, such as `1` and `"1"`, the `verdict` tool says which one moved.
 - Where no outcome is declared, the answer, the status line and a pull request's summary name the
   scenario whose agent stopped with an error more often.
 - A run in which every conversation stopped with an error says so, also where it is too small to tell.
+  Where every one after the change did, it says so also when the run left a scenario out.
+- A fix check says that no number of conversations reaches the size you asked for only where its limit
+  is above that size, or where it has no limit.
 - Every page counts the conversations that gave a result on both sides where Prove compared pairs.
 - Which way a comparison by an older Trace goes is read from its counts.
 - An outcome whose name begins with an underscore is told like any other. An outcome or a scenario
@@ -137,7 +144,10 @@ A pull request's check:
 - A check sees a changed setup file whose name has an accent, a quote mark or a line break.
 - The result record of a pull request's check names the pull request.
 - The summary of a check or a baseline counts, in the month's spending, a run that failed, stopped
-  or was cancelled.
+  or was cancelled. A run counts at its cap until what it spent is known.
+- A check whose run is in a state this version does not know asks again for about two minutes, then
+  stops the run and ends.
+- The `poisson-prove check` command in a check's summary names the store its runs are in.
 - A Python environment made in the runner's checkout does not end a check with "wrong commit". Any
   other file git was not told of does, also where the machine's git is set not to list such files.
 - `poisson open` refuses a result file that holds one path twice.
