@@ -242,3 +242,57 @@ def test_a_small_run_with_one_conversation_that_answered_reads_as_it_did() -> No
     comparison, check = read("0.7.7", "all_stopped_and_too_small")
     comparison["prove"]["by_event"]["app_error"]["cells"][0]["events_b"] -= 1
     assert checked(comparison, check) == [] and line(comparison, check) == t.lab().status_line(comparison)
+
+
+# --- a side that always stopped, beside a scenario left out of the run ----------------------------
+
+STOPPED = ("Every conversation after the edit ended in app_error, which is the agent stopping with an error. "
+           "Run desk-arm-3 holds how each one ended.")
+
+
+def one_left_out(listed: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Two conversations of `refund` in each of two locales, all four ended in `app_error`; the baseline ran `cancel` too."""
+    comparison, check = read("0.7.7", "all_stopped_beside_one_left_out", listed)
+    comparison, check = copy.deepcopy(comparison), copy.deepcopy(check)
+    comparison["tested"]["not_run"] = ["cancel"]
+    return comparison, check
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["a fail_on listed", "none listed"])
+def test_a_scenario_left_out_does_not_hide_that_every_conversation_stopped(listed: bool) -> None:
+    comparison, check = one_left_out(listed)
+    assert check["check"]["passed"] is False and check["check"]["failed_for"] == ["no_outcome"]
+    assert state(comparison, check) == "pending"
+    assert line(comparison, check) == "too small to tell: every conversation after the change ended in app_error; 2 scenarios; 1 not run"
+    holds = "Prove's check against this repo's fail_on does not fail on the scenarios that were run."
+    assert checked(comparison, check) == [f"{STOPPED} {holds}" if listed else STOPPED]
+    assert [one.text for one in t.lab().verdict(comparison, check=check).lines if one.about == "not_run"] == ["1 scenario was not run."]
+
+
+def test_a_coding_agent_is_told_it_too_with_no_name_in_it() -> None:
+    comparison, check = one_left_out()
+    answer = t.lab().verdict(comparison, check=check, names=False)
+    [said] = checked(comparison, check, names=False)
+    assert said.startswith("Every conversation after the edit ended in outcome ") and "That run holds how each one ended." in said
+    assert "app_error" not in said and "desk-arm-3" not in said
+    assert "1 scenario was not run." in [one.text for one in answer.lines]
+
+
+def test_one_conversation_that_answered_beside_a_scenario_left_out_reads_as_it_did() -> None:
+    comparison, check = one_left_out(False)
+    comparison["prove"]["by_event"]["app_error"]["cells"][0]["events_b"] -= 1
+    assert checked(comparison, check) == [] and state(comparison, check) == "pending"
+    assert "app_error" not in line(comparison, check) and line(comparison, check).endswith("; 1 not run")
+
+
+def test_the_side_before_is_not_said_where_the_baseline_ran_a_scenario_the_change_did_not() -> None:
+    """Prove's panels hold nothing of how the baseline's conversations of `cancel` ended, so what is
+    said of every conversation is said of the side after alone."""
+    comparison, check = one_left_out(False)
+    for cell in comparison["prove"]["by_event"]["app_error"]["cells"]:
+        cell["events_a"] = cell["n_a"]
+    assert checked(comparison, check) == [STOPPED]
+    assert line(comparison, check) == "too small to tell: every conversation after the change ended in app_error; 2 scenarios; 1 not run"
+    for cell in comparison["prove"]["by_event"]["app_error"]["cells"]:
+        cell["events_b"] = 0
+    assert checked(comparison, check) == [] and "app_error" not in line(comparison, check)

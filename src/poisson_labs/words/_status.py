@@ -214,8 +214,8 @@ def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
     not run. `check` is the comparison's check: where it fails because no conversation of a side
     ended in a declared outcome, or for a reason this version does not know, the line says so, and
     where that is every scenario of a side it is said in place of what moved. So it is where every
-    conversation of a side ended in `app_error`, whether the check fails for it or the run was too
-    small for it to fail.
+    conversation of a side ended in `app_error`, whether the check fails for it, the run was too
+    small for it to fail, or a scenario was left out of the run.
     Where nothing moved, or the run was too small to tell, the limit is part of the answer
     and is said, rounded up as `limit_sentence` gives it, where it is a number; with no limit to state and unchanged
     scenarios that have none, their count is.
