@@ -74,3 +74,12 @@ def test_a_run_too_small_to_tell_is_red_where_a_side_has_no_answers(scene: s.Sce
 @pytest.mark.parametrize("version", ["0.7.5", "0.7.6"])
 def test_beside_a_prove_that_does_not_say_it_the_line_is_proves_word(scene: s.Scene, version: str) -> None:
     assert told(laid(scene, version, "no_answers")) == ("failure", f"trade: 4 worse and 4 safer on unresolved of 4 scenarios{NOT_RUN}")
+
+
+@pytest.mark.parametrize("fail_on", [[], ["worse"]], ids=["no fail_on listed", "one listed"])
+def test_a_small_run_whose_agent_always_stopped_says_so_on_a_status_that_stays_pending(scene: s.Scene, fail_on: Any) -> None:
+    done = laid(scene, "0.7.7", "all_stopped_and_too_small", fail_on)
+    assert told(done) == ("pending", f"too small to tell: every conversation after the change ended in app_error; 4 scenarios{NOT_RUN}")
+    block = first_block(done)
+    assert "Every conversation after the edit ended in `app_error`, which is the agent stopping with an error." in block
+    assert "holds how each one ended." in block and "check fails" not in block

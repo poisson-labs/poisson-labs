@@ -221,3 +221,24 @@ def test_one_conversation_that_answered_is_enough_to_read_the_change() -> None:
     comparison["prove"]["by_event"]["app_error"]["cells"][0]["events_b"] -= 1
     assert checked(comparison, check) == [t.CHECK_FAILS]
     assert line(comparison, check) == t.lab().status_line(comparison)
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_run_too_small_for_the_check_to_fail_says_that_every_conversation_stopped(listed: bool) -> None:
+    """Four conversations a scenario, and every one after the change ended in `app_error`. Prove's
+    check passes, so the colour stays as Prove's word gives it; the lines say what happened."""
+    comparison, check = read("0.7.7", "all_stopped_and_too_small", listed)
+    assert comparison["verdict"] == "too small to tell" and check["check"]["passed"] is True
+    assert state(comparison, check) == "pending"
+    assert line(comparison, check) == "too small to tell: every conversation after the change ended in app_error; 4 scenarios"
+    said = ("Every conversation after the edit ended in app_error, which is the agent stopping with an error. "
+            "Run desk-arm-3 holds how each one ended.")
+    assert checked(comparison, check) == [f"{said} {t.CHECK_HOLDS}" if listed else said]
+    [coded] = checked(comparison, check, names=False)
+    assert "app_error" not in coded and "desk-arm-3" not in coded
+
+
+def test_a_small_run_with_one_conversation_that_answered_reads_as_it_did() -> None:
+    comparison, check = read("0.7.7", "all_stopped_and_too_small")
+    comparison["prove"]["by_event"]["app_error"]["cells"][0]["events_b"] -= 1
+    assert checked(comparison, check) == [] and line(comparison, check) == t.lab().status_line(comparison)

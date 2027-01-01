@@ -30,7 +30,8 @@ class Gate:
     change's run did not hold at all, each as a line calls it. `unanswered` are, for each side, the
     scenarios in which no conversation ended in a declared outcome, and `whole` the sides where that
     is every one. `stopped` are the sides in which every conversation ended with the agent stopping on
-    an error: a comparison with it says nothing of what the agent would have answered."""
+    an error: a comparison with it says nothing of what the agent would have answered. A run too small
+    for the check to fail has them too."""
 
     passed: bool | None = None
     reasons: tuple[str, ...] = ()
@@ -80,7 +81,7 @@ def gate(check: Any, prove: Any = None) -> Gate:
         return Gate()
     reasons = tuple(one for one in items(get(held, "failed_for")) if isinstance(one, str) and one)
     if passed or not reasons:
-        return Gate(passed=passed)
+        return Gate(passed=passed, stopped=_stopped(prove))
     rows = mappings(get(held, "coverage"))
     axes = axes_of([*rows, *rows_of(prove)])
 
@@ -116,7 +117,8 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
 
     The rule is said only where the setup file lists a `fail_on`: with none, Prove's own document
     holds one word there, which is its own default and nobody's rule. The other reasons are said
-    whether or not one is listed, since they are about no rule. Where a side has no answers, a
+    whether or not one is listed, since they are about no rule. So is a side in which every conversation
+    stopped with an error, where the check passes because the run was too small for it to fail. Where a side has no answers, a
     scenario of that side that reads as worse is not said to fail the rule."""
     listed, one = bool(items(get(check, "fail_on"))), gate(check, get(comparison, "prove"))
     if one.only_left_out:
@@ -124,7 +126,9 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
     if one.passed is None:
         return None
     if one.passed:
-        return (text.CHECK_HOLDS, True) if listed else None
+        dead = [text.ALL_STOPPED.format(side=getattr(sides, side), event=write.outcome(text.APP_ERROR)) for side in one.stopped]
+        dead += [_how_they_ended(comparison, side, names) for side in one.stopped]
+        return (" ".join([*dead, *([text.CHECK_HOLDS] if listed else [])]), listed) if dead or listed else None
     if not one.reasons:
         return (text.CHECK_FAILS, True) if listed else None
 
