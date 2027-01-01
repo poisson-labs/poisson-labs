@@ -888,7 +888,7 @@ class _Reader:
                 if isinstance(sub, ast.Call):
                     self._call(module, function, sub, local)
                 elif isinstance(sub, ast.Return) and sub.value is not None:
-                    self._return(function, sub)
+                    self._return(function, sub, local)
                 elif isinstance(sub, ast.Raise) and sub.exc is not None:
                     target = sub.exc.func if isinstance(sub.exc, ast.Call) else sub.exc
                     dotted = _dotted(target)
@@ -1237,19 +1237,25 @@ class _Reader:
             return (other, *other.objects[held[1]])
         return None
 
-    @staticmethod
-    def _return(function: Function, node: ast.Return) -> None:
+    def _return(self, function: Function, node: ast.Return, local: Local) -> None:
+        """What a function returns: a text, or a dict with a status, each as it is written or as a
+        name of the file's top that is bound once, to a text."""
+        def text(held: ast.expr | None) -> str | None:
+            if isinstance(held, ast.Name) and held.id not in local.values and held.id not in local.imports:
+                return self.files[function.module.rel].scopes.once(held.id)
+            return _string(held)
+
         value = node.value
         if isinstance(value, ast.Dict):
             function.shapes_returned.add("dict")
             for key, item in zip(value.keys, value.values):
                 word = _string(key) if key is not None else None
-                if word in STATUS_KEYS and _string(item) is not None:
-                    function.returns.append((_string(item) or "", word, node.lineno))
+                if word in STATUS_KEYS and text(item) is not None:
+                    function.returns.append((text(item) or "", word, node.lineno))
                     break
-        elif _string(value) is not None:
+        elif text(value) is not None:
             function.shapes_returned.add("str")
-            function.returns.append((_string(value) or "", None, node.lineno))
+            function.returns.append((text(value) or "", None, node.lineno))
         else:
             function.shapes_returned.add("other")
 

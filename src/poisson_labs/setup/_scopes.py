@@ -373,6 +373,12 @@ class Scopes:
             return ".".join(parts)
         return ".".join([found[1][0].full, *parts[1:]]) if found[1][0].kind == "import" else None
 
+    def once(self, name: str) -> str | None:
+        """The text a name of the file's top is bound to, when that is its only binding in the file
+        and nothing adds to it."""
+        binds = self.top.bound.get(name, [])
+        return string(binds[0].node) if len(binds) == 1 and name not in self.top.changed else None
+
     # ---- a client's address
 
     def reads(self, node: ast.AST | None, variable: str, place: Place) -> bool:
