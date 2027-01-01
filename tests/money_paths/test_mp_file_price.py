@@ -192,6 +192,18 @@ def test_a_plan_is_estimated_at_the_files_price_and_says_whose_it_is(worlds: Any
     assert plan["estimate_source"].endswith(f" and of poisson.toml, read {READ}"), plan["estimate_source"]
 
 
+@pytest.mark.parametrize(("cached", "shown"), [(0.5, "$0.50"), (2.0, "$2"), (5.0, "$2")], ids=["below input", "as input", "above input"])
+def test_a_plan_names_the_price_a_cached_token_is_counted_at(benches: Any, worlds: Any, cached: float, shown: str) -> None:
+    """A cached token never counts above an input one: a file that gives it a higher price has it
+    counted, and named on the plan, at the input price."""
+    price = {**PRICE, "cached_input": cached}
+    plan = worlds(system_options=options(price=price)).planned(kind="smoke")
+    assert plan["ready"] is True, plan["not_ready"]
+    assert plan["says"].count(LINE.replace("$0.50 cached", f"{shown} cached")) == 1, plan["says"]
+    million = counted(benches(**options(price=price)), openai(1_000, 0, cached=1_000), max_tokens=200) * 1_000
+    assert million == Decimal(shown.removeprefix("$"))
+
+
 def test_an_edited_price_makes_the_next_plans_estimate(worlds: Any) -> None:
     """The conversations already run are priced at the file as it stands now."""
     world = worlds(measured=False, system_options=options())

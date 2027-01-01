@@ -133,7 +133,7 @@ FILE_PRICE_LINE = (FILE_PRICE_START + "{read}: {input} a million input tokens, {
 
 def file_price_line(folder: Path, arms: Any = (None,)) -> str | None:
     """That line for a plan whose sides run on these arms, or `None` when none of their models is
-    priced from the setup file."""
+    priced from the setup file. Each price is the one a token is counted at, as the gateway asks for it."""
     own = next((row for row in price_rows(folder) if row.get("from_file") is True), None)
     if own is None:
         return None
@@ -146,8 +146,13 @@ def file_price_line(folder: Path, arms: Any = (None,)) -> str | None:
         return None
     from poisson_labs.model import _api as api
 
+    prices = importlib.import_module("poisson_labs.tape._prices")
+    counted = prices.rates(own, 0)
+    if counted is None:
+        return None
+
     def dollars(kind: str) -> str:
-        text = importlib.import_module("poisson_labs.tape._prices").money(own[f"{kind}_usd_per_mtok"])
+        text = prices.money(counted[kind])
         whole, _, part = text.partition(".")
         return f"${whole}.{part.ljust(2, '0')}" if part else f"${whole}"
 
