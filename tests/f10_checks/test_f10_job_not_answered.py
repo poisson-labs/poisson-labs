@@ -2,7 +2,7 @@
 
 The server's 404 is the last word on a job, so the check ends at it. Another error, or an answer
 that is no job, can pass: it is asked again, `POLL_TRIES` times in a row, and then the check ends
-the same way. On both the job is
+the same way. So it is for a job whose status is none of those the server gives. On each the job is
 asked to stop, by its own name, and the month counts it: at what it spent, and at its cap until that
 is known. An answer that leaves out the job's name, its cap or its counts takes none of them away.
 """
@@ -232,3 +232,27 @@ def test_a_job_of_the_month_whose_status_is_not_known_is_counted_at_its_cap(scen
     """The month's other jobs are counted by the same rule: $0.61 is what this one has spent so far."""
     scene.backend.jobs_before = [s.month_job("0.61", n=1, status="unavailable"), s.month_job("1.00", n=2)]
     assert month_in(scene.run().summary) == Decimal("3.61")
+
+
+# ---- a status that is none of the server's
+
+UNKNOWN = (200, {**RUNNING, "status": "unavailable", "progress": {"cap_usd": "9.00", "spent_usd": "0.90"}})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("looks", [[UNKNOWN, UNKNOWN], [UNKNOWN, BUSY]], ids=["each time", "in turns with a 503"])
+def test_a_status_nobody_knows_is_asked_for_twelve_times_and_then_the_job_is_stopped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                                                                     looks: list[tuple[int, Any]]) -> None:
+    server = Server([(200, SPENDING), *looks * 10, (200, DONE)], BUSY)
+    job, system, [ending] = watched(monkeypatch, tmp_path, server, job=SPENDING, month="3.00")
+    assert job is None and server.asked[:14] == ["look"] * 13 + ["stop"]
+    assert ending.state == "error" and ending.refusal.startswith(SILENT)
+    assert system.report["month"]["spent"] == Decimal("5.00"), "counted at the cap of the last job that could be read"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_job_that_goes_on_is_followed_for_as_long_as_it_does(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str) -> None:
+    server = Server([(200, {**RUNNING, "status": status})] * 40 + [UNKNOWN] * 11 + [(200, {**RUNNING, "status": status})] + [UNKNOWN] * 11 + [(200, DONE)])
+    job, system, ended = watched(monkeypatch, tmp_path, server)
+    assert job == DONE and ended == [] and "stop" not in server.asked and system.report["month"]["spent"] == Decimal("0.61")

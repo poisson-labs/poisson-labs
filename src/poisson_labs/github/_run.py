@@ -42,10 +42,11 @@ from . import _workflow as workflow
 NOT_A_RUN = "This command runs inside the Poisson workflow on your runner."
 REQUIRED = ("GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "GITHUB_TOKEN")
 POLL_SECONDS = 10.0
-#: How many looks at a job in a row may bring no job before the check gives it up: about two
-#: minutes. A server that is busy, or cannot read a file for a moment, is back well before that,
-#: and giving up sooner would throw away a run that is being paid for. One good answer starts the
-#: count again. A 404 is not asked again: the server has no such job, and will have none.
+#: How many looks at a job in a row may bring no job, or one in a status the server does not
+#: have, before the check gives it up: about two minutes. A server that is busy, or cannot read a
+#: file for a moment, is back well before that, and giving up sooner would throw away a run that is
+#: being paid for. One good answer starts the count again. A 404 is not asked again: the server has
+#: no such job, and will have none.
 POLL_TRIES = 12
 CONTRACT = "1.1"
 SETUP = "poisson.toml"
@@ -54,6 +55,7 @@ NO_NAMES = "git could not list the files this pull request changes, so nothing w
 JOB_GONE = "The lab's server no longer has the job this run started, so its result cannot be read."
 JOB_SILENT = f"The lab's server gave no answer about the job this run started, asked {POLL_TRIES} times in a row."
 ENDED = ("done", "stopped", "failed")
+GOING_ON = ("queued", "running")
 #: How long the command waits for a job it asked to stop: as long as the server's own stop may
 #: take. The server interrupts the job's tools, waits `SERVER_PATIENCE` seconds for them, then
 #: kills them and writes the job's end. A shorter wait here would report a job still running.
@@ -124,8 +126,9 @@ def _read(said: Any, last: Mapping[str, Any]) -> dict[str, Any]:
     """A job as the server's newest answer gives it, with what that answer leaves out kept from
     `last`: its name, which is the one it was started under, its status, its cap and its counts.
     What an earlier answer said it had spent is kept too, but never as what an ended job spent: it
-    then stands beside, under `spent_by_then`."""
-    said = said if isinstance(said, dict) else {}
+    then stands beside, under `spent_by_then`. An answer in a status the server does not have is
+    not read."""
+    said = said if isinstance(said, dict) and said.get("status", "queued") in (*GOING_ON, *ENDED, None) else {}
     held = {**last, **said, "name": last.get("name") or said.get("name")}
     if not isinstance(said.get("status"), str):
         held["status"] = last.get("status")
@@ -756,7 +759,7 @@ class Run:
             first = False
             reply = lab.get(f"/jobs/{labs.q(job.get('name') or '')}")
             held = reply.json if reply.ok else None
-            if not isinstance(held, dict) or not isinstance(held.get("status"), str):
+            if not isinstance(held, dict) or held.get("status") not in (*GOING_ON, *ENDED):
                 unread += 1
                 if reply.status == 404 or unread >= POLL_TRIES:
                     said = reply.sentence()
