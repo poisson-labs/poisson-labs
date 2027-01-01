@@ -48,7 +48,7 @@ def rows(*outcomes: str, scenario: str = "-late") -> list[dict[str, Any]]:
 
 
 def test_prove_reads_each_failure_the_check_is_asked_about(folder: Path) -> None:
-    events = jobs.check_events({"outcomes": {"success": "resolved", "failure": NAMES, "default": "lost"}}, set(NAMES))
+    events = jobs.check_events({"outcomes": {"success": "resolved", "failure": NAMES, "default": "lost"}})
     done = asked("poisson_prove", tools.prove(folder, "check", "run-a", "run-b", *events), folder)
     assert reached_the_store(done), (done.returncode, done.stderr)
 

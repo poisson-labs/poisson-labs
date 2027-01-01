@@ -404,6 +404,20 @@ def job_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
             "spent_usd": (job.get("progress") or {}).get("spent_usd")}
 
 
+def pull_request(told: Any) -> dict[str, Any]:
+    """The pull request a check names when it starts its job: exactly the six keys, a whole number and
+    five texts, each of which may be null but the number. Anything else is refused, so nothing of a
+    pull request but these is kept."""
+    if not isinstance(told, dict) or set(told) != set(PR_KEYS):
+        raise wire.Refuse("bad_request", "bad_value")
+    number = told["number"]
+    if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+        raise wire.Refuse("bad_request", "bad_value")
+    if any(not (told[key] is None or (type(told[key]) is str and told[key])) for key in PR_KEYS if key != "number"):
+        raise wire.Refuse("bad_request", "bad_value")
+    return {key: told[key] for key in PR_KEYS}
+
+
 def pr_part(job: dict[str, Any] | None, names: Names) -> dict[str, Any] | None:
     """The pull request whose check started the job, by its six keys and nothing else the job
     holds of it; `None` for a job anything else started."""
