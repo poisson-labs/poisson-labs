@@ -23,6 +23,10 @@ declares, a folder that holds one and a tool another part serves would join them
 of one part would reach every part's tools. A model that is only an environment variable's default
 is proposed to a file that names none, and to no other.
 
+A customer of the repo that the file lacks is the person's own choice only where it was there when
+the file was last accepted (`accepted`). One that came later is proposed, however often the file is
+accepted for another line of it, until the change is taken or skipped.
+
 One change needs no other evidence than the file: the agent's `paths` named from the setup's own
 folder, where they are counted from the top of the git checkout, and so miss the agent's code.
 """
@@ -30,6 +34,7 @@ folder, where they are counted from the top of the git checkout, and so miss the
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import os
 import re
@@ -86,6 +91,58 @@ def read_basis(folder: Path) -> dict[str, str]:
         return {}
     return {k: v["evidence_sha256"] for k, v in held["keys"].items()
             if isinstance(v, dict) and isinstance(v.get("evidence_sha256"), str)}
+
+
+#: How many sets of customers are tried for the ones that are new since the last accept.
+TRIES = 500
+#: What a scenario's row in the file holds of what the evidence says of it.
+TOLD = ("id", "input", "persona", "goal", "facts", "steps")
+
+
+def _new_since(told: dict[str, list[str]], lacking: list[str], was: str) -> set[str] | None:
+    """The customers that are new since a digest of the scenarios was kept: those without which
+    what is told of them has that digest. The ones the file lacks are tried first. `None` where
+    no set tried gives it."""
+    sets = itertools.chain([(), tuple(lacking)], *(itertools.combinations(told, n) for n in range(1, len(told) + 1)))
+    for some in itertools.islice(sets, TRIES):
+        if reads.digest_of(line for one, held in told.items() if one not in some for line in held) == was:
+            return set(some)
+    return None
+
+
+def accepted(folder: str | os.PathLike[str]) -> dict[str, str]:
+    """Each decision key's digest to keep when `poisson.toml` is accepted as it stands. The
+    scenarios' one leaves out a customer the file lacks that came into the repo since the last
+    accept: nobody has decided on it, so it stays a pending change. One that was there already is
+    one a person left out, and so is one missing from the first file accepted. Where a customer's
+    words changed too, the file's own row says what they were; where that does not tell which
+    customers are new, none is taken for new."""
+    root = Path(os.path.abspath(folder))
+    found = reads.read(root)
+    digests, was = found.digests(), read_basis(root).get("scenarios")
+    text = _setup_text(root)
+    if was is None or text is None or "scenarios" not in digests:
+        return digests
+    try:
+        rows = tomllib.loads(text).get("scenarios")
+    except tomllib.TOMLDecodeError:
+        return digests
+    held = {row["id"]: {key: row[key] for key in TOLD if key in row}
+            for row in (rows if isinstance(rows, list) else []) if isinstance(row, dict) and isinstance(row.get("id"), str)}
+    now: dict[str, list[str]] = {}
+    before: dict[str, list[str]] = {}
+    for one in found.evidence["scenarios"]:
+        name = one["value"]["id"]
+        now.setdefault(name, []).append(reads.told(one))
+        before.setdefault(name, []).append(reads.told({**one, "value": held.get(name, one["value"])}))
+    lacking = [one for one in now if one not in held]
+    if lacking:
+        new = _new_since(now, lacking, was)
+        if new is None and before != now:
+            new = _new_since(before, lacking, was)
+        waiting = (new or set()).intersection(lacking)
+        digests["scenarios"] = reads.digest_of(line for one, lines in now.items() if one not in waiting for line in lines)
+    return digests
 
 
 def _reply(rule: Any) -> str | None:
@@ -295,13 +352,18 @@ class _Look:
         # hunk reaches as far as they stand, and every line between is kept as it is.
         gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
         theirs = must_refuse.naming(self.lines, self.tables, gone)
-        start = min([run[0].start, *(one.start for one, _ in theirs)])
+        in_list = must_refuse.unlisted(self.text, gone)
+        if in_list is not None and in_list[2] is None:
+            return None, "", equal
+        start = min([run[0].start, *(one.start for one, _ in theirs), *([in_list[0]] if in_list else [])])
         end = max([run[-1].own_end, *(one.own_end for one, _ in theirs)])
         if between:
             rows_text = "\n".join(parts[:-1])
             edits = [(run[0].start, run[-2].own_end, rows_text + ("" if rows_text.endswith("\n") else "\n")), (run[-1].start, run[-1].own_end, parts[-1])]
         else:
             edits = [(run[0].start, run[-1].own_end, "\n".join(parts))]
+        if in_list is not None:
+            edits.append(in_list)
         for one, alone in theirs:
             until, text = must_refuse.without(self.lines, one, alone, gone, end)
             edits.append((one.start, until, text))

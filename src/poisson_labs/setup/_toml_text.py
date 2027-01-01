@@ -167,6 +167,27 @@ def comments(text: str) -> list[str]:
 _IN_ARRAY = re.compile(r"""#[^\r\n]*|"(?:\\.|[^"\\])*"|'[^']*'""")
 
 
+def without_items(value: str, start: int, items: list[tuple[int, int, bool]]) -> str:
+    """A list's text with some of its items taken out, each with the comma after it: `items` holds
+    where each begins and ends, and whether it goes. The other items, their spacing and the comments
+    stay as they are; a line that held only an item taken out goes. Nothing before `start` is touched."""
+    for at in range(len(items) - 1, -1, -1):
+        begin, end, goes = items[at]
+        if not goes:
+            continue
+        comma = re.compile(r"\s*,[ \t]*").match(value, end)
+        if comma:
+            end = comma.end()
+        elif not any(one[2] for one in items[at + 1:]):
+            before = re.compile(r",[ \t]*$").search(value, start, begin)     # the last of them: the comma before it
+            begin = before.start() if before else begin
+        line, after = value.rfind("\n", 0, begin) + 1, value.find("\n", end) + 1
+        if after and line > start and not value[line:begin].strip() and not value[end:after].strip():
+            begin, end = line, after
+        value = value[:begin] + value[end:]
+    return value
+
+
 def without_names(lines: list[str], table: Table, key: str, gone: set[str]) -> str:
     """The table's own lines with these texts taken out of the array `key` holds. The other texts,
     their spacing and the comments stay as they are; a line that held only a text taken out goes."""
@@ -176,20 +197,7 @@ def without_names(lines: list[str], table: Table, key: str, gone: set[str]) -> s
     head, value = text_of(lines, table.start, first), text_of(lines, first, last)
     start = _KEY.match(value).end()  # type: ignore[union-attr]
     spans = [found for found in _IN_ARRAY.finditer(value, start) if not found.group().startswith("#")]
-    for at in range(len(spans) - 1, -1, -1):
-        if tomllib.loads(f"one = {spans[at].group()}")["one"] not in gone:
-            continue
-        begin, end = spans[at].span()
-        comma = re.compile(r"\s*,[ \t]*").match(value, end)
-        if comma:
-            end = comma.end()
-        elif not any(tomllib.loads(f"one = {one.group()}")["one"] in gone for one in spans[at + 1:]):
-            before = re.compile(r",[ \t]*$").search(value, start, begin)     # the last of them: the comma before it
-            begin = before.start() if before else begin
-        line, after = value.rfind("\n", 0, begin) + 1, value.find("\n", end) + 1
-        if after and line > start and not value[line:begin].strip() and not value[end:after].strip():
-            begin, end = line, after
-        value = value[:begin] + value[end:]
+    value = without_items(value, start, [(*one.span(), tomllib.loads(f"one = {one.group()}")["one"] in gone) for one in spans])
     new = head + value + text_of(lines, last, table.own_end)
     try:
         if tomllib.loads("".join(new.splitlines(keepends=True)[1:])) == {**held, key: left}:

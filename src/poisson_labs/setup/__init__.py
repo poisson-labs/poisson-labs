@@ -86,5 +86,6 @@ def pending(folder: str | os.PathLike[str], accepted_sha256: str | None) -> list
 
 
 def digests(folder: str | os.PathLike[str]) -> dict[str, str]:
-    """Each decision key's evidence digest, as the repo is read now."""
-    return reads.read(folder).digests()
+    """Each decision key's evidence digest to keep for the file as it stands, as the repo is read
+    now. A customer new to the repo that the file lacks is left out of the scenarios' one."""
+    return drift.accepted(folder)
