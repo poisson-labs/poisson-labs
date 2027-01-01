@@ -1034,8 +1034,8 @@ def _without_repos(raw: bytes) -> bytes:
 def _check_command(check: Any, compared: Any) -> str | None:
     """Prove's `check` as the job ran it, from the `check/1` document it kept: the two runs, one
     `--event=NAME` for each event the gate was asked about, `--fail-on` where it ran under another rule
-    than Prove's own default, then `--json`. Prove refuses `check`
-    with no `--event`, so a document that names none gives no line. The runs are the document's
+    than Prove's own default, then `--json` and the store, as the comparison's `diff` command names it.
+    Prove refuses `check` with no `--event`, so a document that names none gives no line. The runs are the document's
     own `runs` (Prove 0.6.0 prints them); an earlier document has none, and they are read from
     the comparison's `diff` command, which is over the same two runs."""
     if not isinstance(check, dict):
@@ -1043,19 +1043,20 @@ def _check_command(check: Any, compared: Any) -> str | None:
     events = check.get("events")
     if not isinstance(events, list) or not events or not all(isinstance(event, str) and event for event in events):
         return None
+    try:
+        said = shlex.split(compared) if isinstance(compared, str) else []
+    except ValueError:
+        said = []
     pair = check.get("runs")
     if isinstance(pair, dict) and isinstance(pair.get("a"), str) and isinstance(pair.get("b"), str):
         a, b = pair["a"], pair["b"]
     else:
-        try:
-            said = shlex.split(compared) if isinstance(compared, str) else []
-        except ValueError:
-            said = []
         if len(said) < 4 or said[0] != "poisson-prove" or said[1] != "diff" or said[2].startswith("-") or said[3].startswith("-"):
             return None
         a, b = said[2], said[3]
+    store = next((said[at:at + 2] if word == "--store" else [word] for at, word in enumerate(said) if word.split("=")[0] == "--store"), [])
     return shlex.join(["poisson-prove", "check", a, b, *(f"--event={event}" for event in events),
-                       *(["--fail-on", check["fail_on"]] if check.get("fail_on") in ("any", "higher", "lower") else []), "--json"])
+                       *(["--fail-on", check["fail_on"]] if check.get("fail_on") in ("any", "higher", "lower") else []), "--json", *store])
 
 
 def _int(value: str) -> int | str:

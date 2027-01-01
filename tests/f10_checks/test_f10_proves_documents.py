@@ -11,7 +11,12 @@ these tests do not lean on the folder's own document maker.
 
 from __future__ import annotations
 
+import json
+import os
 import shlex
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -179,3 +184,86 @@ def test_no_check_command_is_shown_when_the_document_names_no_event(scene: s.Sce
     scene.backend.check["events"] = []
     done = scene.run()
     assert "poisson-prove check" not in done.summary, done.summary
+
+
+#: A rollout that ends as its scenario says, on the side the environment names.
+ROLLOUT = """import os
+from poisson_prove import Episode
+
+def rollout(cfg, seed):
+    fell = os.environ["SIDE"] == "after" and cfg["scenario"] == "refund"
+    return Episode(outcome="unresolved" if fell else "resolved", t=1.0, horizon=30.0)
+"""
+SPEC = """target = "ends:rollout"
+target_id = "desk"
+t_unit = "turns"
+replicates = 12
+
+[axes.scenario]
+type = "categorical"
+values = ["cancel", "refund"]
+
+[declare]
+outcomes = ["resolved", "unresolved", "app_error"]
+failures = ["unresolved", "app_error"]
+successes = ["resolved"]
+"""
+
+
+def proves(words_: list[str], folder: Path, side: str = "before") -> Any:
+    """What the installed Prove prints for a command typed in `folder`, with no store named in the environment."""
+    env = {key: held for key, held in os.environ.items() if not key.startswith("POISSON_")}
+    assert words_[0] == "poisson-prove"
+    ran = subprocess.run([str(Path(sys.executable).parent / "poisson-prove"), *words_[1:]], cwd=folder, capture_output=True, text=True, timeout=120,
+                         env={**env, "PYTHONPATH": str(folder), "SIDE": side, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert ran.returncode in (0, 4), f"{shlex.join(words_)} ended {ran.returncode}: {ran.stdout[-600:]}{ran.stderr[-600:]}"
+    return json.loads(ran.stdout) if "--json" in words_ else None
+
+
+def commands(done: s.Done) -> dict[str, str]:
+    """The `diff` and the `check` the summary shows, by verb."""
+    lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "`poisson-prove " in line]
+    return {line.split()[1]: line for line in lines if line.split()[1] in ("diff", "check")}
+
+
+def compared_by(scene: s.Scene, monkeypatch: pytest.MonkeyPatch, ran: str) -> None:
+    """The comparison is served with `ran`, as the server writes it: with the store Prove read."""
+    made = scene.backend.comparison
+    monkeypatch.setattr(scene.backend, "comparison", lambda name: {**made(name), "ran": ran})
+
+
+@pytest.mark.run
+def test_the_check_command_shown_finds_the_runs_in_a_store_that_is_not_proves_own(scene: s.Scene, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Typed in the system's folder as it is shown, it prints the document the check was read from."""
+    folder = tmp_path / "desk"
+    folder.mkdir()
+    (folder / "ends.py").write_text(ROLLOUT, encoding="utf-8")
+    (folder / "prove.toml").write_text(SPEC, encoding="utf-8")
+    sweep = ["poisson-prove", "sweep", "prove.toml", "--yes", "--max-mde", "1", "--store", "kept runs"]
+    proves([*sweep, "--name", "before"], folder)
+    proves([*sweep, "--name", "after", "--pair-with", "before"], folder, "after")
+    asked = ["--event=unresolved", "--event=app_error", "--event=resolved"]
+    scene.backend.prove = proves(["poisson-prove", "diff", "before", "after", "--json", "--store", "kept runs"], folder)
+    scene.backend.check = proves(["poisson-prove", "check", "before", "after", *asked, "--json", "--store", "kept runs"], folder)
+    runs = scene.backend.check["runs"]
+    compared_by(scene, monkeypatch, shlex.join(["poisson-prove", "diff", runs["a"], runs["b"], "--json", "--store", "kept runs"]))
+    shown = commands(scene.run())
+    assert shown["check"] == shlex.join(["poisson-prove", "check", runs["a"], runs["b"], *asked, "--json", "--store", "kept runs"])
+    assert proves(shlex.split(shown["check"]), folder) == scene.backend.check
+    assert proves(shlex.split(shown["diff"]), folder) == scene.backend.prove
+
+
+@pytest.mark.run
+@pytest.mark.parametrize("inside", [True, False], ids=["in the system's folder", "kept elsewhere on the runner"])
+@pytest.mark.parametrize("typed", ["--store {}", "--store={}"], ids=["two words", "one word"])
+def test_the_check_command_shown_names_the_store_as_the_diff_beside_it_does(scene: s.Scene, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                            typed: str, inside: bool) -> None:
+    """A store in the folder is a path from there; of any other the line says that there is one, and not where."""
+    store = (scene.runner.ws if inside else tmp_path / "home" / "stores") / "prove-runs"
+    scene.verdict("worse", False)
+    compared_by(scene, monkeypatch, f"poisson-prove diff prove-run-base-7 prove-run-arm-8 --json {typed.format(store)}")
+    done = scene.run()
+    shown = {verb: shlex.split(line) for verb, line in commands(done).items()}
+    named = typed.format("prove-runs" if inside else "<path>").split()
+    assert shown["diff"][-len(named):] == shown["check"][-len(named):] == named
+    assert str(store) not in done.summary
