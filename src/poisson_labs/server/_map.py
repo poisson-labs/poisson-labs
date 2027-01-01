@@ -18,6 +18,7 @@ calls. A count here is a count of records. None is a verdict.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,8 @@ from . import _wire as wire
 WINDOW_DAYS = 30
 #: git, asked about paths exactly as they are written, and answering with names as they are.
 EXACT = ("--literal-pathspecs", "-c", "core.quotepath=false", "-c", "log.showRoot=true")
+#: One commit's line of the log, as `commits` asks for it, told from a file's name.
+COMMIT = re.compile(r"\x01[0-9a-f]{40,64}\t([0-9]+)")
 RAN = f"poisson-graph downstream --file {files.SETUP_NAME} --setup {files.SETUP_NAME} --environment {tools.ENVIRONMENT}"
 
 
@@ -167,19 +170,25 @@ class Asked:
             return None
         found: dict[str, list[int]] = {node_id: [] for node_id in self.parts}
         if self.parts:
-            # `-c` lists, for a merge, only the files that differ from every parent.
-            printed = tools.git(self.top, *EXACT, "log", "--full-history", "-c", "--name-only", "--no-renames",
+            # `-c` lists, for a merge, only the files that differ from every parent. With `-z` a name
+            # is as git holds it, whatever it is made of, and ends at a NUL, as each commit's line does.
+            printed = tools.git(self.top, *EXACT, "log", "-z", "--full-history", "-c", "--name-only", "--no-renames",
                                 "--format=%x01%H%x09%ct", "HEAD", *self.asked_of_git())
             since, until = (now - timedelta(days=WINDOW_DAYS)).timestamp(), now.timestamp()
-            for chunk in (printed or "").split("\x01")[1:]:
-                head, _, rest = chunk.partition("\n")
-                stamp = head.partition("\t")[2].strip()
-                if not stamp.isdigit() or not since <= int(stamp) <= until:
+            made: list[tuple[int, list[str]]] = []
+            for piece in (printed or "").split("\0"):
+                line = COMMIT.fullmatch(piece)
+                if line is not None:
+                    made.append((int(line.group(1)), []))
+                elif piece and made:
+                    # A commit's first name comes after the line end that sets its names apart.
+                    made[-1][1].append(piece if made[-1][1] else piece.removeprefix("\n"))
+            for stamp, paths in made:
+                if not since <= stamp <= until:
                     continue
-                paths = [line for line in rest.splitlines() if line]
                 for node_id, part in self.parts.items():
                     if any(part.has(path) for path in paths):
-                        found[node_id].append(int(stamp))
+                        found[node_id].append(stamp)
         return {node_id: {"count": len(times), "window_days": WINDOW_DAYS,
                           "last_at": wire.utc(datetime.fromtimestamp(max(times), tz=UTC)) if times else None}
                 for node_id, times in found.items()}
