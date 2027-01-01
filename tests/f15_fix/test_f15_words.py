@@ -395,6 +395,32 @@ def test_fp_37_trace_found_no_number() -> None:
     assert answer.next is None or "--old-size" not in answer.next, "a size is offered that Trace did not give"
 
 
+@pytest.mark.parametrize("drop,asked_for,limit,said", [
+    (0.1505, "0.16", "15.1", False),
+    (0.16, "0.16", "16.0", False),
+    (0.1599, "0.16", "16.0", False),
+    (0.16001, "0.16", "16.1", True),
+    (0.21, "0.16", "21.0", True),
+    (None, "0.16", None, True),
+])
+def test_fp_37_no_number_is_said_only_where_the_limit_is_above_the_size_asked(
+        drop: float | None, asked_for: str, limit: str | None, said: bool) -> None:
+    """Trace gives no number of conversations in two cases: none reaches the size asked, or its
+    limit already meets it and its range decided. The line is true of the first alone."""
+    document = docs.fix_check("too small to tell", "failed less in new", old=(116, 200), new=(103, 200), drop=drop,
+                              max_mde=float(asked_for), guidance={"repeats": None, "inputs": None, "accepts_at": None})
+    for names in (True, False):
+        answer = words().fix_check(docs.fix_record(document, max_mde=asked_for), comparison(), names=names)
+        lines = texts(answer, "Trace")
+        assert ("Trace found no number of conversations that reaches 16 points." in lines) is said
+        assert any("conversations that reaches" in line or line.startswith("Trace says") for line in lines) is said, \
+            "another line stands in its place"
+        if limit is None:
+            assert "This check has no limit to give on these counts." in lines
+        else:
+            assert f"This check catches a drop of {limit} points or more at least 4 times in 5, and can miss a smaller one." in lines
+
+
 def test_fp_37_the_guidance_line_prints_the_size_asked() -> None:
     answer = words().fix_check(docs.fix_record("too_small.json", max_mde="0.125"), comparison())
     assert "Trace says 16 conversations per scenario on each side would let it see a drop of 12.5 points." in texts(answer, "Trace")

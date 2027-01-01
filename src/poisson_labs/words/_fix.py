@@ -288,8 +288,8 @@ def read(fix: Any) -> bool:
 
 def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
     """Trace's part: the lead and the counts as one line, the limit where Trace found no
-    difference, the guidance under *too small to tell*, and what was left out by the person's
-    choice."""
+    difference, the guidance under *too small to tell* (none where Trace gives no number and its
+    limit already meets the size asked), and what was left out by the person's choice."""
     trace = get(fix, "trace")
     word, direction = get(fix, "verdict"), get(fix, "direction")
     scenarios = things(len(items(get(fix, "scenarios"))), "scenario", "scenarios")
@@ -315,7 +315,7 @@ def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
     if word == "too small to tell":
         points = points_asked(get(fix, "max_mde"))
         repeats = count(get(get(trace, "guidance"), "repeats"))
-        if points is not None:
+        if points is not None and (repeats is not None or not _limit_meets(trace, get(fix, "max_mde"))):
             guidance = NO_GUIDANCE.format(points=points) if repeats is None else GUIDANCE.format(repeats=fmt("count", repeats), points=points)
             lines.append(Line(text=guidance, tool=text.TRACE, about="guidance"))
     left_out = count(get(fix, "left_out_by_choice"))
@@ -323,6 +323,14 @@ def _trace_lines(fix: Mapping[str, Any], write: _Write) -> list[Line]:
         more = "1 more scenario" if left_out == 1 else f"{fmt('count', left_out)} more scenarios"
         lines.append(Line(text=LEFT_OUT.format(scenarios=more, were="was" if left_out == 1 else "were"), tool=text.TRACE, about="left_out"))
     return lines
+
+
+def _limit_meets(trace: Any, max_mde: str) -> bool:
+    """Whether Trace's limit is at or below the size asked, the two compared as they were given.
+    Trace then gives no number of conversations because its range decided, not because none
+    reaches the size."""
+    drop = number(get(get(trace, "limits"), "drop"))
+    return drop is not None and Decimal(str(drop)) <= Decimal(max_mde)
 
 
 def _limit(trace: Any) -> Line:
