@@ -72,8 +72,8 @@ A pull request's check:
   `poisson.toml` declares, the success too.
 - **A check that fails because a scenario gave no result, or because no conversation of a side ended
   in a declared outcome, is red and says which**, also where the run is too small to tell.
-- A pull request that changes the scoring rules or the outcomes ends its check as pending, and the
-  check says to measure a new baseline. Nothing is spent.
+- A check whose rules or outcomes are not the ones its baseline was scored with, as after a change to a
+  judge's code, ends as pending and says to measure a new baseline. Nothing is spent.
 - `poisson github setup` asks again when you press Enter at the month's cap, and keeps your answers.
   Where the checkout does not say its default branch, the question says so and offers the branch you
   are on. It also names the GitHub setting that keeps a fork's pull request off the runner of a
