@@ -18,6 +18,7 @@ calls. A count here is a count of records. None is a verdict.
 
 from __future__ import annotations
 
+import ast
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -124,6 +125,36 @@ class Asked:
                 out.setdefault(served_by, set()).add(tool["name"])
         return out
 
+    def agents(self) -> dict[str, set[str]]:
+        """For each node, the names its agents go by in a run, read from the code: each line the
+        setup file cites for the part, in this repo, that builds something with a name written out
+        (`refunds = Agent(name="Refunds Agent", ...)`), as a step is named by it. A name that is not
+        written there, or a line that has moved, says nothing."""
+        out: dict[str, set[str]] = {}
+        trees: dict[str, ast.Module | None] = {}
+        for node_id, cites in self.declared.items() if isinstance(self.declared, dict) else ():
+            for cite in cites if isinstance(cites, (list, tuple)) else ():
+                repo, _, place = str(cite).partition(":")
+                path, _, line = place.rpartition(":")
+                if repo != self.here or not path.endswith(".py") or not (line.isascii() and line.isdigit()):
+                    continue
+                if path not in trees:
+                    trees[path] = self.code(path)
+                name = tools._written_name(built_at(trees[path], int(line)))
+                if name is not None:
+                    out.setdefault(node_id, set()).add(name)
+        return out
+
+    def code(self, path: str) -> ast.Module | None:
+        """A Python file of the checkout, read and never run, or `None`."""
+        file = self.top / path
+        try:
+            if not file.resolve().is_relative_to(self.top.resolve()):
+                return None
+            return ast.parse(file.read_bytes())
+        except (OSError, SyntaxError, ValueError, RecursionError):
+            return None
+
     # ---- changed since the baseline
 
     def changed(self, commit: Any) -> dict[str, bool] | None:
@@ -212,6 +243,17 @@ class Asked:
         return {one["node"] for one in walk.get("downstream") or [] if isinstance(one, dict) and isinstance(one.get("node"), str)}
 
 
+def built_at(tree: ast.Module | None, line: int) -> str | None:
+    """The `name` written out in the call whose statement stands at this line."""
+    for node in ast.walk(tree) if tree is not None else ():
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)) and isinstance(node.value, ast.Call) \
+                and node.lineno <= line <= (node.end_lineno or node.lineno):
+            for given in node.value.keywords:
+                if given.arg == "name" and isinstance(given.value, ast.Constant) and isinstance(given.value.value, str):
+                    return given.value.value
+    return None
+
+
 def baseline_commit(lab: Any, slug: str) -> Any:
     held = lab.baseline_job(slug)
     return held["runs"][0].get("commit") if held is not None and held["runs"] else None
@@ -234,10 +276,24 @@ def changed_parts(lab: Any, slug: str, folder: Path) -> list[str] | None:
     return sorted({str(n["name"]) for n in asked.nodes() if changed.get(n["id"]) and isinstance(n.get("name"), str)})
 
 
-def ended_at(lab: Any, slug: str, folder: Path, setup: setups.Setup) -> list[str] | None:
+def of_an_agent(spans: list[dict[str, Any]] | None, step: dict[str, Any]) -> bool:
+    """Whether a step is a model call named by the agent it belongs to, as `tools.step_names`
+    names one: a name stands at its span or above it."""
+    by_id = {span.get("span_id"): span for span in spans or []}
+    node: dict[str, Any] | None = step if step.get("kind") == "llm" else None
+    passed: set[int] = set()
+    while node is not None and id(node) not in passed:
+        if tools._own_name(node) is not None:
+            return True
+        passed.add(id(node))
+        node = by_id.get(node.get("parent_id"))
+    return False
+
+
+def ended_at(lab: Any, slug: str, folder: Path, setup: setups.Setup) -> list[tuple[str, bool]] | None:
     """The last step of each conversation of the latest listed comparison's changed run that did
-    not resolve. `None` when there is no listed comparison, when it is not read, or when that run
-    captured no steps."""
+    not resolve, by its name, and whether that is an agent's name. `None` when there is no listed
+    comparison, when it is not read, or when that run captured no steps."""
     listed = lab.listed(slug)
     if not listed or lab.verdict_of(listed[0])["not_read"] is not None:
         return None
@@ -252,7 +308,8 @@ def ended_at(lab: Any, slug: str, folder: Path, setup: setups.Setup) -> list[str
     steps = [(outcome, spans, tools.steps_of(spans)) for outcome, spans in steps]
     if not any(held for _, _, held in steps):
         return None
-    return [tools.step_names(spans, held[-1:])[0] for outcome, spans, held in steps if held and outcome != success]
+    return [(tools.step_names(spans, held[-1:])[0], of_an_agent(spans, held[-1]))
+            for outcome, spans, held in steps if held and outcome != success]
 
 
 def document(lab: Any, slug: str, folder: Path) -> dict[str, Any]:
@@ -265,9 +322,19 @@ def document(lab: Any, slug: str, folder: Path) -> dict[str, Any]:
     listed = lab.listed(slug)
     walks: dict[tuple[str, ...], set[str]] = {}
     served = asked.served()
+    # A row ended at a node when its last step is the node's name, one of the other names it goes
+    # by, a tool it serves, or an agent the part's own code names. A tool is a node of its own, so
+    # it counts its rows by its name.
+    agents = asked.agents() if ended else {}
+    known_as = {node["id"]: {node.get("name"), *[n for n in node.get("names") or [] if isinstance(n, str)],
+                             *served.get(node["id"], ()), *agents.get(node["id"], ())} for node in asked.nodes()}
+    # Where a row ended at an agent that no part is known to hold, every count would leave it out,
+    # and the map has no words for that: no count is shown.
+    if ended is not None and any(agent and not any(step in names for names in known_as.values()) for step, agent in ended):
+        ended = None
     nodes: dict[str, Any] = {}
     for node in asked.nodes():
-        node_id, name = node["id"], node.get("name")
+        node_id = node["id"]
         part = asked.parts.get(node_id)
         changes = []
         for held in listed:
@@ -282,12 +349,9 @@ def document(lab: Any, slug: str, folder: Path) -> dict[str, Any]:
                 how = "reached" if node_id in walks[touched] else None
             if how is not None:
                 changes.append({"name": held["job"]["name"], "verdict": lab.verdict_of(held)["verdict"], "how": how})
-        # A row ended here when its last step is the node's name, one of the other names it goes
-        # by, or a tool it serves. A tool is a node of its own, so it counts its rows by its name.
-        known_as = {name, *[n for n in node.get("names") or [] if isinstance(n, str)], *served.get(node_id, ())}
         nodes[node_id] = {
             "changed_since_baseline": changed.get(node_id) if changed is not None else None,
-            "ended_here": None if ended is None else sum(1 for step in ended if step in known_as),
+            "ended_here": None if ended is None else sum(1 for step, _ in ended if step in known_as[node_id]),
             "changes": changes,
             "commits": commits.get(node_id) if commits is not None else None,
         }
