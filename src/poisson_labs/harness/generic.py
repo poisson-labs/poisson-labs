@@ -491,6 +491,10 @@ class _Raw:
     answers: tuple[str, ...] = ()
     #: The spans of the conversation that were the agent's own, as the listener counted them.
     agent_steps: int = 0
+    #: The condition the conversation ran under and the date it was given: its rules are judged
+    #: under both.
+    cfg: Mapping[str, Any] = field(default_factory=dict)
+    pinned_date: str = ""
 
 
 class GenericApp(AppWrapper):
@@ -751,7 +755,7 @@ class GenericApp(AppWrapper):
     @contextlib.contextmanager
     def _applied(self, cfg: Mapping[str, Any], pinned_date: str) -> Iterator[None]:
         """The pinned date on every date symbol and each extra axis on its variable or symbol,
-        for the episode, restored after in reverse order."""
+        for the episode and again for its outcome rules, restored after in reverse order."""
         setup = self.setup
         shown = date.fromisoformat(pinned_date).strftime(setup.pin.date_format)
         undo: list[Callable[[], None]] = []
@@ -781,7 +785,8 @@ class GenericApp(AppWrapper):
         listener = self._take_listener()
         # A played customer's first line takes the place of the scenario's input.
         given: str | Mapping[str, Any] = card.input if session.opening is None else session.opening
-        raw = _Raw(card, axes={name: cfg[name] for name in setup.extra_axes}, given=given)
+        raw = _Raw(card, axes={name: cfg[name] for name in setup.extra_axes}, given=given, cfg=dict(cfg),
+                   pinned_date=session.pinned_date)
         with self._applied(cfg, session.pinned_date):
             if listener is not None:
                 listener.begin()
@@ -937,7 +942,9 @@ class GenericApp(AppWrapper):
             )
 
     def after_close(self, result: AppResult, closed: Mapping[str, Any]) -> AppResult:
-        """The outcome from the rules, now that the close report's `tool_urls` are known."""
+        """The outcome from the rules, now that the close report's `tool_urls` are known. The
+        conversation's date is applied while they are judged, as it was while it ran: a rule of
+        the system's own that asks what day it is gets the conversation's day, on any replay."""
         raw, self._pending = self._pending, None
         if raw is None:
             raise HarnessFault("the close report arrived for an episode that did not run")
@@ -982,13 +989,14 @@ class GenericApp(AppWrapper):
                 ended=raw.ended,
                 replies=raw.replies,
             )
-            outcome, index = decide(
-                setup.rules,
-                sample,
-                judges={k: _Judged(v) for k, v in raw.judged.items()},
-                custom=self.custom,
-                default=APP_ERROR if raw.error is not None else setup.outcomes.default,
-            )
+            with self._applied(raw.cfg, raw.pinned_date):
+                outcome, index = decide(
+                    setup.rules,
+                    sample,
+                    judges={k: _Judged(v) for k, v in raw.judged.items()},
+                    custom=self.custom,
+                    default=APP_ERROR if raw.error is not None else setup.outcomes.default,
+                )
             meta["rule"] = index
             if raw.error is not None:
                 meta["error"] = {k: self._placeless(v) for k, v in _labelled(raw.error).items()}
