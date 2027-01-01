@@ -94,6 +94,42 @@ def among(outcomes: Any, held: Any) -> list[str]:
     return [one for one in dict.fromkeys(named) if all(rule in held for rule in rules([one], []))]
 
 
+#: What a list of tables is read by: a comment, a text in any of TOML's four marks, and what opens
+#: and closes a table or a list.
+_IN_LIST = re.compile(r"""#[^\r\n]*|\"{3}(?:\\.|[^\\])*?\"{3,5}|'{3}.*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|[\[\]{}]""", re.DOTALL)
+#: The key that names a rule's scenarios, up to the mark that opens its list.
+_SCENARIOS = re.compile(r"""(?<![A-Za-z0-9_.-])(?:scenarios|"scenarios"|'scenarios')\s*=\s*\[""")
+
+
+def _items(value: str, start: int) -> list[tuple[int, int]]:
+    """Where each item of the first list at or after `start` begins and ends."""
+    depth, out, begun_at = 0, [], 0
+    for found in _IN_LIST.finditer(value, start):
+        mark = found.group()
+        if mark in ("[", "{"):
+            begun_at = found.start() if depth == 1 else begun_at
+            depth += 1
+        elif mark in ("]", "}"):
+            depth -= 1
+            out += [(begun_at, found.end())] if depth == 1 else []
+            if depth == 0:
+                break
+        elif depth == 1 and not mark.startswith("#"):
+            out.append(found.span())
+    return out
+
+
+def _depth(value: str, at: int) -> int | None:
+    """How many lists and tables are open at the mark that stands at `at`, or `None` where what
+    stands there is inside a text or a comment."""
+    depth = 0
+    for found in _IN_LIST.finditer(value):
+        if found.start() >= at:
+            return depth if found.start() == at else None
+        depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(found.group(), 0)
+    return None
+
+
 def naming(lines: list[str], tables: Sequence[toml_text.Table], gone: set[str]) -> list[tuple[toml_text.Table, bool]]:
     """The rules, whoever wrote them, that are for a scenario in `gone`, each with whether it is
     for no other. A rule naming a scenario that is not there is one no run can load."""
@@ -115,6 +151,44 @@ def without(lines: list[str], table: toml_text.Table, alone: bool, gone: set[str
     while at < end and not lines[at].strip():
         at += 1
     return at, ""
+
+
+def unlisted(text: str, gone: set[str]) -> tuple[int, int, str | None] | None:
+    """The same for rules written as one list, `rule = [{...}, ...]`: the lines the list stands on,
+    and those lines with each rule that is for the customers in `gone` alone taken out, and their
+    names taken out of a rule for others too. `None` where there is no such list or none of its
+    rules names one of them; no lines where what is left would not read as the rules that stay."""
+    lines, tables = toml_text.scan(text)
+    held = _table(text).get("rule")
+    span = tables[0].keys.get("rule")
+    if span is None or not isinstance(held, list):
+        return None
+    names = [one.get("scenarios") if isinstance(one, Mapping) and isinstance(one.get("scenarios"), list) else [] for one in held]
+    left = [[name for name in named if not (isinstance(name, str) and name in gone)] for named in names]
+    if left == names:
+        return None
+    value = toml_text.text_of(lines, *span)
+    start = value.index("=") + 1
+    rows = _items(value, start)
+    if len(rows) != len(held):
+        return (*span, None)
+    edits = []
+    for (begin, end), rule, named, stay in zip(rows, held, names, left):
+        row = value[begin:end]
+        if stay and stay != named:
+            at = next((found.end() - 1 for found in _SCENARIOS.finditer(row) if _depth(row, found.end() - 1) == 1), None)
+            if at is None:
+                return (*span, None)
+            goes = [isinstance(name, str) and name in gone for name in named]
+            spots = [(*spot, going) for spot, going in zip(_items(row, at), goes)]
+            row = toml_text.without_items(row, at + 1, spots)
+        edits.append((begin, end, row))
+    for begin, end, row in reversed(edits):
+        value = value[:begin] + row + value[end:]
+    spots = [(*spot, named != [] and not stay) for spot, named, stay in zip(_items(value, start), names, left)]
+    value = toml_text.without_items(value, start, spots)
+    want = [{**rule, "scenarios": stay} if named else rule for rule, named, stay in zip(held, names, left) if stay or not named]
+    return (*span, value if _table(value).get("rule") == want else None)
 
 
 # ---- the question
@@ -224,25 +298,13 @@ def begun(text: str, ids: Sequence[str]) -> str | None:
     return toml_text.text_of(lines, 0, at) + toml_text.ended_as(text, added) + toml_text.text_of(lines, at, len(lines))
 
 
-#: What a list of tables is read by: a comment, a text in any of TOML's four marks, and what opens
-#: and closes a table or a list.
-_IN_LIST = re.compile(r"""#[^\r\n]*|\"{3}(?:\\.|[^\\])*?\"{3,5}|'{3}.*?'{3,5}|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|[\[\]{}]""", re.DOTALL)
-
-
 def _listed(text: str, lines: list[str], span: tuple[int, int], rows: Sequence[Mapping[str, Any]], own: int) -> str:
     """The file with these rules put before the rule numbered `own` of `rule = [{...}, ...]`: on
     lines of their own where that rule starts one, above its comment, and beside it otherwise."""
     head, value = toml_text.text_of(lines, 0, span[0]), toml_text.text_of(lines, *span)
-    depth, starts, comments = 0, [], set()
-    for found in _IN_LIST.finditer(value, value.index("=") + 1):
-        if found.group() in ("[", "{"):
-            starts += [found.start()] if depth == 1 else []
-            depth += 1
-        elif found.group() in ("]", "}"):
-            depth -= 1
-        elif found.group().startswith("#"):
-            comments.add(found.start())
-    at = starts[own]
+    start = value.index("=") + 1
+    comments = {found.start() for found in _IN_LIST.finditer(value, start) if found.group().startswith("#")}
+    at = _items(value, start)[own][0]
     line = value.rfind("\n", 0, at) + 1
     indent = value[line:at]
     if line and not indent.strip():

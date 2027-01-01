@@ -295,13 +295,18 @@ class _Look:
         # hunk reaches as far as they stand, and every line between is kept as it is.
         gone = {one for one in rows if isinstance(one, str)} - {row["id"] for row in want_rows}
         theirs = must_refuse.naming(self.lines, self.tables, gone)
-        start = min([run[0].start, *(one.start for one, _ in theirs)])
+        in_list = must_refuse.unlisted(self.text, gone)
+        if in_list is not None and in_list[2] is None:
+            return None, "", equal
+        start = min([run[0].start, *(one.start for one, _ in theirs), *([in_list[0]] if in_list else [])])
         end = max([run[-1].own_end, *(one.own_end for one, _ in theirs)])
         if between:
             rows_text = "\n".join(parts[:-1])
             edits = [(run[0].start, run[-2].own_end, rows_text + ("" if rows_text.endswith("\n") else "\n")), (run[-1].start, run[-1].own_end, parts[-1])]
         else:
             edits = [(run[0].start, run[-1].own_end, "\n".join(parts))]
+        if in_list is not None:
+            edits.append(in_list)
         for one, alone in theirs:
             until, text = must_refuse.without(self.lines, one, alone, gone, end)
             edits.append((one.start, until, text))
