@@ -45,6 +45,7 @@ POLL_SECONDS = 10.0
 CONTRACT = "1.1"
 SETUP = "poisson.toml"
 NO_SERVER = "The lab's local server could not be reached or started on this runner."
+NO_NAMES = "git could not list the files this pull request changes, so nothing was simulated."
 ENDED = ("done", "stopped", "failed")
 #: How long the command waits for a job it asked to stop: as long as the server's own stop may
 #: take. The server interrupts the job's tools, waits `SERVER_PATIENCE` seconds for them, then
@@ -421,7 +422,11 @@ class Run:
             envelope = (asked.json or {}).get("downstream")
             outcomes = self.downstream(system, asked.json or {}, envelope)
             report.update(head=e.head[:7])
-            names = g.changed(self.root, merge, e.head) or []
+            names = g.changed(self.root, merge, e.head)
+            if names is None:
+                # Whether the setup is the baseline's is read from this list, so nothing is planned.
+                self.end(system, Ending(None, "error", words._status.did_not_finish(NO_NAMES), refusal=NO_NAMES))
+                return
             report["edits_workflow"] = workflow.PATH in names
             if self.setup_changed(system, names):
                 self.end(system, Ending("setup_changed", "pending", words.status_note("setup_changed")))
