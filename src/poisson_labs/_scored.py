@@ -47,10 +47,16 @@ def unread(tools: list[str]) -> str:
     return UNREAD.format(tool=listed(tools)) if len(tools) == 1 else UNREAD_MORE.format(tools=listed(tools))
 
 
+def of_scoring(sentence: object) -> bool:
+    """Whether a plan's sentence is one of the two that ask for a new baseline because the scoring is
+    not the baseline's."""
+    return isinstance(sentence, str) and (sentence == RULES or _NAMED_OUTCOMES.fullmatch(sentence) is not None)
+
+
 def unnamed(sentence: str) -> str:
     """A sentence with no outcome's name in it; any other as it is."""
     held = _NAMED_OUTCOMES.fullmatch(sentence)
     return sentence if held is None else sentence[: held.start(1)] + sentence[held.end(1):]
 
 
-__all__ = ["AT_THE_LIMIT", "CUSTOMER", "JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "SOME_AT_THE_LIMIT", "UNREAD_UNNAMED", "listed", "shown", "unnamed", "unread"]
+__all__ = ["AT_THE_LIMIT", "CUSTOMER", "JUDGE_AT_COMMIT", "OUTCOMES", "RULES", "SOME_AT_THE_LIMIT", "UNREAD_UNNAMED", "listed", "of_scoring", "shown", "unnamed", "unread"]

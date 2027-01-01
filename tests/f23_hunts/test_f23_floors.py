@@ -1,6 +1,6 @@
 """The oldest Break and the oldest Prove the lab installs with, wherever the repository names them.
 
-A hunt's run has an agent version from Break 0.3.9 on, and Break 0.3.9 needs Prove 0.7.1. The floor
+A hunt's run has an agent version from Break 0.3.9 on, and a check asks Prove 0.7.5. The floor
 of each is written in the lab's requirements, in the team image's pins, and in the one install's
 letters; the two tables of tested versions are at the floors or above, and agree with each other.
 The check is tried first on made-up files, where one place at a time is left behind.
@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-FLOORS = {"poisson-break": "0.3.9", "poisson-prove": "0.7.1"}
+FLOORS = {"poisson-break": "0.3.9", "poisson-prove": "0.7.5"}
 LETTERS = {"poisson-break": "B", "poisson-prove": "P"}
 REQUIREMENT = re.compile(r"(?P<name>poisson-(?:break|prove))>=(?P<floor>[0-9.]+)")
 TABLE_ROW = re.compile(r"^\| (?P<name>[A-Za-z0-9-]+) \| (?P<version>[0-9][0-9., ]*) \|$", re.M)
@@ -105,8 +105,8 @@ def lay(root: Path, *, floors: dict[str, str], pins: dict[str, str], letters: di
 
 
 OLD = {"poisson-break": "0.3.1", "poisson-prove": "0.6.0"}
-OLD_TESTED = {"poisson-break": "0.3.7", "poisson-prove": "0.7.4"}
-NEW_TESTED = {"poisson-break": "0.3.10", "poisson-prove": "0.7.5"}
+OLD_TESTED = {"poisson-break": "0.3.7", "poisson-prove": "0.7.5"}
+NEW_TESTED = {"poisson-break": "0.3.10", "poisson-prove": "0.7.6"}
 RIGHT = {"floors": FLOORS, "pins": FLOORS, "letters": FLOORS, "readme": NEW_TESTED, "tested": NEW_TESTED}
 #: One place left behind at a time, and what is then said. The first is the whole of it done in one place only.
 LEFT_BEHIND = {

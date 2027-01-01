@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from poisson_labs import __version__
+from poisson_labs import _scored as scored
 from poisson_labs import result_file as results
 from poisson_labs import scenario_files
 from poisson_labs import words
@@ -113,8 +114,8 @@ def _text(amount: Decimal) -> str:
 
 def result_says(job: Mapping[str, Any], note: str) -> str | None:
     """What a finished job says of its results beside them, for the summary: `call_limit`, that
-    conversations were stopped at the limit on their model calls, or `any_answer`, that the results
-    only tell an answer from no answer. `None` when it says nothing of that."""
+    conversations were stopped at the limit on their model calls, `rule_unread`, that a rule on a tool
+    could not be read, or `any_answer`, that the results only tell an answer from no answer. `None` when it says nothing of that."""
     result = job.get("result")
     said = result.get(note) if isinstance(result, dict) else None
     return said if isinstance(said, str) and said else None
@@ -300,6 +301,15 @@ class Run:
                 results.write(Path(temp) / "poisson-result" / system.slug, files, manifest)
             except (OSError, ValueError):
                 pass
+
+    def pull_request(self) -> dict[str, Any] | None:
+        """What a check's job is told of its pull request, for its result record: six keys, and
+        `None` for a baseline."""
+        e = self.event
+        if e.kind != "check" or e.number is None:
+            return None
+        return {"number": e.number, "branch": e.branch or None, "commit": e.head or None, "base_branch": e.base_ref or None,
+                "base_commit": e.base_sha or None, "url": f"{self.server_url.rstrip('/')}/{self.repo}/pull/{e.number}"}
 
     def pr_record(self) -> dict[str, Any] | None:
         """The result file's `pr`: the pull request's number, branch and commits, and the merge
@@ -531,6 +541,10 @@ class Run:
         # below, which say which cap it was: the workflow's own or what is left of the month's.
         if plan.get("ready") is not True and told.get("reason") != "over_cap":
             sentence = told.get("line") if told.get("reason") == "prove_refused" and isinstance(told.get("line"), str) else told.get("sentence")
+            if e.kind == "check" and scored.of_scoring(sentence):
+                # No verdict stands on two ways of scoring, and nothing is wrong with the change.
+                self.end(system, Ending("scoring_changed", "pending", words.status_note("scoring_changed"), refusal=sentence))
+                return
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return
         estimate = _money(plan.get("estimate_usd"))
@@ -554,7 +568,9 @@ class Run:
         key = f"poisson-github-{system.slug}-{self.run_id}-{self.attempt}"
         # The server holds the month's cap too: it counts what is running at its cap, under its
         # own lock, so two checks started together cannot both fit the same month.
-        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start", {"month_cap_usd": settings.month_text}, key=key)
+        pull = self.pull_request()
+        started = lab.post(f"/plans/{labs.q(plan.get('name') or '')}/start",
+                           {"month_cap_usd": settings.month_text, **({} if pull is None else {"pr": pull})}, key=key)
         if not started.ok and started.reason() == "over_month_cap":
             self.over_month(system, plan["estimate_usd"], left, measuring_spent)
             return
@@ -594,7 +610,7 @@ class Run:
             # ended in a success, of those kept. Where the document gives no count the line is
             # left empty, never filled in.
             line = self.baseline_line(system, lab.get(f"/systems/{slug}/baseline"))
-            for note in ("call_limit", "any_answer"):
+            for note in ("call_limit", "rule_unread", "any_answer"):
                 system.report[note] = result_says(job, note)
             self.end(system, Ending(None, "success", words._status.measured_first(line) if measuring_spent is not None else line))
             return
@@ -836,7 +852,7 @@ class Run:
         lab, report, settings = self.lab, system.report, self.settings
         assert lab is not None and settings is not None
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
-        for note in ("call_limit", "any_answer"):
+        for note in ("call_limit", "rule_unread", "any_answer"):
             report[note] = result_says(job, note)
         name = result.get("name") or job.get("name") or ""
         c = labs.q(name)
@@ -911,22 +927,25 @@ class Run:
         if isinstance(report.get("ran_downstream"), str):
             ran.insert(0, report["ran_downstream"])
         report["ran"] = [self.relative(line, system.path) for line in ran]
-        prove = comparison.get("prove") if isinstance(comparison.get("prove"), dict) else {}
+        prove = comparison.get("prove")
+        if not isinstance(prove, dict):
+            # The server read no document of Prove's: its own sentence says why, and nothing is known
+            # of whether the two sides were the same conversations.
+            sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else None
+            if comparison.get("not_read") is not None:
+                sentence = words.verdict(comparison).lines[0].text
+            self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
+            return
         if prove.get("seed_identity_match") is not True:
             self.end(system, Ending("not_paired", "pending", words.status_note("not_paired")))
             return
         report["same"] = tested.get("conversations")
-        line = words.status_line(comparison)
+        line = words.status_line(comparison, check_doc)
         if not line:
             sentence = comparison.get("sentence") if isinstance(comparison.get("sentence"), str) else None
             self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
             return
-        passed = held_check.get("passed") if isinstance(held_check, dict) else None
-        if comparison.get("verdict") == "too small to tell" or not isinstance(passed, bool):
-            state = "pending"
-        else:
-            state = "success" if passed else "failure"
-        self.end(system, Ending(None, state, line))
+        self.end(system, Ending(None, words._status.check_state(comparison, check_doc), line))
 
 
 def _without_repos(raw: bytes) -> bytes:

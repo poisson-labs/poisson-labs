@@ -136,17 +136,15 @@ def recording_no_agent_step_line(doc: Any, spent_usd: Any) -> str:
     return _no_agent_step(doc, spent_usd, "recording")
 
 
-def check_events(doc: Any, carried: set[str] | None) -> list[str]:
-    """The `--event` words of Prove's `check` over two runs: one for each failure the setup
-    declares (`[outcomes] failure` in the file's order, then `app_error`) that a conversation of
-    either run ended with. Prove refuses an event that appears in neither run. When what the
-    runs carry is not known (`None`), or when they carry none of the declared failures, every
-    declared failure is named, as before the runs were read: `check` takes no command without an
-    event, and Prove says which it does not find."""
+def check_events(doc: Any) -> list[str]:
+    """The `--event` words of Prove's `check` over two runs: one for each outcome the runs declare a
+    failure or a success, in the order `diff` reads them. `diff` compares all of those, so the
+    comparison's word and whether the check passes answer one question. An outcome that no
+    conversation ended with is compared at a rate of 0, from Prove 0.7.5 on."""
     from poisson_labs.runs import _spec as specs
 
-    declared = specs.failures(doc if isinstance(doc, dict) else {})
-    named = [event for event in declared if carried is not None and event in carried] or declared
+    declare = specs.build(doc if isinstance(doc, dict) else {}, scenarios=None, replicates_=1, cost=None)["declare"]
+    named = dict.fromkeys([*declare["failures"], *declare["successes"]])
     return [word for event in named for word in ("--event", event)]
 
 
@@ -1202,12 +1200,11 @@ class Worker:
                         comparison: dict[str, Any], setup: setups.Setup, *, names: Any = (),
                         replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
         """Prove's `diff` and `check` of the baseline's run and the arm's, once each, each kept
-        as printed. `check` is asked about the failures the setup declares that a conversation
-        of either run ended with, one `--event` each, in the setup's order:
-        Prove refuses an event neither run carries. `check`'s exit 4 is an answer. Returns the
+        as printed. `check` is asked about every outcome `diff` compares (`check_events`), one
+        `--event` each. `check`'s exit 4 is an answer. Returns the
         job's failed end when one of them failed, by Prove's documented codes: 1 is
         Prove's refusal, anything else but 0 (and `check`'s 4) is the lab's own wrong command."""
-        events = check_events(doc, self._outcomes(folder, before, after))
+        events = check_events(doc)
         for verb, extra, fine in (("diff", [], (0,)), ("check", events, (0, 4))):
             try:
                 ran = tools.run(tools.PROVE, tools.prove(folder, verb, before, after, *extra), folder)

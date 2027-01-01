@@ -242,7 +242,8 @@ def test_pr_57_the_job_its_runs_and_its_comparison_say_the_action_started_them(w
     for what, started in (("the job", job["started"]), ("the comparison", served["started"]), ("the arm's run", served["runs"]["after"]["started"])):
         assert started["by"] == {"id": "action", "name": None}, f"{what}: {started['by']}"
         assert (started["client"], started["trigger"], started["plan"]) == ("action", "ci", job["name"]), what
-        assert sorted(started) == ["at", "by", "client", "plan", "trigger"]
+        assert sorted(started) == ["at", "by", "client", "plan", "pr", "trigger"]
+        assert sorted(started["pr"]) == ["base_branch", "base_commit", "branch", "commit", "number", "url"], what
     assert job["by"] == {"id": "action", "name": None}
 
 

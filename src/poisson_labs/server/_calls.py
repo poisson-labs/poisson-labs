@@ -1151,8 +1151,7 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
-        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, client=req.client,
-                                                                              left_out=fresh)) is not None:
+        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, left_out=fresh)) is not None:
             # Both sides are scored one way, or a difference could come from the scoring.
             not_ready, told = scored["reason"], scored
         elif dry.reason is not None:
@@ -1209,11 +1208,11 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
         calls={"client": setup.get("model", "client"),
                "model": arm["model"] if has_arm and arm["kind"] in ("model", "local") and arm["model"] else setup.get("model", "requested")},
         episodes=episodes, estimate_usd=estimate, estimate_source=source, cap_usd=cap, measure=measure,
-        # `covers` is scenario ids, `leaves_out` pairs of a scenario
-        # and the change library's word for its reach, `null` where no reach
+        # `covers` is scenario ids, `leaves_out` pairs of a scenario and the change library's word for
+        # its reach, `null` where no reach was worked out, or `not_in_baseline` for one that is left
+        # out because the baseline never ran it. A plan naming no scenarios covers every one the
+        # baseline ran, or a comparison's reach.
         covers=covers,
-        # was worked out, or `not_in_baseline` for one that is left out because the baseline never
-        # ran it. A plan naming no scenarios covers every one the baseline ran, or a comparison's reach.
         leaves_out=[{"scenario": s, "outcome": NOT_IN_BASELINE if s in fresh else None if outcomes is None else outcomes.get(s)}
                     for s in setup.scenarios if s not in covers],
         sweep=sweep, keys=keys, ready=not_ready is None,
@@ -1616,8 +1615,8 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
-    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), client=client,
-                                                                              left_out=never_ran(plan.get("leaves_out")) or ())) is not None:
+    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"),
+                                                                 left_out=never_ran(plan.get("leaves_out")) or ())) is not None:
         return scored
     if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read
@@ -1794,7 +1793,8 @@ def action_sweep_running(lab: labs.Lab, slug: str, sha: str | None) -> bool:
 
 def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     from_action = req.client == runner.ACTION
-    data = req.fields(("by", "month_cap_usd") if from_action else ("by",))
+    data = req.fields(("by", "month_cap_usd", "pr") if from_action else ("by",))
+    pull = None if data.get("pr") is None else results.pull_request(data["pr"])
     month_cap = data.get("month_cap_usd")
     if month_cap is not None and not wire.is_money(month_cap):
         raise wire.Refuse("bad_request", "bad_value")
@@ -1850,7 +1850,7 @@ def o24(lab: labs.Lab, req: Request, plan: str) -> Any:
     job = lab.record("poisson.api.job/1", wire.new_id("job", lab.clock()), name, stamp, lab.by(by, req.client))
     job.update(system=slug, kind=record["kind"], status="queued",
                started={"by": job["by"], "client": req.client, "trigger": "ci" if req.client == "action" else "manual",
-                        "plan": name, "at": stamp},
+                        "plan": name, "at": stamp, **({} if pull is None else {"pr": pull})},
                started_at=None, ended_at=None,
                progress={"episodes_done": 0, "episodes_total": record.get("episodes"), "spent_usd": None,
                          "cap_usd": record["cap_usd"], "failed_not_agent": 0, "eta_s": None},
