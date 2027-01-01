@@ -127,6 +127,38 @@ def test_a_coding_agent_reads_a_reference_for_each_locale(fr_first: bool) -> Non
     assert {one.name for one in answer.refs if one.kind == "scenario"} == {"refund (locale en)", "refund (locale fr)"}
 
 
+@pytest.mark.parametrize(("en", "fr"), [("1", 1), (1, "1"), ("true", True), (True, "true")], ids=repr)
+@ORDERS
+def test_a_coding_agent_reads_a_reference_for_each_of_two_values_that_print_alike(fr_first: bool, en: Any, fr: Any) -> None:
+    held = change(2, fr_first, en=90, en_word="worse", fr=60, fr_word="worse")
+    for cells in [*(panel["cells"] for panel in held["prove"]["by_event"].values()), held["prove"]["coverage"]]:
+        for one in cells:
+            one["config"]["locale"] = {"en": en, "fr": fr}[one["config"]["locale"]]
+    answer = t.lab().change(held, names=False)
+    assert sorted(line.split(": ", 1)[1].split(".")[0] for line in lines(answer, "moved")) == [
+        "resolved fell from 145 of 182 to 60 of 182", "resolved fell from 170 of 182 to 90 of 182"]
+    assert {line.split(":")[0] for line in lines(answer, "moved")} == {"scenario 1", "scenario 2"}
+    assert [one.ref for one in answer.refs if one.kind == "scenario"] == ["scenario 1", "scenario 2"]
+
+
+@pytest.mark.parametrize(("first", "second"), [("1", 1), (1, "1")], ids=repr)
+def test_a_check_refers_to_each_of_two_values_that_print_alike_as_the_rest_of_the_answer_does(first: Any, second: Any) -> None:
+    """Printed by Prove 0.7.7: three of four gave no result after the change, two of them the same
+    scenario at values that print alike."""
+    held, check = docs.planted("0.7.7", "three_lost", name="desk-compare-2")
+    called = {"cancel": ("refund", first), "seat_change": ("refund", second), "baggage": ("baggage", first), "refund": ("cancel", first)}
+    for document in (held["prove"], check["check"]):
+        for cells in [*(panel["cells"] for panel in document["by_event"].values()), document["coverage"]]:
+            for one in cells:
+                scenario, locale = called[one["config"]["scenario"]]
+                one["config"] = {"scenario": scenario, "locale": locale}
+    answer = t.lab().change(held, check=check, names=False)
+    [gone], [why] = lines(answer, "gone"), [line.text for line in answer.lines if "Prove's check" in line.text]
+    for said in (gone, why):
+        assert "scenario 1, scenario 2 and scenario 3" in said, said
+    assert len([one for one in answer.refs if one.kind == "scenario"]) == 3
+
+
 def test_an_axis_with_one_value_is_not_named() -> None:
     """Every configuration is in English: the lines are those of a sweep with no locale."""
     held, plain = (quiet("desk-compare-2") for _ in range(2))
