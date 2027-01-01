@@ -820,8 +820,8 @@ class Session:
         return None
 
     def _plan(self, args: list[str], question: str | None = None, *, first: bool = False) -> None:
-        """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario; with `--reached`, those
-        the change reaches or whose reach is not known) makes one plan and shows it, every figure the plan's own. Only `y` typed at a terminal at that
+        """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario the baseline ran; with
+        `--reached`, those of them the change reaches or whose reach is not known; with `--all`, every one) makes one plan and shows it, every figure the plan's own. Only `y` typed at a terminal at that
         plan's question starts it; in script mode nothing does.
         `first` is the first run's plan for one conversation: its lines say that recorded replies
         are replayed when they are, and after the run the chat says what the conversation's own

@@ -589,12 +589,13 @@ class _Look:
 
     def _job(self, name: str, *, progress: bool = False) -> dict[str, Any]:
         """A job, waited for to its end. With `progress`, one line is redrawn in place as it runs."""
+        from poisson_labs import demo_story as story
+
         drawn = None
         try:
             while True:
-                held = self.lab.get(f"/jobs/{quote(name, safe='')}", timeout=60.0)
-                body = held.body if held.ok and isinstance(held.body, dict) else {}
-                status = body.get("status")
+                body = story.job_now(self.lab, name)
+                status = body["status"]
                 if progress and status in ("queued", "running"):
                     at = body.get("progress") if isinstance(body.get("progress"), dict) else {}
                     done, total = at.get("episodes_done"), at.get("episodes_total")
@@ -604,9 +605,11 @@ class _Look:
                         sys.stdout.write(("\r" if drawn is not None else "") + line)
                         sys.stdout.flush()
                         drawn = line
-                if status not in ("queued", "running"):
+                if status in story.JOB_ENDS:
                     return body
                 time.sleep(0.2)
+        except story.Unread as unread:
+            raise _Refused(*unread.lines, SILENT) from None
         finally:
             if drawn is not None:
                 _say()
@@ -1008,6 +1011,9 @@ class _Look:
                     return 0
                 comparison = comparison_of(named)
             count, quoted = tale.step_6(comparison)
+        except story.Unread as unread:
+            screen.leave()
+            raise _Refused(*unread.lines, SILENT) from None
         except story.Stop as stop:
             screen.leave()
             raise _Refused(*stop.lines) from None
@@ -1100,17 +1106,20 @@ class _Look:
         was made after it; `(None, False)` when there is none. One that was not played on the
         demo's recorded replies says so, and is never the demo's. One an earlier version made
         does not say which of the demo's versions it ran: it is the demo's where the folder still
-        holds the demo's edit, or where it is the first made since the edit."""
+        holds the demo's edit, or where it is the first made since the edit. A list or a comparison
+        that was not answered says nothing of that: the command stops, and says so."""
         from poisson_labs import demo_story as story
 
-        listed = [one for one in story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
-                  if str(one.get("created_at") or "") >= applied]
-        for n, one in enumerate(listed):
-            got = lab.get(f"/comparisons/{quote(str(one.get('name')), safe='')}")
-            held = got.body.get("demo") if got.ok and isinstance(got.body, dict) else None
-            ran = held.get("side") if isinstance(held, dict) else None
-            if ran == "change" or (ran is None and (side == "change" or n == len(listed) - 1)):
-                return str(one["name"]), n > 0
+        try:
+            listed = [one for one in story.all_items(lab, f"/systems/{quote(system, safe='')}/comparisons")
+                      if str(one.get("created_at") or "") >= applied]
+            for n, one in enumerate(listed):
+                held = story.answered(lab.get(f"/comparisons/{quote(str(one.get('name')), safe='')}")).get("demo")
+                ran = held.get("side") if isinstance(held, dict) else None
+                if ran == "change" or (ran is None and (side == "change" or n == len(listed) - 1)):
+                    return str(one["name"]), n > 0
+        except story.Unread as unread:
+            raise _Refused(*unread.lines, SILENT) from None
         return None, False
 
     def _serve_home(self, installed: bool, screen: Any) -> Any:

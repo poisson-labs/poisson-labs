@@ -540,7 +540,9 @@ def test_pr_35_the_plan_is_a_comparison_of_the_working_tree_on_this_machine_unde
     assert body["arm"]["kind"] == "working_tree" and not body["arm"].get("ref") and not body["arm"].get("model")
     assert body["where"] == "this_machine"
     assert body["cap_usd"] == "1.75"
-    assert set(body) <= {"kind", "arm", "scenarios", "where", "cap_usd", "from_node"} and body.get("from_node") is None
+    assert set(body) <= {"kind", "arm", "scenarios", "all", "where", "cap_usd", "from_node"} and body.get("from_node") is None
+    # Where it names no scenario it asks for every one, so one its baseline never ran is not left out.
+    assert body.get("all") is (True if body.get("scenarios") is None else None)
     assert scene.backend.of("O23") == []
 
 

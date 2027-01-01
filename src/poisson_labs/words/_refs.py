@@ -150,13 +150,15 @@ def how_sure_label(q: Any) -> str | None:
 
 
 def panels_of(prove: Any) -> dict[str, Mapping[str, Any]]:
-    """Prove's figures for each event of a `diff/1`, in the order of its `events`."""
+    """Prove's figures for each event of a `diff/1`, in the order of its `events`. Each name in
+    `events` is an outcome a person declared, whatever it begins with. A key that starts with `_`
+    and is not among them is a note of the tool's own, and is not read."""
     by_event = get(prove, "by_event")
     if not isinstance(by_event, Mapping):
         return {}
-    held = [name for name in by_event if isinstance(name, str) and not name.startswith("_") and isinstance(by_event[name], Mapping)]
+    held = [name for name in by_event if isinstance(name, str) and isinstance(by_event[name], Mapping)]
     listed = [name for name in items(get(prove, "events")) if isinstance(name, str) and name in held]
-    return {name: by_event[name] for name in (*listed, *held)}
+    return {name: by_event[name] for name in (*listed, *(name for name in held if not name.startswith("_")))}
 
 
 def success_of(prove: Any) -> str | None:

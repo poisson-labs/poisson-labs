@@ -137,15 +137,16 @@ def recording_no_agent_step_line(doc: Any, spent_usd: Any) -> str:
 
 
 def check_events(doc: Any) -> list[str]:
-    """The `--event` words of Prove's `check` over two runs: one for each outcome the runs declare a
+    """The `--event=NAME` words of Prove's `check` over two runs: one for each outcome the runs declare a
     failure or a success, in the order `diff` reads them. `diff` compares all of those, so the
     comparison's word and whether the check passes answer one question. An outcome that no
-    conversation ended with is compared at a rate of 0, from Prove 0.7.5 on."""
+    conversation ended with is compared at a rate of 0, from Prove 0.7.5 on. The option and the
+    name are one word, so a name that begins with a dash is read as a name."""
     from poisson_labs.runs import _spec as specs
 
     declare = specs.build(doc if isinstance(doc, dict) else {}, scenarios=None, replicates_=1, cost=None)["declare"]
     named = dict.fromkeys([*declare["failures"], *declare["successes"]])
-    return [word for event in named for word in ("--event", event)]
+    return [f"--event={event}" for event in named]
 
 
 def check_rule(doc: Any) -> list[str]:

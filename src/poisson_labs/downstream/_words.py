@@ -7,7 +7,7 @@ poisson-graph's.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -97,11 +97,11 @@ def _day(moment: Any) -> str | None:
     return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC).date().isoformat()
 
 
-def not_seen_of(doc: Mapping[str, Any]) -> dict[str, Any] | None:
+def not_seen_of(doc: Mapping[str, Any], among: Collection[str] | None = None) -> dict[str, Any] | None:
     """The scenarios recorded runs did not show reaching the change: their ids, how many
     conversations those runs were, and the UTC days of the first and the last. `None` when there
-    is none. The figures are of those scenarios and of no other."""
-    rows = [row for row in doc["walk"]["scenarios"] if row["outcome"] == "not_seen"]
+    is none. The figures are of those scenarios and of no other. `among` asks it of some alone."""
+    rows = [row for row in doc["walk"]["scenarios"] if row["outcome"] == "not_seen" and (among is None or row["scenario"] in among)]
     if not rows:
         return None
     ids = {row["scenario"] for row in rows}

@@ -65,7 +65,7 @@ def test_where_names_each_failure_of_the_setup_as_an_event(lab: Lab) -> None:
     ran = trace(lab, "where")
     assert len(ran) == 1 and value_of(ran[0], "--event") == FAILURES, ran
     assert reply["captured"] is True and reply["where"]["schema"] == "poisson-trace.where/1"
-    assert reply["ran"].startswith("poisson-trace where ") and "--event wrong_refund --event escalated" in reply["ran"]
+    assert reply["ran"].startswith("poisson-trace where ") and "--event=wrong_refund --event=escalated" in reply["ran"]
 
 
 def test_compare_and_both_sides_name_the_failures(lab: Lab) -> None:
@@ -77,7 +77,7 @@ def test_compare_and_both_sides_name_the_failures(lab: Lab) -> None:
     assert all(value_of(c, "--event") == FAILURES for c in wheres + compares), wheres + compares
     assert reply["before"]["where"] is not None and reply["after"]["where"] is not None
     assert reply["compare"]["schema"] == "poisson-trace.compare/1"
-    assert reply["ran"].startswith("poisson-trace compare ") and "--event wrong_refund --event escalated" in reply["ran"]
+    assert reply["ran"].startswith("poisson-trace compare ") and "--event=wrong_refund --event=escalated" in reply["ran"]
 
 
 def test_a_failure_no_conversation_of_the_run_ended_with_is_not_named(labs: Any) -> None:

@@ -69,6 +69,9 @@ DOCUMENTS = {
     "resolved with no kind": panels(("app_error", None), ("resolved", None)),
     "no kinds at all": panels(("app_error", "absent"), ("escalated", "absent"), ("resolved", "absent")),
     "events in another order": {**panels(("completed", "failure"), ("timeout", "failure")), "events": ["timeout", "completed"]},
+    "names that begin with an underscore": panels(("_late", "failure"), ("_done", "success")),
+    "an underscore, none declared": panels(("app_error", "failure"), ("_late", "failure")),
+    "a key Prove does not list": {**panels(("_note", "success"), ("timeout", "failure")), "events": ["timeout"]},
     "no events": {"events": [], "by_event": {}},
     "no panels": {},
 }

@@ -33,6 +33,9 @@ NARROWEST = 60
 #: The record of what one whole run printed, kept beside the demo's own record in its folder.
 SCREEN_RECORD = (".poisson", "lab", "demo-screen.json")
 SCREEN_SCHEMA = "poisson.lab.demo-screen/1"
+#: What the lab's server says of a job that goes on, and of one that is over.
+GOING_ON = ("queued", "running")
+JOB_ENDS = ("done", "stopped", "failed")
 
 # --- the fixed text -------------------------------------------------------------------------------
 
@@ -288,18 +291,35 @@ def rules_of(setup: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [one for one in held if isinstance(one, dict)] if isinstance(held, list) else []
 
 
+def answered(reply: Any) -> dict[str, Any]:
+    """The document a read was answered with. `Unread`, with the server's own sentence when it gave
+    one, for anything else: a read that failed says nothing of what was asked."""
+    if reply.ok and isinstance(reply.body, dict):
+        return dict(reply.body)
+    given = isinstance(reply.body, dict) and isinstance(reply.body.get("sentence"), str)
+    raise Unread(*([reply.sentence()] if given else []))
+
+
+def job_now(lab: Any, name: str) -> dict[str, Any]:
+    """A job as it stands: waiting, running, or at one of its ends. `Unread` for anything else, so
+    that a job is never taken to have ended because it could not be asked about."""
+    job = answered(lab.get(f"/jobs/{quote(name, safe='')}", timeout=60.0))
+    if job.get("status") not in (*GOING_ON, *JOB_ENDS):
+        raise Unread()
+    return job
+
+
 def all_items(lab: Any, path: str) -> list[dict[str, Any]]:
-    """Every item of one of the server's lists, in its order: each page, walked by its cursor."""
+    """Every item of one of the server's lists, in its order: each page, walked by its cursor.
+    `Unread` when a page was not answered: part of a list is not the list."""
     found: list[dict[str, Any]] = []
     cursor = None
     while True:
         more = "&" if "?" in path else "?"
-        page = lab.get(f"{path}{more}limit=200" + (f"&cursor={quote(cursor, safe='')}" if cursor else ""))
-        if not page.ok or not isinstance(page.body, dict):
-            return found
-        items = [one for one in page.body.get("items") or [] if isinstance(one, dict)]
+        page = answered(lab.get(f"{path}{more}limit=200" + (f"&cursor={quote(cursor, safe='')}" if cursor else "")))
+        items = [one for one in page.get("items") or [] if isinstance(one, dict)]
         found += items
-        cursor = page.body.get("next_cursor")
+        cursor = page.get("next_cursor")
         if not isinstance(cursor, str) or not items:
             return found
 
@@ -647,6 +667,10 @@ class Stop(Exception):
         self.lines = tuple(line for line in lines if line)
 
 
+class Unread(Stop):
+    """The lab's server gave no document where one was asked for."""
+
+
 class Story:
     """The six steps of one run, printed on a screen.
 
@@ -806,12 +830,9 @@ class Story:
         job = str(started.body["name"])
         self.host.running(job)
         total = _count(plan.get("episodes"))
-        body: dict[str, Any] = {}
-        while True:
-            held = lab.get(f"/jobs/{quote(job, safe='')}", timeout=60.0)
-            body = held.body if held.ok and isinstance(held.body, dict) else {}
-            if body.get("status") not in ("queued", "running"):
-                break
+        # Until an end is read the job keeps its name with the host: that is what stops it when the
+        # command ends first.
+        while (body := job_now(lab, job))["status"] in GOING_ON:
             at = body.get("progress") if isinstance(body.get("progress"), dict) else {}
             done = _count(at.get("episodes_done")) or 0
             total = _count(at.get("episodes_total")) or total

@@ -674,7 +674,8 @@ def trace_commands(lab: Lab) -> list[list[str]]:
 
 def scenario_of(command: list[str]) -> str | None:
     """The name a Trace command gives `--scenario`, or `None` when it reads whole runs."""
-    return command[command.index("--scenario") + 1] if "--scenario" in command else None
+    assert "--scenario" not in command, "a name on its own is read as an option when it begins with a dash"
+    return next((word.removeprefix("--scenario=") for word in command if word.startswith("--scenario=")), None)
 
 
 def reached(steps: list[dict]) -> int:
@@ -699,10 +700,10 @@ def test_fix_9_a_trace_read_for_one_scenario_of_many_is_read_through_traces_filt
     from poisson_labs.server import _tools as tools
 
     words = shlex.split(one["ran"])
-    assert "--scenario" in words and words.count("--store") == 1
+    assert f"--scenario={ONE}" in words and words.count("--store") == 1
     assert words[words.index("--store") + 1] == tools.store_shown(lab.folder, str(lab.tools.store))
     (command,) = trace_commands(lab)
-    assert command[0] == "where" and scenario_of(command) == ONE and command.count("--scenario") == 1
+    assert command[0] == "where" and scenario_of(command) == ONE and command.count(f"--scenario={ONE}") == 1
     whole = lab.api.get(f"/runs/{q(run)}/where").must_be(200).json
     assert "scenario" not in whole["where"] and reached(whole["steps"]) == len(rows)
     assert scenario_of(trace_commands(lab)[-1]) is None
@@ -724,7 +725,7 @@ def test_fix_9_traces_comparison_of_one_scenario_carries_the_filter(lab: Lab) ->
     held = both["compare"]["scenario"]
     assert held["name"] == ONE and held["a"]["rows"] == reached(both["before"]["steps"]) and held["b"]["rows"] == reached(both["after"]["steps"])
     (compare,) = [c for c in trace_commands(lab) if c[0] == "compare"]
-    assert scenario_of(compare) == ONE and both["ran"].startswith("poisson-trace compare ") and "--scenario" in both["ran"].split()
+    assert scenario_of(compare) == ONE and both["ran"].startswith("poisson-trace compare ") and f"--scenario={ONE}" in both["ran"].split()
 
 
 def test_fix_9_a_run_that_holds_the_scenario_alone_is_read_whole(labs: Any) -> None:
@@ -833,7 +834,7 @@ def refusing_scenarios(lab: Lab, verbs: tuple[str, ...]) -> None:
         "import json, os, runpy, sys\n"
         f"VERBS = {verbs!r}\n"
         "argv = sys.argv[1:]\n"
-        "if '--scenario' in argv and argv and argv[0] in VERBS:\n"
+        "if any(a.startswith('--scenario=') for a in argv) and argv[0] in VERBS:\n"
         "    with open(os.path.join(os.environ['POISSON_STANDIN_HOME'], 'commands.jsonl'), 'a', encoding='utf-8') as f:\n"
         "        f.write(json.dumps({'tool': 'poisson-trace', 'argv': argv, 'cwd': os.getcwd(), 'refused': 1}) + '\\n')\n"
         "    sys.stderr.write('error: the scenario has no failure this command can place\\n  next: poisson-trace where --help\\n')\n"
@@ -886,7 +887,7 @@ def test_fix_9_no_trace_command_the_server_builds_carries_config(lab: Lab) -> No
         for query in (None, {"scenario": ONE}, {"timings_of": timing}, {"scenario": ONE, "timings_of": timing}):
             lab.api.get(path, query=query)
     ran = trace_commands(lab)
-    assert ran and not [c for c in ran if "--config" in c or [a for a in c if a.startswith("--config") or "scenario=" in a]], ran
+    assert ran and not [c for c in ran if "--config" in c or [a for a in c if a.startswith(("--config", "scenario="))]], ran
     assert "--config" not in "".join(f.read_text(encoding="utf-8") for f in sorted((SRC / "server").glob("*.py")))
     shown = lab.api.get(f"/runs/{q(run)}/where").must_be(200).json["ran"]
     assert shown.startswith("poisson-trace where ") and "--config" not in shown

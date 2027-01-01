@@ -206,7 +206,7 @@ def test_f6_where_for_one_scenario_through_the_built_local_server_is_answered(tm
         for side in ("before", "after"):
             assert doc["where"][side]["where"]["scenario"]["name"] == scenario
         commands = [c for c in it.lab.ran("poisson-trace") if c[0] == "where"]
-        assert commands and all(c[c.index("--scenario") + 1] == scenario for c in commands), commands
+        assert commands and all(f"--scenario={scenario}" in c for c in commands), commands
     finally:
         it.close()
 

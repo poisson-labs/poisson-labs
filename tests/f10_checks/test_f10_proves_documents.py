@@ -134,9 +134,20 @@ def test_the_check_command_shown_names_the_events_the_gate_was_asked_about(scene
     scene.backend.check["events"] = ["did_not_resolve", "app_error"]
     done = scene.run()
     lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
-    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-3 --event did_not_resolve --event app_error --json"], done.summary
+    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-3 --event=did_not_resolve --event=app_error --json"], done.summary
     words_ = shlex.split(lines[0])
-    assert words_.count("--event") == 2 and words_[-1] == "--json"
+    assert [word for word in words_ if word.startswith("--event")] == ["--event=did_not_resolve", "--event=app_error"] and words_[-1] == "--json"
+
+
+@pytest.mark.run
+def test_the_check_command_shown_holds_a_name_that_begins_with_a_dash_in_one_word(scene: s.Scene) -> None:
+    """Prove reads a word that begins with a dash as an option, so the name is one word with its own."""
+    scene.verdict("worse", False)
+    scene.backend.check["events"] = ["-late", "gave up"]
+    done = scene.run()
+    lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
+    assert [shlex.split(line) for line in lines] == [
+        ["poisson-prove", "check", "prove-run-base-7", "prove-run-arm-3", "--event=-late", "--event=gave up", "--json"]], done.summary
 
 
 @pytest.mark.run
@@ -147,7 +158,7 @@ def test_the_check_command_shown_has_the_rule_it_ran_under(scene: s.Scene, word:
     scene.backend.check.update(events=["did_not_resolve"], fail_on=word)
     done = scene.run()
     lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
-    assert lines == [f"poisson-prove check prove-run-base-7 prove-run-arm-3 --event did_not_resolve{said} --json"], done.summary
+    assert lines == [f"poisson-prove check prove-run-base-7 prove-run-arm-3 --event=did_not_resolve{said} --json"], done.summary
 
 
 @pytest.mark.run
@@ -158,7 +169,7 @@ def test_the_check_command_of_a_document_with_no_runs_takes_them_from_the_compar
     del scene.backend.check["runs"]
     done = scene.run()
     lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
-    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-8 --event did_not_resolve --json"], done.summary
+    assert lines == ["poisson-prove check prove-run-base-7 prove-run-arm-8 --event=did_not_resolve --json"], done.summary
 
 
 @pytest.mark.run

@@ -154,6 +154,16 @@
     ". ", PL.OLDER_CODE];
   PL.OLDER_CODE = "Those runs may be of older code.";
 
+  /** The scenarios a comparison left out because its baseline never ran them, as the answer says
+   * it (`words._plan.was_not_compared`), with every name as code. `null` where there is none. */
+  PL.neverRan = (tested) => (Array.isArray((tested || {}).not_in_baseline) ? tested.not_in_baseline : []);
+  PL.notComparedLine = (names) => {
+    if (!names.length) return null;
+    const shown = names.slice(0, 3).map((name) => h("code", {}, name)), rest = names.length - shown.length, one = names.length === 1;
+    return [shown.map((name, i) => [i === 0 ? "" : i === shown.length - 1 && !rest ? " and " : ", ", name]), rest ? ` and ${rest} more` : "",
+      ` ${one ? "was" : "were"} not compared: the baseline never ran ${one ? "it" : "them"}.`];
+  };
+
   // ------------------------------------------------------------------ copying
 
   function copyText(text) {

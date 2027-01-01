@@ -1046,6 +1046,7 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     agent's declared name shown as data. The chat's `/plan` shows the same lines."""
     from poisson_labs import words
     from poisson_labs.words import _measure as measures
+    from poisson_labs.words import _plan as plan_words
 
     out: list[str] = []
     if plan.get("kind") == "demo_recording":
@@ -1061,8 +1062,8 @@ def plan_lines(plan: dict[str, Any], *, shown_by: str = "cli") -> list[str]:
     covers = plan.get("scenarios") or (plan.get("covers") if plan.get("kind") == "smoke" else None)
     if covers:
         which = ", ".join(covers)
-    elif not plan.get("leaves_out"):
-        which = "all scenarios"
+    elif not plan_words.for_reach(plan):
+        which = "every scenario the baseline ran" if plan_words.never_ran(plan) else "all scenarios"
     elif plan.get("kind") == "experiment" and isinstance(plan.get("from_node"), str):
         # A kept plan that leaves out one whose reach is not known does not say such scenarios are in it.
         alone = any(isinstance(one, dict) and one.get("outcome") == "unknown" for one in plan["leaves_out"])
@@ -1152,6 +1153,7 @@ def _printable(value: Any) -> str:
 def _plan_rows(plan: dict[str, Any]) -> list[str]:
     from poisson_labs import words
     from poisson_labs.words import _plan as said
+    from poisson_labs.words._refs import Names
 
     shown = _printable
 
@@ -1188,7 +1190,12 @@ def _plan_rows(plan: dict[str, Any]) -> list[str]:
     part = plan.get("from_node") if isinstance(plan.get("from_node"), str) else None
     reach = None if plan.get("scenarios") else said.reach_line(plan, said.IN_CHAT, part=None if part is None else shown(part))
     if reach is not None:
-        out.append(f"           {'leaves out' if plan.get('leaves_out') else 'not seen '} {reach}")
+        out.append(f"           {'leaves out' if said.for_reach(plan) else 'not seen '} {reach}")
+    # And the ones the baseline never ran, each by name, with the way to have them compared too.
+    new = said.never_ran(plan)
+    if new:
+        out.append(f"           leaves out {said.never_ran_line(new, Names(True))}")
+        out.append(f"           to add    {said.to_compare_it(len(new))}")
     recorded = plan.get("calls") == "recorded replies" or said.RECORDED in (plan.get("says") or [])
     out.append(f"           calls     {CALLS_RECORDED if recorded else CALLS}")
     return out

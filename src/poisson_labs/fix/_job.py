@@ -395,7 +395,7 @@ def _work(worker: Any, name: str, held: dict[str, Any], export: Path) -> Ending:
     #    It is asked about the outcomes one of the two runs carries: it refuses any other.
     words = ["fix-check", str(ran["old"]["run_id"]), str(new_id), "--store", str(store)]
     for event in plans.occurred(events, worker._outcomes(folder, str(ran["old"]["run_id"]), str(new_id))):
-        words += ["--event", event]
+        words.append(f"--event={event}")              # one word: a name may begin with a dash
     words += ["--failing-from", str(selecting_id), "--max-mde", max_mde, "--json"]
     refused: str | None = None
     try:
