@@ -18,12 +18,22 @@ PYTHONS = ("bin/python", "Scripts/python.exe")
 
 
 class Done:
-    def __init__(self, code: int, out: str) -> None:
-        self.code, self.out = code, out
+    def __init__(self, code: int, raw: bytes) -> None:
+        self.code, self.raw = code, raw
 
     @property
     def ok(self) -> bool:
         return self.code == 0
+
+    @property
+    def out(self) -> str:
+        return self.raw.decode("utf-8", "replace")
+
+    @property
+    def names(self) -> list[str]:
+        """What a question asked with `-z` lists, each name as the disk has it: git then quotes
+        none, and ends each with a zero byte, the one character no name holds."""
+        return [os.fsdecode(one) for one in self.raw.split(b"\0") if one]
 
 
 def git(folder: Path, verb: str, *args: str) -> Done:
@@ -32,8 +42,8 @@ def git(folder: Path, verb: str, *args: str) -> Done:
     try:
         done = gits.run([verb, *args], cwd=folder, timeout=120)
     except (OSError, subprocess.SubprocessError):
-        return Done(-1, "")
-    return Done(done.returncode, done.stdout.decode("utf-8", "replace"))
+        return Done(-1, b"")
+    return Done(done.returncode, done.stdout)
 
 
 def text(folder: Path, verb: str, *args: str) -> str | None:
@@ -66,8 +76,10 @@ def count_between(folder: Path, older: str, newer: str) -> int | None:
 
 
 def changed(folder: Path, base: str, head: str) -> list[str] | None:
-    held = git(folder, "diff", "--name-only", "--no-renames", base, head)
-    return [line for line in held.out.splitlines() if line] if held.ok else None
+    """The files that differ between two commits, by name from the checkout's top, or `None` when
+    git cannot say. An empty list is git's word that none does."""
+    held = git(folder, "diff", "--name-only", "--no-renames", "-z", base, head)
+    return held.names if held.ok else None
 
 
 def as_committed(folder: Path, systems: Sequence[Path]) -> bool:
@@ -76,7 +88,7 @@ def as_committed(folder: Path, systems: Sequence[Path]) -> bool:
     not told of that is in no environment. git is asked for every such file by name, whatever the
     machine's own settings have it list. `False` when git cannot say."""
     said = git(folder, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
-    entries = [entry for entry in said.out.split("\0") if entry]
+    entries = said.names
     if not said.ok or any(not entry.startswith("?? ") for entry in entries):
         return False
     names = [entry[3:] for entry in entries]
