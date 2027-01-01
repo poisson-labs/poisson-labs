@@ -249,6 +249,30 @@ def axes_of(rows: Iterable[Any]) -> tuple[str, ...]:
     return tuple(sorted(axis for axis, values in held.items() if axis != "scenario" and (len(values) > 1 or axis not in whole)))
 
 
+class CellName(str):
+    """What a line calls one configuration of a scenario, and which configuration that is. The values
+    `1` and `"1"` of an axis print alike: two names with the same text are one only where they are of
+    one configuration, so a reference, a count or an item kept by name is never of the other cell."""
+
+    config: Config | None
+
+    def __new__(cls, text: str, config: Config | None = None) -> CellName:
+        made = super().__new__(cls, text)
+        made.config = config
+        return made
+
+    def __eq__(self, other: object) -> bool:
+        return str.__eq__(self, other) is True and (not isinstance(other, CellName) or self.config == other.config)
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    __hash__ = str.__hash__
+
+    def __str__(self) -> str:
+        return self
+
+
 def name_of(cell: Any, axes: Sequence[str]) -> str | None:
     """What a line calls a cell: its scenario and, where the sweep varied another axis too, its value
     there, as `refund (locale fr)`."""
@@ -256,7 +280,7 @@ def name_of(cell: Any, axes: Sequence[str]) -> str | None:
     if scenario is None:
         return None
     said = [f"{axis} {_plain(config[axis])}" for axis in axes if axis in config]
-    return f"{scenario} ({', '.join(said)})" if said else scenario
+    return CellName(f"{scenario} ({', '.join(said)})", config_of(cell)) if said else scenario
 
 
 def _plain(value: Any) -> str:

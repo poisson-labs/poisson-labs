@@ -61,8 +61,9 @@ def held_back(lab: Any, folder: Path, baseline: Mapping[str, Any] | None, *, arm
               left_out: Collection[str] = ()) -> dict[str, Any] | None:
     """What holds a comparison with this baseline back for its scoring, as a plan's `not_ready`, or
     `None`. `arm` is the change's side, with the commit it runs where it runs one. `left_out` is the
-    scenarios the comparison leaves out because the baseline never ran them: a rule that names only
-    those scores nothing that is compared, so one that came with them holds nothing back."""
+    scenarios that the baseline never ran and the comparison does not cover, whatever the plan says of
+    why: a rule that names only those scores nothing that is compared, so one that came with them holds
+    nothing back."""
     doc = specs.read(folder / identities.SETUP_NAME)
     entry = next(iter((baseline or {}).get("runs") or []), None)
     if baseline is None or doc is None or not isinstance(entry, Mapping):
@@ -81,9 +82,18 @@ def held_back(lab: Any, folder: Path, baseline: Mapping[str, Any] | None, *, arm
     if held is None:
         return None
     commit = (arm or {}).get("commit") if (arm or {}).get("kind") == "ref" else None
-    if digest(folder, commit=commit, pin=pin) in (held, None) or (left_out and digest(folder, commit=commit, pin=pin, without=left_out) == held):
+    # A baseline of some of its file's scenarios kept the rules of the others too: a rule that was there
+    # then for one it did not run is in its digest, so what came since is also looked for alone.
+    there = ((lab.plans.get(baseline.get("plan")) or {}).get("plan") or {}).get("leaves_out") or []
+    since = set(left_out) - {one.get("scenario") for one in there if isinstance(one, Mapping)}
+    apart = [some for some in (set(left_out), since) if some]
+
+    def as_then(at: str | None) -> bool:
+        return any(digest(folder, commit=at, pin=pin, without=some) == held for some in ((), *apart))
+
+    if as_then(commit) or digest(folder, commit=commit, pin=pin) is None:
         return None
-    return told(said.JUDGE_AT_COMMIT, None) if commit is not None and digest(folder, pin=pin) == held else told(said.RULES)
+    return told(said.JUDGE_AT_COMMIT, None) if commit is not None and as_then(None) else told(said.RULES)
 
 
 __all__ = ["digest", "held_back", "of_run"]

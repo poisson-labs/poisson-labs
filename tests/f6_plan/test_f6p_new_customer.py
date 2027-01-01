@@ -10,6 +10,7 @@ of the four got worse.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Sequence
 from typing import Any
@@ -171,6 +172,102 @@ def test_a_new_customer_with_a_rule_of_its_own_does_not_hold_the_comparison_back
     assert plan["ready"] is True, plan["not_ready"]
     job = walked.wait(walked.start(plan["name"]).must_be(202).json["name"])
     assert job["status"] == "done", job
+
+
+#: Another axis beside the customer, as the setup file has one.
+SECOND_AXIS = '[axes.tone]\ntype = "categorical"\nvalues = ["plain", "warm"]\napply = { env = "DESK_TONE" }\n'
+#: As a pull request's check asks for the customers a change reaches.
+AS_THE_CHECK = {"where": "this_machine", "arm": {"kind": "working_tree"}, "cap_usd": "4.00", "scenarios": list(FOUR)}
+#: The ways to ask for the four customers the baseline ran, where the change reaches those four.
+THE_FOUR = pytest.mark.parametrize("asked", [{}, {"scenarios": list(FOUR)}, {"all": False}, AS_THE_CHECK],
+                                   ids=["no choice", "by name", "the smaller one", "as a check does"])
+
+
+def its_rule(*scenarios: str) -> str:
+    named = f"scenarios = {json.dumps(scenarios)}\n" if scenarios else ""
+    return f'[[rule]]\noutcome = "wrong_refund"\nwhen = "tool_called"\nvalue = "issue_refund"\n{named}'
+
+
+@pytest.fixture(params=["", SECOND_AXIS], ids=["one axis", "two axes"])
+def reached(worlds: Any, request: pytest.FixtureRequest) -> Any:
+    """As `walked`, where the change is known to reach the four and not the fifth. The setup file is
+    accepted by `world.accepted`, which keeps the second axis."""
+    world = worlds(sweep=w.dry_run(cells=4), mutate=w.envelope({**dict.fromkeys(FOUR, "reached"), NEW: "not_seen"}))
+
+    def accepted(scenarios: Sequence[str], *rules: str) -> None:
+        accept(world, scenarios, more="\n".join([*rules, *([request.param] if request.param else [])]))
+
+    world.accepted = accepted
+    accepted(FOUR)
+    plan = world.api.post(f"/systems/{q(world.system)}/plans", {"kind": "baseline"}).must_be(201).json
+    assert plan["ready"] is True, plan["not_ready"]
+    assert world.wait(world.start(plan["name"]).must_be(202).json["name"])["status"] == "done"
+    return world
+
+
+def kept(world: Any, name: str) -> dict[str, Any]:
+    """The plan as it is answered when it is asked for again."""
+    return world.api.get(f"/plans/{q(name)}").must_be(200).json
+
+
+@THE_FOUR
+def test_a_rule_for_a_new_customer_alone_holds_nothing_back_however_the_others_were_chosen(reached: Any, asked: dict[str, Any]) -> None:
+    """And whatever the plan says of why the new customer is left out: that the baseline never ran it,
+    or that the change does not reach it."""
+    reached.accepted((*FOUR, NEW), its_rule(NEW))
+    plan = made(reached, **asked)
+    assert plan["ready"] is True, plan["not_ready"]
+    assert plan["covers"] == list(FOUR)
+    assert plan["leaves_out"] == [{"scenario": NEW, "outcome": "not_seen" if asked else NEVER_RAN}]
+    again = kept(reached, plan["name"])
+    assert again["ready"] is True, again["not_ready"]
+    job = reached.wait(reached.start(plan["name"]).must_be(202).json["name"])
+    assert job["status"] == "done", job
+
+
+@THE_FOUR
+@pytest.mark.parametrize("new", ["reached", "not_seen"])
+def test_a_rule_that_was_there_for_a_customer_the_baseline_left_out_stays_in_what_is_compared(worlds: Any, asked: dict[str, Any], new: str) -> None:
+    """The baseline was asked for four of the five customers in the file, and the fifth had a rule of
+    its own. A sixth then comes with one too: of the two, only the sixth's is new."""
+    world = worlds(sweep=w.dry_run(cells=4), mutate=w.envelope({**dict.fromkeys(FOUR, "reached"), OTHER: "not_seen", NEW: new}))
+    accept(world, (*FOUR, OTHER), more=its_rule(OTHER))
+    plan = world.api.post(f"/systems/{q(world.system)}/plans", {"kind": "baseline", "scenarios": list(FOUR)}).must_be(201).json
+    assert world.wait(world.start(plan["name"]).must_be(202).json["name"])["status"] == "done"
+    accept(world, (*FOUR, OTHER, NEW), more="\n".join([its_rule(OTHER), its_rule(NEW)]))
+    plan = made(world, **asked)
+    assert plan["ready"] is True, plan["not_ready"]
+    assert plan["covers"] == list(FOUR) and kept(world, plan["name"])["ready"] is True
+
+
+@THE_FOUR
+def test_a_rule_written_later_for_a_customer_the_baseline_left_out_holds_nothing_back(worlds: Any, asked: dict[str, Any]) -> None:
+    """The fifth customer was in the file when the baseline was asked for the other four, and had no rule yet."""
+    world = worlds(sweep=w.dry_run(cells=4), mutate=w.envelope({**dict.fromkeys(FOUR, "reached"), OTHER: "not_seen"}))
+    accept(world, (*FOUR, OTHER))
+    plan = world.api.post(f"/systems/{q(world.system)}/plans", {"kind": "baseline", "scenarios": list(FOUR)}).must_be(201).json
+    assert world.wait(world.start(plan["name"]).must_be(202).json["name"])["status"] == "done"
+    accept(world, (*FOUR, OTHER), more=its_rule(OTHER))
+    plan = made(world, **asked)
+    assert plan["ready"] is True, plan["not_ready"]
+    assert plan["covers"] == list(FOUR) and kept(world, plan["name"])["ready"] is True
+
+
+@pytest.mark.parametrize("asked", [{"all": True}, {"scenarios": [*FOUR, NEW]}], ids=["all", "named"])
+def test_a_new_customer_asked_for_with_a_rule_of_its_own_still_asks_for_a_new_baseline(reached: Any, asked: dict[str, Any]) -> None:
+    reached.accepted((*FOUR, NEW), its_rule(NEW))
+    plan = made(reached, **asked)
+    assert plan["ready"] is False and plan["not_ready"]["reason"] == "baseline_differs" and plan["covers"] == [*FOUR, NEW]
+
+
+@THE_FOUR
+@pytest.mark.parametrize("scored", [(NEW, "order-status"), ()], ids=["one that is compared too", "every one"])
+def test_a_rule_that_also_scores_one_that_is_compared_holds_it_back_however_they_were_chosen(
+        reached: Any, asked: dict[str, Any], scored: tuple[str, ...]) -> None:
+    reached.accepted((*FOUR, NEW), its_rule(*scored))
+    plan = made(reached, **asked)
+    assert plan["ready"] is False and plan["not_ready"]["reason"] == "baseline_differs", plan["not_ready"]
+    assert plan["covers"] == list(FOUR)
 
 
 @pytest.mark.parametrize("named", [f'scenarios = ["{NEW}", "order-status"]\n', ""], ids=["one that ran too", "every one"])
