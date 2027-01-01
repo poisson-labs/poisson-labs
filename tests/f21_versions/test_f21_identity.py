@@ -241,7 +241,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "sweep": {"t_unit": "rules", "horizon": "rules", "target_id": "none", "replicates": "none"},
     #: Tables the loader takes whole and does not read.
     "env": {"*": "setup"}, "agent": {"env": "setup"}, "cloud": {"*": "none"}, "depends": {"*": "setup", "cited": "none", "cites": "none"},
-    "audit": {"*": "none"},
+    "audit": {"*": "none"}, "check": {"fail_on": "none"},
 }
 
 
@@ -296,6 +296,7 @@ SAME: dict[str, Edit] = {
     "[sweep] replicates": lambda d: d["sweep"].update(replicates=7),
     "[sweep] t_unit": lambda d: d["sweep"].update(t_unit="turns"),
     "[cap]": lambda d: d["cap"].update(usd=1.0),
+    "[check] fail_on": lambda d: d.update(check={"fail_on": ["any"]}),
     "[cloud]": lambda d: d.update(cloud={"send": True, "tool_names": "clear"}),
     "[capture]": lambda d: d["capture"].update(content=False),
     "[pin] date": lambda d: d.update(pin={"date": "2026-11-25"}),
