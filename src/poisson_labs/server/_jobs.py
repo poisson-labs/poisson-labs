@@ -148,6 +148,16 @@ def check_events(doc: Any) -> list[str]:
     return [word for event in named for word in ("--event", event)]
 
 
+def check_rule(doc: Any) -> list[str]:
+    """The `--fail-on` words of Prove's `check`: the one word the setup's `[check] fail_on` lists, or
+    none, and Prove's own default stands."""
+    from poisson_labs.harness.setup import FAIL_ON
+
+    table = doc.get("check") if isinstance(doc, dict) else None
+    listed = table.get("fail_on") if isinstance(table, dict) else None
+    return ["--fail-on", listed[0]] if isinstance(listed, list) and len(listed) == 1 and listed[0] in FAIL_ON else []
+
+
 def sweep_words(plan: dict[str, Any], run_name: str) -> list[str]:
     """Prove's sweep for a plan's job, as its words before the spec's path, `--json` and
     `--store`.
@@ -1201,11 +1211,11 @@ class Worker:
                         replay: bool = False) -> tuple[str, dict[str, Any], str] | None:
         """Prove's `diff` and `check` of the baseline's run and the arm's, once each, each kept
         as printed. `check` is asked about every outcome `diff` compares (`check_events`), one
-        `--event` each. `check`'s exit 4 is an answer. Returns the
+        `--event` each, under the rule the setup lists (`check_rule`). `check`'s exit 4 is an answer. Returns the
         job's failed end when one of them failed, by Prove's documented codes: 1 is
         Prove's refusal, anything else but 0 (and `check`'s 4) is the lab's own wrong command."""
-        events = check_events(doc)
-        for verb, extra, fine in (("diff", [], (0,)), ("check", events, (0, 4))):
+        asked = [*check_events(doc), *check_rule(doc)]
+        for verb, extra, fine in (("diff", [], (0,)), ("check", asked, (0, 4))):
             try:
                 ran = tools.run(tools.PROVE, tools.prove(folder, verb, before, after, *extra), folder)
             except wire.Refuse:

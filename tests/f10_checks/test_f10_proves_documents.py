@@ -140,6 +140,17 @@ def test_the_check_command_shown_names_the_events_the_gate_was_asked_about(scene
 
 
 @pytest.mark.run
+@pytest.mark.parametrize("word, said", [("worse", ""), ("any", " --fail-on any"), ("lower", " --fail-on lower")])
+def test_the_check_command_shown_has_the_rule_it_ran_under(scene: s.Scene, word: str, said: str) -> None:
+    """Under `worse`, which is what Prove takes with no `--fail-on`, the command is as short as it was."""
+    scene.verdict("worse", False)
+    scene.backend.check.update(events=["did_not_resolve"], fail_on=word)
+    done = scene.run()
+    lines = [line.split("`")[1] for line in done.summary.splitlines() if line.startswith("ran ") and "poisson-prove check" in line]
+    assert lines == [f"poisson-prove check prove-run-base-7 prove-run-arm-3 --event did_not_resolve{said} --json"], done.summary
+
+
+@pytest.mark.run
 def test_the_check_command_of_a_document_with_no_runs_takes_them_from_the_comparison(scene: s.Scene) -> None:
     """Prove 0.5.0's `check/1` has no `runs`: the two runs are the ones the comparison's own
     command names."""
