@@ -89,6 +89,9 @@ class Asked:
         if not isinstance(declared, (dict, list)):
             declared = wire.plain(wire.loads_exact(self.dwn1.to_json(answer))).get("declared")
         self.declared = declared
+        #: The repo this checkout is: the one the registration names, and with none named there,
+        #: the one the library says the setup file puts the agent in.
+        self.home = self.here or getattr(getattr(answer, "asked", None), "home", None)
         #: Only a node whose `repo` is the repo this checkout is has files the server looks at,
         #: by its id. With `here` not known, no node has.
         self.parts: dict[str, Part] = {}
@@ -136,7 +139,7 @@ class Asked:
             for cite in cites if isinstance(cites, (list, tuple)) else ():
                 repo, _, place = str(cite).partition(":")
                 path, _, line = place.rpartition(":")
-                if repo != self.here or not path.endswith(".py") or not (line.isascii() and line.isdigit()):
+                if repo != self.home or not path.endswith(".py") or not (line.isascii() and line.isdigit()):
                     continue
                 if path not in trees:
                     trees[path] = self.code(path)

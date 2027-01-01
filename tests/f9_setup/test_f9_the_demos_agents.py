@@ -33,27 +33,33 @@ def demo(tmp_path: Path) -> Path:
     return folder
 
 
-def lab_of(folder: Path) -> Any:
+def lab_of(folder: Path, here: str | None) -> Any:
     from datetime import UTC, datetime
 
     from poisson_labs.server import _setup as setups
 
-    return SimpleNamespace(registration=lambda _: {"here": "airline-support", "repos": {}}, setup_of=lambda _: setups.read(folder),
+    return SimpleNamespace(registration=lambda _: {"here": here, "repos": {}}, setup_of=lambda _: setups.read(folder),
                            baseline_job=lambda _: None, listed=lambda _: [], now=lambda: datetime.now(UTC))
 
 
-def test_each_agent_of_the_demo_is_the_part_that_cites_it(demo: Path) -> None:
+#: A checkout set up by `poisson demo` or `poisson init` has no name recorded until a person gives one.
+checkouts = pytest.mark.parametrize("here", [None, "airline-support"], ids=["no name recorded", "a name recorded"])
+
+
+@checkouts
+def test_each_agent_of_the_demo_is_the_part_that_cites_it(demo: Path, here: str | None) -> None:
     from poisson_labs.server import _map as maps
 
-    assert maps.Asked(lab_of(demo), demo).agents() == {part: {name} for part, name in AGENTS.items()}
+    assert maps.Asked(lab_of(demo, here), demo).agents() == {part: {name} for part, name in AGENTS.items()}
 
 
-def test_every_ending_of_the_recorded_change_is_on_the_map(demo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@checkouts
+def test_every_ending_of_the_recorded_change_is_on_the_map(demo: Path, here: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
     from poisson_labs.server import _map as maps
 
     ended = [(name, name.endswith("Agent")) for name, n in ENDED.items() for _ in range(n)]
     monkeypatch.setattr(maps, "ended_at", lambda *_: ended)
-    nodes = maps.document(lab_of(demo), "airline-support", demo)["nodes"]
+    nodes = maps.document(lab_of(demo, here), "airline-support", demo)["nodes"]
     shown = {one: held["ended_here"] for one, held in nodes.items() if held["ended_here"]}
     # A part's count is its agent's endings and those at the tools it serves; a tool has its own.
     assert shown == {"service:refunds-compensation": 28 + 2, "service:triage": 6, "service:seat-special-services": 1, "service:faq": 1,
