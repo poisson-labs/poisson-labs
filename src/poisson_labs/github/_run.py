@@ -42,10 +42,17 @@ from . import _workflow as workflow
 NOT_A_RUN = "This command runs inside the Poisson workflow on your runner."
 REQUIRED = ("GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GITHUB_API_URL", "GITHUB_TOKEN")
 POLL_SECONDS = 10.0
+#: How many looks at a job in a row may bring no job before the check gives it up: about two
+#: minutes. A server that is busy, or cannot read a file for a moment, is back well before that,
+#: and giving up sooner would throw away a run that is being paid for. One good answer starts the
+#: count again. A 404 is not asked again: the server has no such job, and will have none.
+POLL_TRIES = 12
 CONTRACT = "1.1"
 SETUP = "poisson.toml"
 NO_SERVER = "The lab's local server could not be reached or started on this runner."
 NO_NAMES = "git could not list the files this pull request changes, so nothing was simulated."
+JOB_GONE = "The lab's server no longer has the job this run started, so its result cannot be read."
+JOB_SILENT = f"The lab's server gave no answer about the job this run started, asked {POLL_TRIES} times in a row."
 ENDED = ("done", "stopped", "failed")
 #: How long the command waits for a job it asked to stop: as long as the server's own stop may
 #: take. The server interrupts the job's tools, waits `SERVER_PATIENCE` seconds for them, then
@@ -690,11 +697,12 @@ class Run:
 
     def watch(self, system: System, job: dict[str, Any]) -> dict[str, Any] | None:
         """Follow a job to its end, counted in the month at each look, so that every way the step
-        ends says what the job spent. `None` when the runner cancelled the step."""
+        ends says what the job spent. `None` when the step has ended before the job did, with that
+        ending posted: the runner cancelled it, or the server no longer answers for the job."""
         lab = self.lab
         assert lab is not None
         name = job.get("name") or ""
-        first = True
+        first, unread = True, 0
         while True:
             self.count(system, job)
             if self.interrupted.is_set():
@@ -707,11 +715,25 @@ class Run:
                     return None
             first = False
             reply = lab.get(f"/jobs/{labs.q(name)}")
-            if reply.ok and isinstance(reply.json, dict):
-                job = reply.json
+            held = reply.json if reply.ok else None
+            if not isinstance(held, dict) or not isinstance(held.get("status"), str):
+                unread += 1
+                if reply.status == 404 or unread >= POLL_TRIES:
+                    said = reply.sentence()
+                    self.lost(system, job, JOB_GONE if reply.status == 404 else f"{JOB_SILENT} It last said: {said}" if said else JOB_SILENT)
+                    return None
+            else:
+                job, unread = held, 0
                 if job.get("status") in ENDED:
                     self.count(system, job)
                     return job
+
+    def lost(self, system: System, job: dict[str, Any], sentence: str) -> None:
+        """End a system whose job the server does not answer for. The job is asked to stop, and is
+        counted as it was last read."""
+        stopped = self.stop(str(job.get("name") or ""))
+        self.count(system, stopped if stopped.get("status") else job)
+        self.end(system, Ending(None, "error", words._status.did_not_finish(sentence), refusal=sentence))
 
     def over_month(self, system: System, estimate: Any, left: Decimal, measuring_spent: Decimal | None = None) -> None:
         """End a system not run for the month's cap. The status says so with no figure but what a
@@ -734,7 +756,8 @@ class Run:
             stopped = lab.post(f"/jobs/{labs.q(name)}/stop", {})
             job = stopped.json if stopped.ok and isinstance(stopped.json, dict) else {}
             deadline = time.monotonic() + STOP_WAIT
-            while job.get("status") not in ENDED and time.monotonic() < deadline:
+            # A server that has no such job has nothing to wait for.
+            while stopped.status != 404 and job.get("status") not in ENDED and time.monotonic() < deadline:
                 time.sleep(0.2)
                 got = lab.get(f"/jobs/{labs.q(name)}")
                 if got.ok and isinstance(got.json, dict):
