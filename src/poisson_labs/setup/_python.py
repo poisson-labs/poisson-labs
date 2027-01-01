@@ -8,7 +8,7 @@ and the address. A shape outside the table is never guessed.
 Seven things are told from the code and never from a name:
 
 - A client is made at a module's top, or by the function that calls it, whose own imports are read
-  with the module's. One made any other way is not followed.
+  with the module's, and so is an Agents SDK agent. One made any other way is not followed.
 - A function carrying the Agents SDK's guardrail decorator is called by the SDK, not by the
   person's code. Its runner call belongs to the agents that list it.
 - An absolute import no module at the folder's top answers is looked for under each folder of
@@ -37,6 +37,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
+
+from ._scopes import ADDRESS_WORDS, ENV_GETS, Bind, Scopes, client_address
+from ._scopes import dotted_parts as _dotted
+from ._scopes import keyword as _keyword
+from ._scopes import string as _string
+from ._scopes import unpacks as _unpacks
 
 #: The table of client shapes. `client` is the class a module builds a client from, under every
 #: name its package exports it by (`openai.Client` is `openai.OpenAI`); `calls` the
@@ -94,7 +100,7 @@ SDK = BY_SHAPE["openai_agents"]
 class Client:
     """A model client a module builds at its top, or a function for its own calls. `why` is `None` when the client takes
     its address from the variable a run sets to the gateway, else the word that says why not
-    (`address_word`); `address_line` is the line its address is read at, and `variable` the
+    (`ADDRESS_WORDS`); `address_line` is the line its address is read at, and `variable` the
     variable it should read."""
 
     var: str
@@ -206,6 +212,8 @@ class Module:
     objects: dict[str, tuple[ast.Call, int]] = field(default_factory=dict)
     #: The package root the file is named from, or `None` for the folder's top.
     root: str | None = None
+    #: The module itself, for one as a function of its that makes agents sees it (`_with_agents`).
+    outer: Module | None = None
 
 
 class Local:
@@ -319,132 +327,10 @@ def path_name(rel: str) -> str:
     return ".".join(parts)
 
 
-def _dotted(node: ast.AST) -> list[str] | None:
-    """`a.b.c` as `["a", "b", "c"]`, for names and attributes only."""
-    out: list[str] = []
-    while isinstance(node, ast.Attribute):
-        out.append(node.attr)
-        node = node.value
-    if isinstance(node, ast.Name):
-        out.append(node.id)
-        return out[::-1]
-    return None
-
-
-def _keyword(call: ast.Call, name: str | None) -> ast.keyword | None:
-    if name is None:
-        return None
-    return next((k for k in call.keywords if k.arg == name), None)
-
-
-def _string(node: ast.AST | None) -> str | None:
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
-
-
 def _names(node: ast.AST | None) -> list[str]:
     if isinstance(node, (ast.List, ast.Tuple)):
         return [e.id for e in node.elts if isinstance(e, ast.Name)]
     return []
-
-
-#: The calls that read one environment variable, by their full dotted names.
-ENV_GETS = ("os.getenv", "os.environ.get")
-#: Why a client's address keeps it from being recorded, in the order one is named before another.
-ADDRESS_WORDS = ("fixed_address", "unset_address")
-
-
-def address_word(value: ast.AST | None, variable: str, dotted: Callable[[ast.AST], str | None],
-                 bound: Callable[[str], ast.AST | None]) -> str | None:
-    """Whether a client given `value` as its address argument calls the address a run gives it.
-
-    A run sets one variable to the gateway's address (`variable`: `OPENAI_BASE_URL` for the
-    OpenAI client, `ANTHROPIC_BASE_URL` for the Anthropic client). The answer is `None` when the
-    client reads it: no argument, `None`, or a bare read of that variable (`os.environ[...]`,
-    `os.environ.get(...)`, `os.getenv(...)`), with or without a fallback after it, since a
-    fallback is never what runs once the variable is set. Otherwise it is `"fixed_address"`
-    for an address written in the code (a text, or a name bound to one), and `"unset_address"`
-    for anything else: another variable, a fallback that comes first, an attribute, a call, a
-    formatted text. The run does not set those, so the client would call wherever they say.
-    `dotted` gives a name's full dotted name through the file's imports; `bound` the value a
-    name is bound to at the file's top, or `None`."""
-    if isinstance(value, ast.Name):
-        held = bound(value.id)
-        if held is None or isinstance(held, ast.Name):
-            return "unset_address"
-        value = held
-    if value is None or (isinstance(value, ast.Constant) and value.value is None):
-        return None
-    if _string(value) is not None:
-        return "fixed_address"
-    first = value.values[0] if isinstance(value, ast.BoolOp) and isinstance(value.op, ast.Or) else value
-    return None if _reads_variable(first, variable, dotted) else "unset_address"
-
-
-def _reads_variable(node: ast.AST, variable: str, dotted: Callable[[ast.AST], str | None]) -> bool:
-    if isinstance(node, ast.Subscript):
-        return dotted(node.value) == "os.environ" and _string(node.slice) == variable
-    if isinstance(node, ast.Call) and node.args and dotted(node.func) in ENV_GETS:
-        return _string(node.args[0]) == variable
-    return False
-
-
-def _unpacks(call: ast.Call) -> ast.keyword | None:
-    """The first `**` argument of a call, whose keys are not read."""
-    return next((k for k in call.keywords if k.arg is None), None)
-
-
-def client_address(call: ast.Call, variable: str, dotted: Callable[[ast.AST], str | None],
-                   bound: Callable[[str], ast.AST | None], address: str = "base_url") -> tuple[str | None, int | None]:
-    """Whether a client built by `call` calls the address a run gives it, and the line that
-    says so: `address_word` of its `address` argument, at that argument's line. A client built
-    with `**` arguments and no `address` argument of its own may be given any address by them,
-    so it is `"unset_address"`, at the line of what is unpacked. `(None, None)` for a client
-    given neither."""
-    given = _keyword(call, address)
-    if given is not None:
-        return address_word(given.value, variable, dotted, bound), given.value.lineno
-    unpacked = _unpacks(call)
-    if unpacked is not None:
-        return "unset_address", unpacked.value.lineno
-    return None, None
-
-
-def file_names(tree: ast.Module, nested: bool = False) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
-    """For a parsed file: a node's full dotted name through the file's own imports, and the
-    value a name is last bound to at the file's top. With `nested`, an import made inside a
-    function or a class names what it imports too, where the file's top imports no such name."""
-    imports: dict[str, str] = {}
-    values: dict[str, ast.AST] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imports[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            for alias in node.names:
-                imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if len(targets) == 1 and isinstance(targets[0], ast.Name):
-                values[targets[0].id] = node.value
-    if nested:
-        top = set(map(id, tree.body))
-        for node in ast.walk(tree):
-            if id(node) in top:
-                continue
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imports.setdefault(alias.asname or alias.name.split(".")[0], alias.name if alias.asname else alias.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-                for alias in node.names:
-                    imports.setdefault(alias.asname or alias.name, f"{node.module}.{alias.name}")
-
-    def dotted(node: ast.AST) -> str | None:
-        parts = _dotted(node)
-        if not parts:
-            return None
-        return ".".join([imports.get(parts[0], parts[0]), *parts[1:]])
-
-    return dotted, values.get
 
 
 class _File:
@@ -461,6 +347,7 @@ class _File:
         self.env_names: list[str] = []
         self.binds: list[ast.Assign | ast.AnnAssign | ast.AugAssign | ast.NamedExpr] = []
         self._owned: dict[int, list[ast.AST]] = {}
+        self._scopes: Scopes | None = None
         for node in ast.walk(self.tree):
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
                 self.binds.append(node)
@@ -476,6 +363,13 @@ class _File:
             elif isinstance(node, ast.Subscript) and _dotted(node.value) == ["os", "environ"]:
                 name = _string(node.slice)
                 self.env_names += [name] if name is not None else []
+
+    @property
+    def scopes(self) -> Scopes:
+        """What each name of the file is bound to where it is used, read when it is first asked for."""
+        if self._scopes is None:
+            self._scopes = Scopes(self.tree)
+        return self._scopes
 
     def own(self, node: ast.AST) -> list[ast.AST]:
         """The nodes of a function's body, without those of the functions and classes inside it."""
@@ -571,6 +465,8 @@ class _Reader:
         self._results: dict[str, set[str]] = {}
         #: Runner calls on something that is no agent's own name, looked at once every module is read.
         self._waiting: list[tuple[Module, Function, ast.Call]] = []
+        #: Each module as a function of its that makes agents sees it, by the function's `id`.
+        self._seen: dict[int, Module] = {}
         #: A file's other names: the one from the folder's top, when it is named from a root.
         self.aliases: dict[str, str] = {}
         #: The imports package roots answer; a root is taken when exactly one folder holds the import.
@@ -585,7 +481,7 @@ class _Reader:
         for module in self.modules.values():
             self._top(module)
         for module in self.modules.values():
-            self._handoffs(module)
+            self._handoffs(module, module.tree.body)
             for agent in module.agents.values():
                 agent.tools = self._tools(module, agent.tools_node)
         for module in self.modules.values():
@@ -718,16 +614,19 @@ class _Reader:
                 if shape is not None:
                     module.clients[var] = self._client(module, var, value, shape, node.lineno)
                 elif self._builds_agent(module, value):
-                    tools_kw = _keyword(value, "tools")
-                    handoffs_kw = _keyword(value, SDK["handoffs"])
-                    guards = [name for word in SDK["guardrails"] for name in _names(getattr(_keyword(value, word), "value", None))]
-                    module.agents[var] = AgentObject(var, node.lineno, tools_kw.value if tools_kw else None,
-                                                     handoffs=self._handed(module, handoffs_kw.value if handoffs_kw else None), guardrails=guards,
-                                                     read=self._model_read(module, _keyword(value, "model")),
-                                                     model_node=getattr(_keyword(value, "model"), "value", None))
+                    module.agents[var] = self._agent(module, var, value, node.lineno)
                 else:
                     module.objects[var] = (value, node.lineno)
         module.env_names = self.files[module.rel].env_names
+
+    def _agent(self, module: Module, var: str, call: ast.Call, line: int) -> AgentObject:
+        """The agent `call` makes, with its tools still as written."""
+        tools_kw = _keyword(call, "tools")
+        handoffs_kw = _keyword(call, SDK["handoffs"])
+        guards = [name for word in SDK["guardrails"] for name in _names(getattr(_keyword(call, word), "value", None))]
+        return AgentObject(var, line, tools_kw.value if tools_kw else None,
+                           handoffs=self._handed(module, handoffs_kw.value if handoffs_kw else None), guardrails=guards,
+                           read=self._model_read(module, _keyword(call, "model")), model_node=getattr(_keyword(call, "model"), "value", None))
 
     def _builds_agent(self, module: Module, call: ast.Call) -> bool:
         """`Agent(...)`, or `Agent[<type>](...)`: the SDK's class, plain or given its context's type."""
@@ -747,11 +646,12 @@ class _Reader:
                     out.append(named.id)
         return out
 
-    def _handoffs(self, module: Module) -> None:
-        """Handoffs given at a module's top after the agents are built: `<agent>.handoffs =
-        [...]`, `<agent>.handoffs.append(...)` and `<agent>.handoffs.extend([...])`."""
+    def _handoffs(self, module: Module, nodes: Iterable[ast.AST]) -> None:
+        """Handoffs given at a module's top, or in the function that makes the agents, after they
+        are built: `<agent>.handoffs = [...]`, `<agent>.handoffs.append(...)` and
+        `<agent>.handoffs.extend([...])`."""
         word = SDK["handoffs"]
-        for node in module.tree.body:
+        for node in nodes:
             owner: ast.AST | None = None
             given: ast.AST | None = None
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Attribute) \
@@ -764,7 +664,7 @@ class _Reader:
             if not isinstance(owner, ast.Name):
                 continue
             found = self.agent_named(module, owner.id)
-            if found is not None:
+            if found is not None and (module.outer is None or found[0] is module):
                 for name in self._handed(module, given):
                     # A name is looked up where it is written: keep it only if it is this
                     # agent's own module's, or names the same agent there.
@@ -814,33 +714,19 @@ class _Reader:
         source, attr = module.imports.get(parts[0], (parts[0], None))
         return ".".join([source, *([attr] if attr is not None else []), *parts[1:]])
 
-    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int, local: Local | None = None) -> Client:
+    def _client(self, module: Module, var: str, call: ast.Call, shape: str, line: int) -> Client:
         """A client built by `call`, with whether its address is the one a run gives it
-        (`address_word`, on the variable of its row of the table of shapes)."""
-        variable = BY_SHAPE[shape]["address_env"]
-        why, at = client_address(call, variable, *self._names(module, local), address=BY_SHAPE[shape]["address"])
+        (`Scopes.address`, on the variable of its row of the table of shapes)."""
+        variable, scopes = BY_SHAPE[shape]["address_env"], self.files[module.rel].scopes
+
+        def imported(bind: Bind) -> str | None:
+            """The address a name holds at the top of the repo's module it is imported from."""
+            other = self.module(self.import_target(module, bind.code)) if isinstance(bind.code, ast.ImportFrom) else None
+            held = self.files[other.rel].scopes if other is not None else None
+            return held.address(ast.Name(id=bind.name or ""), variable, held.end) if held is not None else "unset_address"
+
+        why, at = client_address(call, variable, scopes, scopes.places[id(call)], imported, BY_SHAPE[shape]["address"])
         return Client(var, shape, line, why, module.rel, at if at is not None else line, variable)
-
-    def _names(self, module: Module, local: Local | None = None) -> tuple[Callable[[ast.AST], str | None], Callable[[str], ast.AST | None]]:
-        """A module's dotted names through its imports, and the value a name is bound to at its
-        top, or at the top of the repo's module it is imported from. In a function, what the
-        function imports is imported, and a name it binds itself is bound to nothing."""
-        dotted, own = file_names(module.tree)
-        if local is not None and local.imports:
-            def dotted(node: ast.AST) -> str | None:
-                return self._full(module, node)
-
-        def bound(name: str) -> ast.AST | None:
-            if local is not None and name in local.values:
-                return None
-            value = own(name)
-            held = module.imports.get(name)
-            if value is None and held is not None and held[1] is not None:
-                other = self.module(held[0])
-                value = file_names(other.tree)[1](held[1]) if other is not None else None
-            return value
-
-        return dotted, bound
 
     @staticmethod
     def _value(module: Module, node: ast.expr) -> tuple[str, list[tuple[str, int]]] | None:
@@ -964,13 +850,14 @@ class _Reader:
         made = [root] if isinstance(root, ast.Call) else local.values.get(name, [])
         shapes = [self.client_shape(module, one) if isinstance(one, ast.Call) else None for one in made]
         if shapes and shapes[0] is not None and len(set(shapes)) == 1:
-            clients = [self._client(module, name, one, shapes[0], one.lineno, local) for one in made if isinstance(one, ast.Call)]
+            clients = [self._client(module, name, one, shapes[0], one.lineno) for one in made if isinstance(one, ast.Call)]
             return min(clients, key=lambda one: ADDRESS_WORDS.index(one.why) if one.why is not None else len(ADDRESS_WORDS))
         return self.client_named(module, name) if name else None
 
     def agent_named(self, module: Module, name: str) -> tuple[Module, AgentObject] | None:
         if name in module.agents:
-            return module, module.agents[name]
+            agent, outer = module.agents[name], module.outer
+            return (outer if outer is not None and outer.agents.get(name) is agent else module), agent
         held = module.imports.get(name)
         other = self.module(held[0]) if held is not None and held[1] is not None else None
         if held is not None and other is not None and held[1] in other.agents:
@@ -1001,7 +888,7 @@ class _Reader:
                 if isinstance(sub, ast.Call):
                     self._call(module, function, sub, local)
                 elif isinstance(sub, ast.Return) and sub.value is not None:
-                    self._return(function, sub)
+                    self._return(function, sub, local)
                 elif isinstance(sub, ast.Raise) and sub.exc is not None:
                     target = sub.exc.func if isinstance(sub.exc, ast.Call) else sub.exc
                     dotted = _dotted(target)
@@ -1032,6 +919,62 @@ class _Reader:
         """A module as one of its functions sees it: what the function imports is imported."""
         return replace(module, imports={**module.imports, **local.imports}) if local.imports else module
 
+    def _with_agents(self, module: Module, local: Local) -> Module:
+        """A module as a function of its that makes agents sees it: what the function imports, and
+        each name it binds itself to an agent, a client, a text or another call, in the place of the
+        file's own of that name. The module as it is where the function makes no agent."""
+        held = self._seen.get(id(local.node))
+        if held is not None:
+            return held
+        here = self._inside(module, local)
+        calls = {name: [one for one in values if isinstance(one, ast.Call)] for name, values in local.values.items()}
+        made = {name: each for name, each in calls.items() if each and all(self._builds_agent(here, one) for one in each) and len(each) == len(local.values[name])}
+        placed = any(isinstance(sub, ast.Call) and self._builds_agent(here, sub) for sub in self.files[module.rel].own(local.node))
+        if not placed:
+            self._seen[id(local.node)] = here
+            return here
+
+        def outside(held: dict[str, Any]) -> dict[str, Any]:
+            return {name: one for name, one in held.items() if name not in local.values}
+
+        here = replace(here, constants=outside(module.constants), env_values=outside(module.env_values), clients=outside(module.clients),
+                       objects=outside(module.objects), agents={**module.agents}, outer=module)
+        for name, values in local.values.items():
+            text = _string(values[0]) if len(values) == 1 else None
+            if text is not None and values[0] is not None:
+                here.constants[name] = (text, values[0].lineno)
+            fallback = self._default(here, values[0]) if len(values) == 1 else None
+            if fallback is not None:
+                here.env_values[name] = fallback
+            clients = [(one, shape) for one in calls[name] if (shape := self.client_shape(here, one)) is not None]
+            others = [one for one in calls[name] if name not in made and self.client_shape(here, one) is None]
+            if clients and not others:             # of two, the one on another address than a run gives
+                each = [self._client(module, name, one, shape, one.lineno) for one, shape in clients]
+                here.clients[name] = min(each, key=lambda one: ADDRESS_WORDS.index(one.why) if one.why is not None else len(ADDRESS_WORDS))
+            elif others:                           # of two, one that calls no client this read knows
+                own = [one for one in others if not self._calls_client(here, one)] or others
+                here.objects[name] = (own[0], own[0].lineno)
+        for name, each in made.items():
+            for number, one in enumerate(each):
+                here.agents[name if number == 0 else f"{name}:{number}"] = self._agent(here, name, one, one.lineno)
+        for agent in [here.agents[name] for name in here.agents if here.agents[name] is not module.agents.get(name)]:
+            agent.tools = self._tools(here, agent.tools_node, local)
+        self._handoffs(here, self.files[module.rel].own(local.node))
+        self._seen[id(local.node)] = here
+        return here
+
+    def _run_in(self, module: Module, local: Local, given: ast.expr) -> list[tuple[Module, AgentObject]]:
+        """The agents of its own a function runs, by what its runner call is given: one made there,
+        or each of those it binds to the name."""
+        here = self._with_agents(module, local)
+        if isinstance(given, ast.Call) and self._builds_agent(here, given):
+            agent = self._agent(here, "", given, given.lineno)
+            agent.tools = self._tools(here, agent.tools_node, local)
+            return [(here, agent)]
+        name = given.id if isinstance(given, ast.Name) and given.id in local.values else None
+        own = [agent for held, agent in here.agents.items() if held.partition(":")[0] == name and agent is not module.agents.get(held)]
+        return [(here, agent) for agent in own]
+
     def _call(self, module: Module, function: Function, call: ast.Call, local: Local) -> None:
         root, path = _chain(call.func)
         row = CLIENT_CALLS.get(path)
@@ -1048,7 +991,15 @@ class _Reader:
             return
         if len(dotted) >= 2:
             row = BY_SHAPE["openai_agents"]
-            if len(dotted) == 2 and self._is(module, ast.Name(id=dotted[0]), "agents", (row["runner"],)) and dotted[1] in row["runs"]:
+            if len(dotted) == 2 and dotted[1] in row["runs"] \
+                    and self._is(self._inside(module, local), ast.Name(id=dotted[0]), "agents", (row["runner"],)):
+                own = self._run_in(module, local, call.args[0]) if call.args else []
+                if own:
+                    _, agent = own[0]
+                    several = len(own) > 1
+                    function.calls.append(Call("openai_agents", call.lineno, None, None if several else agent.read,
+                                               Tools() if several else agent.tools, own[0], own if several else []))
+                    return
                 found = self.agent_named(module, call.args[0].id) if call.args and isinstance(call.args[0], ast.Name) else None
                 if found is not None:
                     _, agent = found
@@ -1260,7 +1211,7 @@ class _Reader:
             own = self.function_named(where, node.func.id)
             if own is not None and own.shapes_returned == {"str"}:
                 return []
-        if any(self._is(where, node.func, source, SDK["openai_models"]) for source in SDK["openai_model_modules"]):
+        if self._calls_client(where, node):
             given = _keyword(node, SDK["openai_client"])
             value = given.value if given is not None else node.args[1] if len(node.args) > 1 else None
             client: Client | None = None
@@ -1272,6 +1223,10 @@ class _Reader:
                 return [(client.rel, client.address_line, client.why, client.variable)] if client.why is not None else []
         return [(rel, line, "fixed_address", SDK["address_env"]) for rel, line in cited]
 
+    def _calls_client(self, module: Module, call: ast.Call) -> bool:
+        """Whether a model object is one of the SDK's that call through the OpenAI client they are given."""
+        return any(self._is(module, call.func, source, SDK["openai_models"]) for source in SDK["openai_model_modules"])
+
     def _object_named(self, module: Module, name: str) -> tuple[Module, ast.Call, int] | None:
         """The call a module binds a name to at its top, or the module it imports the name from."""
         if name in module.objects:
@@ -1282,19 +1237,25 @@ class _Reader:
             return (other, *other.objects[held[1]])
         return None
 
-    @staticmethod
-    def _return(function: Function, node: ast.Return) -> None:
+    def _return(self, function: Function, node: ast.Return, local: Local) -> None:
+        """What a function returns: a text, or a dict with a status, each as it is written or as a
+        name of the file's top that is bound once, to a text."""
+        def text(held: ast.expr | None) -> str | None:
+            if isinstance(held, ast.Name) and held.id not in local.values and held.id not in local.imports:
+                return self.files[function.module.rel].scopes.once(held.id)
+            return _string(held)
+
         value = node.value
         if isinstance(value, ast.Dict):
             function.shapes_returned.add("dict")
             for key, item in zip(value.keys, value.values):
                 word = _string(key) if key is not None else None
-                if word in STATUS_KEYS and _string(item) is not None:
-                    function.returns.append((_string(item) or "", word, node.lineno))
+                if word in STATUS_KEYS and text(item) is not None:
+                    function.returns.append((text(item) or "", word, node.lineno))
                     break
-        elif _string(value) is not None:
+        elif text(value) is not None:
             function.shapes_returned.add("str")
-            function.returns.append((_string(value) or "", None, node.lineno))
+            function.returns.append((text(value) or "", None, node.lineno))
         else:
             function.shapes_returned.add("other")
 
