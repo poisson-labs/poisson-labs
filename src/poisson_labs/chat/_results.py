@@ -423,7 +423,10 @@ class Results:
         for label_, value in (("open", self._page(api, answer.open)), ("more", answer.more), ("ran", answer.ran)):
             if value:
                 tail += rows(label_, [value])
-        tail += self._next(session.next_line(answer.next), answer.next_note)
+        # The note is of the answer's own step: a step the chat puts in its place has none.
+        step = session.next_line(answer.next)
+        note = answer.next_note if step == answer.next else None
+        tail += self._next(step, note)
         if teaches:
             done = [*done, item]
             session.files.write_learn(notes, done)
@@ -431,7 +434,7 @@ class Results:
             tail.append(under(text.learned(len([one for one in listed if one in done]), len(listed)), style="dim"))
         session.emit(tail)
         # A step for later ("after your next edit") is said, and is not what Enter runs now.
-        session.next = None if answer.next_note else session.next_line(answer.next)
+        session.next = None if note else step
         names = [clean(value).split(" · ")[0][:80] for row in answer.rows for value in row.values]
         session.last = session.f8.LastAnswer(kind=str(answer.kind), label=clean(answer.label or kind)[:80], names=tuple(names[:40]))
 

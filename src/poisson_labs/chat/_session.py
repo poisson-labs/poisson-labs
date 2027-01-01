@@ -178,6 +178,10 @@ class Session:
         #: The smoke the last plan named, held back until its scenarios are measured: what
         #: `/plan smoke` runs until one is started.
         self._unmeasured: dict[str, Any] | None = None
+        #: The kind of the plan that waits for that smoke; and whether the answer being printed is
+        #: that of a smoke a baseline waited for, so that the baseline is its next step.
+        self._waited: str | None = None
+        self._baseline_first = False
         #: The line of the last baseline that was held back: at the size Prove asked for, else as it
         #: was typed. It is offered where `/plan baseline` would be, until a baseline is ready.
         self._baseline: str | None = None
@@ -708,6 +712,15 @@ class Session:
             self.emit([BLANK, Item(text=text.DEMO_NOT_MADE),
                        Item(prefix="  ", text=clean(str(apply.get("command"))), value=True, whole=True)])
 
+    def _measured(self, lab: Any, before: Any) -> None:
+        """A smoke that a baseline waited for ended done: answered as every run is, and the next
+        step is that baseline, also where an older baseline would have a comparison come next."""
+        self._baseline_first = True
+        try:
+            self.ended(lab, before, "smoke")
+        finally:
+            self._baseline_first = False
+
     # --- commands -----------------------------------------------------------------------------------
 
     def _slash(self, line: str, question: str | None) -> int | None:
@@ -796,14 +809,19 @@ class Session:
 
     def next_line(self, step: str | None) -> str | None:
         """An answer's next step as this chat offers it: a baseline that was held back is offered
-        again as it would start, never as the line that was refused."""
+        again as it would start, never as the line that was refused. After a conversation a
+        baseline waited for, that baseline is the step, whatever the answer names."""
+        if self._baseline_first:
+            step = "/plan baseline"
         return self._baseline if step == "/plan baseline" and self._baseline is not None else step
 
-    def _held_back(self, lab: Any) -> dict[str, Any] | None:
-        """The smoke that the system's newest plan waits for, where that plan was made in an
-        earlier chat, on the page or by a command: `poisson approve` of a plan held back for
-        scenarios not measured ends on `poisson, then /plan smoke`. A plan that was started, or
-        waits for something else, names none; a smoke that was never started is passed over."""
+    def _held_back(self, lab: Any) -> tuple[dict[str, Any], str] | None:
+        """The smoke that the system's newest plan waits for, and that plan's kind, where that plan
+        was made in an earlier chat, on the page or by a command: `poisson approve` of a plan held
+        back for scenarios not measured ends on `poisson, then /plan smoke`. A plan that waits for
+        something else names none; a smoke that was never started is passed over. Where the newest
+        is a smoke that was started, or the setup has a scenario that plan did not know, no plan
+        may have asked for what is left: the server is asked what a baseline would wait for."""
         from urllib.parse import quote
 
         try:
@@ -816,8 +834,43 @@ class Session:
                 continue
             waits = one.get("not_ready") if one.get("job") is None and one.get("replaced_by") is None else None
             step = waits.get("next") if isinstance(waits, dict) and waits.get("reason") == "not_measured" else None
-            return step if isinstance(step, dict) else None
+            if isinstance(step, dict):
+                return step, str(one.get("kind"))
+            if one.get("job") is not None and (one.get("kind") == "smoke" or self._scenario_added(lab, one)):
+                return self._left_to_measure(lab)
+            return None
         return None
+
+    def _scenario_added(self, lab: Any, plan: dict[str, Any]) -> bool:
+        """Whether the setup has a scenario that was not there when this plan was made."""
+        from urllib.parse import quote
+
+        try:
+            held = lab.get(f"/systems/{quote(str(self.system), safe='')}/setup")
+        except OSError:
+            return False
+        parsed = held.body.get("parsed") if held.ok and isinstance(held.body, dict) else None
+        listed = parsed.get("scenarios") if isinstance(parsed, dict) else None
+        now = set((listed.get("ids") if isinstance(listed, dict) else None) or ())
+        left = [one.get("scenario") for one in plan.get("leaves_out") or () if isinstance(one, dict)]
+        return bool(now - {*(plan.get("covers") or ()), *left})
+
+    def _left_to_measure(self, lab: Any) -> tuple[dict[str, Any], str] | None:
+        """The smoke of the scenarios no conversation has measured, as a baseline would ask for it:
+        the server answers what that plan would say, and keeps none. `None` while nothing at all is
+        measured: the first conversation is then still the one to hold."""
+        from urllib.parse import quote
+
+        try:
+            asked = lab.post(f"/systems/{quote(str(self.system), safe='')}/plans", {"kind": "baseline", "preview": True})
+        except OSError:
+            return None
+        plan = asked.body if asked.ok and isinstance(asked.body, dict) else {}
+        waits = plan.get("not_ready")
+        step = waits.get("next") if isinstance(waits, dict) and waits.get("reason") == "not_measured" else None
+        if not isinstance(step, dict) or len(step.get("scenarios") or ()) >= len(plan.get("covers") or ()):
+            return None
+        return step, "baseline"
 
     def _plan(self, args: list[str], question: str | None = None, *, first: bool = False) -> None:
         """`/plan smoke`, `/plan baseline`, `/plan compare` (every scenario the baseline ran; with
@@ -838,7 +891,7 @@ class Session:
         # The first run's one conversation is owed until it is started: a `/plan smoke` typed
         # in the same chat after its plan was not ready, or was answered no, is that conversation.
         # After a plan held back for scenarios not measured, it is the smoke that plan named.
-        measures = self._unmeasured if kind == "smoke" and not rest and not first else None
+        measures, waited = (self._unmeasured, self._waited) if kind == "smoke" and not rest and not first else (None, None)
         first = first or (measures is None and self._first_owed and kind == "smoke" and not rest)
         fix = None
         if kind == "pin":
@@ -901,7 +954,7 @@ class Session:
                 body["old_replicates"] = int(fix.old_size)
         else:
             if measures is None and kind == "smoke" and not rest and not first:
-                measures = self._held_back(lab)
+                measures, waited = self._held_back(lab) or (None, None)
             body = plain if measures is None else measures
         made = lab.post(f"/systems/{quote(str(self.system), safe='')}/plans", body)
         if experiment is not None and experiment.detect is None and made.status == 400:
@@ -921,6 +974,7 @@ class Session:
             self._baseline = None if ready else step if sized else " ".join(["/plan", *args])
         if measures is None:
             self._unmeasured = waits["next"] if waits.get("reason") == "not_measured" and isinstance(waits.get("next"), dict) else None
+            self._waited = kind if self._unmeasured is not None else None
         worded = fix is not None or experiment is not None
         if worded:
             # The plan's lines, as the words layer writes them: the plan line, then its rows.
@@ -955,12 +1009,14 @@ class Session:
         if began is None:
             return
         job, demo = began
-        self._unmeasured = None
+        self._unmeasured = self._waited = None
         # Its line is drawn under what was printed until it ends; the run is the server's. The
         # first run's one conversation is followed as every run is, and answered with its count.
         if first:
             self._first_owed = False
-        self.runs.follow(job, demo=None if first else demo, after=(lambda held: self._first_result(held, job)) if first else None)
+        after = (lambda held: self._first_result(held, job)) if first else \
+            (lambda held: self._measured(held, demo)) if waited == "baseline" else None
+        self.runs.follow(job, demo=None if first else demo, after=after)
 
     def _start_on_y(self, lab: Any, plan: dict, *, with_demo: bool = False) -> tuple[Any, Any] | None:
         """Asks that plan's question and, on `y` alone, starts it: the started job's name and,
