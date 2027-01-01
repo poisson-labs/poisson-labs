@@ -20,7 +20,18 @@ NAME = "poisson-labs"
 
 #: The most Python files the recorder's own look takes.
 LOOK_LIMIT = 2_000
-_SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages", "venv", "env"})
+_SKIPPED = frozenset({"__pycache__", "node_modules", "site-packages"})
+#: The names an environment's folder often has, and what tells one that lacks Python's own mark
+#: (`pyvenv.cfg`): conda's folder, or the files that turn an environment on.
+_ENVIRONMENTS = frozenset({"env", "venv"})
+_MARKS = ("conda-meta", "bin/activate", "bin/python", "Scripts/activate", "Scripts/python.exe")
+
+
+def _skipped(top: str, name: str) -> bool:
+    """Whether a folder is left out of the look: hidden, a cache, packages or an environment."""
+    at = os.path.join(top, name)
+    return name.startswith(".") or name in _SKIPPED or os.path.exists(os.path.join(at, "pyvenv.cfg")) \
+        or name in _ENVIRONMENTS and any(os.path.lexists(os.path.join(at, mark)) for mark in _MARKS)
 
 
 def _read(folder: str | os.PathLike[str]) -> dict[str, Any]:
@@ -66,7 +77,7 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     gives it, as it is built or after (`poisson_labs.tape._clients`), as `(<path from the
     folder>:<line>, why, variable)`, the line its address is read at, in the order met. The
     Python files that can reach a client are parsed with `ast` and nothing is run; hidden folders,
-    caches, virtual environments and packages are skipped, a file that does not parse is skipped, and at
+    caches, environments and packages are skipped, a file that does not parse is skipped, and at
     most `LOOK_LIMIT` files are looked at."""
     import ast
 
@@ -76,8 +87,7 @@ def _looked(folder: str | os.PathLike[str]) -> list[tuple[str, str, str]]:
     texts: dict[str, str] = {}
     met = 0
     for top, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in _SKIPPED
-                         and not os.path.exists(os.path.join(top, d, "pyvenv.cfg")))
+        dirs[:] = sorted(d for d in dirs if not _skipped(top, d))
         for name in sorted(files):
             if not name.endswith(".py") or met >= LOOK_LIMIT:
                 continue
