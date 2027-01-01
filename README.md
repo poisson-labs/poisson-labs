@@ -248,8 +248,8 @@ This release's tests ran against exactly these versions.
 | openai | 3.76.1 |
 | openinference-instrumentation-openai | 0.1.81 |
 | poisson-prove | 0.7.7 |
-| poisson-trace | 0.7.1 |
-| poisson-tasks | 0.7.1 |
+| poisson-trace | 0.8.0 |
+| poisson-tasks | 0.7.2 |
 | poisson-break | 0.3.12 |
 | poisson-labs-demo | 0.1.1 |
 | anthropic | 2.25.0 |

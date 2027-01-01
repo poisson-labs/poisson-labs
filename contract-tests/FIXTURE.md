@@ -545,6 +545,22 @@ prints, with poisson-prove 0.7.7, for the same store and the same commands. Two 
 each document, `prove.version` (0.7.7) and `trace.version` (0.7.1); every other key and value is
 as before.
 
+## Changed at 1.3.13
+
+`trace/where/<run>.json` and `trace/compare/<comparison>.json` are what poisson-trace 0.8.0
+prints, with poisson-prove 0.7.7, for the same store and the same commands. In both `where`
+documents `trace.version` reads 0.8.0 and nothing else moved. In the comparison:
+
+- `comparison.decided_by` is new and reads `range`: Trace 0.8.0 decides a comparison that found no
+  difference by the range of the per-step failure rate. `comparison.hazard_ratio_method` and
+  `comparison.hazard_ratio_level` (0.95) are new beside it.
+- `comparison.hazard_ratio`, `hazard_ratio_lo` and `hazard_ratio_hi` are worked out by that method:
+  0.67, from 0.28 to 1.63, where they read 0.63, from 0.23 to 1.76.
+- `comparison.mde_hazard_ratio` is 25.94, where it read 4.30, and no longer decides the verdict.
+  `per_cause[].mde_hazard_ratio` is null.
+- `comparison.guidance.repeats` is 32, where it read 41, and `accepts_at` is null.
+- `sentence` says what the range reaches. `verdict` is `too small to tell`, as before.
+
 ## Changing it
 
 Edit `tools/build_fixture.py`, run it from `contract-tests/`, and commit the script and

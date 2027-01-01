@@ -621,3 +621,10 @@ added, removed or renamed.
 documents are made again by `tools/build_trace.py` with poisson-trace 0.7.1 and poisson-prove 0.7.7,
 the versions the lab is now tested with. Two values moved in each, `prove.version` (0.7.7) and
 `trace.version` (0.7.1). No other key or value moved.
+
+**Version 1.3.13 (2027-01-01) is contract 1.3 still, with no test changed.** The fixture's Trace
+documents are made again by `tools/build_trace.py` with poisson-trace 0.8.0 and poisson-prove 0.7.7,
+the versions the lab is now tested with. In both `where` documents `trace.version` alone moved. In the
+`compare` document the verdict is the same, *too small to tell*, and what it rests on moved: Trace
+0.8.0 decides a comparison that found no difference by the range of the per-step failure rate.
+FIXTURE.md lists each key.
