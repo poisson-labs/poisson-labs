@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent / "documents"
-#: The four versions of Prove whose documents are kept. The first is the oldest the lab reads.
+#: The four versions of Prove whose documents hold the cases below. Those of 0.7.6 and 0.7.7 are of a
+#: check that fails for more than a change (test_f5_check_reasons.py).
 VERSIONS = ("0.6.0", "0.7.1", "0.7.4", "0.7.5")
 #: The cases that each of the four was asked.
 IN_EACH = ("errors_contradict", "one_counted", "one_counted_three_flagged", "worse_elsewhere")

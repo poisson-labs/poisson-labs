@@ -18,6 +18,7 @@ from ._again import again, part_back
 from ._again import lines as again_lines
 from ._clean import clean, slot
 from ._found import OF_A_CHANGE, OF_AN_EDIT, Found, facts, few, found, lines_of, with_limit
+from ._gate import line as check_line
 from ._lines import panel_limit
 from ._numbers import fmt, points_up
 from ._objects import NOTHING_ALLOWED, Allowed, Answer, Line, Row
@@ -158,18 +159,6 @@ def started_line(started: Any, *, demo: bool = False) -> str | None:
     return line + (text.FROM_A_PLAN if get(started, "plan") is not None else "") + "."
 
 
-def _check(check: Any) -> str | None:
-    """The check line, only when the setup file lists a `fail_on` and Prove's check says whether
-    it passes. With none in the file, Prove's own document holds one word there, which is its own
-    default and nobody's rule."""
-    if not items(get(check, "fail_on")):
-        return None
-    passed = get(get(check, "check"), "passed")
-    if not isinstance(passed, bool):
-        return None
-    return text.CHECK_HOLDS if passed else text.CHECK_FAILS
-
-
 def let_through_line(comparison: Any) -> Line | None:
     """The demo's line beside the limit: Prove's default, and the size this demo's design was
     let through at. Said only of a demo system's comparison (`demo.replicates`), and only where
@@ -276,10 +265,11 @@ def change(
     for about, said_line in (("measured", measured), ("tested", _tested(comparison)), ("started", started)):
         if said_line is not None:
             lines.append(Line(text=said_line, tool=None, about=about))
-    checked = _check(check)
+    checked = check_line(check, comparison, held, write, sides, names=names)
     if checked is not None:
-        lines.append(Line(text=checked, tool=text.PROVE, about="check"))
-        held_names.append("fail_on")
+        lines.append(Line(text=checked[0], tool=text.PROVE, about="check"))
+        held_names += ["fail_on"] if checked[1] else []
+        held_names += [string(get(get(get(comparison, "runs"), side), "name")) for side in ("before", "after")] if names else []
 
     # --- what the guard accepts: every number printed, every number in the fields read above,
     #     and Prove's own sentence for the comparison, which is the tool's.

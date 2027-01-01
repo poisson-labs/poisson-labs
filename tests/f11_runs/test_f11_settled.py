@@ -170,16 +170,15 @@ TWO_FAILURES = [{"id": "order-status", "input": "tool issue_refund"}, {"id": "ad
 
 @pytest.mark.server
 @pytest.mark.parametrize("failures", (["wrong_refund", "escalated"], ["escalated", "wrong_refund"]))
-def test_f11_5_a_compare_jobs_check_passes_one_event_per_declared_failure(worlds: Any, failures: list[str]) -> None:
+def test_f11_5_a_compare_jobs_check_passes_one_event_per_declared_outcome(worlds: Any, failures: list[str]) -> None:
     """F11.5's gate: a compare job's `check` passes one `--event` for each name of the job spec's
-    `[declare] failures` that a conversation of either run ended with, in the setup's order; none of
-    those is left outside the gate, none is passed twice. `[declare] failures` is the setup's
-    `[outcomes] failure` list in its order and then `app_error`.
+    `[declare] failures` and of its `successes`; none of those is left outside the gate, none is
+    passed twice. `[declare] failures` is the setup's `[outcomes] failure` list in its order and
+    then `app_error`.
 
-    Real Prove 0.5.0's `check` refuses an event that appears in neither run, so the job names only
-    the failures at least one of its two runs carries. Here one scenario ends `wrong_refund` and one
-    `escalated`, no conversation ends `app_error`, and `check` is asked about the first two alone,
-    in the setup's order. The job spec's `[declare] failures` still holds every declared failure."""
+    Those are the outcomes `diff` compares, so the word and the gate answer one question. Here one
+    scenario ends `wrong_refund` and one `escalated`; no conversation ends `app_error` or
+    `resolved`, and `check` is asked about those two as well."""
     both = ["order-status", "address-change"]
     world = worlds(system_options={"outcomes": {"success": "resolved", "failure": failures, "default": "escalated"},
                                    "scenarios": TWO_FAILURES})
@@ -187,7 +186,7 @@ def test_f11_5_a_compare_jobs_check_passes_one_event_per_declared_failure(worlds
     _, job = world.compare(scenarios=both)
     assert job["status"] == "done", world.log(job["name"])
     [check] = world.commands("check")
-    assert _events(check) == failures, check
+    assert _events(check) == [*failures, "app_error", "resolved"], check
     assert world.spec(job["name"])["declare"]["failures"] == [*failures, "app_error"]
     assert (world.job_folder(job["name"]) / "check.json").is_file()
 

@@ -48,6 +48,9 @@ TEXT_HELD = ("This result file holds your system's prompts and outputs, and anyo
 NEXT: Mapping[str, str] = {
     "no_baseline": f"To make one: `{BASELINE_COMMAND}`.",
     "baseline_not_on_branch": f"To make one on this branch: `{BASELINE_COMMAND}`.",
+    "scoring_changed": (f"Measure it on the default branch, once these rules are there: `{BASELINE_COMMAND}`. It costs one baseline, and every "
+                        "pull request is then compared with it. A baseline measured on this pull request's own branch costs as much and does "
+                        "not end this check: a check reads only a baseline whose commit its base branch holds."),
     "stopped_cap": "The rest of the plan runs when a person runs this workflow again.",
     "stopped": "The rest of the plan runs when a person runs this workflow again.",
     "over_cap": "The cap is the base branch's poisson.yml's; a person changes it there.",
@@ -211,7 +214,7 @@ def summary(report: Mapping[str, Any]) -> str:
     ending = report.get("ending") or {}
     comparison = report.get("comparison") or {}
     reason = ending.get("reason")
-    told = verdict(comparison) if reason is None and comparison else None
+    told = verdict(comparison, check=report.get("check") or None) if reason is None and comparison else None
     names = _names_of(comparison) if comparison else []
 
     # --- the first block: the verdict's fixed lines, or the ending's own line and its next step

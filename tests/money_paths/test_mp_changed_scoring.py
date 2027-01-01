@@ -252,9 +252,9 @@ def test_a_fix_check_is_held_to_its_baselines_scoring(worlds: Any, change: Calla
     held_back(world.planned(kind="fix", failing_from=failing, base=base, max_mde="0.5"), sentence)
 
 
-def test_a_pull_requests_check_runs_with_rules_that_moved_and_not_with_other_outcomes(worlds: Any) -> None:
-    """Prove refuses to compare two runs that declare other outcomes, so that check could only fail.
-    With other rules it gives a verdict."""
+def test_a_pull_requests_check_is_held_back_as_any_other_comparison_is(worlds: Any) -> None:
+    """With other rules a verdict could come from the rules, and with other outcomes Prove compares
+    nothing. The check ends as pending with this sentence."""
     world = scored(worlds)
     world.baseline()
     check = world.api.with_(client="action")
@@ -264,8 +264,9 @@ def test_a_pull_requests_check_runs_with_rules_that_moved_and_not_with_other_out
         plan: dict[str, Any] = check.post(f"/systems/{world.sys}/plans", {"kind": "compare", "where": "this_machine", "cap_usd": "5.00"}).must_be(201).json
         return plan
 
-    edit(world, first_rule("wrong_refund"))
     assert asked()["ready"] is True, asked()["not_ready"]
+    edit(world, first_rule("wrong_refund"))
+    held_back(asked(), RULES)
     edit(world, swap(FAILURES, 'failure = ["paid_out", "wrong_refund", "escalated"]'))
     held_back(asked(), OUTCOMES.format(what="paid_out is new"))
 
