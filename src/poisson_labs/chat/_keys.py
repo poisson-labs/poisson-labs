@@ -27,11 +27,19 @@ def keychain_here() -> bool:
     return files.keychain_here()
 
 
+def may_be_a_key(typed: str) -> bool:
+    """Whether what was typed could be a key: no key begins with `/` or holds a space, and a
+    command or a sentence typed at the hidden question does."""
+    return bool(typed) and not typed.startswith("/") and not any(one.isspace() for one in typed)
+
+
 def store(name: str, value: str) -> bool:
     """Keep a typed key in the keychain under its variable's name. Gives back whether it was kept;
-    the value is never in what is said of it."""
+    the value is never in what is said of it. What can be no key is never handed on."""
     from poisson_labs.server import _files as files
 
+    if not may_be_a_key(value):
+        return False
     try:
         return files.store_in_keychain(name, value)
     except Exception:  # noqa: BLE001 - a write that failed is said as not stored, with nothing of the value

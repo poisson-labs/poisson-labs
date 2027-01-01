@@ -145,6 +145,18 @@ def test_ks_enter_and_the_keys_that_answer_no_skip_a_key_and_say_so(new: Box, ke
         term.leave()
 
 
+def test_ks_a_command_typed_at_the_first_runs_question_is_not_kept_and_the_question_stays(new: Box) -> None:
+    chain = keychain(new)
+    with to_the_keys(new) as term:
+        answer(term, OPENAI, "/downstream")
+        answer(term, OPENAI, MARKER)
+        answer(term, ANTHROPIC, None)
+        term.wait_for(USE_THE_DEMO)
+        term.home()
+        assert chain.items() == {OPENAI: {"account": ACCOUNT, "value": MARKER}}, term.text()
+        term.leave()
+
+
 def test_ks_a_part_typed_then_esc_stores_nothing(new: Box) -> None:
     """Esc after a part of a key is typed skips it: the part typed is kept nowhere."""
     chain = keychain(new)

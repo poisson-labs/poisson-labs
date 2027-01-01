@@ -393,8 +393,9 @@ class Session:
     def _ask_keys(self) -> None:
         """Each key the keys step found missing, at a hidden question: nothing typed is drawn, and
         what is typed goes to the keychain alone, under the key's own name, and is said stored or
-        skipped without its value. Enter skips a key. With no keychain here, where to set a key,
-        and nothing asked."""
+        skipped without its value. Enter skips a key. A command or a sentence typed there is no
+        key: nothing of it is kept, and the same question is asked again. With no keychain here,
+        where to set a key, and nothing asked."""
         from . import _keys as keys
 
         names, self._missing = self._missing, []
@@ -406,7 +407,9 @@ class Session:
             return
         self.out.emit([Item(prefix="  ", text=text.KEYS_ASK)])
         for name in names:
-            typed = (secret(text.KEY_QUESTION.format(name=name)) or "").strip()
+            typed = "/"
+            while typed and not keys.may_be_a_key(typed):
+                typed = (secret(text.KEY_QUESTION.format(name=name)) or "").strip()
             said = text.KEY_SKIPPED if not typed else text.KEY_STORED if keys.store(name, typed) else text.KEY_NOT_STORED
             typed = ""
             self.out.emit([Item(prefix="  ", text=said.format(name=name))])

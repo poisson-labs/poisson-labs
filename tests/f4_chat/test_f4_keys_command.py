@@ -232,6 +232,38 @@ def test_kc_at_plain_lines_a_missing_key_is_asked_and_stored_and_never_printed(b
         assert value not in ran.out and value not in ran.said, "what was typed was printed"
 
 
+NO_KEYS = ("/downstream", "/plan smoke", "  /exit", "what broke my agent?", "sk-one sk-two")
+
+
+@pytest.mark.parametrize("typed", NO_KEYS)
+def test_kc_a_command_or_a_sentence_at_the_hidden_question_is_not_kept_and_the_question_stays(box: Box, stands: Any, typed: str) -> None:
+    """Nothing of it is handed to the keychain, and the same key is asked for again."""
+    chain = keychain(box)
+    stands([key(OPENAI, None), key(ANTHROPIC, None)])
+    with at_keys(box) as term:
+        term.wait_for(lambda screen: asked(OPENAI).search("\n".join(screen.logical())) is not None)
+        term.quiet()
+        drawn = len(term.raw)                       # the chat's own list of commands is above the question
+        answer(term, OPENAI, typed)
+        assert len(asked(OPENAI).findall(term.text())) == 2, term.text()
+        assert not any(line[:1] == ["-i"] for line in chain.command_lines()), "it was handed to the keychain"
+        answer(term, OPENAI, MARKER)
+        answer(term, ANTHROPIC, None)
+        text = term.text()
+        assert chain.items() == {OPENAI: {"account": ACCOUNT, "value": MARKER}}, text
+        assert text.count(f"{OPENAI} stored in the keychain.") == 1 and f"{OPENAI} skipped." not in text, text
+        assert typed.strip().encode("utf-8") not in term.raw[drawn:], "what was typed reached the terminal"
+        term.leave()
+
+
+def test_kc_a_command_is_refused_at_plain_lines_too_and_enter_still_skips(box: Box, stands: Any) -> None:
+    chain = keychain(box)
+    stands([key(OPENAI, None)])
+    ran = box.plain("/keys", "/verdict", "", env=env_for(box))
+    assert len(asked(OPENAI).findall(ran.out)) == 2 and f"{OPENAI} skipped." in ran.out, ran.out
+    assert chain.items() == {} and not any(line[:1] == ["-i"] for line in chain.command_lines())
+
+
 @pytest.mark.parametrize("keys", [("enter",), ("esc",), ("ctrl-c",), ("ctrl-d",)], ids=["Enter", "Esc", "Ctrl-C", "Ctrl-D"])
 def test_kc_enter_and_the_keys_that_answer_no_skip_a_key_and_say_so(box: Box, stands: Any, keys: tuple[str, ...]) -> None:
     chain = keychain(box)
