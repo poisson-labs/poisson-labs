@@ -495,6 +495,9 @@ class Run:
             body["arm"] = {"kind": "working_tree"}
             if scenarios is not None:
                 body["scenarios"] = scenarios
+            else:
+                # Every scenario, said as such: with neither, a plan is of those the baseline ran.
+                body["all"] = True
         planned = lab.post(f"/systems/{slug}/plans", body)
         if not planned.ok:
             sentence = planned.sentence()

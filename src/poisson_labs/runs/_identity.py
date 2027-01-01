@@ -390,12 +390,31 @@ def _read(checkout: Checkout, here: str | None, store: Path, source: Source, set
                    contents, own, cases | ends | judged)
 
 
-def rules(folder: Path, *, source: Source = None, setup_file: Path | None = None, pin: bool = False) -> str | None:
+def _rules_without(doc: dict[str, Any], scenarios: Collection[str]) -> None:
+    """Take these scenarios out of the rules that name them, and a rule that names no other out of
+    the file: such a rule scores none but them. A rule that names no scenario scores every one, and stays."""
+    kept = []
+    for rule in doc["rule"] if isinstance(doc.get("rule"), list) else []:
+        named = rule.get("scenarios") if isinstance(rule, dict) else None
+        if isinstance(named, list) and named:
+            left = [one for one in named if one not in scenarios]
+            if not left:
+                continue
+            rule = {**rule, "scenarios": left}
+        kept.append(rule)
+    if isinstance(doc.get("rule"), list):
+        doc["rule"] = kept
+
+
+def rules(folder: Path, *, source: Source = None, setup_file: Path | None = None, pin: bool = False, without: Collection[str] = ()) -> str | None:
     """The digest of the rules a run of this folder is measured with, also for a folder whose agent
     has no version. The date a run is pinned to is no rule and is left out, unless `pin` asks for the
-    digest as a `Reading` has it. `None` for a setup or a judge's file that cannot be read."""
+    digest as a `Reading` has it. `without` asks for the rules of the other scenarios alone. `None`
+    for a setup or a judge's file that cannot be read."""
     try:
         doc = tomllib.loads(disk.regular(setup_file or folder / SETUP_NAME).decode("utf-8"))
+        if without:
+            _rules_without(doc, without)
         if not pin:
             doc.pop("pin", None)
         if not _judges(doc):                    # no file of the folder has a part in them

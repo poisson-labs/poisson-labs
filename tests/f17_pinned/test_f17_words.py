@@ -203,8 +203,7 @@ def test_pt_60_planted_mistake_28_the_resolved_too_line() -> None:
 
 # ---------------------------------------------------------------- the check's answer, by hand
 
-MISS = "The conversation asked something its recording does not hold (request 4, an agent call). Your code changed what it asks. " \
-       "Record it again with /plan pin cs-agents-pin-1."
+MISS = "The conversation asked something its recording does not hold (request 4, an agent call), " + text.SINCE_A_MISS.format(name="cs-agents-pin-1")
 CHECKS = {
     "tells them apart": {"pin": "cs-agents-pin-1", "lead": "tells them apart", "here": {"holds": True, "message": None},
                          "before": {"commit": COMMIT, "holds": False, "message": MISS}, "not_run": None},

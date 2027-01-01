@@ -90,12 +90,17 @@ DIGEST = "The recording's bytes have changed since it was pinned."
 OTHER_OUTCOME = "The replayed conversation did not resolve: it ended with another outcome."
 
 
+#: What a miss does not say, and the two steps in their order: what the change did is measured
+#: before anything is recorded again.
+SINCE_A_MISS = ("so this recording cannot say whether it still resolves. Your code changed what it asks. To find out what the change did, "
+                "run /plan compare. If the change is what you want, record the conversation again after that with /plan pin {name}.")
+
+
 def miss(ordinal: int, namespace: str, name: str) -> re.Pattern[str]:
     """The miss message. Its template reads "a {namespace} call" and the check's worked example
     "an agent call", so either article is taken."""
     return re.compile(re.escape(f"The conversation asked something its recording does not hold (request {ordinal}, ")
-                      + r"an? " + re.escape(f"{namespace} call). Your code changed what it asks. Record it again with "
-                                            f"/plan pin {name}."))
+                      + r"an? " + re.escape(f"{namespace} call), {SINCE_A_MISS.format(name=name)}"))
 
 
 def could_not_run(kind: str) -> str:
@@ -231,8 +236,9 @@ def test_file(pin: str, scenario_shown: str, seed: int, commit: str, function: s
     safe pattern, else `<first 12 of config_hash>`; `commit` is the short hash it resolved on."""
     return (f"# A pinned test made by poisson: {pin}, scenario {scenario_shown}, seed {seed},\n"
             f"# as it resolved on {commit} with your change. It replays its recording with no network and\n"
-            "# no key. If your code now asks something the recording does not hold, the test says so;\n"
-            f"# record it again with /plan pin {pin}.\n"
+            "# no key. If your code now asks something the recording does not hold, the test fails and cannot\n"
+            "# say whether the conversation still resolves. Run /plan compare to find out what the change did;\n"
+            f"# if the change is what you want, record it again after that with /plan pin {pin}.\n"
             "from pathlib import Path\n"
             "\n"
             "from poisson_labs.pinned import check\n"

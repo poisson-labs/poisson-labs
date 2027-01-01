@@ -108,14 +108,21 @@ def test_the_smaller_comparison_covers_what_is_reached_or_not_known_and_names_th
 
 def test_with_a_baseline_of_fewer_scenarios_the_full_comparison_asks_for_a_new_one(worlds: Any) -> None:
     """The fixture's baseline ran four of its eight scenarios. A comparison of them all cannot use
-    the same conversations: it says to make a new baseline, and covers the eight all the same,
-    five of them not seen to reach the change."""
+    the same conversations: it says to make a new baseline, and covers the eight all the same, five
+    of them not seen to reach the change. One that asks for no scenario by name covers the four
+    the baseline ran, is ready, and names the other four as ones the baseline never ran."""
     world = worlds(mutate=w.envelope({**dict.fromkeys(r.EIGHT, "not_seen"), "order-status": "reached", "refund-simple": "reached",
                                       "sc-slow": "unknown"}))
-    for asked in ({}, {"all": True}):
-        plan = world.api.post(f"/systems/{r.q(world.system)}/plans", {"kind": "compare", **asked}).must_be(201).json
-        assert plan["covers"] == world.scenarios and plan["leaves_out"] == [], asked
-        assert plan["not_ready"]["reason"] == "baseline_differs" and plan["not_ready"]["next"] == "/plan baseline", asked
+    path = f"/systems/{r.q(world.system)}/plans"
+    plan = world.api.post(path, {"kind": "compare", "all": True}).must_be(201).json
+    assert plan["covers"] == world.scenarios and plan["leaves_out"] == []
+    assert plan["not_ready"]["reason"] == "baseline_differs" and plan["not_ready"]["next"] == "/plan baseline"
+    ran, never = world.scenarios[:4], world.scenarios[4:]
+    plan = world.api.post(path, {"kind": "compare"}).must_be(201).json
+    assert plan["ready"] is True and plan["covers"] == ran, plan["not_ready"]
+    assert plan["leaves_out"] == [{"scenario": one, "outcome": "not_in_baseline"} for one in never]
+    # What recorded runs did not show is said of the scenarios that are compared, and of no other.
+    assert plan["not_seen"]["scenarios"] == ["refund-partial", "address-change"] and plan["not_seen"]["conversations"] == 78
 
 
 # --- the line of a comparison that covers every scenario ----------------------------------------------

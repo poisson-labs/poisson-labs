@@ -23,8 +23,9 @@ from . import engines
 NETWORK = "A call tried to leave the replay. A pinned test opens no connection but to its recording."
 DIGEST = "The recording's bytes have changed since it was pinned."
 NOT_THERE = "The recording is not in {folder}."
-MISS = ("The conversation asked something its recording does not hold (request {ordinal}, {a} {namespace} call). "
-        "Your code changed what it asks. Record it again with /plan pin {name}.")
+MISS = ("The conversation asked something its recording does not hold (request {ordinal}, {a} {namespace} call), so this "
+        "recording cannot say whether it still resolves. Your code changed what it asks. To find out what the change did, run "
+        "/plan compare. If the change is what you want, record the conversation again after that with /plan pin {name}.")
 JUDGE = "A model decided this conversation's outcome, so it cannot be a pinned test."
 UNCONSUMED = "The conversation ended before its recording did ({n} exchanges left), so it did not follow its recording."
 OUTCOME = "The replayed conversation did not resolve: it ended {outcome}."

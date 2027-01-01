@@ -419,7 +419,8 @@
       h("td", {}, h("div", { class: "chips" }, changeChip(s, item.name, true), h("span", {}, item.label || "")),
         files.length ? h("div", { class: "small" }, files.map((f, i) => [i ? ", " : "", h("code", {}, f)])) : null,
         againstNote(detail, baselineName)),
-      h("td", {}, verdict),
+      h("td", {}, verdict, PL.neverRan(detail && detail.tested).length
+        ? h("p", { class: "small", "data-piece": "not-compared" }, PL.notComparedLine(PL.neverRan(detail.tested))) : null),
       h("td", {}, detail ? strip(detail, ids) : h("span", { class: "mut" }, "not read")),
       h("td", {}, runChip(s, run, false)),
       h("td", {}, detail ? startedBy(detail.started, madeBy) : h("span", { class: "mut" }, "not read")),
@@ -539,6 +540,7 @@
     const after = c.runs && c.runs.after ? c.runs.after.name : armOf(c.name);
     const tested = c.tested || {};
     const notRun = Array.isArray(tested.not_run) ? tested.not_run : [];
+    const neverRan = PL.neverRan(tested);
     const cost = tested.cost_usd ?? (c.runs && c.runs.after ? c.runs.after.cost_usd : null);
     const commit = c.runs && c.runs.before && c.runs.before.commit;
     const facts = band([
@@ -570,7 +572,8 @@
         h("span", { class: "tool" }, "Prove wrote it in a form this lab does not read")));
     } else if (pageState === "capped") {
       verdictSheet = h("div", { class: "sheet" }, h("div", { class: "verd" }, badge("stopped by the cap", "outline"),
-        h("p", { class: "sentence" }, "This run stopped when it reached its cost cap, so Prove gave no verdict for it.")));
+        h("p", { class: "sentence" }, "This run stopped when it reached its cost cap, so Prove gave no verdict for it."),
+        neverRan.length ? h("p", { "data-piece": "not-compared" }, PL.notComparedLine(neverRan)) : null));
     } else {
       const lines = linesOf(wording);
       verdictSheet = h("div", {},
@@ -622,7 +625,7 @@
     // the actions for the state: one primary, the rest quiet
     let primary = null;
     let whereItFails = null;
-    if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun), { primary: true });
+    if (pageState === "capped") primary = planButton(ctx, "Plan the rest", `/systems/${enc(s)}/plans`, planBody(c, notRun.filter((id) => !neverRan.includes(id))), { primary: true });
     else if (pageState === "read" && c.verdict === "too small to tell") {
       // The chat's next step: where conversations were lost to errors, a larger run loses its own.
       const lost = lostIn(c);
@@ -716,6 +719,8 @@
         [pageState === "read" ? badge(c.verdict, toneOf(c.verdict), { "data-piece": "title-badge" }) : null,
           c.label ? h("span", { class: "mut" }, c.label) : null, h("span", { class: "sp" }), onMap, pageState !== "not-read" ? rerun : null, whereItFails, primary]),
       findings.length ? h("p", { class: "answer", "data-piece": "answer" }, findings[0]) : null,
+      // The verdict beside the title never stands without it, however long the edit under it is.
+      pageState === "read" && neverRan.length ? h("p", { "data-piece": "not-compared" }, PL.notComparedLine(neverRan)) : null,
       receipt ? h("p", { class: "receipt", "data-piece": "receipt" }, `This run is done and is measured as change #${n}`,
         job && durationOf(job, true) ? [", in ", durationOf(job, true)] : "", ", for ", money(cost), ". This is the same address the plan had; the change's own page is ",
         h("a", { class: "lnk", href: routes.change(s, c.name) }, routes.change(s, c.name))) : null,
@@ -723,7 +728,7 @@
         ? h("div", { class: "callout", "data-piece": "runs-gone" }, h("b", {}, "This change’s runs are no longer on this machine."),
           h("p", {}, "Its verdict and counts are kept as they were measured. Its conversations were in the folder it ran in, which has been deleted or replaced, so none can be read here.")) : null,
       editSheet(c, diff, commit),
-      whatRan(c, tested, notRun, plan, !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node && notRun.length
+      whatRan(c, tested, notRun.filter((id) => !neverRan.includes(id)), neverRan, plan, !!plan && plan.kind === "compare" && !plan.scenarios && !plan.from_node && notRun.length
         ? whyThese(s, map, ids, readable(c) && c.prove.by_event && eventOf(c.prove) ? c.prove.by_event[eventOf(c.prove)].cells || [] : [], notRun) : null),
       did,
       lands,
@@ -850,7 +855,7 @@
   /** "What ran": the conversations and the scenarios of the comparison, and what was not run. A
    * scenario left out because recorded runs did not show it reaching the change says so, with how
    * many conversations those were and when. */
-  function whatRan(c, tested, notRun, plan, why) {
+  function whatRan(c, tested, notRun, neverRan, plan, why) {
     const prove = c && !c.not_read ? c.prove : null;
     const event = prove && prove.by_event ? eventOf(prove) : null;
     const cells = event ? prove.by_event[event].cells || [] : [];
@@ -868,7 +873,8 @@
       h("p", { class: "pad" }, known ? `The same ${tested.conversations} conversations before and after` : "The same conversations before and after",
         sizes.length ? `: ${plural(sizes.length, "scenario")}` : "", each !== null ? `, ${each} each` : "", ".",
         notRun.length ? [" ", notRun.map((id, i) => [i ? ", " : "", h("code", {}, id)]), notRun.length === 1 ? " was not run" : " were not run",
-          dated ? ", as asked. " : byReach ? ". " : ".", byReach ? PL.whyLeftOut(notRun.length, dated, "this change") : null] : null),
+          dated ? ", as asked. " : byReach ? ". " : ".", byReach ? PL.whyLeftOut(notRun.length, dated, "this change") : null] : null,
+        neverRan.length ? [" ", PL.notComparedLine(neverRan)] : null),
       why || null);
   }
 
@@ -2067,18 +2073,26 @@
     // What recorded runs did not show, as the plan holds it: `null` where there is none, where the
     // reach was not worked out, and in a plan kept without it.
     const notSeen = plan.not_seen && (plan.not_seen.scenarios || []).length ? plan.not_seen : null;
+    // Those the baseline never ran, which have nothing to be compared with, apart from those left
+    // out for their reach or because a person named the others.
+    const neverRan = leaves.filter((p) => p.outcome === "not_in_baseline").map((p) => p.scenario);
+    const others = leaves.filter((p) => p.outcome !== "not_in_baseline");
+    const them = neverRan.length === 1 ? "it" : "them";
+    const neverRanLine = neverRan.length ? h("p", { "data-piece": "not-in-baseline" }, `The baseline never ran ${them}, so ${them === "it" ? "it is" : "they are"} not compared. `,
+      `To compare ${them} too: commit poisson.toml, set your change aside, run a new baseline, bring your change back, then run the simulation again.`) : null;
     const leavesOut = () => {
-      const one = leaves.length === 1;
-      const allNotSeen = leaves.every((p) => reachOf(p) === "not_seen");
-      const head = `${plural(leaves.length, "scenario")} ${one ? "is" : "are"} left out`;
+      if (!others.length) return null;
+      const one = others.length === 1;
+      const allNotSeen = others.every((p) => reachOf(p) === "not_seen");
+      const head = `${plural(others.length, "scenario")} ${one ? "is" : "are"} left out`;
       if (plan.scenarios && plan.scenarios.length) {
-        const unknown = leaves.filter((p) => reachOf(p) === "unknown").length;
+        const unknown = others.filter((p) => reachOf(p) === "unknown").length;
         return [`${head}, as asked.`, unknown ? ` Whether the change reaches ${one ? "it" : `${unknown} of them`} is not known.` : null,
-          notSeen && leaves.some((p) => reachOf(p) === "not_seen") ? [" ", PL.notSeenLine(notSeen), " ", PL.OLDER_CODE] : null];
+          notSeen && others.some((p) => reachOf(p) === "not_seen") ? [" ", PL.notSeenLine(notSeen), " ", PL.OLDER_CODE] : null];
       }
       // A plan that leaves out one whose reach is not known does not say why it left them out.
       if (!allNotSeen) return `${head}.`;
-      return [head, notSeen ? ", as asked. " : ". ", PL.whyLeftOut(leaves.length, notSeen, plan.kind === "experiment" && plan.from_node ? plan.from_node : "this change")];
+      return [head, notSeen ? ", as asked. " : ". ", PL.whyLeftOut(others.length, notSeen, plan.kind === "experiment" && plan.from_node ? plan.from_node : "this change")];
     };
     const progress = job && job.progress ? job.progress : null;
     // The plan's size as Prove's dry run gives it: conversations for each scenario, and for a
@@ -2248,19 +2262,20 @@
 
     // Run all N instead (`all=1` shows the "Run all" plan beside this one)
     const showAll = r.q.get("all") === "1";
-    const canAll = plan.kind === "compare" && leaves.length > 0 && (pageState === "planned" || pageState === "not-ready");
+    // One the baseline never ran needs a new baseline first, so running all is no step from here.
+    const canAll = plan.kind === "compare" && leaves.length > 0 && !neverRan.length && (pageState === "planned" || pageState === "not-ready");
     const allLink = canAll && !showAll ? h("a", { class: "lnk", href: `${routes.run(s, plan.name)}?all=1` }, `Run all ${every.length || covers.length + leaves.length} instead`) : null;
     const allSheet = canAll && showAll ? h("div", { class: "sheet", "data-piece": "run-all" },
       h("div", { class: "sh" }, `Run all ${every.length || covers.length + leaves.length}`),
       h("p", { class: "pad soft" }, "The same comparison over every scenario of the set, so none is left out. Planning it writes a plan beside this one and starts nothing."),
       h("div", { class: "pad acts" }, planButton(ctx, `Plan all ${every.length || covers.length + leaves.length}`, `/systems/${enc(s)}/plans`,
-        Object.assign({ kind: "compare", scenarios: null }, plan.arm ? { arm: plan.arm } : {}, plan.where ? { where: plan.where } : {})),
+        Object.assign({ kind: "compare", all: true }, plan.arm ? { arm: plan.arm } : {}, plan.where ? { where: plan.where } : {})),
         h("a", { class: "lnk", href: routes.run(s, plan.name) }, "Keep this plan"))) : null;
 
     // The full comparison says what recorded runs did not show and it covers all the same, and
     // offers the smaller one (`reached=1` shows it beside this one). With every scenario not seen
     // the smaller one has nothing to run, so it is not offered.
-    const full = plan.kind === "compare" && !(plan.scenarios || []).length && !leaves.length && !!notSeen;
+    const full = plan.kind === "compare" && !(plan.scenarios || []).length && !others.length && !!notSeen;
     const canSmaller = full && notSeen.scenarios.length < covers.length && (pageState === "planned" || pageState === "not-ready");
     const oneSeen = full && notSeen.scenarios.length === 1;
     const notSeenLine = full ? h("p", { "data-piece": "not-seen" }, PL.notSeenLine(notSeen), oneSeen ? " It is in this plan." : " They are in this plan.",
@@ -2288,7 +2303,7 @@
         h("dt", {}, "What it compares"), h("dd", {}, plan.kind === "compare" ? [armShort({ arm: plan.arm || { kind: "working_tree" } }), plan.does && plan.does.against ? [" against ", runChip(s, plan.does.against, true)] : ""] : plan.kind === "baseline" ? "nothing: a baseline is what later changes are compared with" : "one conversation"),
         h("dt", {}, "What it covers"), h("dd", {}, covers.length ? h("span", { class: "chips" }, covers.map((id) => scenarioChip(s, id))) : "every scenario of the set", notSeenLine),
         leaves.length ? [h("dt", {}, "What it leaves out"), h("dd", { "data-piece": "leaves-out" },
-          h("span", {}, leavesOut()), " ",
+          neverRanLine, h("span", {}, leavesOut()), " ",
           h("span", { class: "chips" }, leaves.map((p) => [scenarioChip(s, p.scenario), REACH_WORDS[reachOf(p)] ? h("small", {}, REACH_WORDS[reachOf(p)]) : null])),
           allLink ? [" ", allLink] : null)] : null,
         h("dt", {}, "What it calls"), h("dd", {}, calls ? h("code", {}, calls) : h("span", { class: "mut" }, "not known"),
@@ -2433,7 +2448,7 @@
   }
 
   //: The change library's word for how a change reaches a scenario a plan leaves out, as words.
-  const REACH_WORDS = { not_seen: "not seen in recorded runs", unknown: "not known" };
+  const REACH_WORDS = { not_seen: "not seen in recorded runs", unknown: "not known", not_in_baseline: "the baseline never ran it" };
 
   // ================================================================== The baseline run
 
