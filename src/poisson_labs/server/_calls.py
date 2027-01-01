@@ -23,7 +23,7 @@ import re
 import shutil
 import threading
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import timedelta
 from decimal import Decimal
 from functools import partial
@@ -1153,7 +1153,8 @@ def make_plan(lab: labs.Lab, req: Request, slug: str, folder: Path, spec: dict[s
             not_ready = "no_baseline"
         elif kind == "compare" and differs:
             not_ready = "baseline_differs"
-        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm, left_out=fresh)) is not None:
+        elif kind == "compare" and (scored := scoring.held_back(lab, folder, baseline, arm=found.arm,
+                                                                left_out=never_compared(setup, held_scenarios, covers))) is not None:
             # Both sides are scored one way, or a difference could come from the scoring.
             not_ready, told = scored["reason"], scored
         elif dry.reason is not None:
@@ -1417,6 +1418,13 @@ def baseline_scenarios(lab: labs.Lab, baseline: dict[str, Any]) -> set[str] | No
         return None
 
 
+def never_compared(setup: setups.Setup, ran: Collection[str] | None, covers: Collection[str]) -> list[str]:
+    """The scenarios of the setup file that the baseline never ran (`ran` are those it did, `None`
+    where that cannot be read) and that a comparison does not cover, however it was asked for: a rule
+    that names no other scores nothing that is compared."""
+    return [] if ran is None else [one for one in setup.scenarios if one not in ran and one not in covers]
+
+
 def same_code(folder: Path, baseline: dict[str, Any] | None) -> bool:
     """Whether the working tree still holds the uncommitted edits the baseline ran with, and
     nothing else: the same commit, the same content beyond it, and the same setup file. Only a baseline that ran a
@@ -1617,9 +1625,11 @@ def held_back_now(lab: labs.Lab, held: dict[str, Any], folder: Path, setup: setu
         return hosts
     if kind in ("compare", FIX) and baseline is None:
         return say("no_baseline", None, not_ready_next("no_baseline", name))
-    if kind in ("compare", FIX) and (scored := scoring.held_back(lab, folder, baseline, arm=plan.get("arm"),
-                                                                 left_out=never_ran(plan.get("leaves_out")) or ())) is not None:
-        return scored
+    if kind in ("compare", FIX):
+        ran = once(("ran", baseline["runs"][0]["name"]), lambda: baseline_scenarios(lab, baseline))
+        scored = scoring.held_back(lab, folder, baseline, arm=plan.get("arm"), left_out=never_compared(setup, ran, plan.get("covers", setup.scenarios)))
+        if scored is not None:
+            return scored
     if not replay and not was_ready and kind not in ("smoke", PIN) and (cannot_read := runs.tool_missing()) is not None:
         return cannot_read
     if kind not in (PIN, DEMO_RECORDING) and (capture := once("capture", lambda: runs.capture_missing(setup.table))) is not None:
