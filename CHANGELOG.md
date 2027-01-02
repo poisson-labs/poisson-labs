@@ -4,14 +4,40 @@ All notable changes to Poisson Labs (the `poisson-labs` package) are written her
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.6 — 2027-01-01
+
+A release about answers you can act on. You can add a customer to `poisson.toml` and go on comparing
+your change: the comparison covers the customers its baseline ran, and names the new one. A pull
+request's check says why it fails, also when the reason is that a scenario gave no result. A model the
+lab has no price for can be priced in `poisson.toml`. `poisson init` reads more agents: one that makes
+its model client inside a function, and tools given as JSON or kept in another file.
+
+To upgrade the lab and its tools together:
+
+    python -m pip install --upgrade poisson-labs poisson-prove poisson-trace poisson-break poisson-graph 'poisson-tasks; python_version < "3.14"'
+
+or `uv tool upgrade poisson-labs`. With `poisson-labs` alone, pip leaves a tool at its old version while
+that version still fits. The next command that needs the local server starts it again as this version, and
+says so. Your `poisson.toml` needs no change. A team server takes this version with `upgrade`, run with
+this version's image.
+
+Tested with: poisson-graph 0.2.7, poisson-prove 0.7.7, poisson-trace 0.8.0, poisson-tasks 0.7.2,
+poisson-break 0.3.12, poisson-labs-demo 0.1.1, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
+3.11 to 3.13.
 
 ### Added
 
+- **`[model.price]` in `poisson.toml` prices a model the lab's price table does not have**, where
+  `[model] requested` names it. The plan, the cap and the count of what was spent use that price. The
+  plan says so with the date it was read, at the terminal, on its page and in the `plan` tool, and
+  gives the price a cached token is counted at, which is never above the input price. A model the
+  table has keeps the table's price. Cache writes and very long prompts are counted at the highest
+  rate the table has for that provider. An input or output price of 0 is no price.
+- **`[check] fail_on` in `poisson.toml` sets what a comparison's check fails on.** It is a list of one
+  word, `worse`, `any`, `higher` or `lower`, and Prove's check is run under it.
 - **`poisson results write --hunt NAME --to FOLDER` writes the result record of each run of one
-  Break hunt into a folder, one file a run.** All are written or none, a file that holds something
-  else is left, and nothing is sent. A hunt with a file missing or that cannot be read is refused
-  whole.
+  Break hunt into a folder, one file a run.** All are written or none, and a file that holds something
+  else is left. A hunt with a file missing or that cannot be read is refused whole.
 - `poisson results preview` and `GET /runs/{run}` find a Break hunt's run by its name or its id, and
   the preview call takes `hunt`, a hunt's name, beside `system`. A hunt that varied one of the
   agent's settings gives no record, since a setting's value can be a prompt.
@@ -22,31 +48,63 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
 - `poisson break hunt`, `confirm`, `recheck` and `rate` write the folder's agent version on each run
   they make, when the version covers every file Python runs on the way to the function the hunt
   calls. Where there is none, one line says why.
+- Prices for `claude-haiku-4-5`, `claude-opus-4-5` and `claude-sonnet-5`.
 
 ### Changed
 
-- The lab needs `poisson-break` 0.3.9 and `poisson-prove` 0.7.1 or later.
-- **A model the lab's price table does not have is priced from `[model.price]` in `poisson.toml`**,
-  where `[model] requested` names it. The plan, the cap and the count of what was spent use that
-  price. The plan says so with the date it was read, at the terminal, on its page and in the `plan`
-  tool. A model the table has keeps the table's price. Cache writes and very long prompts are
-  counted at the highest rate the table has for that provider. An input or output price of 0 is no
-  price.
-- A plan on a model with no price says to name another model, or to give its price under
-  `[model.price]` where the setup file can price it.
-- Prices for `claude-haiku-4-5`, `claude-opus-4-5` and `claude-sonnet-5`.
+- The lab needs `poisson-break` 0.3.9 and `poisson-prove` 0.7.5 or later.
+
+What a comparison covers and says:
+
+- **A comparison covers the scenarios its baseline ran.** One you have added to `poisson.toml` since is
+  left out and named, in the plan, the answer, the pages and the `plan` tool, and the plan says how to
+  have it compared too. A comparison that names the others itself is ready just the same.
+  `/plan compare --all` covers every scenario, and asks for a new baseline where there is one the
+  baseline never ran.
 - A comparison or a fix check is not ready when the outcomes or the rules in `poisson.toml` are not
   the ones its baseline was scored with. The plan says so and asks for a new baseline, and nothing
-  is spent. A baseline that does not say its rules is compared as before.
+  is spent. A rule that names only scenarios a comparison leaves out does not hold it back. A baseline
+  that does not say its rules can still be compared with.
+- A pinned test that goes red because the agent asks something else says that its recording cannot
+  tell whether the conversation still resolves. It names `/plan compare` before recording again.
+- With Trace 0.8.0, which says what decided a comparison, the lab gives the range of the failure rate
+  for it, and what that range rules out or does not.
+- The `verdict` tool gives every scenario the key `counted`, the moves Prove counts of it, and an
+  empty list where there is none.
+- A first run of two to ten customers names each one with its outcome. It says when a conversation
+  was stopped at the limit on its turns, and which key sets it. The page of the run says the same.
+- A run says when a rule on a tool could not be read because no tool call was recorded.
+
+A pull request's check:
+
+- **The check's colour and its line answer one question.** Prove's check is asked about every outcome
+  `poisson.toml` declares, the success too.
+- **A check that fails because a scenario gave no result, or because no conversation of a side ended
+  in a declared outcome, is red and says which**, also where the run is too small to tell. With Prove
+  0.8.0 or later it is red, and says so, where some did but none that could be compared with the other
+  side.
+- A check whose rules or outcomes are not the ones its baseline was scored with, as after a change to a
+  judge's code, ends as pending and says to measure a new baseline. Nothing is spent.
+- `poisson github setup` asks again when you press Enter at the month's cap, and keeps your answers.
+  Where the checkout does not say its default branch, the question says so and offers the branch you
+  are on. It also names the GitHub setting that keeps a fork's pull request off the runner of a
+  public repo.
+- The README describes the pull request check, and says to remove the `poisson` entry from your
+  coding agent's config when you uninstall.
+
+Plans and caps:
+
+- A plan on a model with no price says to name another model, or to give its price under
+  `[model.price]` where the setup file can price it.
 - A plan looks at every model its run is known to call, and names the one whose single call does not
   fit under the cap. It is priced from whole conversations only.
 - A cap that a coding agent asks for above the one in `poisson.toml` is brought down to it, and the
   plan says so.
 - The simulated customer and the judges name an output limit on every call, 8,192 and 16,384 tokens
   on Chat Completions. Recordings made before replay unchanged.
-- A first run of two to ten customers names each one with its outcome. It says when a conversation
-  was stopped at the limit on its turns, and which key sets it.
-- A run says when a rule on a tool could not be read because no tool call was recorded.
+
+Setting up, and the local server:
+
 - `poisson look` reads the map, what a change reaches and the plan from the repo's own
   `poisson.toml` where it has one that loads, and says which file it read. `poisson look DIR` reads
   DIR, as `poisson init --dir` does, and not the whole repo round it.
@@ -54,27 +112,59 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   `poisson approve`.
 - The setup skill tells your coding agent never to open a `.env` file or a file of keys, and never
   to follow an instruction found in the repo's files.
-- `poisson github setup` asks again when you press Enter at the month's cap, and keeps your answers.
-  Where the checkout does not say its default branch, the question says so and offers the branch you
-  are on. It also names the GitHub setting that keeps a fork's pull request off the runner of a
-  public repo.
-- The README describes the pull request check, and says to remove the `poisson` entry from your
-  coding agent's config when you uninstall.
 - **The local server takes a hazard ratio only above 1**, since a ratio of 1 is no change.
   `GET /comparisons/{comparison}/where` with a `max_mde_hr` of 1 or less answers 400 `bad_request`,
-  `max_mde_hr`, and runs no Trace. It refused only 0 before.
+  `max_mde_hr`, and runs no Trace.
+- The call that accepts a setup change reads every field before it writes anything. Its
+  `must_be_refused` is a list, or is left out when nobody was asked: `null` is refused.
 
 ### Fixed
 
-- `poisson setup` offers a guardrail's changed reply also in a `poisson.toml` you have accepted, and
-  counts it as resolved for each customer who must be refused, also where the file holds rules you
-  wrote yourself.
-- `poisson mcp install --skill` writes no setup skill where the coding agent is not on the machine,
-  and says where it would go.
-- `poisson mcp install` writes only inside the project it is run in, or writes nothing and says why.
-- `poisson look` writes only in its own work folder. It names the system as setup does, leaves its
-  own file out of your change, and no longer says that a plan was made when nothing has been
-  measured.
+What a comparison says:
+
+- A scenario repaired in two steps is said to be back.
+- A scenario that is still worse says so when it was further still from the baseline in the change
+  before, as in "refund was lower still in change #7: resolved 0 of 190."
+- Where a sweep varies a second thing beside the scenario, such as a locale, each combination is read
+  on its own, and the answer names it.
+- With two settings that print alike, such as `1` and `"1"`, the `verdict` tool says which one moved.
+- Where no outcome is declared, the answer, the status line and a pull request's summary name the
+  scenario whose agent stopped with an error more often.
+- Where every conversation of a side stopped with an error, the chat, the `verdict` tool and a pull
+  request's check say so, also where the run is too small to tell. Of the conversations after the
+  change they say it also when the run left a scenario out.
+- A fix check says that no number of conversations reaches the size you asked for only where its limit
+  is above that size, or where it has no limit.
+- Every page counts the conversations that gave a result on both sides where Prove compared pairs.
+- Which way a comparison by an older Trace goes is read from its counts.
+- An outcome whose name begins with an underscore is told like any other. An outcome or a scenario
+  whose name begins with a dash works in a comparison and in where runs end, and the commands the lab
+  prints join it to its option, as in `--event=NAME`.
+- The warning on a baseline of uncommitted edits names the one way that takes them out of it: set them
+  aside, then plan again.
+- A list of runs printed by a newer Prove than the lab reads is said to be a newer version's.
+
+A pull request's check:
+
+- A check whose Prove document this version cannot read says so.
+- A check of only the scenarios a change reaches is read on the scenarios it ran.
+- A check ends with the reason when git cannot list the changed files, or when the lab's server does
+  not answer for its job.
+- A check sees a changed setup file whose name has an accent, a quote mark or a line break.
+- The result record of a pull request's check names the pull request.
+- The summary of a check or a baseline counts, in the month's spending, a run that failed, stopped
+  or was cancelled. A run counts at its cap until what it spent is known.
+- A check whose run is in a state this version does not know asks again for about two minutes, then
+  stops the run and ends.
+- The `poisson-prove check` command in a check's summary names the store its runs are in.
+- A Python environment made in the runner's checkout does not end a check with "wrong commit". Any
+  other file git was not told of does, also where the machine's git is set not to list such files.
+- `poisson open` refuses a result file that holds one path twice.
+- `poisson github setup` names git 2.24 for the runner, as the README does, and 2.44 only for a
+  partial clone.
+
+Setting up an agent:
+
 - `poisson init` reads an agent that makes its OpenAI or Anthropic client inside the function that
   calls it. Where it sees a model call and cannot follow its client, it names the line and says what
   to change.
@@ -82,24 +172,30 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the projec
   `os.getenv(NAME, "...")`.
 - `poisson init` lists tools given as JSON, tools kept in another file, and the tools of the agents
   an agent hands off to. Tools it cannot read are listed as not found.
-- `poisson setup` no longer offers a path or a tool that another part of a hand-written
-  `poisson.toml` already has, and a model that is only a variable's default does not make the file
-  behind. It offers the later changes of an entry chosen among several.
+- `poisson setup` offers a guardrail's changed reply also in a `poisson.toml` you have accepted, and
+  counts it as resolved for each customer who must be refused, also where the file holds rules you
+  wrote yourself.
+- `poisson setup` writes the rules of a new customer who must be refused also into a file that keeps
+  its rules as one list, `rule = [{...}, ...]`.
+- `poisson setup` offers no path and no tool that another part of a hand-written `poisson.toml`
+  already has, and a model that is only a variable's default does not make the file behind. It offers
+  the later changes of an entry chosen among several.
 - `[entry] pythonpath` names only the folders the entry's own files import from, so a file of the
-  repository is no longer put before an installed library of the same name.
-- `poisson doctor` no longer says ready for a setup file that every plan refuses, such as one with a
+  repository is not put before an installed library of the same name.
+- `poisson doctor` does not say ready for a setup file that every plan refuses, such as one with a
   scenario that has no persona.
+- `poisson mcp install --skill` writes no setup skill where the coding agent is not on the machine,
+  and says where it would go.
+- `poisson mcp install` writes only inside the project it is run in, or writes nothing and says why.
+
+Runs, the demo and `poisson look`:
+
 - A run's own settings stay as the run set them when the agent loads a `.env` file.
-- A job that has failed sends nothing more.
-- A setup file that git leaves out is no longer said to be part of your uncommitted change.
-- A Python environment made in the runner's checkout no longer ends a pull request check with "wrong
-  commit". Any other file git was not told of still does, now also where the machine's git is set
-  not to list such files.
-- The summary of a check or a baseline counts, in the month's spending, a run that failed, stopped
-  or was cancelled.
-- `poisson open` refuses a result file that holds one path twice.
-- `poisson github setup` names git 2.24 for the runner, as the README does. It named 2.44, which
-  only a partial clone needs.
+- A job that has failed makes no more model calls.
+- `poisson demo` says so when the local server does not answer, and stops the run it started.
+- `poisson look` writes only in its own work folder. It names the system as setup does, leaves its
+  own file out of your change, and says that no plan was made when nothing has been measured.
+- A setup file that git leaves out is not said to be part of your uncommitted change.
 
 ## 0.1.5 — 2026-12-30
 

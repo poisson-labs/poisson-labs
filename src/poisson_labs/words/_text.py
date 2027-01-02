@@ -125,7 +125,9 @@ CHECK_HOLDS = "Prove's check against this repo's fail_on does not fail on this c
 CHECK_BECAUSE = "Prove's check fails because"
 CHECK_ALSO = "It also fails because"
 CHECK_NO_RESULT = "{names} gave no result"
-CHECK_NO_ANSWERS = "no conversation{of} {side} ended in an outcome poisson.toml declares"
+CHECK_NO_ANSWERS = "no conversation{of} {side}{compared} ended in an outcome poisson.toml declares"
+#: Put in that line where a conversation did end in one, and gave no outcome on the other side.
+COULD_BE_COMPARED = " that could be compared"
 CHECK_ALL_STOPPED = "every conversation {side} ended in {event}, which is the agent stopping with an error"
 CHECK_NO_PAIRS = "{names} had nothing to compare"
 ALL_STOPPED = "Every conversation {side} ended in {event}, which is the agent stopping with an error."

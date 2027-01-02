@@ -172,9 +172,14 @@ with a hazard ratio of 1.5 and of 1.7, since a ratio is above 1.
 1.3.12 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
 what poisson-trace 0.7.1 prints, with poisson-prove 0.7.7, for the same rows. Two values moved,
 `prove.version` (0.7.7) and `trace.version` (0.7.1); no other key or value moved.
+1.3.13 is the same contract with no test changed: the fixture's `where/1` and `compare/1` are
+what poisson-trace 0.8.0 prints, with poisson-prove 0.7.7, for the same rows. In both `where/1`
+documents `trace.version` alone moved. Trace 0.8.0 decides a comparison that found no difference by
+the range of the per-step failure rate, so `compare/1` says what decided it and holds new figures;
+its verdict is the same.
 """
 
-__version__ = "1.3.12"
+__version__ = "1.3.13"
 
 #: The contract version these tests hold a backend to, and send in X-Poisson-Contract.
 CONTRACT = "1.3"

@@ -23,7 +23,7 @@ your PATH:
 
     uv tool install --python 3.13 poisson-labs
 
-This is 0.1.5. Until 1.0 a new minor version may change commands,
+This is 0.1.6. Until 1.0 a new minor version may change commands,
 output and file layouts; the CHANGELOG says what each release changed.
 
 ## A first run, with no key
@@ -43,7 +43,7 @@ run shows its plan first and starts only on your yes.
 
 With nothing installed:
 
-    uvx --from "poisson-labs==0.1.5" poisson demo
+    uvx --from "poisson-labs==0.1.6" poisson demo
 
 Run this way it stays up until Ctrl-C. Install the lab to keep the dashboard.
 
@@ -176,9 +176,10 @@ missing or does not start it prints the one command that mends it.
 On Python 3.14, Prove, Trace, Break and Graph install with the lab. Tasks supports Python 3.11 to
 3.13: on 3.14 the install leaves it out and `poisson doctor` says so.
 
-To move to a newer release, run the install line again with `--upgrade`:
+To move to a newer release, upgrade the lab and its tools together. Name the tools too: with
+`poisson-labs` alone, pip leaves a tool at its old version while that version still fits.
 
-    pip install --upgrade poisson-labs
+    python -m pip install --upgrade poisson-labs poisson-prove poisson-trace poisson-break poisson-graph 'poisson-tasks; python_version < "3.14"'
 
 or, where you installed it with uv:
 
@@ -248,8 +249,8 @@ This release's tests ran against exactly these versions.
 | openai | 3.76.1 |
 | openinference-instrumentation-openai | 0.1.81 |
 | poisson-prove | 0.7.7 |
-| poisson-trace | 0.7.1 |
-| poisson-tasks | 0.7.1 |
+| poisson-trace | 0.8.0 |
+| poisson-tasks | 0.7.2 |
 | poisson-break | 0.3.12 |
 | poisson-labs-demo | 0.1.1 |
 | anthropic | 2.25.0 |
