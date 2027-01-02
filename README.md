@@ -176,9 +176,10 @@ missing or does not start it prints the one command that mends it.
 On Python 3.14, Prove, Trace, Break and Graph install with the lab. Tasks supports Python 3.11 to
 3.13: on 3.14 the install leaves it out and `poisson doctor` says so.
 
-To move to a newer release, run the install line again with `--upgrade`:
+To move to a newer release, upgrade the lab and its tools together. Name the tools too: with
+`poisson-labs` alone, pip leaves a tool at its old version while that version still fits.
 
-    pip install --upgrade poisson-labs
+    python -m pip install --upgrade poisson-labs poisson-prove poisson-trace poisson-break poisson-graph 'poisson-tasks; python_version < "3.14"'
 
 or, where you installed it with uv:
 

@@ -10,10 +10,16 @@ A release about answers you can act on. You can add a customer to `poisson.toml`
 your change: the comparison covers the customers its baseline ran, and names the new one. A pull
 request's check says why it fails, also when the reason is that a scenario gave no result. A model the
 lab has no price for can be priced in `poisson.toml`. `poisson init` reads more agents: one that makes
-its model client inside a function, and tools given as JSON or kept in another file. To upgrade:
-`pip install --upgrade poisson-labs`, or `uv tool upgrade poisson-labs`. The next command that needs the
-local server starts it again as this version, and says so. Your `poisson.toml` needs no change. A team
-server takes this version with `upgrade`, run with this version's image.
+its model client inside a function, and tools given as JSON or kept in another file.
+
+To upgrade the lab and its tools together:
+
+    python -m pip install --upgrade poisson-labs poisson-prove poisson-trace poisson-break poisson-graph 'poisson-tasks; python_version < "3.14"'
+
+or `uv tool upgrade poisson-labs`. With `poisson-labs` alone, pip leaves a tool at its old version while
+that version still fits. The next command that needs the local server starts it again as this version, and
+says so. Your `poisson.toml` needs no change. A team server takes this version with `upgrade`, run with
+this version's image.
 
 Tested with: poisson-graph 0.2.7, poisson-prove 0.7.7, poisson-trace 0.8.0, poisson-tasks 0.7.2,
 poisson-break 0.3.12, poisson-labs-demo 0.1.1, mcp 2.4.1, openai 3.76.1, anthropic 2.25.0, Python
