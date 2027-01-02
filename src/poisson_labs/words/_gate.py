@@ -29,10 +29,12 @@ class Gate:
     check that fails. `silent` are the scenarios that gave no result, and `left_out` those the
     change's run did not hold at all, each as a line calls it. `unanswered` are, for each side, the
     scenarios in which no conversation ended in a declared outcome, and `whole` the sides where that
-    is every one. `stopped` are the sides in which every conversation ended with the agent stopping on
-    an error: a comparison with it says nothing of what the agent would have answered. A run too small
-    for the check to fail has them too, and so has one that left a scenario out: there it is the side
-    after alone, since how the baseline's conversations of that scenario ended is not in the document."""
+    is every one. `compared` are the sides where Prove says it of the conversations it could compare
+    with the other side alone: others may have ended in one. `stopped` are the sides in which every
+    conversation ended with the agent stopping on an error: a comparison with it says nothing of what
+    the agent would have answered. A run too small for the check to fail has them too, and so has one
+    that left a scenario out: there it is the side after alone, since how the baseline's conversations
+    of that scenario ended is not in the document."""
 
     passed: bool | None = None
     reasons: tuple[str, ...] = ()
@@ -40,6 +42,7 @@ class Gate:
     left_out: tuple[str, ...] = ()
     unanswered: Mapping[str, tuple[str, ...]] | None = None
     whole: tuple[str, ...] = ()
+    compared: tuple[str, ...] = ()
     stopped: tuple[str, ...] = ()
 
     @property
@@ -89,7 +92,7 @@ def gate(check: Any, prove: Any = None) -> Gate:
     def name(row: Any) -> str | None:
         return name_of(row, axes)
 
-    silent = left_out = ()
+    silent = left_out = compared = ()
     if NO_RESULT in reasons:
         lost = [one for one in rows if get(one, "comparable") is False and name(one) is not None]
         left_out = tuple(str(name(one)) for one in lost if get(one, "cause") == "only_a" and not count(get(one, "rows_b")))
@@ -99,12 +102,14 @@ def gate(check: Any, prove: Any = None) -> Gate:
         mine = mappings(get(held, "no_answers"))
         unanswered = {side: tuple(str(name(one)) for one in mine if get(one, "run") == run and name(one) is not None)
                       for side, run in (("before", "a"), ("after", "b"))}
+        compared = tuple(side for side, run in (("before", "a"), ("after", "b"))
+                         if any(get(one, "run") == run and get(one, "pairs") is not None for one in mine))
     whole = []
     for side, run in (("before", "a"), ("after", "b")):
         ran = [one for one in rows if count(get(one, f"rows_{run}"))]
         if unanswered.get(side) and all(name(one) in unanswered[side] or get(one, f"no_outcome_{run}") == get(one, f"rows_{run}") for one in ran):
             whole.append(side)
-    said = Gate(passed, reasons, silent, left_out, unanswered, tuple(whole), _stopped(prove) if CHANGE in reasons else ())
+    said = Gate(passed, reasons, silent, left_out, unanswered, tuple(whole), compared, _stopped(prove) if CHANGE in reasons else ())
     return replace(said, stopped=tuple(side for side in _stopped(prove) if side == "after")) if said.only_left_out else said
 
 
@@ -148,7 +153,8 @@ def line(check: Any, comparison: Any, held: Found, write: Names, sides: Sides, *
         if not scenarios:
             continue
         of = "" if side in one.whole else f" of {named(scenarios)}"
-        why.append(text.CHECK_NO_ANSWERS.format(of=of, side=getattr(sides, side)))
+        why.append(text.CHECK_NO_ANSWERS.format(of=of, side=getattr(sides, side),
+                                                compared=text.COULD_BE_COMPARED if side in one.compared else ""))
         after.append(_how_they_ended(comparison, side, names))
     for side in one.stopped:
         why.append(text.CHECK_ALL_STOPPED.format(side=getattr(sides, side), event=write.outcome(text.APP_ERROR)))

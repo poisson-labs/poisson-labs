@@ -3,7 +3,7 @@
 From 0.7.5 Prove's `check/1` holds `failed_for`: `change`, where a change counted the way the rule
 names; `no_outcome`, where a scenario gave no result; `no_pairs`, where a scenario had nothing to
 compare; and from 0.7.7 `no_answers`, where no conversation of a side ended in an outcome its run
-declares. Every document read here is one Prove printed, but for one word put in by hand.
+declares, and from 0.8.0 also where none of those it could compare with the other side did. Every document read here is one Prove printed, but for one word put in by hand.
 """
 
 from __future__ import annotations
@@ -118,6 +118,29 @@ def test_a_run_too_small_to_tell_is_red_where_a_side_has_no_answers() -> None:
     assert line(comparison, check).startswith("too small to tell: 4 scenarios; 1 had no declared outcome")
 
 
+def test_a_side_whose_answers_are_in_no_pair_is_not_said_to_have_none() -> None:
+    """A few conversations of refund did end in resolved on each side. Each of them gave no outcome on
+    the other side, so Prove compared only the rest, and none of those ended in a declared outcome."""
+    comparison, check = read("0.8.0", "no_answers_in_pairs", True)
+    cells = comparison["prove"]["by_event"]["resolved"]["cells"]
+    [refund] = [one for one in cells if one["config"] == {"scenario": "refund"}]
+    assert refund["events_a"] > 0 and refund["events_b"] > 0
+    of = "no conversation of refund {side} that could be compared ended in an outcome poisson.toml declares"
+    assert checked(comparison, check) == [
+        f"Prove's check fails because {of.format(side='before the edit')} and because {of.format(side='after the edit')}. "
+        "Run desk-base-1 holds how each one ended. Run desk-arm-3 holds how each one ended."]
+    assert line(comparison, check).startswith("no significant change: 3 scenarios; 1 had no declared outcome to compare; ")
+    assert state(comparison, check) == "failure"
+
+
+def test_no_side_is_said_to_have_no_answers_where_no_scenario_has_one_in_a_pair() -> None:
+    comparison, check = read("0.8.0", "no_answers_in_any_pair", True)
+    [said] = checked(comparison, check)
+    assert said.startswith("Prove's check fails because no conversation before the edit that could be compared ended in an outcome "
+                           "poisson.toml declares and because no conversation after the edit that could be compared ended in ")
+    assert line(comparison, check).startswith("no significant change: 3 scenarios; 3 had no declared outcome to compare; ")
+
+
 @pytest.mark.parametrize("version", ["0.7.5", "0.7.6"])
 def test_a_prove_that_does_not_say_it_reads_as_its_word_does(version: str) -> None:
     comparison, check = read(version, "no_answers", True)
@@ -180,10 +203,11 @@ def test_a_check_that_gives_no_reason_reads_as_before(passed: bool) -> None:
 
 
 @pytest.mark.parametrize("case", ["three_lost", "lost_and_too_small", "no_answers", "no_answers_in_one", "no_answers_before",
-                                  "no_answers_and_too_small", "no_pairs", "worse_and_lost", "not_run"])
+                                  "no_answers_and_too_small", "no_pairs", "worse_and_lost", "not_run", "no_answers_in_pairs",
+                                  "no_answers_in_any_pair"])
 @pytest.mark.parametrize("names", [True, False])
 def test_no_line_holds_a_word_the_lab_does_not_say(case: str, names: bool) -> None:
-    comparison, check = read("0.7.7", case, True)
+    comparison, check = read("0.8.0" if case.startswith("no_answers_in_") and case != "no_answers_in_one" else "0.7.7", case, True)
     for said in [*checked(comparison, check, names=names), line(comparison, check)]:
         assert not re.search(r"\b(episodes?|nodes?|the graph|passed|failed|ship|block|safe|unsafe|pass|should|must|recommend|"
                              r"revert|merge|deploy|chance|random|luck|noise|fluke)\b", said), said

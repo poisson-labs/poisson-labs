@@ -246,13 +246,13 @@ def status_line(comparison: Mapping[str, Any], check: Any = None) -> str | None:
         k = _not_run(comparison)
         return (f"{word}: every conversation {' and '.join(why.stopped)} the change ended in app_error; "
                 + things(held.scenarios, "scenario", "scenarios") + (f"; {fmt('count', k)} not run" if k else ""))
-    if why.whole:
+    if why.whole and not why.compared:
         k = _not_run(comparison)
         return (f"{word}: no conversation {' or '.join(why.whole)} the change ended in an outcome poisson.toml declares; "
                 + things(held.scenarios, "scenario", "scenarios") + (f"; {fmt('count', k)} not run" if k else ""))
     lost = sum(one.before + one.after for one in held.lost if not one.gone)
     tail = f"; {fmt('count', len(held.gone))} gave no result" if held.gone else ""
-    tail += f"; {fmt('count', len(why.no_answers))} had no declared outcome" if why.no_answers else ""
+    tail += f"; {fmt('count', len(why.no_answers))} had no declared outcome{' to compare' if why.compared else ''}" if why.no_answers else ""
     tail += f"; {fmt('count', lost)} {'conversation' if lost == 1 else 'conversations'} lost to errors" if lost else ""
     if word in text.SAYS_ITS_LIMIT:
         without, _ = unchanged_without_limit(held.panel)

@@ -80,7 +80,9 @@ A pull request's check:
 - **The check's colour and its line answer one question.** Prove's check is asked about every outcome
   `poisson.toml` declares, the success too.
 - **A check that fails because a scenario gave no result, or because no conversation of a side ended
-  in a declared outcome, is red and says which**, also where the run is too small to tell.
+  in a declared outcome, is red and says which**, also where the run is too small to tell. With Prove
+  0.8.0 or later it is red, and says so, where some did but none that could be compared with the other
+  side.
 - A check whose rules or outcomes are not the ones its baseline was scored with, as after a change to a
   judge's code, ends as pending and says to measure a new baseline. Nothing is spent.
 - `poisson github setup` asks again when you press Enter at the month's cap, and keeps your answers.
